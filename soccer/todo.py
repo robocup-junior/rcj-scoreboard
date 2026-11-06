@@ -60,29 +60,38 @@ class HandInLinks:
     earliest_deadline: datetime | None
 
 
-def _wide_items(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
-    """``{league_id: [(requirement, deadline)]}`` of the items that are on and have no league of
-    their own (P-M3) but reach that soccer league: the ones for everyone and for all soccer
-    teams. One query however many leagues there are (``leagues`` are the loaded rows)."""
+def _item_rows(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
+    """``{league_id: [(requirement, deadline)]}`` of the items that are on in each soccer league:
+    its own and, since an item with no league reaches every league of its sport (P-M3), the
+    league-less ones for everyone and for all soccer teams. One query however many leagues there
+    are (``leagues`` are the loaded rows); the hand-in links and the items without a deadline
+    both read it."""
+    from django.db.models import Q
+
     from rescue.documents import DocumentConfig
 
     leagues = list(leagues)
     if not leagues:
         return {}
-    wide: dict[int, list[tuple[str, str, datetime | None]]] = {}
-    for tournament_id, sport, requirement, deadline in (
+    own: dict[int, list] = {}
+    wide: dict[int, list] = {}
+    for league_id, tournament_id, sport, requirement, deadline in (
         DocumentConfig.objects.filter(
-            tournament_id__in={lg.tournament_id for lg in leagues},
-            league__isnull=True,
+            Q(league_id__in={lg.pk for lg in leagues})
+            | Q(league__isnull=True, tournament_id__in={lg.tournament_id for lg in leagues}),
             enabled=True,
         )
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .values_list("tournament_id", "sport", "requirement", "default_deadline")
+        .values_list("league_id", "tournament_id", "sport", "requirement", "default_deadline")
     ):
-        wide.setdefault(tournament_id, []).append((sport, requirement, deadline))
+        if league_id is not None:
+            own.setdefault(league_id, []).append((requirement, deadline))
+        else:
+            wide.setdefault(tournament_id, []).append((sport, requirement, deadline))
     return {
-        lg.pk: [
+        lg.pk: own.get(lg.pk, [])
+        + [
             (requirement, deadline)
             for sport, requirement, deadline in wide.get(lg.tournament_id, [])
             if sport in ("", lg.league_type)
@@ -91,7 +100,7 @@ def _wide_items(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
     }
 
 
-def _hand_in_links(league_ids, wide) -> dict[int, HandInLinks]:
+def _hand_in_links(league_ids, rows) -> dict[int, HandInLinks]:
     """Leagues with an item that is on, and how many of their teams have no hand-in link mail
     yet ("sent" is derived from the mails sent, ``OutboundEmail``, not from a stamp)."""
     from core.mail_models import OutboundEmail
@@ -99,16 +108,7 @@ def _hand_in_links(league_ids, wide) -> dict[int, HandInLinks]:
     from rescue.documents import DocumentConfig
 
     out: dict[int, HandInLinks] = {}
-    configs = (
-        DocumentConfig.objects.filter(league_id__in=league_ids, enabled=True)
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .values_list("league_id", "requirement", "default_deadline")
-    )
-    pairs = list(configs)
-    # An item with no league (P-M3) is an item of every soccer league it reaches.
-    for league_id, items in wide.items():
-        pairs += [(league_id, req, dl) for req, dl in items]
+    pairs = [(league_id, req, dl) for league_id, items in rows.items() for req, dl in items]
     for league_id, requirement, deadline in pairs:
         info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
         info.materials += 1
@@ -155,32 +155,21 @@ def _items_without_rubric(league_ids) -> dict[int, list]:
     return out
 
 
-def _items_without_deadline(league_ids, wide) -> dict[int, int]:
-    from django.db.models import Count
-
-    from rescue.documents import DocumentConfig
-
-    rows = (
-        DocumentConfig.objects.filter(
-            league_id__in=league_ids, enabled=True, default_deadline__isnull=True
-        )
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .values_list("league_id")
-        .annotate(n=Count("pk"))
-    )
-    out = dict(rows)
-    for league_id, items in wide.items():
-        wide = sum(1 for _req, deadline in items if deadline is None)
-        if wide:
-            out[league_id] = out.get(league_id, 0) + wide
+def _items_without_deadline(rows) -> dict[int, int]:
+    """``{league_id: number of items that are on and have no deadline}`` (MAT-C), the league-less
+    items counted in each league they reach."""
+    out = {}
+    for league_id, items in rows.items():
+        missing = sum(1 for _req, deadline in items if deadline is None)
+        if missing:
+            out[league_id] = missing
     return out
 
 
 def load(ctx: TodoContext) -> SoccerData:
     leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
     league_ids = {league.pk for league in leagues}
-    wide = _wide_items(leagues)  # items with no league that reach these leagues (P-M3)
+    item_rows = _item_rows(leagues)  # the items that are on, per league, wide ones included
     stages = [
         stage
         for league in leagues
@@ -239,9 +228,9 @@ def load(ctx: TodoContext) -> SoccerData:
         field_counts=field_counts,
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
-        hand_in_links=_hand_in_links(league_ids, wide),
+        hand_in_links=_hand_in_links(league_ids, item_rows),
         no_rubric=_items_without_rubric(league_ids),
-        no_deadline=_items_without_deadline(league_ids, wide),
+        no_deadline=_items_without_deadline(item_rows),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
