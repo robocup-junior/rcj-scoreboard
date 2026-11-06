@@ -1118,7 +1118,8 @@
       if (!sel.length) return;
       let info;
       try {
-        const r = await post(D.urls.publishPreview, { matches: sel.map((x) => x.id) });
+        const q = await fetch(D.urls.publishPreview + '?matches=' + sel.map((x) => x.id).join(','), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        const r = { status: q.status, json: await q.json().catch(() => ({})) };
         if (!(r.status === 200 && r.json.ok)) { toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad'); return; }
         info = r.json;
       } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; }

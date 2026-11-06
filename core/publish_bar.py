@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import publish_items
-from core.roles import Cap
+from core.roles import Cap  # noqa: F401
 
 DEFAULT_SHORT_NOTICE_MINUTES = 60
 
@@ -117,20 +117,14 @@ def match_changes(tournament, league_ids, *, now=None):
     return dict(by_stage), urgent
 
 
-def build(tournament, staff, *, now=None) -> PublishBar:
-    """The bar for someone with ``staff`` caps; empty for people who may not publish."""
-    from core.models import League
-
-    leagues = [
-        lg
-        for lg in League.objects.filter(tournament=tournament)
-        if Cap.SCHEDULE_EDIT in staff.caps(lg)
-    ]
-    if not leagues:
+def build(tournament, editable_league_ids, *, events_ok=False, now=None) -> PublishBar:
+    """The bar for someone who may edit the schedule of ``editable_league_ids`` (and, with
+    ``events_ok``, the tournament's events); empty for everyone else."""
+    if not editable_league_ids:
         return PublishBar()
-    by_stage, urgent = match_changes(tournament, [lg.pk for lg in leagues], now=now)
+    by_stage, urgent = match_changes(tournament, list(editable_league_ids), now=now)
     bar = PublishBar(changes=sum(by_stage.values()), changes_by_stage=by_stage)
-    if Cap.SCHEDULE_EDIT in staff.caps(None):  # events are tournament-wide
+    if events_ok:  # events are tournament-wide
         bar.draft_events, bar.changed_events = publish_items.event_counts(tournament)
     if urgent:
         bar.urgent_minutes, bar.urgent_code = urgent

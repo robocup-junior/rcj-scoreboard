@@ -16,14 +16,24 @@ def publish_bar(context):
     slug = context.get("current_tournament_slug")
     if not slug or match.namespace not in {"tournament", "soccer", "rescue", "materials"}:
         return ""
+    # The shell already loaded the leagues and the caller's caps for each (nav_caps): no extra
+    # lookups for people who may not publish.
     from core import publish_bar as bars
     from core.models import Tournament
-    from core.scopes import staff_snapshot
+    from core.roles import Cap
 
+    editable = [
+        lg.pk
+        for lg in context.get("nav_tournament_leagues", [])
+        if Cap.SCHEDULE_EDIT in getattr(lg, "nav_caps", ())
+    ]
+    if not editable:
+        return ""
     tournament = Tournament.objects.filter(slug=slug).select_related("schedule_template").first()
     if tournament is None:
         return ""
-    bar = bars.build(tournament, staff_snapshot(user, tournament))
+    events_ok = Cap.SCHEDULE_EDIT in context.get("nav_caps", ())
+    bar = bars.build(tournament, editable, events_ok=events_ok)
     if not bar.visible:
         return ""
     return render_to_string("tournament/_publish_bar.html", {"bar": bar}, request=request)

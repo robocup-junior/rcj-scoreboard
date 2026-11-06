@@ -42,7 +42,7 @@ def test_the_preview_lists_a_change_starting_within_the_warning_time_as_urgent(h
     far = world.match(2, home_team=world.mine, away_team=world.third)
     publish(world, far)
     resave(far, scheduled_start=timezone.now() + dt.timedelta(hours=5))
-    r = post(host_client, url(world, "calendar_publish_preview"), {"matches": [m.pk, far.pk]})
+    r = host_client.get(url(world, "calendar_publish_preview"), {"matches": f"{m.pk},{far.pk}"})
     j = r.json()
     assert r.status_code == 200 and j["warning_minutes"] == 60
     by_id = {i["id"]: i for i in j["items"]}
@@ -53,7 +53,7 @@ def test_the_preview_lists_a_change_starting_within_the_warning_time_as_urgent(h
 def test_the_preview_skips_what_is_published_and_unchanged(host_client, world):
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     publish(world, m)
-    r = post(host_client, url(world, "calendar_publish_preview"), {"matches": [m.pk]})
+    r = host_client.get(url(world, "calendar_publish_preview"), {"matches": str(m.pk)})
     assert r.json()["items"] == []
 
 

@@ -29,15 +29,13 @@ def _what(match, tz) -> str:
 
 
 class CalendarPublishPreviewView(_Api):
-    """``POST {matches: [ids]}`` -> the list the pop-up shows: one row per match that Publish
+    """``GET ?matches=1,2,3`` -> the list the pop-up shows: one row per match that Publish
     would change, with ``urgent`` set when it starts within the short-notice warning time."""
 
     required_caps = Cap.SCHEDULE_EDIT
 
-    def post(self, request, *args, **kwargs):
-        body = self.body()
-        raw = body.get("matches")
-        ids = [int(i) for i in raw if str(i).isdigit()] if isinstance(raw, list) else []
+    def get(self, request, *args, **kwargs):
+        ids = [int(i) for i in request.GET.get("matches", "").split(",") if i.isdigit()]
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         limit = publish_bar.short_notice_minutes(self.tournament)
         now = timezone.now()
