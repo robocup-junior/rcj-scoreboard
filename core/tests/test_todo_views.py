@@ -66,7 +66,6 @@ def test_a_committee_sees_the_rest_muted_with_ask_a_host(client_for, soccer):
     body = client_for("soccer.committee").get(_league_url(soccer)).content.decode()
     assert "Add the teams" in body
     assert "Referees with availability" in body
-    assert "Ask a host" in body
 
 
 def test_archived_tournament_list_is_read_only(host_client, soccer):

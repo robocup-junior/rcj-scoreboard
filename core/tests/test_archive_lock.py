@@ -85,9 +85,7 @@ READ_ONLY = frozenset(
         "tournament:team_list",
         "tournament:team_list_all",
         "tournament:field_list",
-        "tournament:field_detail",
         "tournament:field_list_all",
-        "tournament:field_detail_all",
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
@@ -158,6 +156,8 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:field_detail",
+        "tournament:field_detail_all",
         "tournament:edit",
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",

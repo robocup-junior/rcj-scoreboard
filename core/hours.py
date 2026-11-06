@@ -25,7 +25,7 @@ import datetime
 from collections import defaultdict
 from typing import NamedTuple
 
-from core.availability import Window, digest, merge
+from core.availability import Window, digest, intersect_windows, merge
 
 #: ``None`` = no limit (the league has no hours and neither has its tournament).
 LeagueWindow = list[Window] | None
@@ -37,17 +37,6 @@ def league_window(league, day: datetime.date | None = None) -> LeagueWindow:
     will arrive."""
     window = league.time_window()
     return None if window is None else [(window.starts_at, window.ends_at)]
-
-
-def intersect(a, b) -> list[Window]:
-    """The parts where both lists of windows are open."""
-    out: list[Window] = []
-    for a_start, a_end in merge(a):
-        for b_start, b_end in merge(b):
-            start, end = max(a_start, b_start), min(a_end, b_end)
-            if start < end:
-                out.append((start, end))
-    return merge(out)
 
 
 def tournament_days(tournament) -> list[datetime.date]:
@@ -71,6 +60,9 @@ class TournamentHours:
             lg.pk: lg
             for lg in (League.objects.filter(tournament=tournament) if leagues is None else leagues)
         }
+        for league in self.leagues.values():
+            # A league's own hours fall back to the tournament's: no query per league.
+            league.tournament = tournament
         listed = defaultdict(set)
         unloaded = []
         for field in self.fields:
@@ -131,7 +123,7 @@ class TournamentHours:
         """Where a match of ``league`` may be placed on ``field`` on ``day``."""
         windows = self.windows(field, day)
         limit = league_window(league, day)
-        return windows if limit is None else intersect(windows, limit)
+        return windows if limit is None else intersect_windows(windows, limit)
 
     def digest(self, field) -> str:
         """A stable hash of the hours of ``field`` on every tournament day (and decided day

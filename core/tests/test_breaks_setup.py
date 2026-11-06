@@ -67,3 +67,34 @@ def test_creating_the_award_line_makes_one_event_on_the_last_day(host_client, st
     assert event.starts_at.astimezone(tz).date() == started.end_date
     assert event.starts_at.astimezone(tz).time() == datetime.time(15, 0)
     assert event.ends_at - event.starts_at == datetime.timedelta(minutes=60)
+
+
+def test_the_award_ceremony_cuts_the_last_days_hours_once_and_later_moves_leave_them(started):
+    from auditlog.models import LogEntry
+
+    from core.hours import effective_windows
+    from core.tests.factories import FieldFactory
+    from soccer.models import FieldAvailability, FieldHoursDay
+
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    table = FieldFactory(tournament=started, name="Table 1")
+    other = FieldFactory(tournament=started, name="Table 2")
+    last = started.end_date
+    first = started.start_date
+    T = datetime.time
+    before_entries = LogEntry.objects.count()
+    created, errors = breaks_setup.create(started, {"award": "15:00"})
+    assert not errors and len(created) == 1
+    for field in (table, other):
+        assert effective_windows(field, last) == [(T(8, 30), T(15, 0))]
+        assert effective_windows(field, first) == [(T(8, 30), T(17, 0))]  # other days follow
+        assert FieldHoursDay.objects.filter(field=field, date=last).exists()
+        assert not FieldHoursDay.objects.filter(field=field, date=first).exists()
+    assert LogEntry.objects.count() > before_entries  # the rows and marks are logged
+    # Moving the ceremony later leaves the hours as they are.
+    event = created[0]
+    event.starts_at += datetime.timedelta(hours=1)
+    event.ends_at += datetime.timedelta(hours=1)
+    event.save()
+    assert effective_windows(table, last) == [(T(8, 30), T(15, 0))]
+    assert FieldAvailability.objects.filter(field=table, date=last).count() == 1

@@ -301,7 +301,7 @@ def test_the_old_edit_url_redirects_to_the_one_field_page(host_client, client_fo
     url = _url("field_edit", league, field)
     response = host_client.get(url, {"next": BACK})
     assert response.status_code == 302
-    assert response.url == f"{_url('field_detail', league, field)}?next={BACK}"
+    assert response.url == f"{_url('field_detail', league, field)}?{BACK_ENCODED}"
     assert_access(client_for, url, anon=404, viewer=403, scorer=403)
 
 

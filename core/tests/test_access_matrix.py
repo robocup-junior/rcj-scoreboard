@@ -1227,7 +1227,7 @@ def _gate_outcome(
     if caller.anonymous and not public:
         return Outcome.NOT_FOUND
     if klass == "public":
-        inline = PUBLIC_POST.get(route.name) if method == "POST" else None
+        inline = PUBLIC_POST.get(route.name) if method != "GET" else None
         if inline and inline not in caller.caps(sport):
             return Outcome.FORBIDDEN
         return Outcome.ALLOW

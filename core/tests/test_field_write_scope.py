@@ -264,7 +264,7 @@ def test_league_page_committee_writes_its_own_field_and_the_form_limits_leagues(
     soccer_client, tournament, soccer_league, rescue_league
 ):
     field = _field(tournament, soccer_league)
-    url = _league_url("field_edit", tournament, soccer_league, field)
+    url = _league_url("field_detail", tournament, soccer_league, field)
     queryset = soccer_client.get(url).context["form"].fields["leagues"].queryset
     assert list(queryset) == [soccer_league]
     response = soccer_client.post(url, _form(soccer_league, rescue_league))

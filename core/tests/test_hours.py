@@ -6,7 +6,7 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import hours
+from core import availability
 from core.hours import TournamentHours, effective_windows, league_window
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer import scheduling
@@ -110,7 +110,7 @@ def test_the_placement_clip_keeps_a_league_inside_its_own_hours(tournament, se, 
 
 
 def test_intersect():
-    assert hours.intersect([(T(8), T(12)), (T(13), T(18))], [(T(11), T(14))]) == [
+    assert availability.intersect_windows([(T(8), T(12)), (T(13), T(18))], [(T(11), T(14))]) == [
         (T(11), T(12)),
         (T(13), T(14)),
     ]

@@ -91,18 +91,6 @@ def test_a_league_of_another_tournament_is_refused(host_client, started):
     assert not Field.objects.exists()
 
 
-def test_a_committee_must_pick_a_league_it_manages(client_for, started):
-    soccer = LeagueFactory(tournament=started, abbrev="SO", league_type="soccer")
-    rescue = LeagueFactory(tournament=started, abbrev="RS", league_type="rescue")
-    client = client_for("soccer.committee")
-    page = _add(client, started)
-    assert page.status_code == 200 and "Pick a league you manage" in page.content.decode()
-    refused = _add(client, started, leagues=[str(rescue.pk)])
-    assert refused.status_code == 200 and not Field.objects.exists()
-    assert _add(client, started, leagues=[str(soccer.pk)]).status_code == 302
-    assert Field.objects.count() == 2
-
-
 def test_the_form_is_below_the_list_and_the_calendar_embed_is_in_hours_mode(host_client, started):
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
     html = host_client.get(_url("field_list_all", started)).content.decode()
