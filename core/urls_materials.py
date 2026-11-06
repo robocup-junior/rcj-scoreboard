@@ -29,6 +29,16 @@ urlpatterns = [
         name="delete",
     ),
     path(
+        "materials/use-standard-items/",
+        materials.UseStandardItemsView.as_view(),
+        name="use_standard",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<int:pk>/reset/",
+        materials.MaterialResetView.as_view(),
+        name="reset_item",
+    ),
+    path(
         "materials/my-reviews/",
         materials.MaterialsMyReviewsView.as_view(),
         name="my_reviews",

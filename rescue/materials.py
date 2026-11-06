@@ -5,6 +5,8 @@ the host sets, per league and material, whether it is required, optional or off,
 handed in, the deadline and the late rule, the rubric and its points.
 """
 
+import json
+import uuid
 from decimal import Decimal
 
 from django import forms
@@ -152,21 +154,178 @@ def templates_not_yet_in(league) -> list[dict]:
     ]
 
 
-def seed_standard_items(league) -> int:
-    """Give a soccer league the standard items as rows, once: on league creation, and on the
-    first hub visit of a league that has not been seeded yet. A ``MaterialsSeeded`` row
-    remembers it, so an item the host deleted does not come back. Returns how many were
-    created. The tournament row is locked first, so an archive that lands meanwhile refuses."""
+def use_standard_items(league) -> int:
+    """The "Use the standard items" button (P-M1'): gives a soccer league the standard items as
+    rows. Nothing seeds a league on its own any more. Items the league has are never touched,
+    so pressing twice adds nothing; an item the host deleted comes back when the button is
+    pressed again. Each new row is linked by ``shared_key`` to the rows of the same template in
+    the tournament's other leagues (MAT-22 a). Returns how many rows were created. The
+    tournament row is locked first, so an archive that lands meanwhile refuses."""
     if league.league_type != League.Type.SOCCER:
-        return 0
-    if MaterialsSeeded.objects.filter(league=league).exists():
         return 0
     with transaction.atomic():
         lock_tournament(league.tournament_id)
-        _, fresh = MaterialsSeeded.objects.get_or_create(league=league)
-        if not fresh:
-            return 0
-        return sum(seed_item(league, key)[1] for key in CATALOGUE)
+        MaterialsSeeded.objects.get_or_create(league=league)
+        created = 0
+        for key in CATALOGUE:
+            config, fresh = seed_item(league, key)
+            if fresh:
+                created += 1
+                link_shared(config)
+        return created
+
+
+def link_shared(config):
+    """Give ``config`` and the rows of the same template in the tournament's other leagues one
+    ``shared_key`` (the existing one when any has it), so they read as one item created
+    together. A custom row (no template) is never linked."""
+    if not config.template_key:
+        return
+    others = list(
+        DocumentConfig.objects.filter(
+            tournament_id=config.tournament_id,
+            template_key=config.template_key,
+            kind=DocumentConfig.Kind.ITEM,
+        ).exclude(pk=config.pk)
+    )
+    if not others:
+        return
+    key = next((o.shared_key for o in others if o.shared_key), None) or uuid.uuid4()
+    for row in [config, *others]:
+        if row.shared_key != key:
+            row.shared_key = key
+            row.save(update_fields=["shared_key"])
+
+
+#: The fields a template governs (P-M1'), as ``DocumentConfig`` attribute names.
+TEMPLATE_FIELDS = {
+    "requirement": "Requirement",
+    "hand_in": "Hand-in",
+    "file_formats": "File formats",
+    "max_file_mb": "Largest file",
+    "ranking_points": "Points",
+    "counts_toward_ranking": "Counts toward the ranking",
+    "score_mode": "Scoring",
+    "late_policy": "Late hand-ins",
+    "rubric": "Rubric",
+    "blocks": "Hand-in form",
+    "description": "Description",
+}
+
+
+def _template_values(config) -> dict:
+    """What ``seed_item`` would give a row of ``config``'s template, per ``TEMPLATE_FIELDS``."""
+    spec = CATALOGUE[config.template_key]
+    template = load_template(config.template_key)
+    return {
+        "requirement": spec.requirement,
+        "hand_in": spec.hand_in,
+        "file_formats": list(spec.file_formats),
+        "max_file_mb": spec.max_file_mb,
+        "ranking_points": Decimal(spec.ranking_points) if spec.ranking_points is not None else None,
+        "counts_toward_ranking": spec.counts_toward_ranking,
+        "score_mode": DocumentConfig.ScoreMode.ABSOLUTE,
+        "late_policy": DocumentConfig.LatePolicy.ACCEPT_LATE,
+        "rubric": _rubric_signature(rubric_payload(template)),
+        "blocks": blocks_for(config.template_key, spec.hand_in),
+        "description": "",
+    }
+
+
+def _rubric_signature(payload) -> list:
+    """A comparable form of a rubric tree (the payload of ``sync_review_blocks``)."""
+    return [
+        (
+            b["client_key"],
+            b["title"],
+            Decimal(str(b.get("weight", 1))),
+            [
+                (
+                    q["client_key"],
+                    q["title"],
+                    int(q["scale_least"]),
+                    int(q["scale_most"]),
+                    json.dumps(q.get("levels") or None, sort_keys=True),
+                    bool(q.get("bonus")),
+                )
+                for q in b.get("questions", [])
+            ],
+        )
+        for b in payload
+    ]
+
+
+def _row_values(config) -> dict:
+    rubric = []
+    for block in config.review_blocks.order_by("order", "id"):
+        rubric.append(
+            {
+                "client_key": block.client_key,
+                "title": block.title,
+                "weight": block.weight,
+                "questions": [
+                    {
+                        "client_key": q.client_key,
+                        "title": q.title,
+                        "scale_least": q.scale_least,
+                        "scale_most": q.scale_most,
+                        "levels": q.levels,
+                        "bonus": q.bonus,
+                    }
+                    for q in block.questions.order_by("order", "id")
+                ],
+            }
+        )
+    return {
+        "requirement": config.requirement,
+        "hand_in": config.hand_in,
+        "file_formats": list(config.file_formats or []),
+        "max_file_mb": config.max_file_mb,
+        "ranking_points": config.ranking_points,
+        "counts_toward_ranking": config.counts_toward_ranking,
+        "score_mode": config.score_mode,
+        "late_policy": config.late_policy,
+        "rubric": _rubric_signature(rubric),
+        "blocks": config.blocks,
+        "description": config.description or "",
+    }
+
+
+def template_diff(config) -> list[str]:
+    """The keys of ``TEMPLATE_FIELDS`` in which ``config`` differs from its template; empty for
+    a custom row (no template) and for a row right after seeding."""
+    if config.template_key not in CATALOGUE:
+        return []
+    want, have = _template_values(config), _row_values(config)
+    return [key for key in TEMPLATE_FIELDS if want[key] != have[key]]
+
+
+@transaction.atomic
+def reset_to_template(config) -> list[str]:
+    """Put every template-governed field of ``config`` back to the template; the name, the
+    deadline, the scope and the teams' hand-ins stay. Returns the labels of the fields that
+    changed (what the confirmation named)."""
+    changed = template_diff(config)
+    if not changed:
+        return []
+    spec = CATALOGUE[config.template_key]
+    template = load_template(config.template_key)
+    want = _template_values(config)
+    for key in changed:
+        if key == "rubric":
+            continue
+        setattr(config, key, want[key])
+    if "rubric" in changed:
+        sync_review_blocks(config.league, rubric_payload(template), config=config)
+    scoring = dict(config.scoring or {})
+    scoring.update(template["scoring"])
+    scoring.pop("unscored", None)
+    if spec.unscored:
+        scoring["unscored"] = True
+    config.scoring = scoring
+    config.enabled = config.requirement != DocumentConfig.Requirement.OFF
+    config.save()
+    return [TEMPLATE_FIELDS[key] for key in changed]
 
 
 def _name_taken(league, name, *, exclude_pk=None):
@@ -281,9 +440,6 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = self._leagues()
-        if not self.tournament.is_archived:
-            for league in leagues:
-                seed_standard_items(league)
         configs_by_league = {}
         for c in DocumentConfig.objects.filter(league__in=leagues).exclude(
             kind=DocumentConfig.Kind.DOCUMENT
@@ -320,6 +476,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                     "handed_in": handed_in.get(config.pk, 0),
                     "late": late.get(config.pk, 0),
                     "on_time_kept": kept_on_time.get(config.pk, 0),
+                    "changed": bool(template_diff(config)),
                 }
                 for config in configs
             ]
@@ -898,6 +1055,79 @@ class MaterialDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateVie
         name = config.name
         config.delete()
         messages.success(request, f"Deleted {name} from {self.league.abbrev}.")
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+
+class UseStandardItemsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
+    """POST: the "Use the standard items" button of one league (P-M1')."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    capability_sport = Sport.SOCCER
+    http_method_names = ["post"]
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        league = self.tournament.leagues.filter(
+            league_type=League.Type.SOCCER, pk=request.POST.get("league")
+        ).first()
+        if league is None:
+            messages.error(request, "Pick a soccer league to add the standard items to.")
+            return redirect("materials:hub", slug=self.tournament.slug)
+        created = use_standard_items(league)
+        if created:
+            messages.success(
+                request,
+                f"Added {created} standard item{'s' if created != 1 else ''} to {league.abbrev}.",
+            )
+        else:
+            messages.info(request, f"{league.abbrev} already has every standard item.")
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+
+class MaterialResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+    """Reset an item to its template: a red confirmation page naming each field that goes back,
+    then the POST (P-M1'). Only template-governed fields change."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    template_name = "materials/reset_confirm.html"
+
+    def _config(self):
+        league = _require_soccer_league(self.league)
+        config = DocumentConfig.objects.filter(
+            league=league, pk=self.kwargs["pk"], kind=DocumentConfig.Kind.ITEM
+        ).first()
+        if config is None or config.template_key not in CATALOGUE:
+            raise Http404
+        return config
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        config = self._config()
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "league": self.league,
+                "config": config,
+                "fields": [TEMPLATE_FIELDS[k] for k in template_diff(config)],
+                "template_label": CATALOGUE[config.template_key].label,
+                "cancel_url": reverse(
+                    "materials:hub", kwargs={"slug": self.tournament.slug}
+                ),
+            }
+        )
+        return ctx
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        config = self._config()
+        changed = reset_to_template(config)
+        if changed:
+            messages.success(
+                request,
+                f"{config.name} is back to the template: {', '.join(changed).lower()}.",
+            )
+        else:
+            messages.info(request, f"{config.name} already matches its template.")
         return redirect("materials:hub", slug=self.tournament.slug)
 
 

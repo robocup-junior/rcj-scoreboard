@@ -30,7 +30,7 @@
               <td data-label="Deadline" class="muted">{% if cell.config.default_deadline %}Due {% deadline_label cell.config.default_deadline cell.config tournament %}{% else %}No deadline{% endif %}</td>
               <td data-label="Points" class="muted">{% if cell.config.is_unscored %}Unscored (reviewed only){% elif cell.config.counts_toward_ranking %}{{ cell.config.ranking_points|default_if_none:0|floatformat:"-2" }} pts{% else %}Review only{% endif %}</td>
               <td data-label="Handed in" class="muted">{{ cell.handed_in }}{% if cell.late %} &middot; {{ cell.late }} late{% if cell.on_time_kept %} &middot; {{ cell.on_time_kept }} with an on-time version (as of the deadline) kept{% endif %}{% endif %}</td>
-              <td><a href="{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Settings</a></td>
+              <td><a href="{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Settings</a>{% if cell.changed and not tournament.is_archived %} <span class="pill mute">changed from template</span> <a href="{% url 'materials:reset_item' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to template</a>{% endif %}</td>
             </tr>
           {% endfor %}
           </tbody>
@@ -38,6 +38,13 @@
       </div>
       {% else %}
         <p class="muted">No items yet.</p>
+      {% endif %}
+      {% if row.templates and not tournament.is_archived %}
+      <form method="post" action="{% url 'materials:use_standard' slug=tournament.slug %}" class="mb-2">{% csrf_token %}
+        <input type="hidden" name="league" value="{{ row.league.pk }}">
+        <button type="submit" class="btn btn-primary">Use the standard items</button>
+        <span class="muted">adds {% for t in row.templates %}{{ t.label }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+      </form>
       {% endif %}
       {% if row.mail and not tournament.is_archived %}
       <p class="mb-2">
