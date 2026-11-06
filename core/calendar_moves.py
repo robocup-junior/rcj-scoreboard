@@ -45,6 +45,7 @@ def event_data(event: TeamEvent, *, starts_at, ends_at) -> dict:
         "teams": list(event.teams.all()),
         "staff_referees": list(event.staff_referees.all()),
         "staff_users": list(event.staff_users.all()),
+        **({"audience": event.audience} if event.audience else {}),
     }
 
 

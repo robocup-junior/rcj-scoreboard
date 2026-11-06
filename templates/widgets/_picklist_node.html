@@ -1,0 +1,9 @@
+{% if node.option %}{% with option=node.option %}
+<div class="form-check pl-row{% if node.via %} pl-covered{% endif %}" data-pl-row>{% include "django/forms/widgets/input.html" with widget=option %}{% if option.label %}
+  <label class="form-check-label"{% if option.attrs.id %} for="{{ option.attrs.id }}"{% endif %}>{{ option.label }}</label>{% endif %}{% if node.via %}<span class="pl-via">via {{ node.via }}</span>{% endif %}
+</div>{% endwith %}{% else %}
+<div class="pl-group{% if node.via %} pl-covered{% endif %}" data-pl-group data-depth="{{ node.depth }}" style="--pl-depth:{{ node.depth }}">
+  <div class="pl-head" data-pl-head>{% if group_mode == "value" and node.value is not None %}<input type="checkbox" class="form-check-input" name="{{ group_name }}" value="{{ node.value }}" id="{{ node.id }}"{% if node.checked %} checked{% endif %} data-pl-tick>{% else %}<input type="checkbox" class="form-check-input" id="{{ node.id }}" data-pl-tick aria-label="Every row of {{ node.group }}">{% endif %}
+    <label for="{{ node.id }}" class="pl-title">{{ node.group }}</label>{% if node.via %}<span class="pl-via">via {{ node.via }}</span>{% endif %}<span class="pl-n" data-pl-n>{{ node.ticked }} of {{ node.total }}</span>
+  </div>{% for node in node.children %}{% include "widgets/_picklist_node.html" %}{% endfor %}
+</div>{% endif %}
