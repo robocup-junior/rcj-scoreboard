@@ -25,7 +25,7 @@ from core.models import League
 from core.richtext import sanitize_host_html
 from core.roles import Cap, Sport
 from rescue.conflicts import RULES
-from rescue.deadlines import AOE
+from rescue.deadlines import AOE_VALUE, zone_choices, zone_tz
 from rescue.documents import (
     CABINET_LINK_RE,
     DocumentConfig,
@@ -368,7 +368,7 @@ def team_deadline_text(team, tournament) -> str:
     if not configs:
         return "the date the organizers gave you"
     earliest = min(configs, key=lambda c: c.default_deadline)
-    return deadline_text(earliest.default_deadline, earliest.deadline_aoe, tournament)
+    return deadline_text(earliest.default_deadline, earliest.deadline_zone, tournament)
 
 
 def handin_mail_status(league) -> dict:
@@ -616,7 +616,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     deadline_zone = forms.ChoiceField(
         label="Deadline zone",
         required=False,
-        choices=[("aoe", "Anywhere on Earth (UTC-12)"), ("tournament", "Tournament zone")],
+        choices=[(AOE_VALUE, "Anywhere on Earth (UTC-12)")],
         initial="aoe",
         help_text=(
             "The deadline is read in this zone. Anywhere on Earth is the last place where the "
@@ -692,26 +692,25 @@ class MaterialConfigForm(RescueDocumentConfigForm):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
+        self._tournament = tournament
         instance = self.instance
         self.fields["name"].initial = instance.name
         from core.models import tournament_tz
 
-        tz_name = tournament_tz(tournament).key
-        self.fields["deadline_zone"].choices = [
-            ("aoe", "Anywhere on Earth (UTC-12)"),
-            ("tournament", f"Tournament zone ({tz_name})"),
-        ]
-        # An item with no deadline yet, or one set in AoE, starts on AoE; one saved in the
-        # tournament zone keeps it.
-        in_aoe = instance.deadline_aoe or not instance.default_deadline
+        self.fields["deadline_zone"].choices = zone_choices(tournament)
+        # An item with no deadline yet starts on AoE; one saved in the tournament zone (blank)
+        # keeps it; any other keeps the zone it was set in.
+        stored = instance.deadline_zone or tournament_tz(tournament).key
         zone = (self.data.get("deadline_zone") if self.is_bound else None) or (
-            "aoe" if in_aoe else "tournament"
+            stored if instance.default_deadline else AOE_VALUE
         )
         self.fields["deadline_zone"].initial = zone
-        if zone == "aoe":
-            # Read and show the deadline field in AoE instead of the tournament zone.
-            self.fields["default_deadline"].tz = AOE
-            self.fields["default_deadline"].help_text = "Time zone: Anywhere on Earth (UTC-12)."
+        if zone != tournament_tz(tournament).key:
+            # Read and show the deadline field in the chosen zone instead of the tournament's.
+            tz = zone_tz(zone, tournament)
+            self.fields["default_deadline"].tz = tz
+            label = "Anywhere on Earth (UTC-12)" if zone == AOE_VALUE else zone
+            self.fields["default_deadline"].help_text = f"Time zone: {label}."
         self.fields["description"].initial = instance.description
         self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
         scoring = instance.scoring or {}
@@ -776,7 +775,9 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         instance.description = self.cleaned_data["description"]
         zone = self.cleaned_data.get("deadline_zone")
         if zone:
-            instance.deadline_aoe = zone == "aoe"
+            from core.models import tournament_tz
+
+            instance.deadline_zone = "" if zone == tournament_tz(self._tournament).key else zone
         instance.file_formats = self.cleaned_data["formats"]
         instance.enabled = self.cleaned_data["requirement"] != DocumentConfig.Requirement.OFF
         scoring = dict(instance.scoring or {})

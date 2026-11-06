@@ -319,9 +319,10 @@ class DocumentConfig(models.Model):
     file_formats = models.JSONField(default=list, blank=True)
     max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     default_deadline = models.DateTimeField(null=True, blank=True)
-    #: The host set ``default_deadline`` in "Anywhere on Earth" (UTC-12) rather than the
-    #: tournament's zone; only changes how the deadline is shown and typed (P-M13).
-    deadline_aoe = models.BooleanField(default=False)
+    #: The zone the host read and typed ``default_deadline`` in: ``"aoe"`` (Anywhere on Earth,
+    #: UTC-12), an IANA name such as ``"Europe/Berlin"``, or blank for the tournament's zone.
+    #: Only changes how the deadline is shown and typed (P-M13').
+    deadline_zone = models.CharField(max_length=64, blank=True, default="")
     late_policy = models.CharField(
         max_length=12, choices=LatePolicy.choices, default=LatePolicy.CLOSED
     )
@@ -1169,7 +1170,7 @@ def render_version_blocks(config, document, version):
     return blocks
 
 
-def saved_message(tournament, deadline, marked_late, now, aoe=False):
+def saved_message(tournament, deadline, marked_late, now, zone=""):
     """The flash after a save with content (U010): late, before the deadline, or neutral."""
     if marked_late:
         return "Saved after the deadline \u2013 marked as late."
@@ -1177,11 +1178,11 @@ def saved_message(tournament, deadline, marked_late, now, aoe=False):
         return "Saved \u2013 changes can still be made."
     if deadline < now:  # staff editing after the deadline
         return "Saved."
-    if aoe:
+    if zone:
         from rescue.deadlines import deadline_text
 
         return (
-            f"Saved \u2013 changes can be made until {deadline_text(deadline, True, tournament)}."
+            f"Saved \u2013 changes can be made until {deadline_text(deadline, zone, tournament)}."
         )
     return f"Saved \u2013 changes can be made until {format_deadline(tournament, deadline)}."
 
@@ -1474,7 +1475,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 late = document.late and document.is_late(config, at=now)
                 messages.success(
                     request,
-                    saved_message(self.tournament, deadline, late, now, config.deadline_aoe),
+                    saved_message(self.tournament, deadline, late, now, config.deadline_zone),
                 )
                 return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
@@ -1512,7 +1513,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             )
 
         messages.success(
-            request, saved_message(self.tournament, deadline, marked_late, now, config.deadline_aoe)
+            request, saved_message(self.tournament, deadline, marked_late, now, config.deadline_zone)
         )
         return redirect(self._done_url())
 

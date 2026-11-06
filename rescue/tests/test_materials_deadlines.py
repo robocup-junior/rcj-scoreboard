@@ -210,16 +210,51 @@ def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
     }
     assert client.post(url, data).status_code == 302
     config.refresh_from_db()
-    assert config.deadline_aoe
+    assert config.deadline_zone == "aoe"
     assert config.default_deadline == datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
     reread = client.get(url).content.decode()
     assert 'value="2027-03-29T23:59"' in reread
     hub = client.get(_hub(tournament)).content.decode()
     assert "Mon 29 Mar 23:59 AoE" in hub and "data-deadline=" in hub
-    data["deadline_zone"] = "tournament"
+    data["deadline_zone"] = "Europe/Berlin"
     data["default_deadline"] = "2027-03-29T23:59"
     client.post(url, data)
     config.refresh_from_db()
-    assert not config.deadline_aoe
+    assert config.deadline_zone == ""
     assert config.default_deadline == datetime.datetime(2027, 3, 29, 21, 59, tzinfo=datetime.UTC)
     assert "Mon 29 Mar 23:59 Europe/Berlin" in client.get(_hub(tournament)).content.decode()
+
+
+def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
+    client, tournament, league, host
+):
+    import json
+
+    from rescue.materials import ensure_material
+    from rescue.tests.test_materials_description import _item_kwargs
+
+    config, _ = ensure_material(league, "tdp")
+    url = reverse("materials:config", kwargs=_item_kwargs(league, config))
+    page = client.get(url).content.decode()
+    assert page.index("Anywhere on Earth") < page.index("Tournament zone") < page.index(">Africa/Abidjan<")
+    data = {
+        "deadline_zone": "Asia/Tokyo",
+        "default_deadline": "2027-03-29T23:59",
+        "requirement": "required",
+        "hand_in": "form",
+        "formats": "",
+        "late_policy": "accept_late",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(config.blocks),
+        "blocks_editor": "json",
+        "scoring_max_points": "7",
+        "scoring_bonus_points": "0",
+    }
+    assert client.post(url, data).status_code == 302
+    config.refresh_from_db()
+    assert config.deadline_zone == "Asia/Tokyo"
+    assert config.default_deadline == datetime.datetime(2027, 3, 29, 14, 59, tzinfo=datetime.UTC)
+    assert "Mon 29 Mar 23:59 Asia/Tokyo" in client.get(_hub(tournament)).content.decode()
+    assert 'value="2027-03-29T23:59"' in client.get(url).content.decode()
+    data["deadline_zone"] = "Not/AZone"
+    assert client.post(url, data).status_code == 400  # refused

@@ -188,7 +188,7 @@ def test_the_hand_in_mail_opens_the_saved_text_and_names_the_deadline_zone(
     plain = render_preview(tournament, form.initial["subject"], form.initial["html_body"])["plain"]
     assert "the date the organizers gave you" in plain
     config.default_deadline = datetime.datetime(2027, 3, 29, 12, 0, tzinfo=datetime.UTC)
-    config.deadline_aoe = True
+    config.deadline_zone = "aoe"
     config.save()
     plain = render_preview(tournament, form.initial["subject"], form.initial["html_body"])["plain"]
     assert "Mon 29 Mar 00:00 AoE" in plain
