@@ -423,6 +423,9 @@ CAPABILITIES = {
     "soccer:inspection_modules": CapabilityRule(
         Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),
+    "tournament:setup_modules": CapabilityRule(
+        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
+    ),
     "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
     "soccer:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),

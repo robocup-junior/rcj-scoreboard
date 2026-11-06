@@ -260,6 +260,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(GET=SOCCER_INSPECT, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_modules",
+        "tournament:setup_modules",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
         "rescue:volunteers",

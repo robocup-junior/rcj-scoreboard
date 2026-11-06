@@ -262,6 +262,7 @@ LOCKED = frozenset(
         "soccer:robot_photo_upload",
         "soccer:robot_photo_delete",
         "soccer:inspection_modules",
+        "tournament:setup_modules",
         "soccer:inspection_module_edit",
         "soccer:inspection_module_delete",
         "rescue:rounds",
