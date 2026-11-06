@@ -32,7 +32,7 @@
     }
 
     // Members / Mentors on the section heading.
-    var wraps = {};
+    var wraps = {}, pairs = [];
     contacts.forEach(function (hidden) {
       var forValue = hidden.getAttribute("data-for");
       var tick = main.querySelector('input[type="checkbox"][value="' + forValue + '"]');
@@ -61,6 +61,7 @@
       label.appendChild(document.createTextNode(" " + hidden.getAttribute("data-label")));
       wrap.appendChild(label);
       wrap.hidden0.push(hidden);
+      pairs.push([box, hidden]);
     });
 
     function updateContacts() {
@@ -151,13 +152,35 @@
       refresh();
     });
     root.addEventListener("picklist:change", refresh);
+    root.audienceSync = function () {
+      pairs.forEach(function (p) { p[0].checked = !p[1].disabled; });
+      refresh();
+    };
     refresh();
+  }
+
+  // Set the ticks to ``values`` (a category's default audience), like the user doing it.
+  function set(root, values) {
+    var name = root.getAttribute("data-name");
+    var want = {};
+    (values || []).forEach(function (v) { want[v] = true; });
+    root.querySelectorAll('input[type="checkbox"][name="' + name + '"]').forEach(function (b) { b.checked = !!want[b.value]; });
+    var kinds = {};
+    (values || []).forEach(function (v) { if (v.indexOf("c:") === 0) kinds[v.split(":")[1]] = true; });
+    root.querySelectorAll("input[data-aud-contact]").forEach(function (h) {
+      var disc = h.getAttribute("data-for").split(":")[2];
+      var on = !kinds[disc] || !!want[h.value];
+      h.disabled = !on;
+    });
+    root.querySelectorAll("[data-picklist]").forEach(function (list) { if (list.picklist) list.picklist.refresh(); });
+    if (root.audienceSync) root.audienceSync();
+    root.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   function init() {
     document.querySelectorAll("[data-audience-tree]").forEach(setup);
   }
-  window.RCJAudienceTree = { init: init };
+  window.RCJAudienceTree = { init: init, set: set };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();

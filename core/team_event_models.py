@@ -405,6 +405,12 @@ class TeamEvent(models.Model):
             "public": self.public,
         }
 
+    def restore_snapshot(self, snapshot: dict) -> None:
+        """Put the working values back to ``snapshot`` (``publish_state.discard``)."""
+        from core.team_events import restore_from_snapshot
+
+        restore_from_snapshot(self, snapshot)
+
     @property
     def held_fields(self) -> list:
         """The tables it holds, by name (reads the prefetch cache when there is one)."""

@@ -87,15 +87,14 @@ def ensure(tournament) -> None:
     have = set(EventCategory.objects.filter(tournament=tournament).values_list("key", flat=True))
     if have:
         return
-    with transaction.atomic():
+    with transaction.atomic(), seed_context("event_categories"):
         EventCategory.objects.bulk_create(seed_rows(tournament.pk), ignore_conflicts=True)
-        with seed_context("event_categories"):
-            log_bulk(
-                not_yet_logged(EventCategory.objects.filter(tournament=tournament)),
-                action=LogEntry.Action.CREATE,
-                actor=None,
-                changes_for=created_changes,
-            )
+        log_bulk(
+            not_yet_logged(EventCategory.objects.filter(tournament=tournament)),
+            action=LogEntry.Action.CREATE,
+            actor=None,
+            changes_for=created_changes,
+        )
 
 
 def categories_of(tournament, *, for_events=False) -> list[EventCategory]:

@@ -709,5 +709,9 @@ class EventProbeMarksView(_PlanBase):
         except event_plan.PlanError as exc:
             raise _BadRequest(str(exc)) from exc
         scope = event_plan.form_scope(params, self.tournament)
-        rows = event_plan.marks(self.tournament, items, scope) if items else []
+        rows = (
+            event_plan.marks(self.tournament, items, scope, exclude_pk=params.exclude_event)
+            if items
+            else []
+        )
         return _json({"items": event_plan.as_json(self.tournament, items, rows)})

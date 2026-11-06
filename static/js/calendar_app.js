@@ -78,6 +78,7 @@
       scope.disciplines.includes(LG[t.league].discipline));
   }
   function eventState(e) {
+    if (root.dataset.hideEvent && String(e.id) === root.dataset.hideEvent) return 'hide'; // the edit screen draws it as the proposed item
     const sc = e.scope;
     if (sc.kind === 'competition') return 'show';
     const teams = covered(sc);
@@ -433,8 +434,14 @@
       for (const t of (e.held || [])) {
         const c = colOf(t);
         if (!c || c.col) continue;
-        body.append(h('div', { class: 'cal2-blk', title: TBL[c.id].name + ': ' + e.name,
-          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : ''));
+        const blk = h('div', { class: 'cal2-blk' + (e.kind === 'count' && e.url ? ' cal2-blk-link' : ''), title: e.kind === 'count' ? e.kindLabel : TBL[c.id].name + ': ' + e.name,
+          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : '');
+        if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
+          blk.setAttribute('role', 'link'); blk.tabIndex = 0;
+          blk.addEventListener('click', () => { location.href = e.url; });
+          blk.addEventListener('keydown', (x) => { if (x.key === 'Enter') location.href = e.url; });
+        }
+        body.append(blk);
       }
     }
     const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
@@ -443,10 +450,14 @@
       const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
         'aria-label': e.name + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
-        title: e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
+        title: e.kind === 'count' ? e.kindLabel : e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
       badge(e), h('b', {}, e.name), h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
       wireItem(el, 'event:' + e.id, e.url, e.edit);
+      if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
+        el.addEventListener('click', () => { location.href = e.url; });
+        el.style.cursor = 'pointer';
+      }
       if (ed) {
         el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, grab: x.offsetY, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
         el.addEventListener('dragend', endDrag);
@@ -458,10 +469,10 @@
     else {
       for (const m of items) {
         const c = colOf(m.table), st = matchState(m);
-        const el = h('div', { class: 'cal2-m' + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+        const el = h('div', { class: 'cal2-m' + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
           role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
           'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start),
-          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start),
+          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start) + (m.problem ? ' · ' + m.problem : ''),
           style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - (D.personMode ? 11 : 2)) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
         h('div', { class: 'm1' }, m.code), h('div', { class: 'm2' }, m.home + (m.away ? ' - ' + m.away : '')));
         wireItem(el, mkey(m), m.url, !!m.url);

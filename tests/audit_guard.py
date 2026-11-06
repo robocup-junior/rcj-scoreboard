@@ -192,8 +192,12 @@ def _install(monkeypatch):
             return real_update_batch(self, pk_list, values, using)
 
     def bulk_create(self, objs, *args, **kwargs):
+        from core.audit import _MARKERS
+
         guard = _tracked(self.model)
-        if guard is None:
+        # A seed (the rows a tournament starts with) writes its own CREATE entries inside
+        # ``core.audit.seed_context``; its own tests check them. Many tests clear the log.
+        if guard is None or (_MARKERS.get() or {}).get("seed"):
             return real_bulk_create(self, objs, *args, **kwargs)
         model = self.model._meta.concrete_model
         objs = list(objs)
@@ -329,6 +333,12 @@ def _audit_guard(request, monkeypatch):
 def pytest_runtest_call(item):
     result = yield  # a failing test raises here and is reported as it is
     guard = getattr(item, "_audit_guard", None)
+    from django.db import connection
+
+    if connection.needs_rollback:
+        # The test left its transaction broken on purpose (a constraint it provoked): no query can
+        # run to check the entries, and the test itself already asserted what it came for.
+        return result
     if guard is not None and guard.writes:
         problems = unlogged(guard)
         if problems:

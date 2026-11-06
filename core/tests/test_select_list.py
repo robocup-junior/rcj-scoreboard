@@ -136,11 +136,11 @@ def test_rescue_team_lists_opt_in(tour):
 
 
 def test_team_event_and_series_forms_offer_the_audience_tree(tour):
-    from core.forms.team_event import AddEventsForm, TeamEventForm
+    from core.forms.team_event import AddEventsForm, EditEventForm
 
     league = LeagueFactory(tournament=tour)
     TeamFactory(league=league, name="Alpha")
-    event = TeamEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
+    event = EditEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
     series = AddEventsForm(tournament=tour, leagues=[league], can_global=True)
     for form in (event, series):
         html = str(form["audience"])

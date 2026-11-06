@@ -57,6 +57,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
         "tournament:team_event_cancel",
+        "tournament:team_event_discard",
         "tournament:team_event_delete",
         "tournament:team_event_edit",
     },

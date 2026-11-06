@@ -43,6 +43,7 @@ class Params:
     leagues: tuple = ()
     teams: tuple = ()
     audience: dict | None = None
+    exclude_event: int | None = None
     skip: tuple = ()
     kind: str = "interview"
     scheduling: str = ""
@@ -99,6 +100,9 @@ def parse(tournament, body: dict) -> Params:
         leagues=ints("leagues"),
         teams=ints("teams"),
         audience=audience,
+        exclude_event=int(body["exclude_event"])
+        if str(body.get("exclude_event", "")).isdigit()
+        else None,
         skip=ints("skip"),
         kind=str(body.get("kind") or "interview")[:40],
         scheduling=body.get("scheduling")
@@ -298,9 +302,10 @@ def form_scope(params: Params, tournament) -> dict:
     }
 
 
-def marks(tournament, items: list[dict], scope: dict) -> list[dict]:
-    """Per item: its warnings, ``level`` red or amber (``ok`` when none)."""
-    found = probe_items(tournament, {"name": "x", **scope}, items)
+def marks(tournament, items: list[dict], scope: dict, exclude_pk=None) -> list[dict]:
+    """Per item: its warnings, ``level`` red or amber (``ok`` when none). ``exclude_pk`` is an
+    event being edited: its saved time does not clash with itself."""
+    found = probe_items(tournament, {"name": "x", **scope}, items, exclude_pk=exclude_pk)
     out = []
     for i in range(len(items)):
         warnings = found.get(i, [])

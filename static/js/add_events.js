@@ -5,7 +5,9 @@
   const form = document.getElementById('add-events-form');
   if (!form) return;
   const $ = (s, r) => (r || form).querySelector(s), $$ = (s, r) => [...(r || form).querySelectorAll(s)];
-  const field = (n) => form.elements[n];
+  const field = (n) => form.elements[n] || null;
+  const edit = form.dataset.edit === '1', excludeEvent = form.dataset.excludeEvent || '';
+  const val = (n) => (field(n) ? field(n).value : '');
   const out = field('items_json');
   const CSRF = form.querySelector('[name=csrfmiddlewaretoken]').value;
   let timer = 0, seq = 0, skip = new Set();
@@ -18,10 +20,11 @@
     .concat([...form.querySelectorAll('input[data-aud-contact]')].filter((x) => !x.disabled).map((x) => x.value)))];
   const mode = () => (checked('when')[0] || 'once');
   function body() {
-    const b = { mode: mode(), name: field('name').value, kind: field('kind').value, length: field('length').value, instances: field('instances').value,
+    const b = { mode: mode(), name: field('name').value, kind: field('kind').value, length: val('length'), instances: val('instances'),
       tables: vals('tables'), place: field('place').value, audience: audienceValues(),
       skip: [...skip], scheduling: checked('scheduling')[0] || '' };
     if (useDrag) { b.day = day0; b.start = start0; }
+    if (edit && excludeEvent) b.exclude_event = +excludeEvent;
     return b;
   }
   async function post(url, payload) {
@@ -39,8 +42,16 @@
     for (const i of bad) for (const r of i.reasons) { const li = document.createElement('li'); li.textContent = i.name + ': ' + r; ul.append(li); }
     const n = bad.reduce((a, i) => a + i.reasons.length, 0);
     w.hidden = !n; $('[data-proposed-count]', w).textContent = n + ' warning' + (n === 1 ? '' : 's') + ' ';
-    $('[data-place-status]').textContent = items.length ? items.length + ' event' + (items.length === 1 ? '' : 's') + ' placed' : '';
+    const placed = $('[data-place-status]'); if (placed) placed.textContent = items.length ? items.length + ' event' + (items.length === 1 ? '' : 's') + ' placed' : '';
     if (items[0]) cal().showDay(items[0].day);
+    const line = $('[data-edit-line]', document);
+    if (line && items[0]) line.textContent = editLine(items[0]);
+  }
+  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  function editLine(i) {
+    const d = new Date(i.day + 'T12:00:00');
+    return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + hhmm(i.s) + '–' + hhmm(i.e) + ' · drag or resize it on the calendar';
   }
   function fromCalendar() { // the user dragged or resized something
     return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hh(p.start), end: p.day + 'T' + hh(p.end), tables: p.tables, place: p.place || '', team: p.team || null }));
@@ -61,6 +72,7 @@
   }
   function renderTeams(teams) {
     const box = $('[data-slot-teams]'), list = $('[data-slot-list]');
+    if (!box) return;
     box.hidden = mode() !== 'per_team';
     list.replaceChildren();
     if (!teams || !teams.length) { $('[data-slot-count]').textContent = ''; return; }
@@ -72,25 +84,50 @@
     const n = teams.length - skip.size;
     $('[data-slot-count]').textContent = n + ' team' + (n === 1 ? '' : 's') + ' → ' + n + ' slot' + (n === 1 ? '' : 's') + '.';
   }
-  const schedule = () => { clearTimeout(timer); timer = setTimeout(place, 400); };
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(edit ? reprobe : place, 400); };
   function syncMode() {
     const m = mode();
     for (const el of $$('[data-when-field="instances"]')) el.hidden = m !== 'multiple';
-    $('[data-slot-teams]').hidden = m !== 'per_team';
+    const teams = $('[data-slot-teams]'); if (teams) teams.hidden = m !== 'per_team';
   }
-  for (const n of ['name', 'kind', 'length', 'instances', 'place']) field(n).addEventListener('input', () => { syncMode(); schedule(); });
+  for (const n of ['name', 'kind', 'length', 'instances', 'place']) if (field(n)) field(n).addEventListener('input', () => { syncMode(); schedule(); });
+  if (field('kind')) field('kind').addEventListener('change', () => { syncMode(); schedule(); });
   for (const n of ['when', 'scheduling']) $$('[name="' + n + '"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
   field('tables').addEventListener('change', () => { skip.clear(); schedule(); });
   const tree = $('[data-audience-tree]');
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, () => { skip.clear(); schedule(); });
-  $('[data-place]').addEventListener('click', () => { useDrag = false; place(); });
+  const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
   window.addEventListener('rcj-proposed-change', reprobe);
   form.addEventListener('submit', (e) => {
-    if (!out.value || out.value === '[]') { e.preventDefault(); $('[data-place-status]').textContent = 'Place the events first.'; }
+    if (!out.value || out.value === '[]') { e.preventDefault(); const st = $('[data-place-status]'); if (st) st.textContent = 'Place the events first.'; }
   });
   syncMode();
   // First paint: a server-side retry keeps its items, otherwise place from what the form says.
   if (out.value && out.value !== '[]') {
     try { const items = JSON.parse(out.value).map((i) => ({ ...i, day: i.start.slice(0, 10), s: +i.start.slice(11, 13) * 60 + +i.start.slice(14, 16), e: +i.end.slice(11, 13) * 60 + +i.end.slice(14, 16), level: 'ok', reasons: [] })); show(items); reprobe(); } catch (e) { place(); }
-  } else place();
+  } else if (!edit) place();
+
+  /* The category presets the form (until the user picks something else): its default Scheduling
+   * (event_labels.js), Public, and who it is for. The "from <category>" lines say where each
+   * value came from. */
+  const catNode = document.getElementById('category-info');
+  let CAT = {}; try { CAT = JSON.parse(catNode ? catNode.textContent : '{}'); } catch (e) { CAT = {}; }
+  let touched = { audience: edit, public: edit }; // an event being edited keeps what it has
+  const publicBox = form.querySelector('input[type=checkbox][name=public]');
+  function fromLines() {
+    const c = CAT[field('kind').value];
+    if (!c) return;
+    const s = $('[data-from-scheduling]'); if (s) s.textContent = 'from ' + c.label + ' (category default: ' + c.schedulingLabel + ')';
+    const p = $('[data-from-public]'); if (p) p.textContent = 'from ' + c.label + ' (category default: ' + (c.public ? 'public' : 'not public') + ')';
+  }
+  function presetFromCategory() {
+    const c = CAT[field('kind').value];
+    if (!c) return;
+    if (publicBox && !touched.public) publicBox.checked = !!c.public;
+    if (tree && !touched.audience && window.RCJAudienceTree) window.RCJAudienceTree.set(tree, c.who);
+  }
+  if (publicBox) publicBox.addEventListener('change', () => { touched.public = true; });
+  if (tree) tree.addEventListener('change', (e) => { if (e.isTrusted) touched.audience = true; });
+  if (field('kind')) field('kind').addEventListener('change', () => { fromLines(); presetFromCategory(); });
+  fromLines();
 })();
