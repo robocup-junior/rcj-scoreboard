@@ -17,6 +17,7 @@ from core.tests.test_archive_under_lock_pg import race
 from soccer.models import Match
 from soccer.scheduling import autoplace_stage
 from soccer.tests.scheduling_helpers import at, open_field, pending_match
+from tests.helpers import as_add_events
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -58,6 +59,6 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
         "kind": "blocked",
         "grid_after": "restart",
     }
-    response = race(tournament, lambda: host_client.post(url, payload))
+    response = race(tournament, lambda: host_client.post(url, as_add_events(payload)))
     assert response.status_code == 423
     assert not TeamEvent.objects.exists()
