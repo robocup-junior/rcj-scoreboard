@@ -178,6 +178,9 @@ class TeamEvent(models.Model):
         related_name="team_events",
         help_text="One team, or a group of teams, besides the scope above.",
     )
+    #: Who it is for in the one audience shape (``core.audience``). Until the readers switch to
+    #: ``core.audience.resolve`` it mirrors the scope fields, which stay the source.
+    audience = models.JSONField(default=dict, blank=True)
     scheduling = models.CharField(
         max_length=5,
         choices=SCHEDULING_CHOICES,

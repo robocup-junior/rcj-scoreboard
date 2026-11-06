@@ -911,6 +911,7 @@ def _write_event(tournament, data, event, warnings) -> TeamEvent:
     event.full_clean(exclude=["series", "external_ref"])
     event.save()
     _set_links(event, data, creating=creating)
+    _mirror_audience(event)
     if warnings:
         log_change(
             event,
@@ -1044,6 +1045,22 @@ def save_team_events(
                 data["series"] = series
             created.append(_write_event(tournament, data, None, warnings))
         return created
+
+
+def _mirror_audience(event) -> None:
+    """Keep ``TeamEvent.audience`` in step with the scope fields (P-C20, step 3)."""
+    from core import audience
+
+    mirrored = audience.from_scope(
+        disciplines=event.discipline_list,
+        leagues=event.leagues.all(),
+        teams=event.teams.select_related("league"),
+        referees=event.staff_referees.all(),
+        users=event.staff_users.all(),
+    )
+    if mirrored != event.audience:
+        event.audience = mirrored
+        event.save(update_fields=["audience"])
 
 
 def _set_links(event, data, *, creating):
