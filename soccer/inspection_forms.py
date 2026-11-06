@@ -3,6 +3,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
 from core.league_catalog import catalog_entry_for
+from core.models import Team
 from soccer.inspection import normalize_mac
 from soccer.inspection_criteria import (
     BATTERY,
@@ -282,17 +283,32 @@ def parse_condition_lines(text: str) -> list[str]:
     return lines
 
 
-def build_inspection_form_class(category: str, league=None):
+class _Notice:
+    """A checklist notice as the recording page lists it (``.label``), never recorded."""
+
+    def __init__(self, label):
+        self.label = label
+
+
+def build_inspection_form_class(category: str, league=None, checklist=None):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
 
     With ``league``, the hosts' own checks join the standard ones and their notices are kept
-    on ``form.notices`` (shown to the inspector, never recorded).
+    on ``form.notices`` (shown to the inspector, never recorded). With ``checklist`` (the
+    league's ``InspectionChecklist``), its active items are the criteria instead, and the
+    rulebook template and custom items are not read.
     """
-    criteria, notices, switched_off = (
-        checklist_for(league, category, with_switched_off=True)
-        if league is not None
-        else (template_for(category), [], [])
-    )
+    if checklist is not None:
+        items = checklist.active_items()
+        criteria = [c for c in (item.criterion() for item in items) if c is not None]
+        notices = [_Notice(item.label) for item in items if item.kind == "notice"]
+        switched_off = []
+    else:
+        criteria, notices, switched_off = (
+            checklist_for(league, category, with_switched_off=True)
+            if league is not None
+            else (template_for(category), [], [])
+        )
     fields = {}
     for crit in criteria:
         key = f"crit_{crit.key}"
@@ -416,12 +432,29 @@ def build_inspection_form_class(category: str, league=None):
     return type("InspectionRecordForm", (forms.Form,), fields)
 
 
+class _TeamsByLeagueIterator(forms.models.ModelChoiceIterator):
+    """Teams as optgroups, one per league."""
+
+    def __iter__(self):
+        if self.field.empty_label is not None:
+            yield ("", self.field.empty_label)
+        groups = {}
+        for team in self.queryset:
+            groups.setdefault(team.league.name, []).append(self.choice(team))
+        yield from groups.items()
+
+
+class TeamByLeagueField(forms.ModelChoiceField):
+    iterator = _TeamsByLeagueIterator
+
+
 class ModuleForm(forms.ModelForm):
     DUPLICATE_MAC_ERROR = "This MAC is already registered for this tournament."
 
     class Meta:
         model = Module
-        fields = ["mac_address", "label"]
+        fields = ["mac_address", "team", "label"]
+        field_classes = {"team": TeamByLeagueField}
 
     def __init__(self, *args, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -430,6 +463,14 @@ class ModuleForm(forms.ModelForm):
         )
         # Hook for static/js/mac_scanner.js; inert on pages that do not load it.
         self.fields["mac_address"].widget.attrs["data-mac-scan"] = True
+        team = self.fields["team"]
+        team.required = False
+        team.empty_label = "No team"
+        team.label = "Team (optional)"
+        teams = Team.objects.select_related("league").order_by("league__name", "name")
+        team.queryset = (
+            teams.filter(league__tournament=self.tournament) if self.tournament else teams.none()
+        )
 
     def clean_mac_address(self):
         # The Upper("mac_address") functional unique constraint is invisible to

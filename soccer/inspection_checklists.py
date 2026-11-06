@@ -12,7 +12,12 @@ from django.db import transaction
 
 from core.models import League
 from soccer.inspection_criteria import BATTERY, BOOL, CHOICE, NUMBER, TEMPLATES
-from soccer.models import InspectionChecklist, InspectionChecklistItem, LeagueInspectionProfile
+from soccer.models import (
+    InspectionChecklist,
+    InspectionChecklistItem,
+    InspectionPoint,
+    LeagueInspectionProfile,
+)
 
 #: The league type each template belongs to.
 LEAGUE_TYPE_OF = {
@@ -73,3 +78,60 @@ def seed_checklist(tournament, template_key: str, name: str = "") -> InspectionC
 def seed_league_checklist(league: League, template_key: str) -> InspectionChecklist:
     """The league's own checklist: "<League name> checklist", copied from ``template_key``."""
     return seed_checklist(league.tournament, template_key, f"{league.name} checklist")
+
+
+def _own_or_template_checklist(league: League) -> InspectionChecklist | None:
+    """The league's own "<League> checklist", else the tournament's checklist seeded from the
+    profile's category; ``None`` when neither exists."""
+    own = InspectionChecklist.objects.filter(
+        tournament_id=league.tournament_id, name=f"{league.name} checklist"
+    ).first()
+    if own is not None:
+        return own
+    profile = LeagueInspectionProfile.objects.filter(league=league).first()
+    if profile is None:
+        return None
+    return (
+        InspectionChecklist.objects.filter(
+            tournament_id=league.tournament_id, template_key=profile.category
+        )
+        .order_by("pk")
+        .first()
+    )
+
+
+def points_for(league: League) -> list[InspectionPoint]:
+    """The league's inspection points in order: the stored ones, else one unsaved point derived
+    from the profile's ``mode`` (so a league made later has a point without a row). An
+    inspectable league always has at least one; a league with no profile has none."""
+    stored = list(
+        InspectionPoint.objects.filter(league=league)
+        .select_related("checklist")
+        .order_by("order", "pk")
+    )
+    if stored:
+        return stored
+    profile = LeagueInspectionProfile.objects.filter(league=league).first()
+    if profile is None:
+        return []
+    moment, name = InspectionPoint.FROM_MODE[profile.mode]
+    return [
+        InspectionPoint(
+            league=league,
+            name=name,
+            moment=moment,
+            order=0,
+            checklist=_own_or_template_checklist(league),
+        )
+    ]
+
+
+def checklist_for(league: League) -> InspectionChecklist | None:
+    """The checklist inspectors work through for ``league``: the first point's, else the league's
+    own "<League> checklist", else the tournament's checklist of the profile's category.
+    ``None`` while the tournament has no checklist rows (the recording still reads the rulebook
+    template then)."""
+    for point in points_for(league)[:1]:
+        if point.checklist_id:
+            return point.checklist
+    return _own_or_template_checklist(league)

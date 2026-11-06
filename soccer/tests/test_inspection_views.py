@@ -890,3 +890,86 @@ class TestNavigation:
         setup = league_url("soccer:inspection_profile", league)
         assert setup in html(client_for("host").get(detail))
         assert setup not in html(client_for("scorer").get(detail))
+
+
+@pytest.mark.django_db
+class TestModuleTeamSelect:
+    def test_register_without_team_and_with_team(self, committee_client, profile, team):
+        tournament = team.league.tournament
+        url = modules_url(tournament)
+        resp = committee_client.post(url, {"mac_address": MAC, "label": "spare"})
+        assert resp.status_code == 302
+        assert Module.objects.get(tournament=tournament).team is None
+
+        resp = committee_client.post(
+            url, {"mac_address": "AA:AA:AA:AA:AA:AA", "team": team.pk, "label": ""}
+        )
+        assert resp.status_code == 302
+        assert Module.objects.get(mac_address="AA:AA:AA:AA:AA:AA").team == team
+        page = html(committee_client.get(url))
+        assert team.name in page
+        assert f'<optgroup label="{team.league.name}">' in page
+
+    def test_team_of_another_tournament_is_not_offered(self, committee_client, profile, team):
+        tournament = team.league.tournament
+        other = TeamFactory()
+        resp = committee_client.post(
+            modules_url(tournament), {"mac_address": MAC, "team": other.pk, "label": ""}
+        )
+        assert resp.status_code == 400
+        assert not Module.objects.filter(tournament=tournament).exists()
+
+
+class TestChecklistVersionOnRecords:
+    """P-D1: an inspection keeps the checklist as it was; the next one reads the edit."""
+
+    @pytest.fixture
+    def checklist(self, league, profile):
+        from soccer.inspection_checklists import seed_league_checklist
+
+        return seed_league_checklist(league, "infrared")
+
+    def _record(self, client, team, **extra):
+        return client.post(robot_url(team), {**FULL_PASS, **extra})
+
+    def test_recording_writes_the_current_version(self, inspector_client, team, checklist):
+        assert self._record(inspector_client, team).status_code == 302
+        inspection = Inspection.objects.get(robot__team=team)
+        assert inspection.checklist_version == checklist.current_version()
+        assert inspection.checklist_version.number == 1
+
+    def test_without_a_checklist_nothing_is_pinned(self, inspector_client, profile, team):
+        assert self._record(inspector_client, team).status_code == 302
+        assert Inspection.objects.get(robot__team=team).checklist_version is None
+
+    def test_history_is_frozen(self, inspector_client, team, checklist, profile):
+        today = tournament_today(profile.league.tournament)
+        self._record(inspector_client, team)
+        item = checklist.items.get(key="weight_g")
+        item.label = "Robot mass"
+        item.save()
+        # The record is moved to yesterday so it is shown read-only.
+        past = today - datetime.timedelta(days=1)
+        with unlogged_writes("test data: move the record to yesterday"):
+            Inspection.objects.filter(robot__team=team).update(inspection_date=past)
+        page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
+        assert "Weight" in page and "Robot mass" not in page
+        assert f"Checked against {checklist.name} v1" in page
+
+    def test_edit_applies_to_future_inspections(self, inspector_client, team, checklist):
+        self._record(inspector_client, team)
+        item = checklist.items.get(key="weight_g")
+        item.label = "Robot mass"
+        item.save()
+        assert "Robot mass" in html(inspector_client.get(robot_url(team)))
+        self._record(inspector_client, team)  # the day's record is edited: latest wins
+        inspection = Inspection.objects.get(robot__team=team)
+        assert inspection.checklist_version.number == 2
+        labels = {row["key"]: row["label"] for row in inspection.checklist_version.items}
+        assert labels["weight_g"] == "Robot mass"
+
+    def test_an_old_record_without_a_version_reads_as_before(self, inspector_client, profile, team):
+        past = tournament_today(profile.league.tournament) - datetime.timedelta(days=1)
+        InspectionFactory(robot=RobotFactory(team=team, number=1), inspection_date=past)
+        page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
+        assert "Checked against" not in page

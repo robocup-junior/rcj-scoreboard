@@ -140,6 +140,7 @@ STAMPED = [
     (soccer_factories.ScheduleTemplateFactory, lambda o: o.tournament, None),
     (soccer_factories.LeagueInspectionProfileFactory, lambda o: o.league.tournament, None),
     (soccer_factories.RobotFactory, lambda o: o.team.league.tournament, None),
+    (soccer_factories.InspectionPointFactory, lambda o: o.league.tournament, "name"),
     (soccer_factories.ModuleFactory, lambda o: o.tournament, None),
     (soccer_factories.InspectionFactory, lambda o: o.robot.team.league.tournament, None),
     (soccer_factories.RobotPhotoFactory, lambda o: o.robot.team.league.tournament, None),
