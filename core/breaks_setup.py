@@ -228,11 +228,6 @@ def create(
                 ends_at=ends,
                 disciplines=line.discipline,
                 external_ref={TAG: {"line": line.key, "day": starts.date().isoformat()}},
-                visibility=(
-                    TeamEvent.Visibility.DRAFT
-                    if line.kind == TeamEvent.Kind.BRIEFING
-                    else TeamEvent.Visibility.PUBLIC
-                ),
-            )
+            )  # a draft (P-C19): published, with the rest, from the calendar; Public from its category
             created.append(event)
     return created, []

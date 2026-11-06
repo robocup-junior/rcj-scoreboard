@@ -135,7 +135,7 @@ def test_a_briefing_is_for_one_discipline_and_starts_as_a_draft(host_client, sta
     host_client.post(_url("setup_breaks_add", started), {"line": ["briefing-soccer"]})
     event = started.team_events.get()
     assert event.kind == TeamEvent.Kind.BRIEFING and event.discipline_list == ["soccer"]
-    assert event.visibility == TeamEvent.Visibility.DRAFT
+    assert event.is_draft
     assert _local(started, event.starts_at).time() == datetime.time(8, 0)  # half an hour before
 
 

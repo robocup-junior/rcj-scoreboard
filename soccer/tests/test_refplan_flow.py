@@ -271,8 +271,8 @@ def test_v3_11_an_info_only_lunch_is_not_a_lunch_window_for_the_planner(world):
         ends_at=datetime.time(13),
         kind=TeamEvent.Kind.LUNCH,
     )
-    lunch.info_only = True
-    lunch.save(update_fields=["info_only"])
+    lunch.scheduling = "info"
+    lunch.save(update_fields=["scheduling"])
     assert build_snapshot(world.tournament, world.scope, FILL).input.lunch == []
 
 

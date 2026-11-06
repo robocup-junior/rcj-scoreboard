@@ -44,7 +44,6 @@
               {% if field.writable %}<span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary" href="{% field_url 'edit' True pk=field.pk %}">Edit</a>
                 <a class="btn btn-sm btn-outline-danger" href="{% field_url 'delete' pk=field.pk %}">Delete</a>
-                {% if "schedule.edit" in caps %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'soccer:table_swap' slug=tournament.slug %}?source={{ field.pk }}">Move matches</a>{% endif %}
               </span>{% endif %}
             </td>
           {% endif %}

@@ -4,7 +4,6 @@ Mutations need ``referees.manage``; a conflict's ``reason`` is host-only
 (``tournament.referees.conflict_reasons``).
 """
 
-import zoneinfo
 from functools import cached_property
 
 from django.contrib import messages
@@ -20,7 +19,6 @@ from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.default_roles import grant_default_roles
 from core.forms.referee import (
-    RefereeAvailabilityForm,
     RefereeConflictAddForm,
     RefereeConflictReasonForm,
     RefereeForm,
@@ -34,7 +32,7 @@ from core.mixins import (
     TournamentScopedMixin,
 )
 from core.models import Team, VolunteerRequest
-from core.nav import NextUrlMixin, safe_next_url
+from core.nav import NextUrlMixin
 from core.notifications.optin import own_toggle
 from core.roles import Cap, Sport
 from core.saved_filters import (
@@ -184,8 +182,6 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
                 else []
             )
             ctx["derived_conflicts"] = derived_conflicts(self.tournament, referee)
-            # Inline "add window" form; errors re-render the dedicated create page.
-            ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
             ctx["can_see_reasons"] = can_see_reasons = self.staff_sees_reasons()
             ctx["conflicts"] = referee.conflicts.select_related("team__league").order_by(
                 "team__league__order", "team__league__abbrev", "team__name", "id"
@@ -399,68 +395,6 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
             confirm_heading=f"Delete referee: {_full_name(self.object)}",
             confirm_warning=warning,
             submit_label="Delete referee",
-        )
-        return ctx
-
-
-class _RefereeAvailabilityMixin(CapabilityRequiredMixin, _RefereeScopedMixin):
-    required_caps = Cap.REFEREES_MANAGE
-    capability_sport = Sport.SOCCER
-    pk_url_kwarg = "aid"
-    context_object_name = "window"
-
-    def get_queryset(self):
-        return self.referee.availability.all()
-
-    def get_success_url(self):
-        return self.referee_detail_url()
-
-    def get_context_data(self, **kwargs):
-        return super().get_context_data(referee=self.referee, **kwargs)
-
-
-class _RefereeAvailabilityFormMixin(FormPageMixin, _RefereeAvailabilityMixin):
-    form_class = RefereeAvailabilityForm
-    template_name = "referee/availability_form.html"
-
-    def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "referee": self.referee}
-
-    def get_cancel_url(self):
-        return self.referee_detail_url()
-
-
-class RefereeAvailabilityCreateView(NextUrlMixin, _RefereeAvailabilityFormMixin, CreateView):
-    submit_label = "Create"
-
-    def get_form_title(self):
-        return f"New window for {_full_name(self.referee)}"
-
-    def get_cancel_url(self):
-        return self.with_next(self.referee_detail_url())
-
-    def get_success_url(self):
-        # Adding a window completes the round-trip: consume ``next``.
-        return safe_next_url(self.request) or self.referee_detail_url()
-
-
-class RefereeAvailabilityUpdateView(_RefereeAvailabilityFormMixin, UpdateView):
-    def get_form_title(self):
-        return "Edit availability window"
-
-
-class RefereeAvailabilityDeleteView(_RefereeAvailabilityMixin, ConfirmDeleteView):
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        starts = self.object.starts_at.astimezone(tz)
-        ends = self.object.ends_at.astimezone(tz)
-        ctx.update(
-            confirm_heading=(
-                f"Delete availability window on {starts:%Y-%m-%d} ({starts:%H:%M}-{ends:%H:%M})"
-            ),
-            confirm_warning="The referee will lose this window of availability.",
-            submit_label="Delete window",
         )
         return ctx
 
