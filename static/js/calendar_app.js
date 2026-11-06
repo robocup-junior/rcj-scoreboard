@@ -459,8 +459,11 @@
     el.addEventListener('click', (x) => {
       if (S.area) return;
       if (x.shiftKey || x.ctrlKey || x.metaKey) { toggleSel(key); return; }
-      if (openable) open();
+      // A plain click selects just this one (CAL-12 a); Enter or a double click opens it.
+      if (S.sel.size === 1 && S.sel.has(key)) return;
+      S.sel.clear(); S.sel.add(key); refreshSel();
     });
+    el.addEventListener('dblclick', (x) => { if (!S.area && openable) { x.preventDefault(); open(); } });
     el.addEventListener('keydown', (x) => {
       if (x.key === 'Enter' && openable) { x.preventDefault(); open(); }
       else if (x.key === ' ') { x.preventDefault(); toggleSel(key); }

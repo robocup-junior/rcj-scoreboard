@@ -59,6 +59,7 @@
     <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
     <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events.</span>
+    <span class="cal2-muted cal2-hint">A click selects one; Enter or a double click opens it.</span>
     <span class="cal2-bulk" data-bulk-actions>
       {# Step 8 hook: publishing actions register here (window.RCJCalendar.addBulkAction) #}
       <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches earlier or later, with a preview of what it collides with">Shift selected&hellip;</button>
@@ -82,7 +83,7 @@
     <span><i class="lg-fade"></i>faded: another stage or league (moving it asks first)</span>{% endif %}
     <span><i class="lg-blk"></i>blocked table range</span>
     <span><i class="lg-test"></i>test table</span>
-    <span class="cal2-muted">Drag matches and events. Drag in the Events lane to draw a new event. Enter opens an item, Space selects it.</span>
+    <span class="cal2-muted">Drag matches and events. Drag in the Events lane to draw a new event. Enter or a double click opens an item, Space selects it.</span>
   </div>
 
   <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>

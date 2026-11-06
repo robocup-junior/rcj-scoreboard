@@ -363,3 +363,8 @@ def test_the_embedded_calendar_has_the_full_calendar_toggle_and_hides_its_toolba
     _r, body = get(host_client, rr)
     assert 'data-slice-toggle="1"' in body and "data-slice-btn" in body
     assert "data-slice-hide" in body  # the filters and the Hours button wait behind the toggle
+
+
+def test_the_embedded_calendar_carries_the_ctrl_click_note(host_client, rr):
+    _r, body = get(host_client, rr)
+    assert "Hold Ctrl or Cmd and click to select or unselect events" in body

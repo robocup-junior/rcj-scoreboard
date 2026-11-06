@@ -519,3 +519,15 @@ def test_a_slice_lists_its_tables_as_data_flags():
 
     one = Slice(tables=(7,), events_lane=False, paint=True, toggle=True)
     assert one.tables_csv == "7" and Slice().tables_csv == "" and Slice().tables is None
+
+
+# --- selection polish (P-C10) ------------------------------------------------------------------
+
+CTRL_NOTE = "Hold Ctrl or Cmd and click to select or unselect events"
+
+
+def test_the_ctrl_click_note_and_the_select_buttons_are_on_every_calendar_view(host_client, w):
+    for query in ({}, {"view": "list"}, {"view": "day", "date": w.t.start_date.isoformat()}):
+        html = host_client.get(page(w.t, **query)).content.decode()
+        assert CTRL_NOTE in html and "data-select-all" in html and "data-sel-count" in html
+        assert "double click opens it" in html
