@@ -253,10 +253,10 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     # plus 1: the teams' Discord/phone for "Reach team" (#384),
     # plus 1: the hand-in links to-do (R52),
     # plus 1: the team-overlap to-do (warning registry),
-    # plus 1: the items without a rubric (P-M11).
+    # plus 1: the items without a rubric (P-M11),
     # plus 1: the items without a deadline (P-M6'),
     # plus 1: withdrawn teams with open matches (P-D4).
-    with django_assert_max_num_queries(43):
+    with django_assert_max_num_queries(45):
         scorer_client.get(progress_url(stage))
 
 
