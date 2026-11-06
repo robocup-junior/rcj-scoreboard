@@ -42,6 +42,7 @@ produced it.
 
 import hashlib
 import json
+import re
 import secrets
 from uuid import uuid4
 
@@ -299,6 +300,10 @@ class DocumentConfig(models.Model):
     name = models.CharField(max_length=120, blank=True, default="")
     #: What the team reads on its form (sanitized rich text, ``core.richtext``).
     description = models.TextField(blank=True, default="")
+    #: Cabinet files the description links to (rebuilt on every save of the item; P-M5).
+    linked_files = models.ManyToManyField(
+        "rescue.CabinetFile", blank=True, related_name="linked_by_items"
+    )
     #: The template the row was filled from (``soccer.materials.CATALOGUE`` key), or blank for
     #: an item made from scratch. A template only fills the row once; it has no later effect.
     template_key = models.CharField(max_length=32, blank=True, default="")
@@ -1317,6 +1322,30 @@ def _is_repeat_hand_in(document, answers, digests):
     return all(qid in stored and _file_matches(stored[qid], d) for qid, d in digests.items())
 
 
+#: How the description editor writes an attached Cabinet file: a relative placeholder path that
+#: survives sanitizing; the team page swaps it for the file's download link under the team token.
+CABINET_LINK_RE = re.compile(r"/cabinet-file/(\d+)/")
+
+
+def render_item_description(config, team, token, tournament):
+    """The item's description with every attached Cabinet file linked through the team token."""
+    from django.urls import reverse
+    from django.utils.safestring import mark_safe
+
+    def swap(match):
+        return reverse(
+            "rescue:team_cabinet_file",
+            kwargs={
+                "slug": tournament.slug,
+                "team_pk": team.pk,
+                "token": token,
+                "file_pk": int(match.group(1)),
+            },
+        )
+
+    return mark_safe(CABINET_LINK_RE.sub(swap, config.description or ""))  # noqa: S308
+
+
 class RescueDocumentFormView(TeamPortalMixin, View):
     """Team-facing document submission form. GET renders ``config.blocks``
     with the team's current answers, read-only (no form controls at all --
@@ -1493,6 +1522,9 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 "upload_image_url": self._upload_image_url(),
                 "past_deadline": document.is_late(config),
                 "blocks": _render_blocks(config, document, errors, answers),
+                "description_html": render_item_description(
+                    config, self.team, self.portal_token, self.tournament
+                ),
             },
             status=status,
         )

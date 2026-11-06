@@ -255,6 +255,7 @@ LOCKED = frozenset(
         "soccer:award_ranking_settings",
         "soccer:award_scores",
         "materials:delete",
+        "materials:item_files",
         "materials:review_config",
         "materials:review_assignments",
         "materials:review_status",

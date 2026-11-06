@@ -81,6 +81,7 @@ UNAUDITED = {
 }
 #: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.
 UNLOGGED_LINKS = {
+    "rescue.DocumentConfig.linked_files": "derived from the description, which is audited",
     "soccer.Match.referees": "through soccer.MatchReferee, whose rows are audited",
     "core.User.groups": "Django groups are unused: access comes from memberships and grants",
     "core.User.user_permissions": "Django permissions are unused, as for groups",

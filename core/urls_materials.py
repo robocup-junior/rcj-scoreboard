@@ -18,6 +18,11 @@ urlpatterns = [
         name="config",
     ),
     path(
+        "leagues/<str:abbrev>/materials/<int:pk>/files/",
+        materials.MaterialItemFilesView.as_view(),
+        name="item_files",
+    ),
+    path(
         "leagues/<str:abbrev>/materials/<int:pk>/delete/",
         materials.MaterialDeleteView.as_view(),
         name="delete",

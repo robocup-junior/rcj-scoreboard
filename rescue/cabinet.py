@@ -33,7 +33,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.http import FileResponse, Http404
@@ -331,7 +331,9 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
                 "sport": self.sport,
                 "sport_label": League.Type(self.sport).label if self.sport else "",
                 "everyone": self.everyone,
-                "files": self._folder_files().select_related("uploaded_by"),
+                "files": self._folder_files()
+                .select_related("uploaded_by")
+                .prefetch_related("linked_by_items__league"),
                 "form": kwargs.get("form") or CabinetFileUploadForm(),
                 "folder_teams": self.league.teams.select_related("league__tournament")
                 if self.league
@@ -349,6 +351,20 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
 
     def _delete(self, request, delete_pk):
         cabinet_file = get_object_or_404(self._folder_files(), pk=delete_pk)
+        items = list(cabinet_file.linked_by_items.select_related("league"))
+        if items and not request.POST.get("confirm"):
+            # A file that item descriptions link to goes only after a red confirmation naming
+            # the items (their links would stop working).
+            return render(
+                request,
+                "rescue/cabinet_delete_confirm.html",
+                {
+                    "tournament": self.tournament,
+                    "file": cabinet_file,
+                    "items": items,
+                    "cancel_url": self.request.path,
+                },
+            )
         # Storage cleanup happens in CabinetFile's post_delete receiver,
         # which also covers admin deletes and FK cascades.
         cabinet_file.delete()
@@ -427,6 +443,15 @@ class CabinetServeView(CabinetCapabilityMixin, View):
 # ---------------------------------------------------------------------------
 
 
+def DocumentConfig_for_team(team):  # noqa: N802 - reads like the model it filters
+    """The items of the team's league that are on: what a file is "Used by" for this team."""
+    from rescue.documents import DocumentConfig
+
+    return DocumentConfig.objects.filter(league=team.league, enabled=True).exclude(
+        requirement=DocumentConfig.Requirement.OFF
+    )
+
+
 def _wide_folders(team):
     """The Everyone folder and the team's sport folder of the team's tournament."""
     return Q(tournament_id=team.league.tournament_id, league=None, team=None, sport="") | Q(
@@ -445,9 +470,19 @@ class TeamCabinetView(TeamPortalMixin, View):
     template_name = "rescue/cabinet_portal.html"
 
     def get(self, request, *args, **kwargs):
-        files = CabinetFile.objects.filter(
-            Q(league=self.team.league) | Q(team=self.team) | _wide_folders(self.team)
-        ).select_related("league", "team")
+        files = (
+            CabinetFile.objects.filter(
+                Q(league=self.team.league) | Q(team=self.team) | _wide_folders(self.team)
+            )
+            .select_related("league", "team")
+            .prefetch_related(
+                Prefetch(
+                    "linked_by_items",
+                    queryset=DocumentConfig_for_team(self.team),
+                    to_attr="team_items",
+                )
+            )
+        )
         return render(
             request,
             self.template_name,

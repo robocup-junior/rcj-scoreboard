@@ -116,6 +116,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
         "materials:delete",
+        "materials:item_files",
         "materials:review_assignments",
         "soccer:award_ranking_settings",
         "materials:review_config",

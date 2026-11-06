@@ -12,17 +12,19 @@ from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
 from django.db.models import Count
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.views.generic import TemplateView
+from django.views.generic import TemplateView, View
 
 from core.archive import lock_tournament, locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League
+from core.richtext import sanitize_host_html
 from core.roles import Cap, Sport
 from rescue.conflicts import RULES
 from rescue.documents import (
+    CABINET_LINK_RE,
     DocumentConfig,
     MaterialsSeeded,
     RescueDocumentConfigView,
@@ -441,6 +443,12 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     """One material's settings; the rubric points are the tournament's own copy of the
     published numbers."""
 
+    description = forms.CharField(
+        required=False,
+        label="Description",
+        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1", "data-cabinet-picker": "1"}),
+        help_text="What teams read above the upload box. Attach a file from the Cabinet.",
+    )
     name = forms.CharField(
         max_length=120,
         required=False,
@@ -486,6 +494,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
 
     ORDER = (
         "name",
+        "description",
         "requirement",
         "hand_in",
         "formats",
@@ -504,6 +513,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         super().__init__(*args, tournament=tournament, **kwargs)
         instance = self.instance
         self.fields["name"].initial = instance.name
+        self.fields["description"].initial = instance.description
         self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
         scoring = instance.scoring or {}
         maximum = scoring.get("max_points")
@@ -521,6 +531,9 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         if _name_taken(self.instance.league, name, exclude_pk=self.instance.pk):
             raise forms.ValidationError(f"This league already has an item called {name}.")
         return name
+
+    def clean_description(self):
+        return sanitize_host_html(self.cleaned_data.get("description") or "")
 
     def clean_formats(self):
         formats = [f.strip().lower().lstrip(".") for f in self.cleaned_data["formats"].split(",")]
@@ -561,6 +574,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             instance.blocks
         )
         instance.name = self.cleaned_data["name"]
+        instance.description = self.cleaned_data["description"]
         instance.file_formats = self.cleaned_data["formats"]
         instance.enabled = self.cleaned_data["requirement"] != DocumentConfig.Requirement.OFF
         scoring = dict(instance.scoring or {})
@@ -584,7 +598,29 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             instance.blocks = blocks_for(instance.template_key, instance.hand_in, instance.name)
         if commit:
             saved.save()
+            sync_linked_files(saved)
         return saved
+
+
+def scope_files(config):
+    """The Cabinet files an item can attach: its league's folder, the Everyone folder and its
+    sport's folder (the item's scope, P-M5)."""
+    from django.db.models import Q
+
+    from rescue.cabinet import CabinetFile
+
+    return CabinetFile.objects.filter(tournament_id=config.tournament_id).filter(
+        Q(league_id=config.league_id)
+        | Q(league=None, team=None, sport="")
+        | Q(league=None, team=None, sport=config.league.league_type)
+    )
+
+
+def sync_linked_files(config):
+    """Rebuild ``config.linked_files`` from the Cabinet links in its description. Only files of
+    the item's scope count; anything else in the text stays a dead link."""
+    wanted = {int(pk) for pk in CABINET_LINK_RE.findall(config.description or "")}
+    config.linked_files.set(scope_files(config).filter(pk__in=wanted))
 
 
 def forms_formats():
@@ -661,6 +697,10 @@ class MaterialConfigView(RescueDocumentConfigView):
                 "material": True,
                 "material_label": config.name,
                 "has_template_rubric": config.template_key in CATALOGUE,
+                "picker_url": reverse(
+                    "materials:item_files",
+                    kwargs={"slug": self.tournament.slug, "abbrev": league.abbrev, "pk": pk},
+                ),
                 "delete_url": reverse(
                     "materials:delete",
                     kwargs={"slug": self.tournament.slug, "abbrev": league.abbrev, "pk": pk},
@@ -681,6 +721,88 @@ class MaterialConfigView(RescueDocumentConfigView):
             }
         )
         return ctx
+
+
+class MaterialItemFilesView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """The Cabinet picker behind the description editor's "Attach file": GET lists the item's
+    scope (this league's folder, Everyone, the sport's folder) as JSON; POST uploads a file into
+    one of those folders and returns it, so a host never has to leave the item page."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+
+    def _config(self):
+        league = _require_soccer_league(self.league)
+        config = DocumentConfig.objects.filter(
+            league=league, pk=self.kwargs["pk"], kind=DocumentConfig.Kind.ITEM
+        ).first()
+        if config is None:
+            raise Http404
+        return config
+
+    def _folders(self, config):
+        league = config.league
+        caps = self.staff.caps(league)
+        can = Cap.TEAM_RESOURCES in caps
+        return [
+            ("league", f"{league.abbrev} folder", can),
+            ("sport", f"All {league.get_league_type_display()} teams", can),
+            ("everyone", "Everyone", self.staff.everything),
+        ]
+
+    @staticmethod
+    def _in_folder(file, key):
+        return {"league": bool(file.league_id), "sport": bool(file.sport)}.get(
+            key, not file.league_id and not file.sport
+        )
+
+    def get(self, request, *args, **kwargs):
+        config = self._config()
+        files = list(scope_files(config).order_by("original_name"))
+        return JsonResponse(
+            {
+                "folders": [
+                    {
+                        "key": key,
+                        "label": label,
+                        "can_upload": can and not self.tournament.is_archived,
+                        "files": [
+                            {"id": f.pk, "name": f.original_name, "size": f.size}
+                            for f in files
+                            if self._in_folder(f, key)
+                        ],
+                    }
+                    for key, label, can in self._folders(config)
+                ]
+            }
+        )
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        from rescue.cabinet import CabinetFile
+        from rescue.forms import CabinetFileUploadForm
+
+        config = self._config()
+        allowed = {key for key, _label, can in self._folders(config) if can}
+        folder = request.POST.get("folder")
+        if folder not in {key for key, _label, _can in self._folders(config)}:
+            return JsonResponse({"error": "Name the folder to upload to."}, status=400)
+        if folder not in allowed:
+            return JsonResponse({"error": "You cannot upload to that folder."}, status=403)
+        form = CabinetFileUploadForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return JsonResponse({"error": " ".join(form.errors["file"])}, status=400)
+        upload = form.cleaned_data["file"]
+        row = CabinetFile.objects.create(
+            tournament=self.tournament,
+            league=config.league if folder == "league" else None,
+            sport=config.league.league_type if folder == "sport" else "",
+            file=upload,
+            original_name=upload.name,
+            content_type=upload.content_type or "",
+            size=upload.size,
+            uploaded_by=request.user,
+        )
+        return JsonResponse({"id": row.pk, "name": row.original_name, "size": row.size})
 
 
 class MaterialDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):

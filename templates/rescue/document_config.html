@@ -34,7 +34,7 @@
     <div class="panel-title">Settings</div>
   </div>
   <div class="panel-body">
-    <form method="post" id="document-config-form" novalidate>
+    <form method="post" id="document-config-form"{% if picker_url %} data-cabinet-picker-url="{{ picker_url }}"{% endif %} novalidate>
       {% csrf_token %}
       {% if material %}
         {% for field in material_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "materials/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
@@ -54,5 +54,9 @@
   </div>
 </div>
 
+{% if material %}<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/quill.min.js' %}"></script>
+<script src="{% static 'js/cabinet_picker.js' %}"></script>
+<script src="{% static 'js/rich_text_editor.js' %}"></script>{% endif %}
 <script src="{% static 'js/rescue_document_builder.js' %}"></script>
 {% endblock %}

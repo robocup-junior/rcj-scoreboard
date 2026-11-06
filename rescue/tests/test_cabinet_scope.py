@@ -15,6 +15,11 @@ from rescue.tests.test_views import _member, _rescue_league, _staff
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture(autouse=True)
+def _media(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+
+
 @pytest.fixture
 def world():
     tournament = TournamentFactory(is_public=False)
@@ -92,4 +97,6 @@ def test_a_team_downloads_everyone_and_its_sport_folder_but_not_another_sports(c
     assert other.original_name not in listing
     for file, status in ((everyone, 200), (mine, 200), (other, 404)):
         url = _url("rescue:team_cabinet_file", tournament, file_pk=file.pk, **kwargs)
-        assert client.get(url).status_code == status
+        response = client.get(url)
+        assert response.status_code == status
+        response.close()

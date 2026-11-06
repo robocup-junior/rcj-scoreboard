@@ -42,6 +42,7 @@
         <thead>
           <tr>
             <th>Name</th>
+            <th>Referenced by</th>
             <th>Size</th>
             <th>Uploaded by</th>
             <th>Date</th>
@@ -54,6 +55,7 @@
               <td class="stack-title">
                 <a href="{% url 'rescue:cabinet_file' slug=tournament.slug file_pk=file.pk %}">{{ file.original_name }}</a>
               </td>
+              <td>{% for item in file.linked_by_items.all %}<a href="{% url 'materials:config' slug=tournament.slug abbrev=item.league.abbrev pk=item.pk %}">{{ item.name }} ({{ item.league.abbrev }})</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">&mdash;</span>{% endfor %}</td>
               <td>{{ file.size|filesizeformat }}</td>
               <td>{{ file.uploaded_by|default:"—" }}</td>
               <td>{{ file.created_at|date:"Y-m-d H:i" }}</td>

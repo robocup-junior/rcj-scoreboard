@@ -24,6 +24,7 @@
       {% endif %}
     {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last change was after the deadline.</p>{% endif %}
     {% endwith %}
+    {% if description_html %}<div class="ql-snow"><div class="ql-editor item-description">{{ description_html }}</div></div><link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">{% endif %}
   </div>
 </div>
 
