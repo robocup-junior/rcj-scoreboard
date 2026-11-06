@@ -1044,7 +1044,7 @@ class ModuleRegistryView(_ModuleFormView):
     required_caps = {"GET": Cap.SOCCER_INSPECT, "POST": Cap.SOCCER_MODULES_MANAGE}
 
     def get_context_data(self, **kwargs):
-        modules = Module.objects.filter(tournament=self.tournament).select_related("robot__team")
+        modules = Module.objects.filter(tournament=self.tournament).select_related("robot__team", "team")
         return super().get_context_data(modules=modules, **kwargs)
 
 

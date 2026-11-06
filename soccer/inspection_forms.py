@@ -3,6 +3,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
 from core.league_catalog import catalog_entry_for
+from core.models import Team
 from soccer.inspection import normalize_mac
 from soccer.inspection_criteria import (
     BATTERY,
@@ -416,12 +417,30 @@ def build_inspection_form_class(category: str, league=None):
     return type("InspectionRecordForm", (forms.Form,), fields)
 
 
+class _TeamsByLeagueIterator(forms.models.ModelChoiceIterator):
+    """Teams as optgroups, one per league."""
+
+    def __iter__(self):
+        if self.field.empty_label is not None:
+            yield ("", self.field.empty_label)
+        groups = {}
+        for team in self.queryset:
+            groups.setdefault(team.league.name, []).append(self.choice(team))
+        for league_name, choices in groups.items():
+            yield (league_name, choices)
+
+
+class TeamByLeagueField(forms.ModelChoiceField):
+    iterator = _TeamsByLeagueIterator
+
+
 class ModuleForm(forms.ModelForm):
     DUPLICATE_MAC_ERROR = "This MAC is already registered for this tournament."
 
     class Meta:
         model = Module
-        fields = ["mac_address", "label"]
+        fields = ["mac_address", "team", "label"]
+        field_classes = {"team": TeamByLeagueField}
 
     def __init__(self, *args, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -430,6 +449,14 @@ class ModuleForm(forms.ModelForm):
         )
         # Hook for static/js/mac_scanner.js; inert on pages that do not load it.
         self.fields["mac_address"].widget.attrs["data-mac-scan"] = True
+        team = self.fields["team"]
+        team.required = False
+        team.empty_label = "No team"
+        team.label = "Team (optional)"
+        teams = Team.objects.select_related("league").order_by("league__name", "name")
+        team.queryset = (
+            teams.filter(league__tournament=self.tournament) if self.tournament else teams.none()
+        )
 
     def clean_mac_address(self):
         # The Upper("mac_address") functional unique constraint is invisible to

@@ -443,6 +443,9 @@ class Module(models.Model):
     robot = models.ForeignKey(
         Robot, on_delete=models.SET_NULL, null=True, blank=True, related_name="modules"
     )
+    team = models.ForeignKey(
+        Team, on_delete=models.SET_NULL, null=True, blank=True, related_name="modules"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -473,6 +476,14 @@ class Module(models.Model):
         ):
             raise ValidationError(
                 {"robot": "Robot belongs to a different tournament than this module."}
+            )
+        if (
+            self.team is not None
+            and self.tournament_id is not None
+            and self.team.league.tournament_id != self.tournament_id
+        ):
+            raise ValidationError(
+                {"team": "Team belongs to a different tournament than this module."}
             )
 
 

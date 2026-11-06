@@ -41,13 +41,14 @@
   <div class="table-wrap">
   <table class="table table-sm align-middle mb-0">
     <thead>
-      <tr><th scope="col">MAC</th><th scope="col">Label / robot number</th><th scope="col">Robot</th>{% if "soccer.modules.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}</tr>
+      <tr><th scope="col">MAC</th><th scope="col">Team</th><th scope="col">Label / robot number</th><th scope="col">Robot</th>{% if "soccer.modules.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}</tr>
     </thead>
     <tbody>
       {% for module in modules %}
         <tr data-module-row
-            data-search="{{ module.mac_address }} {{ module.label }}{% if module.robot %} {{ module.robot.team.name }} #{{ module.robot.number }}{% endif %}">
+            data-search="{{ module.mac_address }} {{ module.label }}{% if module.team %} {{ module.team.name }}{% endif %}{% if module.robot %} {{ module.robot.team.name }} #{{ module.robot.number }}{% endif %}">
           <td>{{ module.mac_address }}</td>
+          <td>{% if module.team %}{{ module.team.name }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>
             {% if module.robot %}
@@ -72,11 +73,11 @@
         </tr>
       {% empty %}
         <tr>
-          <td colspan="5"><span class="muted">No modules registered yet.</span></td>
+          <td colspan="6"><span class="muted">No modules registered yet.</span></td>
         </tr>
       {% endfor %}
       <tr id="module-search-empty" hidden>
-        <td colspan="5"><span class="muted">No modules match your search.</span></td>
+        <td colspan="6"><span class="muted">No modules match your search.</span></td>
       </tr>
     </tbody>
   </table>

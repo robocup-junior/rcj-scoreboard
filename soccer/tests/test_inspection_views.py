@@ -890,3 +890,31 @@ class TestNavigation:
         setup = league_url("soccer:inspection_profile", league)
         assert setup in html(client_for("host").get(detail))
         assert setup not in html(client_for("scorer").get(detail))
+
+
+@pytest.mark.django_db
+class TestModuleTeamSelect:
+    def test_register_without_team_and_with_team(self, committee_client, profile, team):
+        tournament = team.league.tournament
+        url = modules_url(tournament)
+        resp = committee_client.post(url, {"mac_address": MAC, "label": "spare"})
+        assert resp.status_code == 302
+        assert Module.objects.get(tournament=tournament).team is None
+
+        resp = committee_client.post(
+            url, {"mac_address": "AA:AA:AA:AA:AA:AA", "team": team.pk, "label": ""}
+        )
+        assert resp.status_code == 302
+        assert Module.objects.get(mac_address="AA:AA:AA:AA:AA:AA").team == team
+        page = html(committee_client.get(url))
+        assert team.name in page
+        assert f'<optgroup label="{team.league.name}">' in page
+
+    def test_team_of_another_tournament_is_not_offered(self, committee_client, profile, team):
+        tournament = team.league.tournament
+        other = TeamFactory()
+        resp = committee_client.post(
+            modules_url(tournament), {"mac_address": MAC, "team": other.pk, "label": ""}
+        )
+        assert resp.status_code == 400
+        assert not Module.objects.filter(tournament=tournament).exists()
