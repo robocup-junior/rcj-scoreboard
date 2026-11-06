@@ -333,12 +333,6 @@ def _audit_guard(request, monkeypatch):
 def pytest_runtest_call(item):
     result = yield  # a failing test raises here and is reported as it is
     guard = getattr(item, "_audit_guard", None)
-    from django.db import connection
-
-    if connection.needs_rollback:
-        # The test left its transaction broken on purpose (a constraint it provoked): no query can
-        # run to check the entries, and the test itself already asserted what it came for.
-        return result
     if guard is not None and guard.writes:
         problems = unlogged(guard)
         if problems:
