@@ -47,7 +47,6 @@ def source():
         end_date=D(2025, 7, 3),
         day_starts_at=datetime.time(9),
         day_ends_at=datetime.time(18),
-        has_third_place_match=False,
     )
     schedule = t.schedule_template
     schedule.default_match_duration = datetime.timedelta(minutes=45)
@@ -131,7 +130,6 @@ def test_the_setup_is_copied_and_remapped(source):
     target.refresh_from_db()
     assert target.setup_template == "copy:last-year"
     assert (target.day_starts_at, target.day_ends_at) == (datetime.time(9), datetime.time(18))
-    assert target.has_third_place_match is False
     schedule = target.schedule_template
     assert (schedule.default_match_duration, schedule.grid_anchor, schedule.referees_per_match) == (
         datetime.timedelta(minutes=45),

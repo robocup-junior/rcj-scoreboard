@@ -219,7 +219,7 @@ class StageCreateView(
     def get_initial(self):
         return {
             **super().get_initial(),
-            "third_place_match": self.tournament.has_third_place_match,
+            "third_place_match": True,
         }
 
     def get_form_title(self):
@@ -303,7 +303,7 @@ class StageCreateNextView(
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
             "seed_source_stage": self.stage.pk,
             "se_bracket_size": 4,
-            "third_place_match": self.tournament.has_third_place_match,
+            "third_place_match": True,
         }
 
     def get_form_title(self):

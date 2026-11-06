@@ -198,13 +198,11 @@ class TestGenerateSingleElim:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(("stage_flag", "tournament_flag"), [(True, False), (False, True)])
-def test_stage_third_place_flag_beats_the_tournament_flag(stage_flag, tournament_flag):
+@pytest.mark.parametrize("stage_flag", [True, False])
+def test_stage_third_place_flag_decides_the_bronze_match(stage_flag):
     stage, _ = make_soccer_stage(
         STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4, third_place_match=stage_flag
     )
-    stage.league.tournament.has_third_place_match = tournament_flag
-    stage.league.tournament.save(update_fields=["has_third_place_match"])
     codes = [m.code for m in generate_single_elim(stage)]
     assert any(code.endswith(":3RD") for code in codes) is stage_flag
 

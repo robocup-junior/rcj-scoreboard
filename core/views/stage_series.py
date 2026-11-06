@@ -30,6 +30,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     errors: dict | None = None
     #: Id of the field to focus (and scroll to) after "Add stage".
     focus: str = ""
+    #: Set by ``post`` for "Copy from league": ``{abbrev: CopyPreview}``, shown before it replaces.
+    copy_previews: dict | None = None
+    copy_source: str = ""
 
     def soccer_leagues(self):
         return list(
@@ -73,6 +76,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 rows = series.rows_for(league)
             if not rows:
                 rows = [series.Row(name="", kind=series.SWISS)]
+            plays_final = series.last_knockout_index(rows)
             sections.append(
                 {
                     "league": league,
@@ -82,10 +86,14 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                             "row": row,
                             "first": i == 0,
                             "prefix": f"s.{league.abbrev}.{i}.",
+                            "third": series.third_for(row),
+                            "plays_final": i == plays_final,
                         }
                         for i, row in enumerate(rows)
                     ],
                     "error": (self.errors or {}).get(league.abbrev, ""),
+                    "copy_sources": series.copy_sources(league),
+                    "copy_preview": (self.copy_previews or {}).get(league.abbrev),
                     "teams": league.teams.count(),
                     "rounds_hint": series.suggested_rounds(league.teams.count()),
                 }
@@ -96,6 +104,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             # Rows added with "Add stage" (or a refused save) are not saved yet.
             unsaved=self.posted is not None,
             focus=self.focus,
+            copy_source=self.copy_source,
             kinds=series.KINDS,
             intakes=series.INTAKES,
             knockout_sizes=series.knockout_choices(),
@@ -110,6 +119,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             lg.abbrev: series.parse_rows(request.POST, lg.abbrev, keep_blank=bool(add))
             for lg in leagues
         }
+        copy = request.POST.get("copy_preview") or request.POST.get("copy_confirm")
+        if copy:
+            return self._copy(request, leagues, copy, posted)
         if add in posted:
             rows = posted[add]
             posted[add] = [*rows, series.next_row(rows)]
@@ -139,6 +151,34 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             return self._show({a: posted[a] for a in errors}, errors)
         self._report(request, summary)
         return redirect("tournament:stage_series", slug=self.tournament.slug)
+
+    def _copy(self, request, leagues, abbrev, posted):
+        """ "Copy from league": the first press shows what it replaces, the second does it."""
+        by_abbrev = {lg.abbrev: lg for lg in leagues}
+        target = by_abbrev.get(abbrev)
+        source = by_abbrev.get(request.POST.get(f"copy_source.{abbrev}", ""))
+        if target is None or source is None or source not in series.copy_sources(target):
+            messages.error(request, "Choose the league to copy the stages from.")
+            return redirect("tournament:stage_series", slug=self.tournament.slug)
+        if request.POST.get("copy_confirm"):
+            try:
+                with transaction.atomic():
+                    lock_tournament(self.tournament.pk)
+                    result = series.copy_series(source, target, actor=request.user)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            except series.SeriesError as exc:
+                messages.error(request, f"{target.abbrev}: {exc}")
+            else:
+                messages.success(
+                    request, f"{target.abbrev}: the stages of {source.abbrev} were copied."
+                )
+                self._report(request, [(target, result)])
+            return redirect("tournament:stage_series", slug=self.tournament.slug)
+        self.copy_previews = {abbrev: series.copy_preview(source, target)}
+        self.copy_source = source.abbrev
+        # What was typed stays on the page; the copy replaces it only when confirmed.
+        return self._show({a: rows for a, rows in posted.items() if rows}, {})
 
     def _show(self, posted, errors):
         self.posted, self.errors = posted, errors

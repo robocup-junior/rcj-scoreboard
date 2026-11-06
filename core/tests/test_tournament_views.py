@@ -455,7 +455,6 @@ def _update_payload(tournament, **overrides):
         "name",
         "slug",
         "timezone",
-        "has_third_place_match",
         "is_public",
         "show_join_link_to_members",
         "accept_volunteer_requests",

@@ -262,3 +262,129 @@ def test_a_knockout_that_takes_the_best_n_ignores_a_posted_count():
     series.check(rows)  # no "takes 8 teams, not 4"
     post["s.SR.1.intake"] = "group_top"
     assert series.parse_rows(post, "SR")[1].n == 4  # K per group is still read
+
+
+# -- the third-place tick (P-S2) ---------------------------------------------------------------
+
+
+def test_the_final_with_the_tick_is_saved_as_a_final_and_a_small_final(soccer_league):
+    rows = [
+        series.Row(name="Swiss", kind=series.SWISS, rounds=3),
+        series.Row(name="Semi-finals", kind=series.KNOCKOUT, size="4", third=False),
+        series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
+    ]
+    series.apply_series(soccer_league, rows)
+    semis, final = list(soccer_league.stages.order_by("order"))[1:]
+    assert final.soccer_config.knockout_format == "final_third"
+    assert final.soccer_config.se_bracket_size == 4
+    assert final.soccer_config.takes_to_place == 4  # the 2 winners and the 2 losers
+    assert semis.soccer_config.third_place_match is False
+    # It reads back as the same row: the Final with the tick on.
+    back = series.rows_for(soccer_league)[-1]
+    assert (back.size, series.third_for(back)) == ("2", True)
+
+
+def test_the_final_without_the_tick_takes_two_teams(soccer_league):
+    rows = [
+        series.Row(name="Swiss", kind=series.SWISS, rounds=3),
+        series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=False),
+    ]
+    series.apply_series(soccer_league, rows)
+    final = soccer_league.stages.order_by("order").last()
+    assert (final.soccer_config.knockout_format, final.soccer_config.takes_to_place) == (
+        "bracket",
+        2,
+    )
+
+
+def test_a_plain_final_with_the_stored_default_flag_is_not_turned_into_a_final_and_third(
+    soccer_league,
+):
+    series.apply_series(
+        soccer_league,
+        [series.Row(name="Swiss", kind=series.SWISS, rounds=3)],
+    )
+    series.apply_series(
+        soccer_league,
+        [*series.rows_for(soccer_league), series.Row(name="F", kind="knockout", size="2")],
+    )
+    final = soccer_league.stages.order_by("order").last()
+    assert final.soccer_config.knockout_format == "bracket"
+    assert not series.rows_for(soccer_league)[-1].third
+
+
+def test_the_tick_belongs_to_the_last_knockout_row():
+    rows = [
+        series.Row(name="A", kind=series.SWISS),
+        series.Row(name="B", kind=series.KNOCKOUT, size="4"),
+        series.Row(name="C", kind=series.KNOCKOUT, size="2"),
+        series.Row(name="D", kind=series.ROUND_ROBIN),
+    ]
+    assert series.last_knockout_index(rows) == 2
+    assert series.last_knockout_index(rows[:1]) is None
+
+
+def test_the_posted_tick_is_read_only_from_a_row_that_carried_it():
+    post = {
+        "s.SR.0.name": "Final",
+        "s.SR.0.kind": "knockout",
+        "s.SR.0.size": "2",
+        "s.SR.0.third_seen": "1",
+        "s.SR.1.name": "Other",
+        "s.SR.1.kind": "knockout",
+        "s.SR.1.size": "2",
+        "s.SR.1.third_seen": "1",
+        "s.SR.1.third": "1",
+        "s.SR.2.name": "Hidden",
+        "s.SR.2.kind": "knockout",
+        "s.SR.2.size": "4",
+    }
+    first, second, hidden = series.parse_rows(post, "SR")
+    assert (first.third, second.third, hidden.third) == (False, True, None)
+    assert series.third_for(hidden) is True  # a row without the tick keeps the default
+
+
+# -- copy from league (P-S2) -------------------------------------------------------------------
+
+
+def test_copy_sources_are_the_other_leagues_of_the_same_discipline_with_stages(soccer_league):
+    other = LeagueFactory(tournament=soccer_league.tournament, abbrev="SE", name="Soccer Entry")
+    empty = LeagueFactory(tournament=soccer_league.tournament, abbrev="SV", name="Vision")
+    rescue = LeagueFactory(tournament=soccer_league.tournament, abbrev="RL", league_type="rescue")
+    series.apply_series(other, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)])
+    series.apply_series(rescue, [series.Row(name="x", kind=series.SWISS, rounds=3)])
+    assert series.copy_sources(soccer_league) == [other]
+    assert empty not in series.copy_sources(soccer_league)
+
+
+def test_copy_replaces_the_stages_and_the_preview_names_them(soccer_league):
+    source = LeagueFactory(tournament=soccer_league.tournament, abbrev="SE", name="Soccer Entry")
+    series.apply_series(
+        source,
+        [
+            series.Row(name="Swiss", kind=series.SWISS, rounds=5),
+            series.Row(name="Semi-finals", kind=series.KNOCKOUT, size="4", third=False),
+            series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
+        ],
+    )
+    series.apply_series(soccer_league, [series.Row(name="Old", kind=series.SWISS, rounds=2)])
+    preview = series.copy_preview(source, soccer_league)
+    assert preview.replaces_line == "Replaces SR's 1 stage: Old (2 rounds)."
+    assert preview.copies == ["Swiss (5 rounds)", "Semi-finals", "Final"]
+    series.copy_series(source, soccer_league)
+    names = [s.name for s in soccer_league.stages.order_by("order")]
+    assert names == ["Swiss", "Semi-finals", "Final"]
+    assert [s.name for s in source.stages.order_by("order")] == names  # the source is untouched
+    final = soccer_league.stages.get(name="Final")
+    assert final.soccer_config.knockout_format == "final_third"
+
+
+def test_copy_never_refuses_when_fixtures_exist(soccer_league):
+    source = LeagueFactory(tournament=soccer_league.tournament, abbrev="SE", name="Soccer Entry")
+    series.apply_series(source, [series.Row(name="RR", kind=series.ROUND_ROBIN)])
+    _teams(soccer_league, 4)
+    series.apply_series(soccer_league, [series.Row(name="Swiss", kind=series.SWISS, rounds=2)])
+    assert Match.objects.filter(stage__league=soccer_league).exists()
+    assert series.copy_preview(source, soccer_league).fixtures > 0
+    series.copy_series(source, soccer_league)
+    assert [s.name for s in soccer_league.stages.all()] == ["RR"]

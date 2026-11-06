@@ -236,15 +236,6 @@
     </dd>
 
 
-    <dt>Third-place match in new knockout stages</dt>
-    <dd>
-      {% if tournament.has_third_place_match %}
-        <span class="pill ok">enabled</span>
-      {% else %}
-        <span class="pill mute">disabled</span>
-      {% endif %}
-    </dd>
-
     {% if tournament.description %}
       <dt>Description</dt>
       <dd class="desc">{{ tournament.description|linebreaksbr }}</dd>

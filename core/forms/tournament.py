@@ -39,6 +39,7 @@ from soccer.models import (
     knockout_choices,
     max_rounds_for,
     parse_knockout_choice,
+    plays_third_place,
 )
 
 _DAY_WINDOW_WIDGETS = {
@@ -192,7 +193,6 @@ class TournamentUpdateForm(forms.ModelForm):
             "day_starts_at",
             "day_ends_at",
             "timezone",
-            "has_third_place_match",
             "is_public",
             "show_join_link_to_members",
             "accept_volunteer_requests",
@@ -215,10 +215,6 @@ class TournamentUpdateForm(forms.ModelForm):
         }
         help_texts = {
             **_DAY_WINDOW_HELP,
-            "has_third_place_match": (
-                "The default for new knockout stages. Each stage keeps its own "
-                "setting, which you can change in the stage's settings."
-            ),
             "default_roles_for_self_added": (
                 "For open sign-up and invites from other volunteers, once they exist. "
                 "People you add yourself always get the default roles."
@@ -561,8 +557,9 @@ class StageForm(forms.ModelForm):
         required=False,
         label="Play a third-place match",
         help_text=(
-            "The two semi-final losers play for third place. "
-            "New knockout stages start from the tournament's setting."
+            "The two semi-final losers play for third place. On a Final stage this plays a final "
+            "and a small final: the stage takes the 2 winners and the 2 losers of the "
+            "semi-finals before it."
         ),
     )
 
@@ -642,7 +639,11 @@ class StageForm(forms.ModelForm):
             for name in _STAGE_TYPE_CONFIG_FIELD.values():
                 if getattr(config, name) is not None:
                     self.initial.setdefault(name, getattr(config, name))
-            self.initial["third_place_match"] = config.third_place_match
+            self.initial["third_place_match"] = (
+                plays_third_place(config)
+                if config.se_bracket_size is not None
+                else config.third_place_match
+            )
             self.initial["auto_pair_next_round"] = config.auto_pair_next_round
             if config.se_bracket_size is not None:
                 self.initial["se_bracket_size"] = knockout_choice_for(config)

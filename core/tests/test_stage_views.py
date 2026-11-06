@@ -496,17 +496,12 @@ def test_first_swiss_stage_checks_rounds_against_the_league_teams(
         assert "at most 3 rounds" in response.content.decode()
 
 
-@pytest.mark.parametrize("default", [True, False])
-def test_new_knockout_stage_form_starts_from_the_tournament_default(host_client, league, default):
-    league.tournament.has_third_place_match = default
-    league.tournament.save(update_fields=["has_third_place_match"])
+def test_new_knockout_stage_form_starts_with_the_third_place_tick_on(host_client, league):
     response = host_client.get(_url("stage_create", league))
-    assert response.context["form"].initial["third_place_match"] is default
+    assert response.context["form"].initial["third_place_match"] is True
 
 
-def test_edit_form_shows_the_stage_choice_not_the_tournament_default(host_client, league):
-    league.tournament.has_third_place_match = True
-    league.tournament.save(update_fields=["has_third_place_match"])
+def test_edit_form_shows_the_stages_own_third_place_choice(host_client, league):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfigFactory(stage=stage, se_bracket_size=4, third_place_match=False)
     response = host_client.get(_url("stage_edit", league, stage))

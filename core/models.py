@@ -224,7 +224,6 @@ class Tournament(models.Model):
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
-    has_third_place_match = models.BooleanField(default=True)
     # Roles NOT given by default to people added to the tournament (#413). Stored as
     # exclusions so a role added to the code later is a default automatically. Host is a
     # membership, never a role, so it is never a default. Unknown keys are ignored.

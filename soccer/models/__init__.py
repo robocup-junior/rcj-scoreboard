@@ -23,6 +23,7 @@ from soccer.models.config import (
     knockout_label,
     max_rounds_for,
     parse_knockout_choice,
+    plays_third_place,
 )
 from soccer.models.inspection import (
     Inspection,
@@ -88,6 +89,7 @@ __all__ = [
     "knockout_label",
     "max_rounds_for",
     "parse_knockout_choice",
+    "plays_third_place",
     "robot_photo_path",
 ]
 

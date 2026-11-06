@@ -15,14 +15,12 @@ def advanceable(tournament, league):
     A complete source ranks Team1 > Team2 > ...; ``draws=True`` makes every match 1-1 so the
     start-number fallback decides the cut.
     """
-    tournament.has_third_place_match = False
-    tournament.save()
 
     def make(n=4, size=4, complete=True, draws=False, target_type=STAGE_TYPE_SINGLE_ELIM, **config):
         source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
         target = StageFactory(league=league, stage_type=target_type, order=2)
         if target_type == STAGE_TYPE_SINGLE_ELIM:
-            config = {"se_bracket_size": size, **config}
+            config = {"se_bracket_size": size, "third_place_match": False, **config}
         SoccerStageConfigFactory(stage=target, seed_source_stage=source, **config)
         teams = [
             TeamFactory(league=league, name=f"Team{i}", start_number=i) for i in range(1, n + 1)
