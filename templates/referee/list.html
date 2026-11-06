@@ -105,54 +105,7 @@
         {% if tournament.is_archived %}<strong>Joining is closed while the tournament is archived.</strong>{% endif %}
       </p>
       {% for entry in join_links %}
-        {% url 'tournament:join_link_action' slug=tournament.slug pk=entry.link.pk as link_action %}
-        <div class="join-link-item border-top pt-3 mt-3">
-          <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-            <strong>{{ entry.link.label }}</strong>
-            {% if entry.link.is_revoked %}<span class="pill mute">deactivated {{ entry.link.revoked_at|date:"j M" }}</span>{% elif entry.link.active %}<span class="pill ok">on</span>{% else %}<span class="pill mute">off</span>{% endif %}
-            {% if entry.link.auto_approve %}<span class="pill warn">auto-approve</span>{% endif %}
-            <span class="muted">
-              {% if entry.roles %}Roles: {{ entry.roles|join:", " }}{% else %}No preset roles{% endif %}
-            </span>
-            <div class="d-flex gap-2 ms-auto">
-              {% if entry.link.is_revoked %}
-                <form method="post" action="{{ link_action }}">
-                  {% csrf_token %}
-                  <button type="submit" name="action" value="recreate" class="btn btn-sm btn-primary">Create new code</button>
-                </form>
-              {% else %}
-                <form method="post" action="{{ link_action }}"
-                      data-confirm-label="Deactivate the link for good" data-confirm="The link and QR code of {{ entry.link.label }} stop working for good. People who already joined keep their roles.">
-                  {% csrf_token %}
-                  <button type="submit" name="action" value="deactivate" class="btn btn-sm btn-outline-danger">Deactivate code</button>
-                </form>
-              {% endif %}
-              {% if entry.link.is_revoked %}
-              {% elif entry.link.active %}
-                <form method="post" action="{{ link_action }}"
-                      data-confirm-label="Turn the link off" data-confirm="Turn this link off? The link and any printed QR codes stop working.">
-                  {% csrf_token %}
-                  <button type="submit" name="action" value="disable" class="btn btn-sm btn-outline-danger">Turn off</button>
-                </form>
-              {% else %}
-                <form method="post" action="{{ link_action }}">
-                  {% csrf_token %}
-                  <button type="submit" name="action" value="enable" class="btn btn-sm btn-primary">Turn on</button>
-                </form>
-              {% endif %}
-            </div>
-          </div>
-          {% if entry.link.active %}{% include "join/_join_link.html" %}{% endif %}
-          <details class="mt-2">
-            <summary class="form-text">Edit label, roles and approval</summary>
-            <form method="post" action="{{ link_action }}" id="link-form-{{ entry.link.pk }}" class="mt-2">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="save">
-              {% include "join/_link_fields.html" with label=entry.link.label ticks=entry.ticks auto_approve=entry.link.auto_approve idp=entry.link.pk|stringformat:"s" %}
-              <button type="submit" class="btn btn-sm btn-primary">Save link</button>
-            </form>
-          </details>
-        </div>
+        {% include "staff/_join_link_item.html" %}
       {% endfor %}
       <details class="border-top pt-3 mt-3"{% if not join_links %} open{% endif %}>
         <summary><strong>New join link</strong></summary>
