@@ -18,14 +18,15 @@ from django.views.generic import TemplateView, View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.builtin_roles import add_grant, notify_grant, remove_grant
-from core.default_roles import default_role_keys_for
+from core.default_roles import assignable_keys, default_role_keys_for
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import RegionAdmin, StaffGrant, TournamentMembership
 from core.nav import safe_next_url
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, Cap, Role, Sport
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
-from core.views.join import join_links
+from core.join_links import ensure_default_join_links
+from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
 
 HOST_OPTION = "host"
@@ -202,8 +203,16 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         """How people join (hosts only): the join links, the volunteer request link
         and who approves. The wizard's "Participants" step is this page."""
         tournament = self.tournament
+        # First visit: one link per discipline (P-V1). Idempotent by label.
+        ensure_default_join_links(tournament, self.request.user)
+        links = join_links(self.request, tournament, only_active=False)
+        allowed = assignable_keys(self.request.user, tournament)
+        for entry in links:
+            entry["ticks"] = link_role_ticks(
+                tournament, self.request.user, entry["link"], allowed=allowed
+            )
         return {
-            "join_links": join_links(self.request, tournament, only_active=False),
+            "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
             "tournament": tournament,
             "pending_requests": tournament.volunteer_requests.filter(status="pending").count(),

@@ -228,7 +228,7 @@ def test_the_teams_note_is_not_shown_outside_the_wizard(host_client, started):
 def test_participants_page_has_the_join_panel(host_client, started):
     _at(started, "people")
     html = host_client.get(_url("staff_roles", started)).content.decode()
-    assert "data-join-panel" in html and "Create a join link" in html and "Approvals" in html
+    assert "data-join-panel" in html and "Join links" in html and "Approvals" in html
     assert "data-wizard-bar" in html and "Give someone a role" in html
     assert "Show volunteer application on tournament page" in html
     assert "Accept volunteer requests" not in html

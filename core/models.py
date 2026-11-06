@@ -515,6 +515,11 @@ class JoinLink(models.Model):
     def __str__(self):
         return f"{self.label} ({self.tournament})"
 
+    @property
+    def approves_at_once(self) -> bool:
+        """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
+        return bool(self.auto_approve and self.role_keys)
+
     @classmethod
     def create_for(cls, tournament, **fields) -> JoinLink:
         """A new link with a fresh unused code."""

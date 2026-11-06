@@ -262,7 +262,7 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
-                if link.auto_approve:
+                if link.approves_at_once:
                     referee = self._join_at_once(data, can, wanted)
                     notify_hosts(
                         tournament,
@@ -294,7 +294,7 @@ class JoinView(FormView):
             ):
                 return redirect("core:join_code", code=link.code)
             raise
-        if link.auto_approve:
+        if link.approves_at_once:
             messages.success(self.request, f"You joined {tournament.name} as a referee.")
             return self._my_matches()
         messages.success(self.request, "Request sent. You will get an email once it is decided.")

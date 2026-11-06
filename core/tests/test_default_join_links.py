@@ -1,0 +1,90 @@
+"""P-V1: one default join link per discipline on the Volunteer Accounts page."""
+
+import pytest
+from django.urls import reverse
+
+from core.join_links import discipline_label, ensure_default_join_links
+from core.models import JoinLink
+from core.tests.factories import (
+    LeagueFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def tournament():
+    t = TournamentFactory()
+    LeagueFactory(tournament=t, league_type="soccer", abbrev="SE")
+    LeagueFactory(tournament=t, league_type="soccer", abbrev="SL")
+    LeagueFactory(tournament=t, league_type="rescue", abbrev="RL")
+    return t
+
+
+@pytest.fixture
+def host(client, tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+    client.force_login(user)
+    return user
+
+
+def _page(tournament):
+    return reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+
+
+def test_first_visit_creates_one_link_per_discipline_with_a_league(client, tournament, host):
+    html = client.get(_page(tournament)).content.decode()
+    links = {link.label: link for link in tournament.join_links.all()}
+    assert set(links) == {"Soccer volunteers", "Rescue volunteers"}
+    soccer = links["Soccer volunteers"]
+    assert soccer.active and soccer.auto_approve and soccer.approves_at_once
+    assert soccer.role_keys and all(k.startswith("soccer.") for k in soccer.role_keys)
+    assert "soccer.committee" not in soccer.role_keys
+    assert "Soccer volunteers" in html and "join-qr" in html and "Edit label, roles and approval" in html
+
+
+def test_second_visit_creates_nothing_and_a_disabled_link_stays_off(client, tournament, host):
+    client.get(_page(tournament))
+    link = tournament.join_links.get(label="Rescue volunteers")
+    link.active = False
+    link.save()
+    client.get(_page(tournament))
+    assert tournament.join_links.count() == 2
+    link.refresh_from_db()
+    assert link.active is False
+
+
+def test_a_discipline_without_roles_gets_a_waiting_link_with_the_warning(client, tournament, host):
+    LeagueFactory(tournament=tournament, league_type="onstage", abbrev="OS")
+    html = client.get(_page(tournament)).content.decode()
+    link = tournament.join_links.get(label=discipline_label("onstage"))
+    assert link.role_keys == [] and link.auto_approve and not link.approves_at_once
+    assert "No roles: whoever joins gets nothing to do" in html and "Edit roles" in html
+
+
+def test_every_setting_of_a_default_link_is_editable(client, tournament, host):
+    client.get(_page(tournament))
+    link = tournament.join_links.get(label="Soccer volunteers")
+    response = client.post(
+        reverse("tournament:join_link_action", kwargs={"slug": tournament.slug, "pk": link.pk}),
+        {"action": "save", "label": "Referees only", "roles_shown": "1"},
+    )
+    assert response.status_code == 302
+    link.refresh_from_db()
+    assert (link.label, link.role_keys, link.auto_approve) == ("Referees only", [], False)
+    # The renamed link is not recreated under its old label by hand; the old label is now free.
+    assert ensure_default_join_links(tournament)[0].label == "Soccer volunteers"
+
+
+def test_a_no_roles_link_sends_a_request_even_with_auto_approve(client, tournament):
+    link = JoinLink.create_for(tournament, auto_approve=True)
+    joiner = UserFactory()
+    client.force_login(joiner)
+    client.post(
+        reverse("core:join_code", args=[link.code]), {"first_name": "A", "last_name": "B", "leagues": [tournament.leagues.first().pk]},
+    )
+    assert tournament.volunteer_requests.filter(user=joiner, status="pending").exists()
