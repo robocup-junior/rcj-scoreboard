@@ -144,6 +144,7 @@ class TournamentSettingsForm(forms.ModelForm):
                 "Other volunteers may accept or decline volunteer requests"
             ),
             "referees_may_decide_requests": "Referees may accept or decline volunteer requests",
+            "show_join_link_to_members": "Show the referee join link to members",
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),

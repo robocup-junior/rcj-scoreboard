@@ -57,10 +57,13 @@
       <input type="hidden" name="panel" value="join">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <h4 class="h6">Approvals</h4>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the referee join link to members</label></div>
+      <p class="form-text mt-0 ms-4">Hosts, staff and referees of this tournament see the join link and QR code on its main page, so they can invite other referees.</p>
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
       <p class="form-text mt-0 ms-4">While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them.</p>
-      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Other volunteers may accept or decline volunteer requests (hosts and committees always may)</label></div>
-      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members, so they can invite other referees</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Other volunteers may accept or decline volunteer requests</label></div>
+      <p class="form-text mt-0 ms-4">Hosts and the committees of the requested leagues' sports always may.</p>
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="join-referees" name="referees_may_decide_requests"{% if tournament.referees_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-referees">Referees may accept or decline volunteer requests</label></div>
       <button class="btn btn-sm btn-primary" type="submit">Save</button>
     </form>
     <p class="form-text mt-3 mb-0">What each role may do is the table at the bottom of this page; who holds which role is the Staff roles table.</p>

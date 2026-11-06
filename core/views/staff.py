@@ -408,7 +408,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
 
 class JoinSettingsView(CapabilityRequiredMixin, View):
     """POST of the "How people join" panel on Users & roles: who sees the referee join link,
-    whether volunteer requests are taken, and whether volunteers may decide them. The three
+    whether volunteer requests are taken, and whether volunteers may decide them. The four
     boxes are always sent together (``panel=join``), so an unticked box means off."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -417,6 +417,7 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
     FIELDS = (
         "accept_volunteer_requests",
         "volunteers_may_decide_requests",
+        "referees_may_decide_requests",
         "show_join_link_to_members",
     )
 
