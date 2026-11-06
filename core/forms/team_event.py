@@ -8,25 +8,29 @@ from django import forms
 from django.db.models import Q
 
 from core.forms.datetime import TournamentDateTimeField
-from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
+from core.models import Field, League, StaffGrant, Team, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
 from core.team_event_models import AVOID, KIND_PRESET_LABELS, LABEL_VALUES, VENUE_KINDS, TeamEvent
-from core.widgets import SelectListMultiple
+from core.widgets import PickGroup, PickList, league_label, team_league_group
 
 
 def _team_label(team) -> str:
-    return f"{team.league.abbrev} · {team.name}"
+    return team.name
+
+
+def _discipline_group(league) -> PickGroup:
+    return PickGroup(League.Type(league.league_type).label)
 
 
 class _LeagueChoice(forms.ModelMultipleChoiceField):
-    widget = SelectListMultiple
+    widget = PickList(group_by=_discipline_group, noun="leagues selected")
 
     def label_from_instance(self, obj):
-        return f"{obj.abbrev} · {obj.name}"
+        return league_label(obj)
 
 
 class _TeamChoice(forms.ModelMultipleChoiceField):
-    widget = SelectListMultiple
+    widget = PickList(group_by=team_league_group, noun="teams selected")
 
     def label_from_instance(self, obj):
         return _team_label(obj)

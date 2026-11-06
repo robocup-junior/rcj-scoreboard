@@ -99,9 +99,9 @@ def test_the_stage_page_is_still_at_the_old_url_and_the_old_tables_follow(host_c
 # --- Teams ---------------------------------------------------------------------------------------
 
 
-def test_all_teams_are_in_by_default_in_a_searchable_select_list(host_client, rr):
+def test_all_teams_are_in_by_default_in_a_searchable_pick_list(host_client, rr):
     _r, body = get(host_client, rr)
-    assert "data-select-list" in body.split('id="fx-teams"')[1]
+    assert "data-picklist" in body.split('id="fx-teams"')[1]
     box = body.split('id="fx-team-list"')[1].split("</section>")[0]
     for team in rr.teams:
         assert team.name in box

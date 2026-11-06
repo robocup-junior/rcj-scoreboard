@@ -19,6 +19,7 @@ class Migration(migrations.Migration):
                 ('role_keys', models.JSONField(blank=True, default=list, help_text='The roles pre-ticked when the request is approved. Never includes host.')),
                 ('auto_approve', models.BooleanField(default=False, help_text='Risky: anyone who opens this link is added at once, with the roles above and no approval, so anyone the link reaches gets them. Leave it off unless the link is only shared with people you already trust.', verbose_name='Auto-approve')),
                 ('active', models.BooleanField(default=True, help_text='Off: the link and its QR code stop working.')),
+                ('revoked_at', models.DateTimeField(blank=True, null=True, help_text='Set when the code was deactivated for good; the code is kept for the audit.')),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('created_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='join_links', to='core.tournament')),

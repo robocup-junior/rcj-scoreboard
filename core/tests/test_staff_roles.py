@@ -534,20 +534,44 @@ def _set_roles(client, tournament, person, roles):
     )
 
 
-def test_advanced_view_is_opt_in_and_lists_one_row_per_person(client, tournament, rl):
+def test_one_table_lists_one_row_per_person_with_no_view_toggle(client, tournament, rl):
     person = UserFactory(email="both@example.org")
     grant(person, tournament, "rescue.judge")
     grant(person, tournament, "rescue.reviewer")
     client.force_login(UserFactory(is_superuser=True))
 
-    default = client.get(_panel(tournament))
-    advanced = client.get(_panel(tournament) + "?view=people")
+    page = client.get(_panel(tournament) + "?view=people")
+    html = page.content.decode()
 
-    assert 'data-testid="staff-grants"' in default.content.decode()
-    assert 'data-testid="staff-people"' not in default.content.decode()
-    assert [r["user"] for r in advanced.context["people_rows"]] == [person]
-    checked = {c["role"].key for c in advanced.context["people_rows"][0]["cells"] if c["checked"]}
+    assert 'data-testid="staff-people"' in html and 'data-testid="staff-grants"' not in html
+    assert "Advanced view" not in html and "Invite by e-mail" in html
+    assert [r["user"] for r in page.context["people_rows"]] == [person]
+    checked = {c["role"].key for c in page.context["people_rows"][0]["cells"] if c["checked"]}
     assert checked == {"rescue.judge", "rescue.reviewer"}
+
+
+def test_a_ticked_box_names_who_granted_it(client, tournament, rl):
+    person = UserFactory(email="granted@example.org")
+    host = UserFactory(email="the.host@example.org")
+    TournamentMembershipFactory(user=host, tournament=tournament, role="host")
+    client.force_login(host)
+    client.post(
+        _panel(tournament), {"action": "grant", "email": person.email, "roles": ["rescue.judge"]}
+    )
+    html = client.get(_panel(tournament)).content.decode()
+    assert "Granted by the.host@example.org" in html
+
+
+def test_the_invite_row_grants_a_role_to_a_new_email(client, tournament, rl):
+    client.force_login(UserFactory(is_superuser=True))
+    response = client.post(
+        _panel(tournament),
+        {"action": "grant", "email": "new.person@example.org", "roles": ["rescue.judge"]},
+    )
+    assert response.status_code == 302
+    assert StaffGrant.objects.filter(
+        user__email="new.person@example.org", role="rescue.judge"
+    ).exists()
 
 
 def test_advanced_save_grants_and_revokes_roles(client, tournament, rl):

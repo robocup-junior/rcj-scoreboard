@@ -3,7 +3,7 @@ import datetime
 import pytest
 
 from core.forms.field import FieldAvailabilityForm, FieldForm
-from core.models import Field
+from core.models import Field, League
 from core.tests.factories import FieldFactory, LeagueFactory
 
 pytestmark = pytest.mark.django_db
@@ -209,14 +209,14 @@ def test_other_table_type_from_a_league_page_ticks_only_that_league():
 def test_opening_sport_comes_from_the_tournaments_leagues(league_type):
     league = LeagueFactory(league_type=league_type)
     form = FieldForm(tournament=league.tournament)
-    assert form.fields["leagues"].widget.sport == league_type
+    assert form.fields["leagues"].widget.first_group == League.Type(league_type).label
 
 
 def test_opening_sport_is_the_first_league_the_caller_may_use():
     soccer = LeagueFactory(league_type="soccer", abbrev="SIR", order=1)
     rescue = LeagueFactory(tournament=soccer.tournament, league_type="rescue", abbrev="RL", order=2)
     form = FieldForm(tournament=soccer.tournament, writable_leagues=[rescue])
-    assert form.fields["leagues"].widget.sport == "rescue"
+    assert form.fields["leagues"].widget.first_group == "Rescue"
 
 
 def test_any_league_fallback_counts_every_league_not_just_the_offered_ones():

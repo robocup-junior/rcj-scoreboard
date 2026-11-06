@@ -1,34 +1,16 @@
 {# Activity filter controls (#399), inside templates/_saved_filter_bar.html. Needs filter (an ActivityFilter), choices and state. #}
+{% load picklist_tags %}
 <div>
-  <label for="fbar-league">League</label>
-  <select id="fbar-league" name="league" class="form-select form-select-sm{% if filter.league %} set{% endif %}">
-    <option value="">All leagues</option>
-    {% for league in choices.leagues %}
-      <option value="{{ league.pk }}"{% if filter.league == league.pk %} selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>
-    {% endfor %}
-  </select>
+  <label>League</label>
+  {% picklist "league" pick.leagues selected=filter.leagues popover="Leagues" id="fbar-league" %}
 </div>
 <div>
-  <label for="fbar-team">Team</label>
-  <select id="fbar-team" name="team" class="form-select form-select-sm{% if filter.team %} set{% endif %}">
-    <option value="">Any team</option>
-    {% for league, teams in choices.teams %}
-      <optgroup label="{{ league.abbrev }}">
-        {% for team in teams %}
-          <option value="{{ team.pk }}"{% if filter.team == team.pk %} selected{% endif %}>{{ team.name }}</option>
-        {% endfor %}
-      </optgroup>
-    {% endfor %}
-  </select>
+  <label>Team</label>
+  {% picklist "team" pick.teams selected=filter.teams popover="Teams" id="fbar-team" %}
 </div>
 <div>
-  <label for="fbar-referee">Referee</label>
-  <select id="fbar-referee" name="referee" class="form-select form-select-sm{% if filter.referee %} set{% endif %}">
-    <option value="">Any referee</option>
-    {% for referee in choices.referees %}
-      <option value="{{ referee.pk }}"{% if filter.referee == referee.pk %} selected{% endif %}>{{ referee }}</option>
-    {% endfor %}
-  </select>
+  <label>Referee</label>
+  {% picklist "referee" pick.referees selected=filter.referees popover="Referees" id="fbar-referee" %}
 </div>
 <div>
   <label for="fbar-match">Match</label>
@@ -36,13 +18,8 @@
          placeholder="Code, e.g. SE-12" value="{{ filter.match|default:'' }}" autocomplete="off">
 </div>
 <div>
-  <label for="fbar-field">Field</label>
-  <select id="fbar-field" name="field" class="form-select form-select-sm{% if filter.field %} set{% endif %}">
-    <option value="">Any field</option>
-    {% for field in choices.fields %}
-      <option value="{{ field.pk }}"{% if filter.field == field.pk %} selected{% endif %}>{{ field.name }}</option>
-    {% endfor %}
-  </select>
+  <label>Field</label>
+  {% picklist "field" pick.fields selected=filter.fields popover="Fields" id="fbar-field" %}
 </div>
 <div>
   <label for="fbar-event">Event</label>

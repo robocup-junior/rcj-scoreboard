@@ -68,6 +68,7 @@ from core.models import League, StaffGrant, Team
 from core.richtext import sanitize_answer_html
 from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.storage import delete_storage_file_on_commit
+from core.widgets import league_label
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
 
 #: The 7 question types that apply to the team-facing form. ``run`` (an 8th
@@ -1062,7 +1063,9 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         leagues = list(
             self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
         )
-        selected_league = (self.request.GET.get("league") or "").strip()
+        selected_leagues = [x.strip() for x in self.request.GET.getlist("league") if x.strip()]
+        # One league keeps the single-value key the no-JS fallback always had.
+        selected_league = selected_leagues[0] if len(selected_leagues) == 1 else ""
         q = (self.request.GET.get("q") or "").strip()
 
         teams = (
@@ -1104,6 +1107,8 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
             "error_form": error_form,
             "leagues": leagues,
             "selected_league": selected_league,
+            "selected_leagues": selected_leagues,
+            "league_pick": [(lg.abbrev, league_label(lg)) for lg in leagues],
             "q": q,
             "rows": rows,
         }

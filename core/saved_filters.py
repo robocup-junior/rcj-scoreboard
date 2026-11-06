@@ -119,6 +119,24 @@ def league_cleaner(tournament) -> Callable[[str], League | None]:
     return clean
 
 
+def leagues_cleaner(tournament) -> Callable[[str], list[League] | None]:
+    """Cleaner for a comma list of league ids (a ``multi`` field); ids outside ``tournament``
+    drop, and none left cleans to None. The value is the leagues in tournament order."""
+
+    def clean(raw: str) -> list[League] | None:
+        ids = [int(t) for t in raw.split(",") if t.strip().isdigit() and len(t.strip()) < 19]
+        if not ids:
+            return None
+        leagues = list(
+            League.objects.filter(tournament=tournament, pk__in=ids)
+            .select_related("inspection_profile")
+            .order_by("order", "abbrev")
+        )
+        return leagues or None
+
+    return clean
+
+
 def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) -> list[dict]:
     """One chip per active field, ``active`` mapping field -> ``(label, text, raw GET value)``.
 
@@ -172,7 +190,14 @@ def filter_bar_context(
     values = state.values
     active = {}  # field -> (label, text, raw GET value)
     if "league" in values:
-        active["league"] = ("League", values["league"].abbrev, str(values["league"].pk))
+        leagues = values["league"]
+        if not isinstance(leagues, (list, tuple)):  # a spec whose league field is single
+            leagues = [leagues]
+        active["league"] = (
+            "League",
+            [(str(lg.pk), lg.abbrev) for lg in leagues],
+            ",".join(str(lg.pk) for lg in leagues),
+        )
     if "q" in values:
         active["q"] = ("Name", values["q"], values["q"])
     for name, label, texts in choices:

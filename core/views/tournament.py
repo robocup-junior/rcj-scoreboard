@@ -47,6 +47,7 @@ from core.team_contacts import linked_teams
 from core.todo import TodoContext, build_panel, tournament_todo
 from core.views.join import join_links
 from core.views.volunteer_request import volunteer_link
+from core.volunteer_peers import may_manage_peers, peer_rows, viewer_columns
 from core.volunteer_requests import decidable_requests
 
 
@@ -146,6 +147,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             ctx["decidable_requests"] = decidable_requests(
                 self.request.user, self.tournament, self.staff
             )
+            if may_manage_peers(self.request.user, self.tournament, self.staff):
+                ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
+                ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
         ctx["join_links"] = self._member_join_links()
         ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         ctx["notify"] = self.staff_notify_toggle()

@@ -344,7 +344,7 @@ def test_v1_25_the_teams_table_opts_out_of_ticked_first_ordering(host_client, ad
 
     html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
 
-    assert "data-select-list-keep-order" in html
+    assert "data-picklist" in html and "data-select-list" not in html
 
 
 def test_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_client, advanceable):

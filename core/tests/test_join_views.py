@@ -57,8 +57,9 @@ def _switch_off(tournament):
 
 @pytest.fixture
 def code(tournament):
-    """An auto-approve link without roles for the (private) ``tournament``: the old join code."""
-    return JoinLink.create_for(tournament, auto_approve=True).code
+    """An auto-approve link for the (private) ``tournament``: the old join code. It needs a role:
+    a link without roles always waits for approval."""
+    return JoinLink.create_for(tournament, auto_approve=True, role_keys=["soccer.scorekeeper"]).code
 
 
 @pytest.fixture
@@ -419,14 +420,11 @@ class TestJoinLinkActions:
         link.refresh_from_db()
         assert (link.label, link.role_keys) == ("New", ["soccer.scorekeeper"])
 
-    def test_rotate_disable_enable(self, client_for, tournament):
+    def test_disable_enable(self, client_for, tournament):
         client = client_for("host")
         link = JoinLink.create_for(tournament)
         other = JoinLink.create_for(tournament)
-        first, url = link.code, self._url(tournament, link)
-        client.post(url, {"action": "rotate"})
-        link.refresh_from_db()
-        assert link.code != first and link.active
+        url = self._url(tournament, link)
         client.post(url, {"action": "disable"})
         link.refresh_from_db()
         assert link.active is False
@@ -435,6 +433,28 @@ class TestJoinLinkActions:
         client.post(url, {"action": "enable"})
         link.refresh_from_db()
         assert link.active
+
+    def test_new_code_is_gone_and_deactivate_then_create_new_code_replaces_it(
+        self, client_for, tournament
+    ):
+        host = client_for("host")
+        link = JoinLink.create_for(tournament, role_keys=["soccer.scorekeeper"], auto_approve=True)
+        url, first = self._url(tournament, link), link.code
+        host.post(url, {"action": "rotate"})
+        link.refresh_from_db()
+        assert link.code == first and link.revoked_at is None  # no such action any more
+        host.post(url, {"action": "recreate"})
+        link.refresh_from_db()
+        assert link.code == first  # only a deactivated link can get a new code
+        host.post(url, {"action": "deactivate"})
+        link.refresh_from_db()
+        assert link.active is False and link.revoked_at is not None and link.code == first
+        host.post(url, {"action": "enable"})
+        link.refresh_from_db()
+        assert link.active is False  # Turn on does not undo a deactivation
+        host.post(url, {"action": "recreate"})
+        link.refresh_from_db()
+        assert link.active and link.revoked_at is None and link.code != first
 
     def test_unknown_action_changes_nothing(self, client_for, tournament):
         link = JoinLink.create_for(tournament)
@@ -556,8 +576,8 @@ class TestJoinThroughALink:
         _switch_off(tournament)
         assert client.get(_join_url(request_code)).status_code == 404
 
-    def test_a_rotated_link_stops_working(self, client, joiner, tournament, request_code):
-        tournament.join_links.get().rotate()
+    def test_a_deactivated_link_stops_working(self, client, joiner, tournament, request_code):
+        tournament.join_links.get().deactivate()
         assert client.get(_join_url(request_code)).status_code == 404
 
 
@@ -687,7 +707,7 @@ class TestHostPanel:
         assert f'value="http://testserver/join/{code}/"' in html
         assert QR_MARKER in html
         assert 'data-copy-target="join-url-' in html
-        assert 'value="rotate"' in html and 'value="disable"' in html
+        assert 'value="deactivate"' in html and 'value="disable"' in html and "rotate" not in html
         assert "js/join_link.js" in html
 
     def test_offers_to_turn_it_on_when_off(self, client_for, tournament):

@@ -317,6 +317,7 @@ CAPABILITIES = {
     "tournament:field_names_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:field_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_availability_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
@@ -356,7 +357,6 @@ CAPABILITIES = {
         for name in (
             "list",
             "create",
-            "detail",
             "edit",
             "delete",
             "import",
@@ -660,6 +660,17 @@ EXCEPTIONS: dict[str, Rule] = {
         "hosts, a committee (the world's request names no league), or a referee of the "
         "tournament (Q11, referees_may_decide_requests is on by default); other volunteers are "
         "tested in test_volunteer_request_views.py",
+    ),
+    "tournament:volunteer_peer_roles": Rule(
+        lambda c, w: (
+            c.referee_linked
+            or any(
+                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
+                for sport in (SOCCER, RESCUE)
+            )
+        ),
+        "hosts, a committee, or a referee of the tournament (referees_may_decide_requests is on "
+        "by default); other volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_request": Rule(
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,

@@ -29,6 +29,7 @@ from core.views import (
     todo,
     tournament,
     volunteer,
+    volunteer_peers,
     volunteer_request,
 )
 from core.views import (
@@ -256,7 +257,6 @@ referee_patterns = [
 volunteer_patterns = [
     path("", volunteer.VolunteerListView.as_view(), name="volunteer_list"),
     path("new/", volunteer.VolunteerCreateView.as_view(), name="volunteer_create"),
-    path("<int:pk>/", volunteer.VolunteerDetailView.as_view(), name="volunteer_detail"),
     path("<int:pk>/edit/", volunteer.VolunteerUpdateView.as_view(), name="volunteer_edit"),
     path("<int:pk>/delete/", volunteer.VolunteerDeleteView.as_view(), name="volunteer_delete"),
     path("import/", volunteer.VolunteerImportUploadView.as_view(), name="volunteer_import"),
@@ -404,6 +404,16 @@ urlpatterns = [
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("staff/join-settings/", staff.JoinSettingsView.as_view(), name="join_settings"),
+    path(
+        "volunteers/roles/",
+        volunteer_peers.VolunteerPeerRolesView.as_view(),
+        name="volunteer_peer_roles",
+    ),
+    path(
+        "staff/join-warning-done/",
+        staff.JoinWarningDoneView.as_view(),
+        name="join_warning_done",
+    ),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(

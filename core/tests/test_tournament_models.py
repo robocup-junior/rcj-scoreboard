@@ -134,7 +134,7 @@ class TestJoinCode:
     def test_alphabet_has_no_lookalikes(self):
         assert not set("01OIL") & set(JOIN_CODE_ALPHABET)
 
-    def test_a_link_draws_a_fresh_code_and_rotate_replaces_it(self):
+    def test_a_link_draws_a_fresh_code_and_recreate_replaces_it(self):
         tournament = TournamentFactory()
         link = JoinLink.create_for(tournament, label="Helpers")
         first = link.code
@@ -146,15 +146,13 @@ class TestJoinCode:
             True,
             [],
         )
-        second = link.rotate()
+        link.deactivate()
+        link.refresh_from_db()
+        assert link.revoked_at is not None and not link.active and link.code == first
+        second = link.recreate()
         link.refresh_from_db()
         assert second != first and link.code == second
-
-    def test_rotate_turns_a_disabled_link_back_on(self):
-        link = JoinLink.create_for(TournamentFactory(), active=False)
-        link.rotate()
-        link.refresh_from_db()
-        assert link.active
+        assert link.active and link.revoked_at is None
 
     def test_a_tournament_may_have_several_links(self):
         tournament = TournamentFactory()

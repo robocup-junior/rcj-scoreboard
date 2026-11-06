@@ -4,6 +4,10 @@
   roles, account) are grouped under their own headings below the profile columns.
 {% endcomment %}
 
+{% block tournament_actions %}
+  {% if object.pk %}<a class="btn btn-outline-danger btn-sm" href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=object.pk %}">Delete</a>{% endif %}
+{% endblock %}
+
 {% block form_fields %}
   {% for field in form.profile_fields %}
     {% include "tournament/_form_field.html" with field=field %}
@@ -14,7 +18,7 @@
 
   <h3 class="h6 mt-4">Preferences</h3>
   {% include "tournament/_form_field.html" with field=form.preferences %}
-  {% include "tournament/_form_field.html" with field=form.league_type %}
+  {% include "tournament/_form_field.html" with field=form.disciplines %}
 
   <h3 class="h6 mt-4">Assigned roles</h3>
   {% with role_groups=form.assigned_role_groups %}

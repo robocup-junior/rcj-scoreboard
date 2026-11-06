@@ -7,6 +7,8 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import reduce
+from operator import or_
 from zoneinfo import ZoneInfo
 
 from auditlog.models import LogEntry, _get_manager_from_settings
@@ -137,16 +139,21 @@ def unindexed_entries_exist(tournament: Tournament) -> bool:
     return answer
 
 
+#: GET names that take several values (``?team=1&team=2`` or ``?team=1,2``).
+MULTI_FIELDS = frozenset({"cat", "league", "team", "referee", "field"})
+
+
 @dataclass(frozen=True)
 class ActivityFilter:
     actor_id: int | None = None
     kind: int | None = None  # ContentType pk
     date_from: datetime.date | None = None
     date_to: datetime.date | None = None
-    league: int | None = None
-    team: int | None = None
-    referee: int | None = None
-    field: int | None = None
+    # Several may be picked (pick lists); empty means all. GET names stay league, team, ...
+    leagues: tuple[int, ...] = ()
+    teams: tuple[int, ...] = ()
+    referees: tuple[int, ...] = ()
+    fields: tuple[int, ...] = ()
     match: str | None = None  # a match code
     source: str | None = None
     event: str | None = None  # created / updated / deleted, or a named event
@@ -163,6 +170,17 @@ class ActivityFilter:
             def clean(raw):
                 number = _int_or_none(raw)
                 return str(number) if number is not None and exists(number) else None
+
+            return clean
+
+        def numbered_list(exists_all: Callable[[list[int]], set[int]]):
+            """A comma list of ids; those not of this tournament drop."""
+
+            def clean(raw):
+                numbers = [n for t in raw.split(",") if (n := _int_or_none(t.strip())) is not None]
+                known = exists_all(numbers) if numbers else set()
+                kept = sorted({n for n in numbers if n in known})
+                return ",".join(map(str, kept)) or None
 
             return clean
 
@@ -184,12 +202,22 @@ class ActivityFilter:
             "what": numbered(lambda n: entries.filter(content_type_id=n).exists()),
             "from": day,
             "to": day,
-            "league": numbered(lambda n: tournament.leagues.filter(pk=n).exists()),
-            "team": numbered(
-                lambda n: Team.objects.filter(league__tournament=tournament, pk=n).exists()
+            "league": numbered_list(
+                lambda ns: set(tournament.leagues.filter(pk__in=ns).values_list("pk", flat=True))
             ),
-            "referee": numbered(lambda n: tournament.referees.filter(pk=n).exists()),
-            "field": numbered(lambda n: tournament.fields.filter(pk=n).exists()),
+            "team": numbered_list(
+                lambda ns: set(
+                    Team.objects.filter(league__tournament=tournament, pk__in=ns).values_list(
+                        "pk", flat=True
+                    )
+                )
+            ),
+            "referee": numbered_list(
+                lambda ns: set(tournament.referees.filter(pk__in=ns).values_list("pk", flat=True))
+            ),
+            "field": numbered_list(
+                lambda ns: set(tournament.fields.filter(pk__in=ns).values_list("pk", flat=True))
+            ),
             "match": match_code,
             "source": choice(SOURCES),
             "event": choice((*ACTION_EVENTS, *EVENTS)),
@@ -203,15 +231,18 @@ class ActivityFilter:
         def number(name):
             return int(values[name]) if name in values else None
 
+        def numbers(name):
+            return tuple(int(t) for t in values[name].split(",")) if name in values else ()
+
         return cls(
             actor_id=number("who"),
             kind=number("what"),
             date_from=_date_or_none(values.get("from")),
             date_to=_date_or_none(values.get("to")),
-            league=number("league"),
-            team=number("team"),
-            referee=number("referee"),
-            field=number("field"),
+            leagues=numbers("league"),
+            teams=numbers("team"),
+            referees=numbers("referee"),
+            fields=numbers("field"),
             match=values.get("match"),
             source=values.get("source"),
             event=values.get("event"),
@@ -226,7 +257,7 @@ class ActivityFilter:
         for name, clean in cleaners.items():
             raw = (
                 ",".join(query.getlist(name))
-                if name == "cat" and hasattr(query, "getlist")
+                if name in MULTI_FIELDS and hasattr(query, "getlist")
                 else query.get(name)
             )
             if isinstance(raw, str) and raw.strip() and (cleaned := clean(raw.strip())):
@@ -240,10 +271,10 @@ class ActivityFilter:
             "what": self.kind,
             "from": self.date_from,
             "to": self.date_to,
-            "league": self.league,
-            "team": self.team,
-            "referee": self.referee,
-            "field": self.field,
+            "league": ",".join(map(str, self.leagues)) or None,
+            "team": ",".join(map(str, self.teams)) or None,
+            "referee": ",".join(map(str, self.referees)) or None,
+            "field": ",".join(map(str, self.fields)) or None,
             "match": self.match,
             "source": self.source,
             "event": self.event,
@@ -256,7 +287,7 @@ class ActivityFilter:
         """Whether the categories are not applied: looking at a team, a referee or a game shows
         every line about it, whatever its category (#399, 2026-10-29)."""
         return bool(self.categories) and (
-            self.team is not None or self.referee is not None or self.match is not None
+            bool(self.teams) or bool(self.referees) or self.match is not None
         )
 
 
@@ -276,14 +307,14 @@ def activity_queryset(tournament: Tournament, flt: ActivityFilter) -> QuerySet[L
         qs = qs.filter(actor_id=flt.actor_id)
     if flt.kind is not None:
         qs = qs.filter(content_type_id=flt.kind)
-    for key, value in (
-        ("league_ids", flt.league),
-        ("team_ids", flt.team),
-        ("referee_ids", flt.referee),
-        ("field_ids", flt.field),
+    for key, picked in (
+        ("league_ids", flt.leagues),
+        ("team_ids", flt.teams),
+        ("referee_ids", flt.referees),
+        ("field_ids", flt.fields),
     ):
-        if value is not None:
-            qs = qs.filter(involves_q(key, value))
+        if picked:  # any of the picked ones
+            qs = qs.filter(reduce(or_, (involves_q(key, value) for value in picked)))
     if flt.match is not None:
         qs = qs.filter(additional_data__involves__match_code__iexact=flt.match)
     if flt.source is not None:

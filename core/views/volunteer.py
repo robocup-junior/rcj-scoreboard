@@ -53,6 +53,7 @@ from core.forms.volunteer import (
 )
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
+from core.models_volunteer import in_discipline
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import ROLES, Cap
 from core.views.team_import import failure_reason
@@ -149,11 +150,22 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
     @cached_property
     def filters(self) -> dict:
         get = self.request.GET
-        role = get.get("role", "")
+        known_roles = {option.token for option in self.options}
+        roles = [r for r in dict.fromkeys(get.getlist("role")) if r in known_roles]
+        valid_types = {*League.Type.values, "none"}
+        types = (
+            [self.sport]
+            if self.sport
+            else [t for t in dict.fromkeys(get.getlist("league_type")) if t in valid_types]
+        )
         return {
             "q": get.get("q", "").strip(),
-            "league_type": self.sport or get.get("league_type", ""),
-            "role": role if role in {option.token for option in self.options} else "",
+            # Several may be picked (pick lists); empty means all. The single-value keys are
+            # kept for the grid and the old links: set only when exactly one is picked.
+            "league_types": types,
+            "league_type": types[0] if len(types) == 1 else "",
+            "roles": roles,
+            "role": roles[0] if len(roles) == 1 else "",
             "unassigned": get.get("unassigned") == "1",
         }
 
@@ -171,12 +183,25 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
                 | Q(preferences__icontains=query)
                 | Q(external_id__iexact=query)
             )
-        if filters["league_type"] in League.Type.values:
-            qs = qs.filter(league_type=filters["league_type"])
-        elif filters["league_type"] == "none":
-            qs = qs.filter(league_type="")
-        if filters["role"]:
-            qs = holding(qs, self.tournament, filters["role"])
+        if filters["league_types"]:
+            wanted = Q(pk__in=[])
+            for kind in filters["league_types"]:
+                if kind == "none":
+                    wanted |= Q(league_type="")
+                else:
+                    wanted |= Q(
+                        pk__in=in_discipline(self.tournament.volunteers.all(), kind).values("pk")
+                    )
+            qs = qs.filter(wanted)
+        if filters["roles"]:
+            held_pks = set()
+            for token in filters["roles"]:
+                held_pks |= set(
+                    holding(self.tournament.volunteers.all(), self.tournament, token).values_list(
+                        "pk", flat=True
+                    )
+                )
+            qs = qs.filter(pk__in=held_pks)
         if filters["unassigned"]:
             qs = without_roles(qs, self.tournament)
         # Pre-sorted by league type so a host works through one family at a time; those
@@ -210,6 +235,8 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         ctx["filters"] = self.filters
         ctx["filter_roles"] = self.options
         ctx["filter_league_types"] = League.Type.ordered_choices()
+        ctx["discipline_pick"] = [*League.Type.ordered_choices(), ("none", "Not set")]
+        ctx["role_pick"] = [(o.token, o.label) for o in self.options]
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
         tokens = assigned_tokens(self.tournament, ctx["volunteers"])
@@ -301,7 +328,7 @@ def assignment_stats(tournament, sport="") -> dict:
     leagues = tournament.leagues.all()
     options = sport_options(tournament, sport)
     if sport:
-        volunteers = volunteers.filter(league_type=sport)
+        volunteers = in_discipline(volunteers, sport)
         leagues = leagues.filter(league_type=sport)
     held = assigned_tokens(tournament, volunteers)
     per_volunteer = [len(tokens) for tokens in held.values()]
@@ -352,7 +379,7 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
         rows = self.tournament.volunteers.filter(pk__in=row_pks)
         if not self.is_host:
-            rows = rows.filter(league_type=self.sport)
+            rows = in_discipline(rows, self.sport)
         volunteers = list(rows)
         if not volunteers:
             return self.respond(request, "Nothing to save.", ok=False)
@@ -408,8 +435,8 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         """
         posted = self.request.POST
         if volunteer.league_type != league_type:
-            volunteer.league_type = league_type
-            volunteer.save(update_fields=["league_type"])
+            volunteer.set_disciplines([league_type])
+            volunteer.save(update_fields=["league_type", "disciplines"])
         # Absent means "no roles": clearing the last one must actually clear it.
         wanted = (held - self.editable) | (
             set(posted.getlist(f"row_roles_{volunteer.pk}")) & self.editable
@@ -439,19 +466,6 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         return redirect(f"{back}?{query}" if query else back)
 
 
-class VolunteerDetailView(NextUrlMixin, _VolunteerScopedMixin, TemplateView):
-    template_name = "volunteer/detail.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        volunteer = self.volunteer
-        ctx["volunteer"] = volunteer
-        ctx["experience"] = volunteer.experience.all()
-        held = assigned_tokens(self.tournament, [volunteer])[volunteer.pk]
-        ctx["roles"] = [option for option in role_options(self.tournament) if option.token in held]
-        return ctx
-
-
 class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
     form_class = VolunteerForm
     template_name = "volunteer/form.html"
@@ -472,14 +486,14 @@ class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
             form.add_error("assigned_roles", exc)
             return self.form_invalid(form)
         _notify(self.request, [(self.object, granted)])
+        if warning := form.discipline_warning():
+            messages.warning(self.request, warning)
         return redirect(self.get_success_url())
 
     def get_success_url(self):
-        # Saving returns to whatever page sent the host here (the filtered list, a
-        # detail page); only an unlinked save falls through to the detail page.
-        return safe_next_url(self.request) or self.url(
-            "tournament:volunteer_detail", pk=self.object.pk
-        )
+        # Saving returns to whatever page sent the host here (the filtered list); there is no
+        # separate detail page (DET-1): the edit page is the one page of a volunteer.
+        return safe_next_url(self.request) or self.url("tournament:volunteer_list")
 
     def get_cancel_url(self):
         return safe_next_url(self.request) or self.url("tournament:volunteer_list")
