@@ -29,7 +29,15 @@ def world(monkeypatch):
     )
     NotificationSettings.objects.create(tournament=tournament, enabled=True, batch_minutes=10)
     # The old tournament lead time: a wildcard rule, everything 30 minutes before.
-    ReminderRule.objects.create(tournament=tournament, reminders=[{"before": 30}])
+    ReminderRule.objects.update_or_create(  # the seed's wildcard row, 30 minutes before
+        tournament=tournament,
+        category="",
+        discipline="",
+        league=None,
+        team=None,
+        item_key="",
+        defaults={"reminders": [{"before": 30}]},
+    )
     team = TeamFactory(league=LeagueFactory(tournament=tournament))
     team.contacts.create(email="a@example.test", kind="mentor")
     optins.record_optin(tournament, "a@example.test", source="host")
