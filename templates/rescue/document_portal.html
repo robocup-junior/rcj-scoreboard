@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% load static tz %}
 
-{% block title %}{{ team.name }} · {% if config.kind == "document" %}Document Submission{% else %}{{ config.get_kind_display }}{% endif %}{% endblock %}
+{% block title %}{{ team.name }} · {% if config.kind == "document" %}Document Submission{% else %}{{ config.name }}{% endif %}{% endblock %}
 
 {% block content %}
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">{% if config.kind == "document" %}Document Submission{% else %}{{ config.get_kind_display }}{% endif %}</div>
+    <div class="panel-title">{% if config.kind == "document" %}Document Submission{% else %}{{ config.name }}{% endif %}</div>
     <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
   </div>
   <div class="panel-body">

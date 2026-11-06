@@ -253,7 +253,7 @@ LOCKED = frozenset(
         "materials:team_portal_create",
         "soccer:award_ranking_settings",
         "soccer:award_scores",
-        "materials:league_setup",
+        "materials:delete",
         "materials:review_config",
         "materials:review_assignments",
         "materials:review_status",
@@ -872,12 +872,6 @@ def _drop_document_config(world):
     DocumentConfig.objects.filter(league=world.league["rescue"]).delete()
 
 
-def _drop_material_config(world):
-    from rescue.documents import DocumentConfig
-
-    DocumentConfig.objects.filter(league=world.league["soccer"], kind="tdp").delete()
-
-
 def _drop_team_document(world):
     from rescue.documents import TeamDocument
 
@@ -892,7 +886,6 @@ def _drop_survey_answer(world):
 
 LAZY_READS = {
     "rescue:document_config": _drop_document_config,
-    "materials:config": _drop_material_config,
     "rescue:team_document": _drop_team_document,
     "rescue:team_survey": _drop_survey_answer,
 }
@@ -931,12 +924,7 @@ def test_a_first_read_of_a_live_tournament_still_creates_the_row(name, settings,
     response, snapshot = _first_read(name, settings, tmp_path, archived=False)
     assert response.status_code == 200, response.status_code
     assert not _is_read_only(name, response)
-    if name == "materials:config":
-        # A material that is not set up shows its defaults and creates nothing until the
-        # host saves (V4-3).
-        assert snapshot.changes() == []
-    else:
-        assert snapshot.changes() != []
+    assert snapshot.changes() != []
 
 
 # ---------------------------------------------------------------------------

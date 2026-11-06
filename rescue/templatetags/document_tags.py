@@ -1,7 +1,7 @@
 """Template helper for the team portal's document card (#402).
 
 ``League.rescue_document_config`` was a OneToOne reverse accessor; a league now has one
-config per material kind, so templates ask for the Rescue ``document`` one explicitly."""
+config per hand-in item, so templates ask for the Rescue ``document`` one explicitly."""
 
 from django import template
 
@@ -60,7 +60,7 @@ def team_materials(team, portal_token):
                         "slug": team.league.tournament.slug,
                         "team_pk": team.pk,
                         "token": portal_token,
-                        "kind": config.kind,
+                        "item": config.pk,
                     },
                 ),
             }
@@ -75,8 +75,8 @@ def review_url(context, page, league, **extra):
     from rescue.review import review_path
 
     match = getattr(context.get("request"), "resolver_match", None)
-    kind = extra.pop("kind", None) or (match.kwargs.get("kind") if match else None) or "document"
-    return review_path(page, context["tournament"], league, kind=kind, **extra)
+    item = extra.pop("item", None) or (match.kwargs.get("item") if match else None) or "document"
+    return review_path(page, context["tournament"], league, item=item, **extra)
 
 
 @register.simple_tag(name="deadline_shortcuts")

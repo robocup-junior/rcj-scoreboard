@@ -25,7 +25,7 @@ def league():
 
 
 def _set(league, kind, **fields):
-    config = DocumentConfig.objects.get(league=league, kind=kind)
+    config = DocumentConfig.objects.get(league=league, template_key=kind)
     for name, value in fields.items():
         setattr(config, name, value)
     config.save()
@@ -33,7 +33,9 @@ def _set(league, kind, **fields):
 
 
 def _keys(todo):
-    return {g["key"]: [(i["team"].name, i["config"].kind) for i in g["items"]] for g in todo}
+    return {
+        g["key"]: [(i["team"].name, i["config"].template_key) for i in g["items"]] for g in todo
+    }
 
 
 def test_only_required_missing_materials_are_listed_and_grouped_by_urgency(league):
@@ -48,7 +50,7 @@ def test_only_required_missing_materials_are_listed_and_grouped_by_urgency(leagu
         "under_24h": [("Alpha", "poster")],
     }
     # Handing in removes it.
-    config = DocumentConfig.objects.get(league=league, kind="tdp")
+    config = DocumentConfig.objects.get(league=league, template_key="tdp")
     TeamDocument.objects.create(
         profile=get_or_create_team_profile(team), config=config, submitted_at=now
     )
@@ -76,7 +78,7 @@ def test_a_team_deadline_and_an_off_material(league):
     _set(league, "poster", requirement="off", enabled=False)
     TeamDocument.objects.create(
         profile=get_or_create_team_profile(team),
-        config=DocumentConfig.objects.get(league=league, kind="tdp"),
+        config=DocumentConfig.objects.get(league=league, template_key="tdp"),
         deadline=now - timedelta(days=1),
     )
     assert _keys(materials_todo(league.tournament, now=now)) == {"overdue": [("Alpha", "tdp")]}

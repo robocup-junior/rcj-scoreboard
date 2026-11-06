@@ -52,7 +52,7 @@ def _url(world, page, **extra):
         kwargs={
             "slug": world["tournament"].slug,
             "abbrev": world["league"].abbrev,
-            "kind": "tdp",
+            "item": world["config"].pk,
             **extra,
         },
     )
@@ -222,7 +222,11 @@ def test_reloading_the_template_restores_the_rubric(client, world):
     assert not world["config"].review_blocks.exists()
     url = reverse(
         "materials:config",
-        kwargs={"slug": world["tournament"].slug, "abbrev": world["league"].abbrev, "kind": "tdp"},
+        kwargs={
+            "slug": world["tournament"].slug,
+            "abbrev": world["league"].abbrev,
+            "pk": world["config"].pk,
+        },
     )
     assert client.post(url, {"action": "load_template"}).status_code == 302
     questions = [q for b in world["config"].review_blocks.all() for q in b.questions.all()]

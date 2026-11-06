@@ -14,6 +14,7 @@ from rescue.documents import DocumentConfig, DocumentReviewer, TeamDocument
 from rescue.materials import ensure_material, ensure_soccer_materials
 from rescue.portal import get_or_create_team_profile
 from rescue.review import DocumentReview, compute_material_scores, material_max_points
+from rescue.tests.factories import item_pk
 from soccer import award_ranking as ar
 
 pytestmark = pytest.mark.django_db
@@ -40,7 +41,11 @@ def host(client, tournament):
 def _config_url(league, kind):
     return reverse(
         "materials:config",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": kind},
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": item_pk(league, kind),
+        },
     )
 
 
@@ -84,23 +89,23 @@ def test_v4_6_the_bonus_cannot_exceed_the_maximum(client, host, league):
 
 def test_v4_16_the_journal_defaults_to_unscored_and_shows_no_number(league):
     ensure_soccer_materials(league)
-    journal = DocumentConfig.objects.get(league=league, kind="journal")
-    poster = DocumentConfig.objects.get(league=league, kind="poster")
+    journal = DocumentConfig.objects.get(league=league, template_key="journal")
+    poster = DocumentConfig.objects.get(league=league, template_key="poster")
     assert journal.is_unscored and not poster.is_unscored
     team = TeamFactory(league=league)
     document = TeamDocument.objects.create(profile=get_or_create_team_profile(team), config=journal)
     reviewer = UserFactory()
     DocumentReviewer.objects.create(user=reviewer, league=league)
     ranking = ar.award_ranking(league)
-    assert [c.kind for c in ranking.unscored_columns] == ["journal"]
-    assert ranking.rows[0].unscored == {"journal": False}
+    assert [c.template_key for c in ranking.unscored_columns] == ["journal"]
+    assert ranking.rows[0].unscored == {journal.pk: False}
     DocumentReview.objects.create(
         document=document, reviewer=reviewer, scores={}, submitted_at=timezone.now()
     )
     ranking = ar.award_ranking(league)
     row = ranking.rows[0]
-    assert row.unscored == {"journal": True}
-    assert "journal" not in row.materials and "journal" not in row.review_only
+    assert row.unscored == {journal.pk: True}
+    assert journal.pk not in row.materials and journal.pk not in row.review_only
     assert row.total == 0
 
 
@@ -110,7 +115,7 @@ def test_v4_16_any_material_can_be_made_unscored(client, host, league):
     assert client.post(_config_url(league, "poster"), data).status_code == 302
     config.refresh_from_db()
     assert config.is_unscored and not config.counts_toward_ranking
-    assert [c.kind for c in ar.award_ranking(league).unscored_columns] == ["poster"]
+    assert [c.template_key for c in ar.award_ranking(league).unscored_columns] == ["poster"]
     # And back: a scored material again.
     data = _post_data(config, counts_toward_ranking="on")
     assert client.post(_config_url(league, "poster"), data).status_code == 302
@@ -144,7 +149,7 @@ def test_v4_15_a_review_by_a_later_conflicted_reviewer_still_counts_but_is_flagg
     )
     status = reverse(
         "materials:review_status",
-        kwargs={"slug": tournament.slug, "abbrev": "SOC", "kind": "poster"},
+        kwargs={"slug": tournament.slug, "abbrev": "SOC", "item": item_pk(team.league, "poster")},
     )
     assert "conflict of interest" not in client.get(status).content.decode()
     team.contacts.create(email=reviewer.email, kind="mentor")  # the conflict arrives later

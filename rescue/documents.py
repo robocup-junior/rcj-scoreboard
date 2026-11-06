@@ -265,11 +265,10 @@ class DocumentConfig(models.Model):
     values."""
 
     class Kind(models.TextChoices):
+        #: Rescue's one document per league. Every other row is a hand-in item (P-M1): its
+        #: identity is its ``name``, its origin the ``template_key``.
         DOCUMENT = "document", "Document (Rescue)"
-        TDP = "tdp", "Team description paper"
-        POSTER = "poster", "Poster"
-        VIDEO = "video", "Video"
-        JOURNAL = "journal", "Engineering journal"
+        ITEM = "item", "Hand-in item"
 
     class Requirement(models.TextChoices):
         REQUIRED = "required", "Required"
@@ -296,6 +295,15 @@ class DocumentConfig(models.Model):
         "core.League", on_delete=models.CASCADE, related_name="document_configs"
     )
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.DOCUMENT)
+    #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
+    name = models.CharField(max_length=120, blank=True, default="")
+    #: What the team reads on its form (sanitized rich text, ``core.richtext``).
+    description = models.TextField(blank=True, default="")
+    #: The template the row was filled from (``soccer.materials.CATALOGUE`` key), or blank for
+    #: an item made from scratch. A template only fills the row once; it has no later effect.
+    template_key = models.CharField(max_length=32, blank=True, default="")
+    #: Rows of one "created together" item share this key (P-M3); blank for a single row.
+    shared_key = models.UUIDField(null=True, blank=True)
     enabled = models.BooleanField(default=False)
     #: Rescue gates on ``enabled``; the soccer materials read ``requirement`` (off, optional,
     #: required). Both are kept so Rescue is unchanged.
@@ -331,20 +339,25 @@ class DocumentConfig(models.Model):
         ordering = ["order", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["league", "kind"], name="rescuedocumentconfig_one_per_kind"
+                fields=["league", "kind"],
+                condition=models.Q(kind="document"),
+                name="rescuedocumentconfig_one_document",
             ),
+            models.UniqueConstraint(fields=["league", "name"], name="rescuedocumentconfig_name"),
         ]
 
+    DOCUMENT_NAME = "Document Submission"
+
     def __str__(self):
-        if self.kind == self.Kind.DOCUMENT:
-            return f"{self.league} document config"
-        return f"{self.league} {self.get_kind_display().lower()} config"
+        return f"{self.league} {(self.name or 'document').lower()} config"
 
     def save(self, *args, **kwargs):
         # Skips validation on Django's raw save() path; run the invariants
         # explicitly so malformed blocks cannot persist programmatically
         # (management commands, fixtures, Django admin), not only through
         # RescueDocumentConfigForm. Mirrors CabinetFile.save()/clean().
+        if not self.name and self.kind == self.Kind.DOCUMENT:
+            self.name = self.DOCUMENT_NAME
         self.clean()
         super().save(*args, **kwargs)
 
@@ -366,6 +379,19 @@ class DocumentConfig(models.Model):
         """An unscored submission (V4-16): collected and reviewed, but it gives no number and
         does not feed the ranking. Stored in ``scoring`` so Rescue's rows are untouched."""
         return bool((self.scoring or {}).get("unscored"))
+
+
+class MaterialsSeeded(models.Model):
+    """Marks a soccer league whose standard hand-in items were created as rows (P-M1), so an
+    item the host deleted is not created again on the next visit."""
+
+    league = models.OneToOneField(
+        "core.League", on_delete=models.CASCADE, related_name="materials_seeded"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.league} seeded"
 
 
 def document_config_for(league, kind=DocumentConfig.Kind.DOCUMENT):
@@ -1301,19 +1327,22 @@ class RescueDocumentFormView(TeamPortalMixin, View):
     template_name = "rescue/document_portal.html"
 
     @property
-    def kind(self):
-        return self.kwargs.get("kind", DocumentConfig.Kind.DOCUMENT)
+    def item(self):
+        """``"document"`` for Rescue, else the pk of the soccer hand-in item."""
+        return self.kwargs.get("item", DocumentConfig.Kind.DOCUMENT)
 
     def _config(self):
-        config = get_object_or_404(
-            DocumentConfig, league=self.team.league, kind=self.kind, enabled=True
-        )
+        if self.item == DocumentConfig.Kind.DOCUMENT:
+            lookup = {"kind": DocumentConfig.Kind.DOCUMENT}
+        else:
+            lookup = {"pk": self.item}
+        config = get_object_or_404(DocumentConfig, league=self.team.league, enabled=True, **lookup)
         if config.requirement == DocumentConfig.Requirement.OFF:
             raise Http404
         return config
 
     def _done_url(self):
-        if self.kind == DocumentConfig.Kind.DOCUMENT:
+        if self.item == DocumentConfig.Kind.DOCUMENT:
             return reverse(
                 "rescue:team_document",
                 kwargs={
@@ -1328,15 +1357,15 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 "slug": self.tournament.slug,
                 "team_pk": self.team.pk,
                 "token": self.portal_token,
-                "kind": self.kind,
+                "item": self.item,
             },
         )
 
     def _upload_image_url(self):
-        if self.kind == DocumentConfig.Kind.DOCUMENT:
+        if self.item == DocumentConfig.Kind.DOCUMENT:
             name, extra = "rescue:team_document_upload_image", {}
         else:
-            name, extra = "materials:team_material_upload_image", {"kind": self.kind}
+            name, extra = "materials:team_material_upload_image", {"item": self.item}
         return reverse(
             name,
             kwargs={
@@ -1486,10 +1515,14 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
     def post(self, request, *args, **kwargs):
         from rescue.forms import RescueDocumentAnswerImageUploadForm
 
+        item = self.kwargs.get("item", DocumentConfig.Kind.DOCUMENT)
+        lookup = (
+            {"kind": DocumentConfig.Kind.DOCUMENT}
+            if item == DocumentConfig.Kind.DOCUMENT
+            else {"pk": item}
+        )
         config = DocumentConfig.objects.filter(
-            league=self.team.league,
-            kind=self.kwargs.get("kind", DocumentConfig.Kind.DOCUMENT),
-            enabled=True,
+            league=self.team.league, enabled=True, **lookup
         ).first()
         if config is None:
             return JsonResponse({"error": "Document submission is not enabled."}, status=404)

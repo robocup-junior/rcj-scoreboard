@@ -63,13 +63,16 @@ def _question(qid, qtype, title, **extra):
     return {"question_id": qid, "type": qtype, "title": title, "required": False, **extra}
 
 
-def blocks_for(kind: str, hand_in: str) -> list[dict]:
-    """The team-facing question tree for a material handed in as ``hand_in``."""
-    spec = CATALOGUE[kind]
+def blocks_for(kind: str, hand_in: str, label: str | None = None) -> list[dict]:
+    """The team-facing question tree for an item handed in as ``hand_in``. ``kind`` is the
+    item's template key (blank or unknown for an item made from scratch, which then needs
+    ``label``, its name)."""
+    spec = CATALOGUE.get(kind)
+    label = label or (spec.label if spec else "Item")
     if hand_in == "file":
-        questions = [_question("file", "file", f"{spec.label} (file)")]
+        questions = [_question("file", "file", f"{label} (file)")]
     elif hand_in == "link":
-        questions = [_question("link", "url", f"Link to your {spec.label.lower()}")]
+        questions = [_question("link", "url", f"Link to your {label.lower()}")]
     elif kind == "tdp":
         questions = [
             _question("electrical", "input", "Electrical design"),
@@ -78,8 +81,8 @@ def blocks_for(kind: str, hand_in: str) -> list[dict]:
             _question("open_source", "url", "Link to your open-source repository (optional)"),
         ]
     else:
-        questions = [_question("text", "input", f"{spec.label} (text)")]
-    return [{"block_id": "main", "title": spec.label, "questions": questions}]
+        questions = [_question("text", "input", f"{label} (text)")]
+    return [{"block_id": "main", "title": label, "questions": questions}]
 
 
 def deadline_shortcuts(tournament) -> list[dict]:

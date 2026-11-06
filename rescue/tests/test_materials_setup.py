@@ -20,7 +20,7 @@ from rescue.documents import (
 from rescue.forms import RescueDocumentFileUploadForm
 from rescue.materials import ensure_material, ensure_soccer_materials, rubric_payload
 from rescue.review import validate_review_blocks_payload
-from rescue.tests.factories import RescueTeamProfileFactory
+from rescue.tests.factories import RescueTeamProfileFactory, item_pk
 from soccer.materials import KINDS, blocks_for, load_template
 
 pytestmark = pytest.mark.django_db
@@ -51,7 +51,11 @@ def _hub(tournament):
 def _config_url(league, kind):
     return reverse(
         "materials:config",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": kind},
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": kind if isinstance(kind, int) else item_pk(league, kind),
+        },
     )
 
 
@@ -94,7 +98,7 @@ def test_templates_carry_the_published_2026_rubric_items():
 def test_defaults_follow_the_decisions(league):
     assert ensure_soccer_materials(league) == 4
     assert ensure_soccer_materials(league) == 0  # idempotent
-    configs = {c.kind: c for c in DocumentConfig.objects.filter(league=league)}
+    configs = {c.template_key: c for c in DocumentConfig.objects.filter(league=league)}
     assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
     assert configs["poster"].requirement == "required" and configs["poster"].hand_in == "file"
     assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
@@ -110,15 +114,14 @@ def test_defaults_follow_the_decisions(league):
     assert tdp.scoring == {"max_points": 7, "bonus_points": 2, "levels": [0, 1, 3, 5]}
 
 
-def test_hub_sets_up_defaults_and_lists_the_grid(client, host, tournament, league):
+def test_hub_seeds_the_standard_items_and_lists_them(client, host, tournament, league):
     LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
     page = client.get(_hub(tournament))
-    assert page.status_code == 200 and "Not set up" in page.content.decode()
-    assert client.post(_hub(tournament)).status_code == 302
+    assert page.status_code == 200
     assert DocumentConfig.objects.filter(league=league).count() == 4
     assert not DocumentConfig.objects.filter(league__league_type="rescue").exists()
-    page = client.get(_hub(tournament)).content.decode()
-    assert "Required" in page and "Not set up" not in page and "Unscored (reviewed only)" in page
+    html = page.content.decode()
+    assert "Required" in html and "Unscored (reviewed only)" in html
 
 
 def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league):
@@ -127,7 +130,7 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     tournament.save(update_fields=["timezone"])
     ensure_soccer_materials(league)
     deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
-    config = DocumentConfig.objects.get(league=league, kind="tdp")
+    config = DocumentConfig.objects.get(league=league, template_key="tdp")
     config.default_deadline = deadline
     config.save()
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
@@ -149,8 +152,8 @@ def test_hub_needs_the_documents_capability(client, tournament, league):
 
 
 def test_any_material_can_be_switched_off_including_video(client, host, league):
-    url = _config_url(league, "video")
     config, _ = ensure_material(league, "video")
+    url = _config_url(league, "video")
     assert client.get(url).status_code == 200
     data = {
         "requirement": "off",
@@ -193,17 +196,27 @@ def test_changing_the_hand_in_swaps_the_questions(client, host, league):
 
 
 def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tournament, league):
-    assert client.get(_config_url(league, "nonsense")).status_code == 404
+    ensure_material(league, "tdp")
+    assert client.get(_config_url(league, 999999)).status_code == 404
     rescue = LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
-    assert client.get(_config_url(rescue, "tdp")).status_code == 404
+    url = reverse(
+        "materials:config",
+        kwargs={"slug": tournament.slug, "abbrev": rescue.abbrev, "pk": item_pk(league, "tdp")},
+    )
+    assert client.get(url).status_code == 404
 
 
-def test_an_archived_first_read_creates_nothing(client, host, tournament, league):
+def test_an_archived_tournament_shows_an_item_read_only_and_seeds_nothing(
+    client, host, tournament, league
+):
+    ensure_material(league, "tdp")
     tournament.is_archived = True
     tournament.save()
     response = client.get(_config_url(league, "tdp"))
     assert response.status_code == 200 and response.context["read_only"]
-    assert not DocumentConfig.objects.exists()
+    other = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
+    client.get(_hub(tournament))
+    assert not DocumentConfig.objects.filter(league=other).exists()
 
 
 def _answers(config, **post):
@@ -243,23 +256,19 @@ def test_file_hand_in_follows_the_configured_formats_and_size(league):
     assert not check("poster.png", "image/png", formats=["pdf"], max_mb=None)
 
 
-def test_opening_a_material_that_is_not_set_up_creates_nothing_until_saved(
-    client, host, tournament, league
-):
-    """V4-3: the page shows the unsaved defaults; only the host's save creates the config."""
+def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, league):
+    """P-M1: the settings page edits the existing row; a new name must be unique."""
+    config, _ = ensure_material(league, "tdp")
+    ensure_material(league, "poster")
     url = _config_url(league, "tdp")
-    response = client.get(url)
-    assert response.status_code == 200
-    assert response.context["not_set_up"] is True
-    assert "nothing is created" in response.content.decode()
-    assert not DocumentConfig.objects.filter(league=league).exists()
     data = {
+        "name": "Paper",
         "requirement": "required",
         "hand_in": "form",
         "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
-        "blocks_json": json.dumps(blocks_for("tdp", "form")),
+        "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "counts_toward_ranking": "on",
         "ranking_points": "7",
@@ -267,13 +276,6 @@ def test_opening_a_material_that_is_not_set_up_creates_nothing_until_saved(
         "scoring_bonus_points": "2",
     }
     assert client.post(url, data).status_code == 302
-    assert DocumentConfig.objects.filter(league=league, kind="tdp").count() == 1
-    assert client.get(url).context["not_set_up"] is False
-
-
-def test_the_config_form_prefills_the_usual_file_formats(client, host, league):
-    config, _ = ensure_material(league, "poster")
-    config.file_formats = []
-    config.save()
-    html = client.get(_config_url(league, "poster")).content.decode()
-    assert "pdf, png, jpg, webp, mp4, zip" in html
+    config.refresh_from_db()
+    assert config.name == "Paper" and DocumentConfig.objects.filter(league=league).count() == 2
+    assert client.post(url, {**data, "name": "poster"}).status_code == 400

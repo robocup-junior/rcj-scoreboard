@@ -186,7 +186,7 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_create_next",
         "materials:hub",
         "materials:config",
-        "materials:league_setup",
+        "materials:delete",
         "materials:team_portal_create",
         "materials:review_config",
         "materials:review_assignments",
@@ -386,7 +386,7 @@ CAPABILITIES = {
     "materials:hub": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_scores": CapabilityRule(Cap.DOCS_REVIEW, "league"),
-    "materials:league_setup": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
@@ -906,6 +906,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/materials/<int:pk>/", "item"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
@@ -932,6 +933,15 @@ _STAGE_KIND = {
 }
 
 
+def _team_item_pk(world, sport, path):
+    """The item a team material URL names: the sport's league's own (Rescue's one document)."""
+    from rescue.documents import DocumentConfig
+
+    if sport == SOCCER or "/team/" not in path:
+        return world.material_file.document.config.pk
+    return DocumentConfig.objects.get(league=world.league[sport], kind="document").pk
+
+
 def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
     """The URL kwargs that reach every object the route names, in a league of ``sport``."""
     sport = sport or SOCCER
@@ -956,6 +966,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_event": world.volunteer_event,
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
+            "item": world.material_file.document.config,
         }[kind].pk
 
     def file_pk():
@@ -969,8 +980,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
 
     values = {
         "slug": world.tournament.slug,
-        # A team's material pages are the document form of a rescue team's league here.
-        "kind": "document" if "/materials/<slug:kind>/" in path and "/team/" in path else "tdp",
+        "item": _team_item_pk(world, sport, path),
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
         "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,
