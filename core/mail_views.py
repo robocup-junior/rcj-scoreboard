@@ -52,7 +52,7 @@ from core.forms.mail import MailComposeForm, MailTemplateForm
 from core.html_text import html_to_text
 from core.mail_models import TEST_MODE_REASON
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
-from core.models import League, MailTemplate, OutboundEmail, Team
+from core.models import League, Mailing, MailTemplate, OutboundEmail, Team
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 
@@ -373,6 +373,20 @@ class MailComposeView(_MailScopeMixin, View):
                 self._confirm_context(form, teams, recipients, skipped),
             )
 
+        # One Mailing per send groups its rows (Outgoing mails, Drafts); the list is fixed.
+        mailing = Mailing.objects.create(
+            tournament=self.tournament,
+            subject=subject_raw,
+            html_body=html_raw,
+            plain_body=plain_raw,
+            purpose=form.cleaned_data.get("purpose") or "",
+            fixed=True,
+            fixed_recipients=[
+                {"email": email, "team_id": team_pk} for (team_pk, email) in recipients
+            ],
+            status=Mailing.Status.SENDING,
+            created_by=request.user if request.user.is_authenticated else None,
+        )
         deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
         connection = get_connection()
         _open_connection(connection)
@@ -396,6 +410,7 @@ class MailComposeView(_MailScopeMixin, View):
 
                 outbound = OutboundEmail.objects.create(
                     tournament=self.tournament,
+                    mailing=mailing,
                     team=team,
                     sport=team.league.league_type,
                     team_name=team.name,
@@ -416,6 +431,8 @@ class MailComposeView(_MailScopeMixin, View):
                     sent += 1
         finally:
             connection.close()
+        mailing.status = Mailing.Status.SENT
+        mailing.save(update_fields=["status", "updated_at"])
 
         _report_compose_result(request, sent=sent, errors=errors, skipped=skipped, unsent=unsent)
         return redirect("tournament:mail_sent_log", slug=self.tournament.slug)

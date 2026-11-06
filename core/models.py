@@ -925,7 +925,7 @@ audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_o
 audit_register_site(RegionAdmin)
 
 # Bare imports so migration autodetection sees models living in feature modules.
-from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402, F401
 from core.models_volunteer import (  # noqa: E402
     Volunteer,
     VolunteerAssignment,
@@ -944,6 +944,7 @@ from core.notification_models import (  # noqa: E402, F401
 from core.shorturl import ShortLink  # noqa: E402, F401
 
 audit_register(NotificationSettings, tournament="tournament")
+audit_register(Mailing, tournament="tournament")
 audit_register(ReminderRule, tournament="tournament")
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])

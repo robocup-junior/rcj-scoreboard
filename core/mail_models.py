@@ -90,6 +90,10 @@ class OutboundEmail(models.Model):
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="outbound_emails"
     )
+    #: The send this row belongs to (composed mail); empty on planner mail (reminders, changes).
+    mailing = models.ForeignKey(
+        "core.Mailing", on_delete=models.SET_NULL, null=True, blank=True, related_name="emails"
+    )
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.COMPOSE)
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -199,6 +203,73 @@ class OutboundEmail(models.Model):
             self.Status.SENDING: "mute",
             self.Status.DROPPED: "mute",
         }[self.status]
+
+
+class Mailing(models.Model):
+    """One composed send: its text, who gets it, and its state.
+
+    ``draft``: kept but not queued (Mail -> Drafts, or "Don't send" on a scheduled one).
+    ``scheduled``: goes out at ``send_at``; it has no ``OutboundEmail`` rows yet, the outbox
+    pass expands it then (``core.notifications.outbox.expand_due_mailings``). ``sending`` and
+    ``sent``: the rows exist, ``OutboundEmail.mailing`` groups them.
+
+    The recipients are either ``fixed`` (frozen when queued: ``fixed_recipients`` is a list of
+    ``{"email", "team_id"}``) or a rule, ``recipient_rule``, evaluated at ``send_at`` by
+    ``core.mail_recipients.evaluate`` so the list is the live one at that moment.
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SCHEDULED = "scheduled", "Scheduled"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="mailings"
+    )
+    subject = models.CharField(max_length=255)
+    html_body = models.TextField(blank=True)
+    plain_body = models.TextField(blank=True)
+    template = models.ForeignKey(
+        "core.MailTemplate", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    purpose = models.CharField(max_length=40, blank=True)
+    recipient_rule = models.JSONField(default=dict, blank=True)
+    fixed = models.BooleanField(default=False)
+    fixed_recipients = models.JSONField(default=list, blank=True)
+    send_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    created_by = models.ForeignKey(
+        "core.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["status", "send_at"], name="core_mailing_status_due")]
+
+    def __str__(self):
+        return f"{self.subject} ({self.status})"
+
+    def hold(self, *, actor=None) -> bool:
+        """ "Don't send": a scheduled Mailing becomes a draft. It has no rows yet, so nothing
+        else is removed. Returns False (and changes nothing) when it was not scheduled."""
+        from django.db import transaction
+
+        with transaction.atomic():
+            # The conditional update is the lock: an expansion that claimed it first wins.
+            if not Mailing.objects.filter(pk=self.pk, status=self.Status.SCHEDULED).update(
+                status=self.Status.DRAFT
+            ):
+                self.refresh_from_db(fields=["status"])
+                return False
+            from core.audit import log_change, updated_changes
+
+            changes = updated_changes(self, status=self.Status.DRAFT)
+            self.status = self.Status.DRAFT
+            log_change(self, action=1, actor=actor, changes=changes)
+        return True
 
 
 class MailTemplate(models.Model):
