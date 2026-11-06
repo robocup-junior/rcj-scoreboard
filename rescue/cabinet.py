@@ -270,7 +270,18 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
 
 
 class SoccerCabinetBrowseView(CabinetBrowseView):
+    """The Soccer page is also the "Shared files" tab of the materials area (MAT-C), so it carries
+    that area's tab bar for anyone who can open the other tabs."""
+
     page_sport = League.Type.SOCCER
+
+    def get_context_data(self, **kwargs):
+        from rescue.materials import materials_tabs
+
+        ctx = super().get_context_data(**kwargs)
+        if Cap.DOCS_CONFIGURE in self.staff.caps(None, League.Type.SOCCER):
+            ctx["tabs"] = materials_tabs(self.tournament, "files")
+        return ctx
 
 
 class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
@@ -445,11 +456,11 @@ class CabinetServeView(CabinetCapabilityMixin, View):
 
 def _items_on_for(team):
     """The items of the team's league that are on: what a file is "Used by" for this team."""
-    from rescue.documents import DocumentConfig
+    from rescue.documents import DocumentConfig, items_for_team
 
-    return DocumentConfig.objects.filter(league=team.league, enabled=True).exclude(
-        requirement=DocumentConfig.Requirement.OFF
-    )
+    return DocumentConfig.objects.filter(
+        Q(pk__in=items_for_team(team, on=True).values("pk")) | Q(league=team.league, enabled=True)
+    ).exclude(requirement=DocumentConfig.Requirement.OFF)
 
 
 def _wide_folders(team):

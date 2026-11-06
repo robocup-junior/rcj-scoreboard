@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from django.db.models import Q
+
 from core.models import League, StaffGrant, Team, TeamContact, Tournament
 
 HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE = "any", "missing", "complete"
@@ -316,7 +318,10 @@ def handin_item_names(tournament) -> list[str]:
 
     names = (
         DocumentConfig.objects.filter(
-            tournament=tournament, enabled=True, league__league_type=League.Type.SOCCER
+            Q(league__league_type=League.Type.SOCCER)
+            | Q(league__isnull=True, sport__in=["", League.Type.SOCCER]),
+            tournament=tournament,
+            enabled=True,
         )
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
