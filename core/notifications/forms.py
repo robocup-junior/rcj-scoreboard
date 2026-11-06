@@ -10,18 +10,11 @@ class NotificationSettingsForm(forms.ModelForm):
         fields = [
             "enabled",
             "reminders_enabled",
-            "reminder_lead_minutes",
             "changes_enabled",
             "batch_minutes",
             "public_follow_enabled",
             "reply_to",
         ]
-
-    def clean_reminder_lead_minutes(self):
-        value = self.cleaned_data["reminder_lead_minutes"]
-        if not 5 <= value <= 240:
-            raise forms.ValidationError("Choose between 5 and 240 minutes.")
-        return value
 
     def clean_batch_minutes(self):
         value = self.cleaned_data["batch_minutes"]

@@ -68,26 +68,14 @@ def fmt_when(value, tz: ZoneInfo) -> str:
     return value.astimezone(tz).strftime("%a %d %b %H:%M")
 
 
-LEAD = "lead"  # the point key of the one reminder of ``reminder_lead_minutes``
+def reminder_points(item, rules) -> list[tuple[str, datetime.datetime]]:
+    """``[(key, when)]``: every reminder of one item, from the rules of ``core.reminders``."""
+    return reminders.points(reminders.resolve(rules, item.target), item.start)
 
 
-def reminder_points(item, conf, lead, teams_by_id) -> list[tuple[str, datetime.datetime]]:
-    """``[(key, when)]``: every reminder of one item, from the plan of ``core.reminders``.
-
-    The kind's list (a team's own list, plus the minimum);
-    else the one lead time of the tournament. Fixed times of a one-off event come on top.
-    """
-    own = None
-    if item.kind == reminders.MATCH and item.scope[0] == "team":
-        team = teams_by_id.get(item.scope[1])
-        own = team.reminder_minutes if team is not None else None
-    offsets = reminders.effective(conf, item.kind, own) if item.kind else None
-    if offsets is None:
-        points = [(LEAD, item.start - lead)]
-    else:
-        points = [(f"m{m}", item.start - datetime.timedelta(minutes=m)) for m in offsets]
-    points += [(f"a{int(at.timestamp())}", at) for at in item.absolute if at < item.start]
-    return points
+# Until ``NotificationSettings.urgent_minutes`` (P-N6): a change this close to the start is
+# sent at once, beyond the batching window.
+URGENT_FALLBACK = datetime.timedelta(minutes=30)
 
 
 # --- the plan of one recipient -----------------------------------------------------------
@@ -113,6 +101,7 @@ class TournamentContext:
     tz: ZoneInfo
     items: dict[tuple[str, int], list[Item]]
     changes_last_hour: dict[str, int]
+    rules: list = field(default_factory=list)  # the tournament's ReminderRules, loaded once
 
 
 def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
@@ -194,7 +183,6 @@ def plan_recipient(
 ) -> RecipientPlan:
     """Pure: reads ``states`` (mutating them in memory) and returns what to write."""
     conf, tz = ctx.conf, ctx.tz
-    lead = datetime.timedelta(minutes=conf.reminder_lead_minutes)
     batch = datetime.timedelta(minutes=conf.batch_minutes)
     plan = RecipientPlan(email=aud.email, baseline=is_new)
     items = _recipient_items(ctx, aud)
@@ -288,15 +276,13 @@ def plan_recipient(
         if not want_reminders:
             plan.notes[key] = "no reminder: reminders are off"
             continue
-        points = reminder_points(item, conf, lead, teams_by_id)
+        points = reminder_points(item, ctx.rules)
         stamp = item.start.isoformat()
         sent = (
             set(st.reminded_points.get("sent", []))
             if st.reminded_points.get("start") == stamp
             else set()
         )
-        if st.reminded_for == item.start:
-            sent.add(LEAD)  # the one reminder of before several were possible
         due = [(k, at) for k, at in points if at <= now and k not in sent]
         later = [at for k, at in points if at > now and k not in sent]
         if not due:
@@ -314,7 +300,7 @@ def plan_recipient(
         if st.pending_since:
             lines.append("Changed since your last notice: " + _describe_change(st, tz))
             st.notified_fp, st.pending_since = st.current_fp, None
-        suffix = "" if chosen_key == LEAD else f":{chosen_key}"
+        suffix = f":{chosen_key}"
         make(
             Kind.REMINDER,
             f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}{suffix}",
@@ -340,7 +326,7 @@ def plan_recipient(
         plan.held = "change notices are off for this person or tournament"
     elif pending:
         oldest = min(st.pending_since for st in pending)
-        horizon = lead + batch
+        horizon = batch + URGENT_FALLBACK
 
         def start_of(st):
             fp = st.current_fp or st.notified_fp or {}
@@ -395,7 +381,14 @@ def _context(tournament, conf, now) -> TournamentContext:
     counts: dict[str, int] = {}
     for email in recent:
         counts[email] = counts.get(email, 0) + 1
-    return TournamentContext(tournament, conf, tournament_tz(tournament), items, counts)
+    return TournamentContext(
+        tournament,
+        conf,
+        tournament_tz(tournament),
+        items,
+        counts,
+        reminders.load_rules(tournament),
+    )
 
 
 def plan_tournament(tournament, now=None, *, only_email=None, dry_run=False) -> list[RecipientPlan]:

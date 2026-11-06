@@ -47,6 +47,36 @@ def at(hour, minute=0, day=0):
     return dt.datetime(2030, 3, 14 + day, hour, minute, tzinfo=UTC)
 
 
+def set_rule(
+    tournament,
+    category="",
+    before=(),
+    minimum=(),
+    *,
+    discipline="",
+    league=None,
+    team=None,
+    item_key="",
+):
+    """Write the rule of one level (the same selectors replace it)."""
+    from core import reminders
+    from core.models import ReminderRule
+
+    rule, _ = ReminderRule.objects.update_or_create(
+        tournament=tournament,
+        category=category,
+        discipline=discipline,
+        league=league,
+        team=team,
+        item_key=item_key,
+        defaults={
+            "reminders": reminders.as_entries(list(before)),
+            "minimum": reminders.as_entries(list(minimum)),
+        },
+    )
+    return rule
+
+
 @pytest.fixture
 def world():
     tournament = TournamentFactory(
@@ -55,9 +85,11 @@ def world():
     conf = NotificationSettings.objects.create(
         tournament=tournament,
         enabled=True,
-        reminder_lead_minutes=30,
         batch_minutes=10,
     )
+    # One reminder 30 minutes before, so these tests need not count three.
+    for category in ("match", "shift"):
+        set_rule(tournament, category, [30])
     league = LeagueFactory(tournament=tournament, abbrev="SO")
     stage = StageFactory(league=league, status="open")
     home = TeamFactory(league=league, name="Home FC")
@@ -441,7 +473,7 @@ def test_the_number_of_queries_does_not_grow_with_the_number_of_teams():
         tournament = _bulk_world(teams)
         plan_tournament(tournament, at(8))
         with CaptureQueriesContext(connection) as ctx:
-            plan_tournament(tournament, at(13, 40))
+            plan_tournament(tournament, at(13, 50))
         counts.append(len(ctx))
         assert OutboundEmail.objects.filter(tournament=tournament).count() == teams
     assert counts[0] == counts[1], counts

@@ -11,7 +11,6 @@ pytestmark = pytest.mark.django_db
 
 VALID = {
     "reminders_enabled": "on",
-    "reminder_lead_minutes": "30",
     "changes_enabled": "on",
     "batch_minutes": "10",
 }
@@ -65,8 +64,6 @@ def test_enabling_is_refused_without_a_base_url(host_client):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"reminder_lead_minutes": "4"},
-        {"reminder_lead_minutes": "241"},
         {"batch_minutes": "61"},
     ],
 )

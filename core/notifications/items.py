@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from core import reminders
 from core.models import Stage
 
 PROVIDERS: list[Callable] = []
@@ -37,11 +38,21 @@ class Item:
     #: A reminder is pointless once the item is cancelled.
     cancelled: bool = False
     extra: dict = field(default_factory=dict)
-    #: ``briefing``, ``shift`` or ``match``: which several-reminders list applies (S16);
-    #: ``""`` keeps the one lead time. See ``core.reminders``.
-    kind: str = ""
-    #: Fixed reminder times of a one-off event, whatever its start.
-    absolute: tuple = ()
+    #: What a reminder rule matches on (``core.reminders.Target``): the event category
+    #: (``match``, ``shift``, ``briefing`` ...), the discipline, the league and, for a team's
+    #: item, the team. ``rule_key`` is the key an item-level rule is stored under; it is
+    #: shared by everyone the item concerns (``shift:12`` is every referee of match 12).
+    category: str = ""
+    discipline: str = ""
+    league_id: int | None = None
+    team_id: int | None = None
+    rule_key: str = ""
+
+    @property
+    def target(self) -> reminders.Target:
+        return reminders.Target(
+            self.category, self.discipline, self.league_id, self.team_id, self.rule_key
+        )
 
 
 def _iso(dt) -> str | None:
@@ -71,7 +82,7 @@ def soccer_team_items(tournament) -> list[Item]:
     matches = (
         Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
         .exclude(stage__status=Stage.Status.DRAFT)
-        .select_related("field", "home_team", "away_team")
+        .select_related("field", "home_team", "away_team", "stage")
     )
     items = []
     for match in matches:
@@ -94,7 +105,11 @@ def soccer_team_items(tournament) -> list[Item]:
                     },
                     finished=match.status in match.REPORTED_STATUSES,
                     cancelled=match.status == match.Status.CANCELLED,
-                    kind="match",
+                    category=reminders.MATCH,
+                    discipline="soccer",
+                    league_id=match.stage.league_id,
+                    team_id=team,
+                    rule_key=f"soccer.match:{match.pk}",
                 )
             )
     return items
@@ -111,7 +126,7 @@ def soccer_referee_items(tournament) -> list[Item]:
         )
         .exclude(referee__user__isnull=True, referee__login_email="")
         .exclude(match__stage__status=Stage.Status.DRAFT)
-        .select_related("match__field", "match__home_team", "match__away_team")
+        .select_related("match__field", "match__home_team", "match__away_team", "match__stage")
     )
     items = []
     for row in rows:
@@ -134,7 +149,10 @@ def soccer_referee_items(tournament) -> list[Item]:
                 },
                 finished=match.status in match.REPORTED_STATUSES,
                 cancelled=match.status == match.Status.CANCELLED,
-                kind="shift",
+                category=reminders.SHIFT,
+                discipline="soccer",
+                league_id=match.stage.league_id,
+                rule_key=f"shift:{match.pk}",
             )
         )
     return items
@@ -147,7 +165,7 @@ def rescue_run_items(tournament) -> list[Item]:
     runs = (
         RescueRun.objects.filter(stage__league__tournament=tournament, team__isnull=False)
         .exclude(stage__status=Stage.Status.DRAFT)
-        .select_related("field", "round")
+        .select_related("field", "round", "stage")
     )
     done = (RescueRun.Status.SCORED, RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
     items = []
@@ -166,7 +184,11 @@ def rescue_run_items(tournament) -> list[Item]:
                 },
                 finished=run.status in done and run.status != RescueRun.Status.CANCELLED,
                 cancelled=run.status == RescueRun.Status.CANCELLED,
-                kind="match",
+                category=reminders.MATCH,
+                discipline="rescue",
+                league_id=run.stage.league_id,
+                team_id=run.team_id,
+                rule_key=f"rescue.run:{run.pk}",
             )
         )
     return items

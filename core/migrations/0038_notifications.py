@@ -200,14 +200,6 @@ class Migration(migrations.Migration):
                     models.BooleanField(default=True, verbose_name="Send reminders"),
                 ),
                 (
-                    "reminder_lead_minutes",
-                    models.PositiveSmallIntegerField(
-                        default=30,
-                        help_text="How long before a match, run or appointment the reminder goes out (5-240).",
-                        verbose_name="Reminder lead time (minutes)",
-                    ),
-                ),
-                (
                     "changes_enabled",
                     models.BooleanField(default=True, verbose_name="Send change notices"),
                 ),
@@ -259,12 +251,6 @@ class Migration(migrations.Migration):
             options={
                 "verbose_name_plural": "notification settings",
                 "constraints": [
-                    models.CheckConstraint(
-                        condition=models.Q(
-                            ("reminder_lead_minutes__gte", 5), ("reminder_lead_minutes__lte", 240)
-                        ),
-                        name="core_notificationsettings_lead_5_240",
-                    ),
                     models.CheckConstraint(
                         condition=models.Q(("batch_minutes__lte", 60)),
                         name="core_notificationsettings_batch_0_60",
