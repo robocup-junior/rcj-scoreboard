@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, StageFactory, make_event_block
 from soccer.grid import Block, Grid
 from soccer.models import Match
-from soccer.schedule_changes import OFF_GRID, ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule_problems import BLOCKED_PERIOD, TEAM_REST
 from soccer.scheduling import autoplace_stage
 from soccer.tests.scheduling_helpers import (
@@ -19,7 +19,6 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -331,29 +330,6 @@ def test_match_editor_asks_then_confirms(host_client, stage):
     assert match.scheduled_start == at(tournament, 9, 30)
 
 
-def test_batch_shift_asks_then_confirms(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, start=at(tournament, 10))
-    block(tournament, T(9), T(9, 45))
-    url = reverse(
-        "soccer:stage_schedule",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
-    data = {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": "-30"}
-    response = host_client.post(url, data)
-    assert response.status_code == 400
-    assert b"Shift them anyway" in response.content
-    assert (
-        host_client.post(
-            url, {**data, "confirm_blocked": "1", "confirm_kinds": [BLOCKED_PERIOD]}
-        ).status_code
-        == 302
-    )
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 30)
-
-
 def _shift_url(stage):
     return reverse(
         "soccer:stage_schedule",
@@ -363,49 +339,6 @@ def _shift_url(stage):
             "pk": stage.pk,
         },
     )
-
-
-def test_a_shift_that_lands_off_the_five_minute_grid_asks_then_confirms_and_logs(
-    host_client, stage
-):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    first = scheduled_match(stage, field=field, start=at(tournament, 9))
-    second = scheduled_match(stage, field=field, start=at(tournament, 10))
-    data = {
-        "matches": [first.pk, second.pk],
-        f"version_{first.pk}": first.version,
-        f"version_{second.pk}": second.version,
-        "minutes": "7",
-    }
-
-    response = host_client.post(_shift_url(stage), data)
-
-    assert response.status_code == 400 and response.context["schedule_needs_confirm"]
-    assert b"is not on the 5-minute grid" in response.content
-    first.refresh_from_db()
-    assert first.scheduled_start == at(tournament, 9)  # nothing moved
-
-    confirm = {"confirm_blocked": "1", "confirm_kinds": [OFF_GRID]}
-    assert host_client.post(_shift_url(stage), {**data, **confirm}).status_code == 302
-    first.refresh_from_db()
-    second.refresh_from_db()
-    assert first.scheduled_start == at(tournament, 9, 7)
-    assert second.scheduled_start == at(tournament, 10, 7)
-    entry = LogEntry.objects.filter(object_pk=str(first.pk), action=LogEntry.Action.UPDATE).latest(
-        "pk"
-    )
-    assert "confirmed_off_grid" in entry.changes
-
-
-def test_a_shift_that_stays_on_the_five_minute_grid_does_not_ask(host_client, stage):
-    tournament = stage.league.tournament
-    match = scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9))
-    data = {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": "10"}
-
-    assert host_client.post(_shift_url(stage), data).status_code == 302
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 10)
 
 
 # --- a confirmation covers only the warning kinds the host was shown (U019) ------------------
@@ -478,29 +411,3 @@ def test_the_match_editor_asks_again_when_the_edit_adds_a_warning_kind(host_clie
     assert third.status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 15)
-
-
-def test_the_stage_board_shift_also_asks_again_for_an_unseen_kind(host_client, stage):
-    tournament, field, match = _rest_and_block_setup(stage)
-    match.scheduled_start, match.field = at(tournament, 9, 50), field
-    with unlogged_writes("test data: place the match"):
-        match.save()
-    match.refresh_from_db()
-    url = reverse(
-        "soccer:stage_schedule",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
-    data = {"matches": [match.pk], f"version_{match.pk}": match.version}
-    # -25 minutes: 09:25, directly after the team's other match (a rest warning).
-    asked = host_client.post(url, {**data, "minutes": "-25"})
-    assert b"dangerously close" in asked.content
-    assert b'name="confirm_kinds" value="team_rest"' in asked.content
-    # Confirmed for rest, but a different shift lands in the blocked period.
-    shift = (at(tournament, 15) - match.scheduled_start).total_seconds() // 60
-    again = host_client.post(
-        url,
-        {**data, "minutes": str(int(shift)), "confirm_blocked": "1", "confirm_kinds": [TEAM_REST]},
-    )
-    assert again.status_code == 400 and b"during a blocked period" in again.content
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 50)

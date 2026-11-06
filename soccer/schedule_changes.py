@@ -416,6 +416,13 @@ def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=
                     f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-"
                     f"{e_end.astimezone(tz):%H:%M})"
                 )
+        # A band across the table (P-C4): a lunch window of the match's league. A warning.
+        from soccer.scheduling import lunch_overlaps
+
+        found += [
+            f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})"
+            for s, e in lunch_overlaps(match, start, state)
+        ]
     if referees:
         for ref, _role in placement.assignments:
             for e_start, e_end, name in state.ref_events.get(ref.pk, []):
@@ -459,18 +466,9 @@ def _staffing_changes(placement) -> bool:
 def event_overlap_labels(placement, state, tz) -> list[str]:
     """Everything the ripple preview calls "overlaps an event" for a proposed slot: the events of
     a team, table or referee, a lunch window and a soft block. All of them warn, none refuses."""
-    from soccer.scheduling import lunch_overlaps
-
     found = [
         registry.sentence(TEAM_EVENT_OVERLAP, what=what)
         for what in team_event_overlaps(placement, state, tz)
-    ]
-    found += [
-        registry.sentence(
-            TEAM_EVENT_OVERLAP,
-            what=f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})",
-        )
-        for s, e in lunch_overlaps(placement.match, placement.start, state)
     ]
     found += [
         registry.sentence(SOFT_BLOCK, label=_block_label(b, tz))

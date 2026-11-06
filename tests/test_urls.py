@@ -190,6 +190,7 @@ EXPECTED_GATES = {
         "tournament:calendar_marks",
         "tournament:calendar_move",
         "tournament:calendar_swap",
+        "tournament:calendar_shift",
         "tournament:calendar_unplace",
         "tournament:calendar_event_move",
         "tournament:team_event_create",
