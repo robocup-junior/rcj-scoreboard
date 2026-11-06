@@ -424,13 +424,15 @@ def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
     )
 
 
-def plan_tournament(tournament, now=None, *, only_email=None, dry_run=False) -> list[RecipientPlan]:
+def plan_tournament(
+    tournament, now=None, *, only_email=None, dry_run=False, conf=None
+) -> list[RecipientPlan]:
     """Plan (and, unless ``dry_run``, write) one tournament. Safe to race: it locks the
     settings row (``skip_locked``) and the tournament row, and deliveries are unique by
-    ``dedupe_key``."""
+    ``dedupe_key``. A dry run may be given the settings to plan under (``conf``, unsaved)."""
     now = now or timezone.now()
     if dry_run:
-        return _run(tournament, now, only_email, write=False)
+        return _run(tournament, now, only_email, write=False, conf=conf)
     try:
         with transaction.atomic():
             conf = (
