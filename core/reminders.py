@@ -245,6 +245,11 @@ def describe(minutes: int) -> str:
     return f"{value} {unit[:-1] if value == 1 else unit}"
 
 
+def rows_minutes(rule) -> list[int]:
+    """The "before" minutes a rule stores, latest first."""
+    return _before(rule.reminders)
+
+
 def rows(minutes: list[int]) -> list[dict]:
     return [dict(zip(("value", "unit"), split(m), strict=True)) for m in minutes]
 
