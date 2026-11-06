@@ -105,13 +105,12 @@
       <div class="table-wrap">
       <table class="table mb-0">
         <thead>
-          <tr><th scope="col">MAC</th><th scope="col">Type</th><th scope="col">Label</th><th scope="col" class="text-end">Actions</th></tr>
+          <tr><th scope="col">MAC</th><th scope="col">Label / robot number</th><th scope="col" class="text-end">Actions</th></tr>
         </thead>
         <tbody>
           {% for module in modules %}
             <tr>
               <td>{{ module.mac_address }}</td>
-              <td>{{ module.module_type }}</td>
               <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="text-end">
                 <span class="row-actions">
@@ -143,7 +142,7 @@
             <option value="">Assign existing module…</option>
             {% for module in unassigned_modules %}
               <option value="{{ module.pk }}"
-                      data-search="{{ module.mac_address }} {{ module.label }} {{ module.module_type }}">{{ module.mac_address }}{% if module.label %} · {{ module.label }}{% endif %}</option>
+                      data-search="{{ module.mac_address }} {{ module.label }}">{{ module.mac_address }}{% if module.label %} · {{ module.label }}{% endif %}</option>
             {% endfor %}
           </select>
           <button type="submit" class="btn btn-outline-primary">Assign</button>
@@ -155,8 +154,7 @@
         {% csrf_token %}
         <input type="text" name="mac_address" class="form-control" maxlength="17" data-mac-scan
                placeholder="MAC (e.g. A1:B2:C3:D4:E5:F6)" aria-label="MAC address" required>
-        <input type="text" name="label" class="form-control" placeholder="Label (optional)" aria-label="Label">
-        <input type="text" name="module_type" value="comm" class="form-control" aria-label="Module type">
+        <input type="text" name="label" class="form-control" placeholder="Label / robot number (optional)" aria-label="Label / robot number">
         <button type="submit" class="btn btn-outline-primary">Register for this robot</button>
       </form>
       {% elif not unassigned_modules %}

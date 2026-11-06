@@ -1,0 +1,40 @@
+{% extends "tournament/_base_confirm.html" %}
+
+{% block confirm_breadcrumb %}{% include "crud/_breadcrumbs.html" %}{% endblock %}
+
+{% block confirm_heading %}Withdraw {{ entry.team.name }} from {{ stage.name }}?{% endblock %}
+
+{% block confirm_warning %}
+  <p class="mb-2">
+    Withdrawing marks the team as withdrawn in this stage. <strong>Nothing else changes:</strong>
+    no match is forfeited, moved or cancelled for you.
+  </p>
+  {% if open_matches %}
+    <p class="mb-1">
+      {{ entry.team.name }} has {{ open_matches|length }} open match{{ open_matches|length|pluralize:"es" }}:
+    </p>
+    <ul class="mb-2">
+      {% for row in open_matches %}
+        <li>
+          <a href="{{ row.url }}">#{{ row.match.number }}</a>
+          {% if row.when %}{{ row.when|date:"D H:i" }}{% else %}not scheduled{% endif %}:
+          {{ row.match.home_label }} vs {{ row.match.away_label }}
+        </li>
+      {% endfor %}
+    </ul>
+    <p class="mb-1">What you can do about them, after withdrawing:</p>
+    <ul class="mb-0">
+      <li>Forfeit each match, if the team might come back.</li>
+      <li>Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).</li>
+    </ul>
+    <p class="mt-2 mb-0">A to-do stays on the dashboard until none of these matches is open.</p>
+  {% else %}
+    <p class="mb-0">{{ entry.team.name }} has no open matches in {{ stage.name }}.</p>
+  {% endif %}
+{% endblock %}
+
+{% block confirm_submit %}
+  <button type="submit" class="btn btn-warning">Yes, withdraw {{ entry.team.name }}</button>
+{% endblock %}
+
+{% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

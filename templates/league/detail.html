@@ -314,7 +314,7 @@
           <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:"l j M" }}{% else %}Time to be scheduled{% endif %}</li>
         {% endifchanged %}
         <li class="upnext-row">
-          {% if "results.enter" in caps %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{% else %}<div class="upnext-link">{% endif %}
+          {% if "results.enter" in caps %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">{% else %}<div class="upnext-link">{% endif %}
             <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i" }}{% else %}TBD{% endif %}</span>
             <span class="upnext-match">
               <span class="upnext-team">{{ m.home_label }}</span>

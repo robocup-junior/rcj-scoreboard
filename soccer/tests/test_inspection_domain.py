@@ -207,7 +207,7 @@ class TestForms:
         assert (profile.category, profile.robots_per_team) == (league_type, 1)
 
     def test_module_form_accepts_unseparated_mac(self):
-        form = ModuleForm(data={"mac_address": "a1b2c3d4e5f6", "module_type": "comm"})
+        form = ModuleForm(data={"mac_address": "a1b2c3d4e5f6"})
         assert form.is_valid(), form.errors
 
     def test_record_form_rejects_blank_result_and_negative_measurement(self):

@@ -290,7 +290,7 @@ def test_rescue_single_add_refuses_an_archive_after_dispatch(
 def _match_schedule_url(match):
     return reverse(
         "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
     )
 
 
@@ -393,7 +393,7 @@ def scheduled(stage):
 
 
 def _referee_url(name, match, **extra):
-    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code, **extra}
+    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number, **extra}
     return reverse(f"soccer:{name}", kwargs=kwargs)
 
 
@@ -609,7 +609,7 @@ def test_stage_unfreeze_rechecks_the_archive_under_the_lock(
 
 
 def _soccer_url(name, match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code}
+    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number}
     return reverse(f"soccer:{name}", kwargs=kwargs)
 
 

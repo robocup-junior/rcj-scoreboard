@@ -121,7 +121,7 @@ def test_the_schedule_page_confirms_through_the_view(client, tournament, stage, 
     test_table = open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
     client.force_login(host)
-    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code})
+    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
     post = {
         "version": match.version,
         "scheduled_start": at(tournament, 9).strftime("%Y-%m-%dT%H:%M"),

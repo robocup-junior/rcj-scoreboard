@@ -55,11 +55,12 @@ match_patterns = [
         name="match_inspection_confirm",
     ),
     path("result.json", results_entry.MatchResultJSONView.as_view(), name="match_result_json"),
-    path("entry-row/", results_entry.MatchEntryRowView.as_view(), name="match_entry_row"),
     # GET on /confirm/ renders the confirmation, POST on /reopen/ performs it.
     path("reopen/", match_edit.MatchReopenView.as_view(), name="match_reopen"),
     path("reopen/confirm/", match_edit.MatchReopenView.as_view(), name="match_reopen_confirm"),
 ]
+
+# Numbers are told apart from the old stage-local codes by being digits only.
 
 robot_patterns = [
     path("", inspection.RobotInspectionView.as_view(), name="robot_inspection"),
@@ -216,7 +217,24 @@ urlpatterns = [
     path("display/", display.NextMatchesView.as_view(), name="next_matches"),
     path("tables/swap/", table_swap.TableSwapView.as_view(), name="table_swap"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
-    path("matches/<str:code>/", include(match_patterns)),
+    path("matches/<int:number>/", include(match_patterns)),
+    # The popup looks a match up by whatever was typed: a number or an old code.
+    path(
+        "matches/by/<str:ref>/entry-row/",
+        results_entry.MatchEntryRowView.as_view(),
+        name="match_entry_row",
+    ),
+    # Old addresses (/matches/SE%232%3A07/...) redirect to the number form.
+    path(
+        "matches/<str:code>/",
+        match_edit.LegacyMatchCodeRedirectView.as_view(),
+        name="match_code_redirect",
+    ),
+    path(
+        "matches/<str:code>/<path:rest>",
+        match_edit.LegacyMatchCodeRedirectView.as_view(),
+        name="match_code_redirect_path",
+    ),
     path(
         "enter-result/",
         results_entry.DashboardJumpToMatchView.as_view(),

@@ -380,6 +380,8 @@ EXPECTED_GATES = {
         "soccer:match_edit",
         "soccer:match_referee_app",
         "soccer:match_referee_app_revoke",
+        "soccer:match_code_redirect",
+        "soccer:match_code_redirect_path",
         "soccer:match_inspection_confirm",
     },
     "MatchEditAccessMixin(has_required_role=_RefereeAssignmentView)": {

@@ -94,6 +94,7 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
     assert body == {
         "ok": True,
         "match_code": match.code,
+        "match_number": match.number,
         "home_team": "Alpha",
         "home_module_macs": [],
         "home_inspection_status": "missing",
@@ -159,8 +160,7 @@ def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
     LeagueInspectionProfileFactory(league=stage.league, robots_per_team=3)
     match = _match(stage)
     tournament = stage.league.tournament
-    home_r1 = RobotFactory(team=match.home_team, number=1)
-    ModuleFactory(tournament=tournament, robot=home_r1, module_type="motor")
+    RobotFactory(team=match.home_team, number=1)
     home_r2 = RobotFactory(team=match.home_team, number=2)
     ModuleFactory(tournament=tournament, robot=home_r2, mac_address="AA:AA:AA:AA:AA:AA")
     surplus = RobotFactory(team=match.home_team, number=4)

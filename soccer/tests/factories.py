@@ -248,7 +248,6 @@ class ModuleFactory(factory.django.DjangoModelFactory):
 
     tournament = factory.SubFactory(TournamentFactory)
     mac_address = factory.Sequence(lambda n: f"A1:B2:C3:D4:E5:{n % 100:02X}")
-    module_type = "comm"
 
 
 class InspectionCustomItemFactory(factory.django.DjangoModelFactory):

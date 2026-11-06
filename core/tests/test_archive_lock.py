@@ -364,6 +364,8 @@ LOCKED = frozenset(
 ALLOWED = {
     "tournament:archive": "the archive switch itself: a host must be able to unarchive",
     "tournament:volunteer_request": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
+    "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
+    "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
 }
 
@@ -872,7 +874,7 @@ VALID_WRITES = {
     ),
     "soccer:robot_photo_upload": (lambda w: {"image": _png(), "slot": "front"}, {}),
     "soccer:robot_module_register": (
-        lambda w: {"mac_address": "11:22:33:44:55:66", "module_type": "comm"},
+        lambda w: {"mac_address": "11:22:33:44:55:66"},
         {},
     ),
     # A fresh team: the world's referee is assigned against the world's match teams.

@@ -187,14 +187,14 @@ def match(stage):
 def _pin_url(match, mr):
     return reverse(
         "soccer:match_referee_pin",
-        kwargs={"slug": match.stage.league.tournament.slug, "code": match.code, "mr_pk": mr.pk},
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number, "mr_pk": mr.pk},
     )
 
 
 def test_a_manual_assignment_is_pinned(host_client, match, tournament):
     referee = RefereeFactory(tournament=tournament)
     url = reverse(
-        "soccer:match_referee_assign", kwargs={"slug": tournament.slug, "code": match.code}
+        "soccer:match_referee_assign", kwargs={"slug": tournament.slug, "number": match.number}
     )
     host_client.post(url, {"referee": referee.pk, "role": "main"})
     assert MatchReferee.objects.get(match=match, referee=referee).pinned is True
@@ -212,7 +212,7 @@ def test_pin_and_unpin_are_audited_and_visible(host_client, match, tournament):
     assert entry.changes["pinned"] == ["False", "True"]
     assert entry.actor is not None
     page = host_client.get(
-        reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": match.code})
+        reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number})
     )
     assert b"Pinned" in page.content
     assert host_client.post(_pin_url(match, row), {}).status_code == 302

@@ -619,6 +619,9 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
     "soccer:match_referee_pin": _REFEREE_ASSIGN,
+    # Old /matches/<code>/... addresses: a redirect to the number form, which gates the page.
+    "soccer:match_code_redirect": _MATCH_EDIT,
+    "soccer:match_code_redirect_path": _MATCH_EDIT,
     "rescue:document_review_queue": _DOCS,
     "rescue:document_review_team": _DOCS,
     "rescue:document_review_file": _DOCS,
@@ -1067,12 +1070,14 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "eid": world.entry[sport].pk,
         "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,
         "code": world.match.code,
+        "ref": str(world.match.number),
+        "rest": "edit/",
         "mr_pk": world.match_referee.pk,
         "cid": world.referee_conflict.pk,
         "draft_pk": world.referee_plan_draft.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
-        "number": world.robot.number,
+        "number": world.match.number if "/matches/" in path else world.robot.number,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "survey_pk": world.survey.pk,
@@ -1462,7 +1467,7 @@ def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, se
     kwargs = route_kwargs(route, world, SOCCER)
     kwargs["abbrev"] = world.league[RESCUE].abbrev
     if name == "soccer:robot_module_register":
-        data = {"mac_address": "11:22:33:44:55:66", "module_type": "comm"}
+        data = {"mac_address": "11:22:33:44:55:66"}
         assert ModuleForm(data, tournament=world.tournament).is_valid()
     elif name == "soccer:robot_module_attach":
         unattached = ModuleFactory(tournament=world.tournament, robot=None)

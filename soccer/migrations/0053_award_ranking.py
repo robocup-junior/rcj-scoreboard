@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0047_award_ranking'),
-        ('soccer', '0054_rest_threshold_minutes'),
+        ('soccer', '0055_match_number'),
     ]
 
     operations = [

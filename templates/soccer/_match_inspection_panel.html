@@ -13,7 +13,7 @@
           {% else %}Only the robots below must stay out of the game until that is sorted out.{% endif %}
         </p>
         {% for robot in block.cant_play %}
-          <form method="post" class="mb-3" action="{% url 'soccer:match_inspection_confirm' slug=tournament.slug code=match.code %}">
+          <form method="post" class="mb-3" action="{% url 'soccer:match_inspection_confirm' slug=tournament.slug number=match.number %}">
             {% csrf_token %}
             <strong>Robot {{ robot.number }} may not play</strong>
             <span class="muted">({{ robot.reasons }})</span>
@@ -33,7 +33,7 @@
             <form method="post" class="photo-upload-row mb-3"
                   action="{% url 'soccer:robot_inspection_clear' slug=tournament.slug abbrev=match.stage.league.abbrev team_pk=block.team.pk number=robot.number %}">
               {% csrf_token %}
-              <input type="hidden" name="next" value="{% url 'soccer:match_edit' slug=tournament.slug code=match.code %}">
+              <input type="hidden" name="next" value="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}">
               <input type="text" name="clear_note" class="form-control" required maxlength="500"
                      placeholder="Committee: why clear robot {{ robot.number }}?" aria-label="Why clear robot {{ robot.number }}?">
               <button type="submit" class="btn btn-sm btn-outline-primary">Clear</button>

@@ -200,9 +200,7 @@ def _team_module_macs(team):
         return []
     by_robot = {}
     for mac, number in (
-        Module.objects.filter(
-            robot__team=team, module_type="comm", robot__number__lte=profile.robots_per_team
-        )
+        Module.objects.filter(robot__team=team, robot__number__lte=profile.robots_per_team)
         .order_by("robot__number", "mac_address")
         .values_list("mac_address", "robot__number")
     ):
@@ -232,7 +230,7 @@ def _match_payload(match):
     tournament = match.stage.league.tournament
     timing = effective_match_timing(match)
     clearances = match_clearances([match])
-    payload = {"match_code": match.code}
+    payload = {"match_code": match.code, "match_number": match.number}
     mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):

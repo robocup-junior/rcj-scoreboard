@@ -124,7 +124,7 @@ def test_warning_for_a_score_already_at_the_cap():
 
 def _json_url(match):
     slug = match.stage.league.tournament.slug
-    return reverse("soccer:match_result_json", kwargs={"slug": slug, "code": match.code})
+    return reverse("soccer:match_result_json", kwargs={"slug": slug, "number": match.number})
 
 
 def _post(client, match, **body):
@@ -181,7 +181,7 @@ def test_grid_points_that_do_not_fit_need_a_confirmation(scorer_client, match):
 
 def _edit_url(match):
     slug = match.stage.league.tournament.slug
-    return reverse("soccer:match_edit", kwargs={"slug": slug, "code": match.code})
+    return reverse("soccer:match_edit", kwargs={"slug": slug, "number": match.number})
 
 
 def _edit_post(client, match, **overrides):
