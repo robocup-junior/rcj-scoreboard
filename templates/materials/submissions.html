@@ -49,7 +49,7 @@
         <tr>
           <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" aria-label="Mail {{ row.team.name }}"></td>
           <td>{{ row.team.name }}</td>
-          <td>{{ row.config.league.abbrev }}</td>
+          <td>{{ row.team.league.abbrev }}</td>
           <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
           <td>{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
           <td class="muted">{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>

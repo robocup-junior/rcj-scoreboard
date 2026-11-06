@@ -1200,6 +1200,7 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 /* Standings table */
 .table.standings td.num, .table.standings th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .table.standings tbody tr[data-cut="true"] > td { border-top: 2px solid var(--accent); }
+.table.standings tbody tr[data-cut2="true"] > td { border-top: 2px dotted var(--accent); }
 .table.standings tbody tr[data-qualifies="false"] > td { color: var(--mute); }
 .panel-subhead {
   padding: 14px 14px 6px;
@@ -1823,6 +1824,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   }
   .table.standings > tbody > tr:last-child { border-bottom: 0; }
   .table.standings > tbody > tr[data-cut="true"] { border-top: 2px solid var(--accent); }
+  .table.standings > tbody > tr[data-cut2="true"] { border-top: 2px dotted var(--accent); }
   .table.standings > tbody > tr > td {
     border: 0;
     padding: 0;

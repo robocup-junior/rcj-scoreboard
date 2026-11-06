@@ -17,6 +17,8 @@
                   {% for opt in question.options %}{% if opt.key == question.answer %}{{ opt.label }}{% endif %}{% endfor %}
                   {% if not question.answer %}<span class="muted">No answer.</span>{% endif %}
                 </div>
+              {% elif question.type == "choice" %}
+                <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No answer.</span>{% endfor %}</div>
               {% elif question.type == "input" %}
                 <div class="ql-editor p-0">{{ question.answer|default:"—"|safe }}</div>
               {% else %}

@@ -143,3 +143,40 @@ def test_an_archived_tournament_is_not_expanded(tourney):
     tourney.archived_at = now
     tourney.save()
     assert outbox.expand_due_mailings(now) == 0
+
+
+def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
+    """P-N16: ``${portal_url}`` in a rule Mailing was left empty."""
+    from urllib.parse import urlparse
+
+    from django.urls import reverse
+
+    from rescue.portal import get_or_create_team_profile, portal_home_path
+
+    now = timezone.now()
+    mailing = scheduled(tourney, send_at=now)
+    mailing.html_body = '<p><a href="${portal_url}">Hand in</a> for ${team_name}</p>'
+    mailing.plain_body = "Hand in at ${portal_url}"
+    mailing.save()
+    assert outbox.expand_due_mailings(now + HOUR) == 2
+    row = OutboundEmail.objects.filter(mailing=mailing).order_by("to_email").first()
+    assert "${portal_url}" not in row.html_body
+    assert 'href=""' not in row.html_body and "Hand in at \n" not in row.plain_body
+    # A click-tracked redirect, which leads to the team's private portal link.
+    path = urlparse(row.html_body.split('href="')[1].split('"')[0]).path
+    assert path.startswith(reverse("core:mail_click", args=[row.tracking_token, "x"])[:-2])
+    [target] = row.click_map.values()
+    team = row.team
+    assert target.endswith(portal_home_path(team, get_or_create_team_profile(team).access_token))
+    assert target.startswith("https://scoreboard.example.test/")
+
+
+def test_a_mailing_that_never_names_the_portal_link_makes_no_portal_profile(tourney):
+    from rescue.models import RescueTeamProfile
+
+    now = timezone.now()
+    mailing = scheduled(tourney, send_at=now)
+    outbox.expand_due_mailings(now + HOUR)
+    row = OutboundEmail.objects.filter(mailing=mailing).first()
+    assert row.click_map == {}
+    assert not RescueTeamProfile.objects.filter(team=row.team).exists()

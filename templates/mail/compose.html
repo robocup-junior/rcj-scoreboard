@@ -15,11 +15,6 @@
 
 {% block tournament_content %}
 <style>
-  .mail-tree ul { list-style: none; padding-left: 1.25rem; margin: 0; }
-  .mail-tree > ul { padding-left: 0; }
-  .mail-tree li { margin: .1rem 0; }
-  .mail-tree .via { opacity: .55; }
-  .mail-tree-box { max-height: 20rem; overflow: auto; border: 1px solid var(--line-2); border-radius: 6px; padding: .5rem; }
   .compose-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; }
   @media (max-width: 900px) { .compose-grid { grid-template-columns: 1fr; } }
   .recipients-table .gone { opacity: .5; }
@@ -33,7 +28,6 @@
   {% csrf_token %}
   {% include "_error_summary.html" %}
   {{ form.purpose }}
-  <input type="hidden" name="audience" id="audience-json" value="{}">
   <input type="hidden" name="teams_shown" value="1">
   {% if draft %}<input type="hidden" name="draft" value="{{ draft.pk }}">{% endif %}
 
@@ -75,47 +69,8 @@
       <section class="panel mb-3" aria-labelledby="who-title">
         <div class="panel-head"><div class="panel-title" id="who-title">Who gets it</div></div>
         <div class="panel-body">
-          <div class="mail-tree mail-tree-box" id="audience-tree" role="group" aria-label="Who gets this mail">
-            <ul>
-              {% for d in tree.disciplines %}
-              <li data-node="discipline" data-key="{{ d.key }}"><label><input type="checkbox"> <strong>{{ d.label }}</strong></label>
-                <ul>
-                  {% for sec in d.sections %}
-                  <li data-node="section" data-kind="{{ sec.kind }}" data-discipline="{{ d.key }}"><label><input type="checkbox"> {{ sec.label }}</label>
-                    {% if sec.contacts %}<span class="muted">for:
-                      <label><input type="checkbox" data-contact="member" checked> Members</label>
-                      <label><input type="checkbox" data-contact="mentor" checked> Mentors</label></span>{% endif %}
-                    <ul>
-                      {% for lg in sec.leagues %}
-                      <li data-node="league" data-pk="{{ lg.pk }}"><label><input type="checkbox"> {{ lg.label }}{% if lg.count is not None %} <span class="muted">&middot; {{ lg.count }}</span>{% endif %}</label>
-                        <ul>
-                          {% for leaf in lg.leaves %}
-                          <li data-node="leaf" data-leaf="{{ leaf.kind }}" data-pk="{{ leaf.pk }}"><label><input type="checkbox"> {{ leaf.label }}</label></li>
-                          {% endfor %}
-                        </ul>
-                      </li>
-                      {% endfor %}
-                    </ul>
-                  </li>
-                  {% endfor %}
-                </ul>
-              </li>
-              {% endfor %}
-              {% if tree.general_volunteers %}
-              <li data-node="section" data-kind="volunteers" data-discipline=""><label><input type="checkbox"> General volunteers (no league)</label></li>
-              {% endif %}
-            </ul>
-          </div>
-
-          {% if tree.people %}
-          <h3 class="h6 mt-3">Additionally include these people</h3>
-          <input class="form-control mb-1" type="search" id="people-search" placeholder="Search" aria-label="Search people">
-          <div class="mail-tree-box" id="people-list">
-            {% for person in tree.people %}
-              <label class="d-block" data-person-row><input type="checkbox" data-person="{{ person.pk }}"> {{ person.label }} <span class="muted">{{ person.email }}</span></label>
-            {% endfor %}
-          </div>
-          {% endif %}
+          {# The shared audience tree (core.forms.audience.AudienceField), the same markup as the event form. #}
+          {{ form.audience }}
 
           <fieldset class="mt-3">
             <legend class="h6">Hand-in status <span class="muted">(narrows teams only)</span></legend>
@@ -162,5 +117,6 @@
 <link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
 <script src="{% static 'js/quill.min.js' %}"></script>
 <script src="{% static 'js/rich_text_editor.js' %}"></script>
+<script src="{% static 'js/audience_tree.js' %}" defer></script>
 <script src="{% static 'js/mail_compose.js' %}" defer></script>
 {% endblock %}

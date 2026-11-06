@@ -4,6 +4,7 @@
 config per hand-in item, so templates ask for the Rescue ``document`` one explicitly."""
 
 from django import template
+from django.db.models import F
 
 from rescue.documents import document_config_for
 
@@ -23,12 +24,12 @@ def team_materials(team, portal_token):
     from django.urls import reverse
     from django.utils import timezone
 
-    from rescue.documents import DocumentConfig, TeamDocument
+    from rescue.documents import DocumentConfig, TeamDocument, items_for_team
 
     configs = list(
-        DocumentConfig.objects.filter(league=team.league, enabled=True)
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        items_for_team(team, on=True).order_by(
+            F("league__order").asc(nulls_first=True), "order", "id"
+        )
     )
     if not configs:
         return []

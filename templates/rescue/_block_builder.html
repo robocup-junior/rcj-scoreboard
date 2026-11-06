@@ -2,7 +2,7 @@
 {# Inputs: builder_auto_id, json_name, flat (survey: one implicit block, no weights, #}
 {# no required flag), builder_blocks (as the "blocks-data" json_script by the includer), raw_blocks_json. #}
 {% load static %}
-<div class="panel mt-3" id="{{ builder_auto_id }}" data-block-builder{% if flat %} data-flat data-no-required data-descriptions{% endif %}{% if raw_blocks_json is not None %} data-start-json{% endif %}>
+<div class="panel mt-3" id="{{ builder_auto_id }}" data-block-builder{% if import_teams_url %} data-import-teams-url="{{ import_teams_url }}"{% endif %}{% if flat %} data-flat data-no-required data-descriptions{% endif %}{% if raw_blocks_json is not None %} data-start-json{% endif %}>
   <div class="panel-head">
     <div class="panel-title">{% if flat %}Questions{% else %}Blocks &amp; questions{% endif %}</div>
     <div class="d-flex gap-2">
@@ -16,7 +16,7 @@
       <label class="form-label">{% if flat %}Questions{% else %}Blocks{% endif %} (raw JSON)</label>
       <textarea name="{{ json_name }}" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
 {% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
-      <div class="form-text">{% if flat %}A JSON array of questions: [{"question_id": "...", "type": "input|select|scale|file|teamVote|explanationOnly", "title": "...", "description": "...", "scale": {"least": 1, "most": 5}, "options": [{"key": "...", "label": "..."}], "teamvote_leagues": [1, 2]}]. Every question except instructional text must be answered.{% else %}A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...", "type": "input|select|scale|picture|movie|pdf|zip|file|url|explanationOnly", "title": "...", "required": true, ...}]}].{% endif %}</div>
+      <div class="form-text">{% if flat %}A JSON array of questions: [{"question_id": "...", "type": "input|select|scale|file|teamVote|explanationOnly", "title": "...", "description": "...", "scale": {"least": 1, "most": 5}, "options": [{"key": "...", "label": "..."}], "teamvote_leagues": [1, 2]}]. Every question except instructional text must be answered.{% else %}A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...", "type": "input|select|choice|scale|picture|movie|pdf|zip|file|url|explanationOnly", "title": "...", "required": true, ...}]}].{% endif %}</div>
     </div>
   </div>
 </div>
@@ -41,6 +41,7 @@
           <option value="zip">Archive (zip) upload</option>
           <option value="file">File upload (formats and size from the settings)</option>
           <option value="url">Link (http or https)</option>
+          {% if import_teams_url %}<option value="choice">Choice: pick one or several (can import teams)</option>{% endif %}
           {% endif %}
           <option value="explanationOnly">Instructional text only (no answer)</option>
         </select>
@@ -88,6 +89,32 @@
           <input type="number" class="form-control form-control-sm" data-scale-most>
         </div>
       </div>
+    </div>
+
+    <div class="mt-2" data-type-fields-choice style="display:none;">
+      <div class="mb-2">
+        <span class="form-label d-block">Teams may pick</span>
+        <label class="me-3"><input type="radio" data-choice-n="one"> one</label>
+        <label>
+          <input type="radio" data-choice-n="many"> several, at most
+          <input type="number" min="2" class="form-control form-control-sm d-inline-block" style="width:5rem" data-choice-max aria-label="Most options a team may pick">
+        </label>
+      </div>
+      <div class="mb-2">
+        <span class="form-label d-block">Options</span>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-sm btn-primary" data-choice-import>Import teams&hellip;</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-choice-add>+ Add one option by hand</button>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-choice-clear>Remove all options</button>
+        </div>
+      </div>
+      <p class="muted mb-1" data-choice-info></p>
+      <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-choice-reimport style="display:none;">Re-import</button>
+      <div class="d-flex flex-wrap gap-1 mb-2" data-choice-options></div>
+      <label class="form-check">
+        <input class="form-check-input" type="checkbox" data-choice-own>
+        <span class="form-check-label">A team cannot choose its own team (only applies to options imported from the team list)</span>
+      </label>
     </div>
 
     <div class="mt-2" data-type-fields-select style="display:none;">
