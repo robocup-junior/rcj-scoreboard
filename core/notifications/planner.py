@@ -12,10 +12,9 @@ Rules, in the order they run for one recipient:
    sets ``pending_since``; a difference that goes away again (a change and its revert)
    clears it, so nothing is sent. Items that have started or finished produce nothing.
 3. **Reminders** go out at ``start - lead`` (until the start), once per start time, ignoring
-   quiet hours and caps. A pending change to the same item is merged into the reminder.
+   caps. A pending change to the same item is merged into the reminder.
 4. **Change notices** are batched: due once the oldest pending change is ``batch_minutes``
-   old, or at once when an item is about to start (urgent). A non-urgent notice waits out
-   quiet hours, and a recipient at ``NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR`` keeps their
+   old, or at once when an item is about to start (urgent). A recipient at ``NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR`` keeps their
    changes pending for the next window. One message lists every pending item's final state.
 
 Nothing is planned for archived tournaments, switched-off tournaments, draft stages (the
@@ -69,44 +68,34 @@ def fmt_when(value, tz: ZoneInfo) -> str:
     return value.astimezone(tz).strftime("%a %d %b %H:%M")
 
 
-def in_quiet_hours(conf: NotificationSettings, tz: ZoneInfo, now) -> bool:
-    if conf.quiet_start is None or conf.quiet_end is None:
-        return False
-    at = now.astimezone(tz).time()
-    if conf.quiet_start <= conf.quiet_end:
-        return conf.quiet_start <= at < conf.quiet_end
-    return at >= conf.quiet_start or at < conf.quiet_end
+def _starts_within_urgent(start, now, conf) -> bool:
+    return start is not None and start - now <= datetime.timedelta(minutes=conf.urgent_minutes)
 
 
-def next_quiet_end(conf: NotificationSettings, tz: ZoneInfo, now):
-    local = now.astimezone(tz)
-    day = local.date() if local.time() < conf.quiet_end else local.date() + datetime.timedelta(1)
-    return datetime.datetime.combine(day, conf.quiet_end, tzinfo=tz)
+def is_urgent(item, now, conf) -> bool:
+    """A published change to ``item`` is urgent when the item starts within
+    ``conf.urgent_minutes``: its notice is not held for the batching window."""
+    return _starts_within_urgent(item.start, now, conf)
 
 
-LEAD = "lead"  # the point key of the one reminder of ``reminder_lead_minutes``
-
-
-def reminder_points(item, conf, lead, teams_by_id) -> list[tuple[str, datetime.datetime]]:
-    """``[(key, when)]``: every reminder of one item, from the plan of ``core.reminders``.
-
-    The kind's list (a team's own list, plus the minimum);
-    else the one lead time of the tournament. Fixed times of a one-off event come on top.
-    """
-    own = None
-    if item.kind == reminders.MATCH and item.scope[0] == "team":
-        team = teams_by_id.get(item.scope[1])
-        own = team.reminder_minutes if team is not None else None
-    offsets = reminders.effective(conf, item.kind, own) if item.kind else None
-    if offsets is None:
-        points = [(LEAD, item.start - lead)]
-    else:
-        points = [(f"m{m}", item.start - datetime.timedelta(minutes=m)) for m in offsets]
-    points += [(f"a{int(at.timestamp())}", at) for at in item.absolute if at < item.start]
-    return points
+def reminder_points(item, rules) -> list[tuple[str, datetime.datetime]]:
+    """``[(key, when)]``: every reminder of one item, from the rules of ``core.reminders``."""
+    return reminders.points(reminders.resolve(rules, item.target), item.start)
 
 
 # --- the plan of one recipient -----------------------------------------------------------
+
+
+@dataclass
+class Upcoming:
+    """A reminder that has not fired yet: what the dry run lists for the Outgoing mails page."""
+
+    item_key: str
+    item_kind: str  # the item's category
+    title: str
+    when: datetime.datetime  # when the reminder goes out
+    start: datetime.datetime  # when the item starts
+    point: str  # ``m15`` or ``a<epoch>``: which reminder of the item
 
 
 @dataclass
@@ -120,6 +109,11 @@ class RecipientPlan:
     #: What the lookup shows: item key -> short status text.
     notes: dict[str, str] = field(default_factory=dict)
     held: str = ""  # why pending changes were not sent yet, for the lookup
+    #: When held change notices are released (end of the batching window); ``None`` when not
+    #: held, or held for another reason.
+    held_until: datetime.datetime | None = None
+    #: Every future reminder point of this recipient. Filled only on a dry run.
+    upcoming: list[Upcoming] = field(default_factory=list)
 
 
 @dataclass
@@ -129,6 +123,8 @@ class TournamentContext:
     tz: ZoneInfo
     items: dict[tuple[str, int], list[Item]]
     changes_last_hour: dict[str, int]
+    with_upcoming: bool = False
+    rules: list = field(default_factory=list)  # the tournament's ReminderRules, loaded once
 
 
 def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
@@ -210,7 +206,6 @@ def plan_recipient(
 ) -> RecipientPlan:
     """Pure: reads ``states`` (mutating them in memory) and returns what to write."""
     conf, tz = ctx.conf, ctx.tz
-    lead = datetime.timedelta(minutes=conf.reminder_lead_minutes)
     batch = datetime.timedelta(minutes=conf.batch_minutes)
     plan = RecipientPlan(email=aud.email, baseline=is_new)
     items = _recipient_items(ctx, aud)
@@ -262,7 +257,7 @@ def plan_recipient(
     link = _link_path(ctx, aud, teams_by_id)
     team_ids = set(aud.all_team_ids)
 
-    def make(kind, key, subject, lines, heading, expires=None):
+    def make(kind, key, subject, lines, heading, expires=None, item=None):
         key = fit_key(key)
         payload = {
             "heading": heading,
@@ -290,6 +285,8 @@ def plan_recipient(
             payload=payload,
             send_after=now,
             dedupe_key=key,
+            item_kind=item.category if item else "",
+            item_key=item.key if item else "",
         )
         plan.deliveries.append(delivery)
         plan.team_ids[key] = team_ids
@@ -304,17 +301,21 @@ def plan_recipient(
         if not want_reminders:
             plan.notes[key] = "no reminder: reminders are off"
             continue
-        points = reminder_points(item, conf, lead, teams_by_id)
+        points = reminder_points(item, ctx.rules)
         stamp = item.start.isoformat()
         sent = (
             set(st.reminded_points.get("sent", []))
             if st.reminded_points.get("start") == stamp
             else set()
         )
-        if st.reminded_for == item.start:
-            sent.add(LEAD)  # the one reminder of before several were possible
         due = [(k, at) for k, at in points if at <= now and k not in sent]
         later = [at for k, at in points if at > now and k not in sent]
+        if ctx.with_upcoming:
+            plan.upcoming += [
+                Upcoming(item.key, item.category, item.title, at, item.start, k)
+                for k, at in points
+                if at > now and k not in sent
+            ]
         if not due:
             if later:
                 plan.notes[key] = f"reminder due at {fmt_when(min(later), tz)}"
@@ -330,7 +331,7 @@ def plan_recipient(
         if st.pending_since:
             lines.append("Changed since your last notice: " + _describe_change(st, tz))
             st.notified_fp, st.pending_since = st.current_fp, None
-        suffix = "" if chosen_key == LEAD else f":{chosen_key}"
+        suffix = f":{chosen_key}"
         make(
             Kind.REMINDER,
             f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}{suffix}",
@@ -338,6 +339,7 @@ def plan_recipient(
             lines,
             f"Coming up at {fmt_when(item.start, tz)}",
             expires=item.start,
+            item=item,
         )
         sent |= {k for k, _ in due}
         st.reminded_points = {"start": stamp, "sent": sorted(sent)}
@@ -356,9 +358,6 @@ def plan_recipient(
         plan.held = "change notices are off for this person or tournament"
     elif pending:
         oldest = min(st.pending_since for st in pending)
-        horizon = lead + batch
-        quiet = in_quiet_hours(conf, tz, now)
-        quiet_end = next_quiet_end(conf, tz, now) if quiet else None
 
         def start_of(st):
             fp = st.current_fp or st.notified_fp or {}
@@ -368,13 +367,12 @@ def plan_recipient(
             start = start_of(st)
             if start is None:
                 return False
-            return start - now <= horizon or (quiet and start <= quiet_end + horizon)
+            return _starts_within_urgent(start, now, conf)
 
         is_urgent = any(urgent(st) for st in pending)
         if not is_urgent and now < oldest + batch:
             plan.held = f"collecting changes until {fmt_when(oldest + batch, tz)}"
-        elif quiet and not is_urgent:
-            plan.held = f"quiet hours: held until {fmt_when(quiet_end, tz)}"
+            plan.held_until = oldest + batch
         elif (
             ctx.changes_last_hour.get(aud.email, 0)
             >= settings.NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR
@@ -402,7 +400,7 @@ def plan_recipient(
 # --- one tournament ------------------------------------------------------------------------
 
 
-def _context(tournament, conf, now) -> TournamentContext:
+def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
     items: dict[tuple[str, int], list[Item]] = {}
     for item in all_items(tournament):
         items.setdefault(item.scope, []).append(item)
@@ -415,16 +413,26 @@ def _context(tournament, conf, now) -> TournamentContext:
     counts: dict[str, int] = {}
     for email in recent:
         counts[email] = counts.get(email, 0) + 1
-    return TournamentContext(tournament, conf, tournament_tz(tournament), items, counts)
+    return TournamentContext(
+        tournament,
+        conf,
+        tournament_tz(tournament),
+        items,
+        counts,
+        with_upcoming,
+        reminders.load_rules(tournament),
+    )
 
 
-def plan_tournament(tournament, now=None, *, only_email=None, dry_run=False) -> list[RecipientPlan]:
+def plan_tournament(
+    tournament, now=None, *, only_email=None, dry_run=False, conf=None
+) -> list[RecipientPlan]:
     """Plan (and, unless ``dry_run``, write) one tournament. Safe to race: it locks the
     settings row (``skip_locked``) and the tournament row, and deliveries are unique by
-    ``dedupe_key``."""
+    ``dedupe_key``. A dry run may be given the settings to plan under (``conf``, unsaved)."""
     now = now or timezone.now()
     if dry_run:
-        return _run(tournament, now, only_email, write=False)
+        return _run(tournament, now, only_email, write=False, conf=conf)
     try:
         with transaction.atomic():
             conf = (
@@ -449,7 +457,7 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
         reach = {e: a for e, a in reach.items() if e == only_email.strip().lower()}
     if not reach:
         return []
-    ctx = _context(tournament, conf, now)
+    ctx = _context(tournament, conf, now, with_upcoming=not write)
     all_states: dict[str, dict[str, NotifiedItemState]] = {}
     for st in NotifiedItemState.objects.filter(tournament=tournament, channel="email"):
         all_states.setdefault(st.email, {})[st.item_key] = st

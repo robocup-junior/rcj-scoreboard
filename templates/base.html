@@ -34,6 +34,10 @@
         </nav>
 
         <div class="topbar-spacer"></div>
+        {% if mail_test_mode %}
+          <span class="pill danger" id="test-mode-strip" role="status"
+                title="Mail is marked as sent but never delivered. Production sets RCJ_PRODUCTION=1.">Test mode: nothing is delivered</span>
+        {% endif %}
 
         {% block topbar_extra %}
           {% if nav_show_results_desk %}
