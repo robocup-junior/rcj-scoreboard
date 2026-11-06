@@ -1,6 +1,9 @@
 """``TeamEvent.audience`` (P-C20): who an event is for in the one audience shape, filled from the
-scope fields (disciplines, leagues, teams, staff referees, staff accounts). The scope fields
-stay the source until the readers use ``core.audience.resolve``."""
+scope fields (disciplines, leagues, teams, staff referees, staff accounts).
+
+A re-encoding: every event keeps reaching whom it reached. Nothing selected meant every team, and
+a discipline its teams, never their referees and volunteers, so such audiences are marked
+``teams_only`` (see ``core.audience``)."""
 
 from django.db import migrations, models
 
@@ -16,6 +19,8 @@ def mirror(apps, schema_editor):
             "sections": [],
             "people": sorted(u.pk for u in event.staff_users.all()),
         }
+        if audience["everyone"] or disciplines:
+            audience["teams_only"] = True
         by = {}
         for league in leagues:
             by.setdefault(league.league_type, {"leagues": set(), "teams": set()})["leagues"].add(league.pk)
