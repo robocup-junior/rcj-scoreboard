@@ -265,7 +265,7 @@ class CalendarData:
                 "version": match.version,
                 "done": match.status in Match.TERMINAL_STATUSES,
                 "edit": edit[league.pk] and not locked and match.is_reschedulable,
-                "url": self._url("soccer:match_schedule", code=match.code)
+                "url": self._url("soccer:match_schedule", number=match.number)
                 if edit[league.pk] and match.code
                 else None,
                 "dur": int(effective_match_duration(match).total_seconds() // 60),

@@ -11,7 +11,6 @@ class NotificationSettingsForm(forms.ModelForm):
             "reminders_enabled",
             "changes_enabled",
             "batch_minutes",
-            "urgent_minutes",
             "public_follow_enabled",
             "reply_to",
         ]
@@ -20,10 +19,4 @@ class NotificationSettingsForm(forms.ModelForm):
         value = self.cleaned_data["batch_minutes"]
         if not 0 <= value <= 60:
             raise forms.ValidationError("Choose between 0 and 60 minutes.")
-        return value
-
-    def clean_urgent_minutes(self):
-        value = self.cleaned_data["urgent_minutes"]
-        if not 0 <= value <= 1440:
-            raise forms.ValidationError("Choose between 0 and 1440 minutes.")
         return value

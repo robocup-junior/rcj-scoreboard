@@ -235,6 +235,10 @@ EXPECTED_GATES = {
         "tournament:mail_compose",
         "tournament:mail_detail",
         "tournament:mail_sent_log",
+        "tournament:mail_outgoing",
+        "tournament:mail_drafts",
+        "tournament:mail_draft_delete",
+        "tournament:mail_outgoing_action",
     },
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",
@@ -323,6 +327,8 @@ EXPECTED_GATES = {
         "soccer:match_edit",
         "soccer:match_referee_app",
         "soccer:match_referee_app_revoke",
+        "soccer:match_code_redirect",
+        "soccer:match_code_redirect_path",
     },
     "MatchEditAccessMixin(has_required_role=_RefereeAssignmentView)": {
         "soccer:match_referee_assign",

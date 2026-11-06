@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0042_reminder_plan'),
+        ('core', '0044_outboundemail_types'),
         ('soccer', '0050_team_rest'),
     ]
 

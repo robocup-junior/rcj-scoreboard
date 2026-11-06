@@ -12,6 +12,7 @@ from core.views import (
     catigoal_import,
     field,
     league,
+    outgoing_mails,
     referee,
     referee_calendar,
     referee_import,
@@ -381,8 +382,29 @@ urlpatterns = [
         name="mail_compose",
     ),
     path(
+        "mail/outgoing/",
+        outgoing_mails.OutgoingMailsView.as_view(),
+        name="mail_outgoing",
+    ),
+    path(
+        "mail/outgoing/act/",
+        outgoing_mails.OutgoingMailActionView.as_view(),
+        name="mail_outgoing_action",
+    ),
+    path(
+        "mail/drafts/",
+        outgoing_mails.MailDraftsView.as_view(),
+        name="mail_drafts",
+    ),
+    path(
+        "mail/drafts/<int:pk>/delete/",
+        outgoing_mails.MailDraftDeleteView.as_view(),
+        name="mail_draft_delete",
+    ),
+    # The two old log pages are gone; their addresses open Outgoing mails.
+    path(
         "mail/sent/",
-        mail_views.MailSentLogView.as_view(),
+        outgoing_mails.OutgoingRedirectView.as_view(),
         name="mail_sent_log",
     ),
     path(
@@ -397,7 +419,7 @@ urlpatterns = [
     ),
     path(
         "notifications/",
-        notification_views.NotificationLogView.as_view(),
+        outgoing_mails.OutgoingRedirectView.as_view(),
         name="notification_log",
     ),
     path(

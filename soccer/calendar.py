@@ -143,7 +143,9 @@ def place_url(ctx, match, candidate) -> str:
         }
     )
     return (
-        reverse("soccer:match_schedule", kwargs={"slug": ctx.tournament.slug, "code": match.code})
+        reverse(
+            "soccer:match_schedule", kwargs={"slug": ctx.tournament.slug, "number": match.number}
+        )
         + "?"
         + query
     )
@@ -330,7 +332,7 @@ class SoccerCalendar:
                     url=(
                         reverse(
                             "soccer:match_schedule",
-                            kwargs={"slug": ctx.tournament.slug, "code": match.code},
+                            kwargs={"slug": ctx.tournament.slug, "number": match.number},
                         )
                         if edit.get(match.stage.league_id)
                         else None

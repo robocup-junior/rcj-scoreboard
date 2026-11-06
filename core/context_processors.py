@@ -45,6 +45,7 @@ _EMPTY_NAV = {
     "nav_in_sport_tree": False,
     "nav_tournament_team_count": 0,
     "nav_caps": frozenset(),
+    "nav_draft_count": 0,
     "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
     "nav_filtered_lists": frozenset(),
@@ -81,6 +82,17 @@ def _account_context(user, is_region_admin):
         "display_name": user.get_full_name() or user.email,
         "role_label": role_label,
     }
+
+
+def draft_count(user, slug, snapshot) -> int:
+    """Drafts in the sidebar's Mail group: hosts count every draft of the tournament, a
+    committee its own; 0 for anyone who may not send mail."""
+    from core.mail_models import Mailing
+
+    if Cap.MAIL_SEND not in snapshot.caps():
+        return 0
+    drafts = Mailing.objects.filter(tournament__slug=slug, status=Mailing.Status.DRAFT)
+    return drafts.count() if snapshot.everything else drafts.filter(created_by=user).count()
 
 
 def _tournament_context(user, slug, is_region_admin, match, section_key):
@@ -166,6 +178,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),
         "nav_filtered_lists": filtered_lists,
+        "nav_draft_count": draft_count(user, slug, snapshot),
         "nav_my_reviews_url": (
             reverse("rescue:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),

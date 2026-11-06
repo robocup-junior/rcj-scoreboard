@@ -205,7 +205,7 @@ class TestDashboard:
             {"code": match.code if known else "NOPE#1:01"},
         )
         if known:
-            expected = reverse("soccer:match_edit", kwargs={"slug": slug, "code": match.code})
+            expected = reverse("soccer:match_edit", kwargs={"slug": slug, "number": match.number})
         else:
             expected = reverse("soccer:results_entry", kwargs={"slug": slug})
         assert response["Location"] == expected

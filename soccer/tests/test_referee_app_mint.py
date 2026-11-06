@@ -21,7 +21,7 @@ def match(stage):
 
 
 def _url(name, match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code}
+    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number}
     return reverse(f"soccer:{name}", kwargs=kwargs)
 
 

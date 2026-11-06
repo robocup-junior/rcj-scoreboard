@@ -180,6 +180,8 @@ TAGS: dict[str, Tags] = {
         links={"leagues": "league_ids"},
     ),
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
+    "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
+    "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
     "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
     # Planning rows (#435). Their links are set after the insert, so a new event names its
     # leagues, teams and staff through the link entries, as a field does.

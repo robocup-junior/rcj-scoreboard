@@ -83,7 +83,7 @@ def test_403_for_assigned_referee_of_private_tournament_links_back_to_it(client,
     client.force_login(user)
     url = reverse(
         "soccer:match_referee_assign",
-        kwargs={"slug": stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
     )
     response = client.post(url, {})
     assert response.status_code == 403

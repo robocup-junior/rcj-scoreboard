@@ -68,13 +68,29 @@ def fmt_when(value, tz: ZoneInfo) -> str:
     return value.astimezone(tz).strftime("%a %d %b %H:%M")
 
 
+DEFAULT_SHORT_NOTICE_MINUTES = 60
+
+
+def short_notice_minutes(conf) -> int:
+    """The tournament's short-notice warning time (Scheduling settings), the one number the
+    batching skip, the warnings and the Outgoing mails "urgent" pill share."""
+    from django.core.exceptions import ObjectDoesNotExist
+
+    try:
+        return conf.tournament.schedule_template.short_notice_minutes
+    except ObjectDoesNotExist:
+        return DEFAULT_SHORT_NOTICE_MINUTES
+
+
 def _starts_within_urgent(start, now, conf) -> bool:
-    return start is not None and start - now <= datetime.timedelta(minutes=conf.urgent_minutes)
+    return start is not None and start - now <= datetime.timedelta(
+        minutes=short_notice_minutes(conf)
+    )
 
 
 def is_urgent(item, now, conf) -> bool:
-    """A published change to ``item`` is urgent when the item starts within
-    ``conf.urgent_minutes``: its notice is not held for the batching window."""
+    """A published change to ``item`` is urgent when the item starts within the tournament's
+    short-notice warning time: its notice is not held for the batching window."""
     return _starts_within_urgent(item.start, now, conf)
 
 
@@ -99,6 +115,8 @@ class Upcoming:
     when: datetime.datetime  # when the reminder goes out
     start: datetime.datetime  # when the item starts
     point: str  # ``m15`` or ``a<epoch>``: which reminder of the item
+    league_id: int | None = None
+    team_id: int | None = None
 
 
 @dataclass
@@ -117,6 +135,10 @@ class RecipientPlan:
     held_until: datetime.datetime | None = None
     #: Every future reminder point of this recipient. Filled only on a dry run.
     upcoming: list[Upcoming] = field(default_factory=list)
+    #: The teams this recipient is a contact of and whether they are a referee: what the
+    #: Outgoing mails filters (team, league) match a row that is not stored yet against.
+    audience_team_ids: set[int] = field(default_factory=set)
+    for_referee: bool = False
 
 
 @dataclass
@@ -215,7 +237,12 @@ def plan_recipient(
     """Pure: reads ``states`` (mutating them in memory) and returns what to write."""
     conf, tz = ctx.conf, ctx.tz
     batch = datetime.timedelta(minutes=conf.batch_minutes)
-    plan = RecipientPlan(email=aud.email, baseline=is_new)
+    plan = RecipientPlan(
+        email=aud.email,
+        baseline=is_new,
+        audience_team_ids=set(aud.all_team_ids),
+        for_referee=bool(aud.referee_ids),
+    )
     items = _recipient_items(ctx, aud)
     live = {
         key: item
@@ -265,7 +292,7 @@ def plan_recipient(
     link = _link_path(ctx, aud, teams_by_id)
     team_ids = set(aud.all_team_ids)
 
-    def make(kind, key, subject, lines, heading, expires=None, item=None):
+    def make(kind, key, subject, lines, heading, expires=None, item=None, types=None):
         key = fit_key(key)
         payload = {
             "heading": heading,
@@ -285,6 +312,7 @@ def plan_recipient(
             tournament=ctx.tournament,
             to_email=aud.email,
             kind=kind,
+            types=list(types or [kind]),
             team=about[0] if len(about) == 1 else None,
             sport=sport,
             team_name=team_name,
@@ -320,7 +348,16 @@ def plan_recipient(
         later = [at for k, at in points if at > now and k not in sent]
         if ctx.with_upcoming:
             plan.upcoming += [
-                Upcoming(item.key, item.category, item.title, at, item.start, k)
+                Upcoming(
+                    item.key,
+                    item.category,
+                    item.title,
+                    at,
+                    item.start,
+                    k,
+                    league_id=item.league_id,
+                    team_id=item.team_id,
+                )
                 for k, at in points
                 if at > now and k not in sent
             ]
@@ -342,9 +379,11 @@ def plan_recipient(
         else:
             lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
             subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
+        types = [Kind.REMINDER]
         if st.pending_since:
             lines.append("Changed since your last notice: " + _describe_change(st, tz))
             st.notified_fp, st.pending_since = st.current_fp, None
+            types.append(Kind.CHANGE)  # a reminder that also tells about a change is both
         suffix = f":{chosen_key}"
         make(
             Kind.REMINDER,
@@ -354,6 +393,7 @@ def plan_recipient(
             f"Coming up at {fmt_when(item.start, tz)}",
             expires=item.start,
             item=item,
+            types=types,
         )
         sent |= {k for k, _ in due}
         st.reminded_points = {"start": stamp, "sent": sorted(sent)}

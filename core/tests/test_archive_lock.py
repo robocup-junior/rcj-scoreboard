@@ -86,6 +86,8 @@ READ_ONLY = frozenset(
         "tournament:referee_matches",
         "tournament:my_matches",
         "tournament:mail_sent_log",
+        "tournament:mail_outgoing",
+        "tournament:mail_drafts",
         "tournament:mail_detail",
         "tournament:notification_log",
         "tournament:notification_lookup",
@@ -145,6 +147,8 @@ LOCKED = frozenset(
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",
         "tournament:notification_settings",
+        "tournament:mail_outgoing_action",
+        "tournament:mail_draft_delete",
         "tournament:my_notifications",
         "tournament:team_follow",
         "tournament:delete",
@@ -308,6 +312,8 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: a host must be able to unarchive",
+    "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
+    "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
     "tournament:event_plan": "computes where events would go; writes nothing",
     "tournament:event_probe": "computes the warnings of proposed events; writes nothing",
@@ -797,7 +803,7 @@ VALID_WRITES = {
     "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
     "tournament:notification_settings": (
-        lambda w: {"reminders_enabled": "on", "batch_minutes": "10", "urgent_minutes": "60"},
+        lambda w: {"reminders_enabled": "on", "batch_minutes": "10"},
         {},
     ),
     "soccer:match_result_json": (

@@ -39,7 +39,7 @@ from PIL import Image
 from core.event_categories import add_category
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, TeamEvent
+from core.models import League, Mailing, TeamEvent
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -316,6 +316,10 @@ CAPABILITIES = {
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_sent_log": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_outgoing": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_drafts": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_draft_delete": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_outgoing_action": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_detail": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_template_list": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_create": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
@@ -532,6 +536,9 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
     "soccer:match_referee_pin": _REFEREE_ASSIGN,
+    # Old /matches/<code>/... addresses: a redirect to the number form, which gates the page.
+    "soccer:match_code_redirect": _MATCH_EDIT,
+    "soccer:match_code_redirect_path": _MATCH_EDIT,
     "rescue:document_review_queue": _DOCS,
     "rescue:document_review_team": _DOCS,
     "rescue:document_review_file": _DOCS,
@@ -697,6 +704,7 @@ class World:
     module: object
     photo: object
     email: object
+    draft: object
     template: object
     rescue_field: object
     rescue_round: object
@@ -804,6 +812,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         module=ModuleFactory(tournament=tournament, robot=robot),
         photo=RobotPhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
+        draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
         rescue_field=RescueFieldFactory(tournament=tournament),
         rescue_round=RescueRoundFactory(tournament=tournament),
@@ -850,6 +859,7 @@ _PK_KINDS = [
     ("/referees/<int:pk>/", "referee"),
     ("/rounds/<int:pk>/", "rescue_round"),
     ("/mail/sent/<int:pk>/", "email"),
+    ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
     ("/modules/<int:pk>/", "module"),
     ("/surveys/<int:pk>/", "survey"),
@@ -879,6 +889,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "referee": world.referee,
             "rescue_round": world.rescue_round,
             "email": world.email,
+            "draft": world.draft,
             "template": world.template,
             "module": world.module,
             "survey": world.survey,
@@ -904,12 +915,14 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "eid": world.entry[sport].pk,
         "aid": world.field_availability.pk,
         "code": world.match.code,
+        "ref": str(world.match.number),
+        "rest": "edit/",
         "mr_pk": world.match_referee.pk,
         "cid": world.referee_conflict.pk,
         "draft_pk": world.referee_plan_draft.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
-        "number": world.robot.number,
+        "number": world.match.number if "/matches/" in path else world.robot.number,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "survey_pk": world.survey.pk,
