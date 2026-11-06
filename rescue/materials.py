@@ -1260,3 +1260,19 @@ def tournament_teams(configs):
     from core.models import Team
 
     return Team.objects.filter(league_id__in={c.league_id for c in configs}).order_by("name")
+
+
+def missing_items_by_team(tournament, names=None) -> dict[int, list[str]]:
+    """``{team pk: [item names]}`` of the items each soccer team still has to hand in, for items
+    that are on. ``names`` narrows it to those item names (blank: every item). A team that
+    has handed in everything is a key with an empty list, so the caller can tell "complete"
+    from "has no items". Reads the same rows as the hand-in filter page."""
+    from rescue.submissions import submission_rows
+
+    wanted = set(names or ())
+    out: dict[int, list[str]] = {}
+    for row in submission_rows(tournament):
+        missing = out.setdefault(row.team.pk, [])
+        if row.status == "missing" and (not wanted or row.config.name in wanted):
+            missing.append(row.config.name)
+    return out
