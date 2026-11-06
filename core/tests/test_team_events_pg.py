@@ -13,6 +13,7 @@ from django.urls import reverse
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory
 from core.tests.test_archive_under_lock_pg import race
+from tests.helpers import legacy_audience
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -35,6 +36,7 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
             [{"start": f"{day}T10:00", "end": f"{day}T10:15", "tables": [], "place": "Room B"}]
         ),
     }
+    payload = legacy_audience(payload)  # the Who tree's POST (P-C20)
     response = race(tournament, lambda: host_client.post(url, payload))
     assert response.status_code == 423
     assert not TeamEvent.objects.exists()
@@ -69,6 +71,7 @@ def test_adding_several_events_refuses_a_late_archive(host_client, tournament, l
             ]
         ),
     }
+    payload = legacy_audience(payload)  # the Who tree's POST (P-C20)
     response = race(tournament, lambda: host_client.post(url, payload))
     assert response.status_code == 423
     assert not TeamEvent.objects.exists()
