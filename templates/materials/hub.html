@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz document_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -27,7 +27,7 @@
               <th scope="row" data-label="Item">{{ cell.config.name }}</th>
               <td data-label="Requirement"><span class="pill {% if cell.config.requirement == 'required' %}accent{% elif cell.config.requirement == 'optional' %}ok{% else %}mute{% endif %}">{{ cell.config.get_requirement_display }}</span></td>
               <td data-label="Hand-in">{{ cell.config.get_hand_in_display }}</td>
-              <td data-label="Deadline" class="muted">{% if cell.config.default_deadline %}Due {% timezone tournament.timezone %}{{ cell.config.default_deadline|date:"j M H:i" }}{% endtimezone %}{% else %}No deadline{% endif %}</td>
+              <td data-label="Deadline" class="muted">{% if cell.config.default_deadline %}Due {% deadline_label cell.config.default_deadline cell.config tournament %}{% else %}No deadline{% endif %}</td>
               <td data-label="Points" class="muted">{% if cell.config.is_unscored %}Unscored (reviewed only){% elif cell.config.counts_toward_ranking %}{{ cell.config.ranking_points|default_if_none:0|floatformat:"-2" }} pts{% else %}Review only{% endif %}</td>
               <td data-label="Handed in" class="muted">{{ cell.handed_in }}{% if cell.late %} &middot; {{ cell.late }} late{% if cell.on_time_kept %} &middot; {{ cell.on_time_kept }} with an on-time version (as of the deadline) kept{% endif %}{% endif %}</td>
               <td><a href="{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Settings</a></td>
@@ -86,7 +86,7 @@
       <h3>{{ group.label }} <span class="pill {% if group.key == 'overdue' %}accent{% else %}mute{% endif %}">{{ group.items|length }}</span></h3>
       <ul>
         {% for item in group.items %}
-          <li><strong>{{ item.team.name }}</strong> <span class="muted">{{ item.league.abbrev }}</span> &middot; {{ item.config.name }}{% if item.deadline %} &middot; due {% timezone tournament.timezone %}{{ item.deadline|date:"j M H:i" }}{% endtimezone %}{% endif %}{% if item.closed %} <span class="pill mute">closed</span>{% endif %}</li>
+          <li><strong>{{ item.team.name }}</strong> <span class="muted">{{ item.league.abbrev }}</span> &middot; {{ item.config.name }}{% if item.deadline %} &middot; due {% deadline_label item.deadline item.config tournament %}{% endif %}{% if item.closed %} <span class="pill mute">closed</span>{% endif %}</li>
         {% endfor %}
       </ul>
     {% endfor %}

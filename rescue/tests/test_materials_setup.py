@@ -135,8 +135,8 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     config.save()
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
     html = client.get(_hub(tournament)).content.decode()
-    assert "Due 20 Nov 18:00" in html
-    assert "due 20 Nov 18:00" in html
+    assert "Sat 20 Nov 18:00 Europe/Berlin" in html
+    assert "Sat 20 Nov 18:00 Europe/Berlin" in html
 
 
 def test_hub_needs_the_documents_capability(client, tournament, league):

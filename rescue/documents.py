@@ -319,6 +319,9 @@ class DocumentConfig(models.Model):
     file_formats = models.JSONField(default=list, blank=True)
     max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     default_deadline = models.DateTimeField(null=True, blank=True)
+    #: The host set ``default_deadline`` in "Anywhere on Earth" (UTC-12) rather than the
+    #: tournament's zone; only changes how the deadline is shown and typed (P-M13).
+    deadline_aoe = models.BooleanField(default=False)
     #: When the host said the teams were sent their hand-in links (soccer materials; the
     #: to-do "Send the hand-in links to teams" stays open until then). Rescue ignores it.
     links_sent_at = models.DateTimeField(null=True, blank=True)
@@ -1169,7 +1172,7 @@ def render_version_blocks(config, document, version):
     return blocks
 
 
-def saved_message(tournament, deadline, marked_late, now):
+def saved_message(tournament, deadline, marked_late, now, aoe=False):
     """The flash after a save with content (U010): late, before the deadline, or neutral."""
     if marked_late:
         return "Saved after the deadline \u2013 marked as late."
@@ -1177,6 +1180,12 @@ def saved_message(tournament, deadline, marked_late, now):
         return "Saved \u2013 changes can still be made."
     if deadline < now:  # staff editing after the deadline
         return "Saved."
+    if aoe:
+        from rescue.deadlines import deadline_text
+
+        return (
+            f"Saved \u2013 changes can be made until {deadline_text(deadline, True, tournament)}."
+        )
     return f"Saved \u2013 changes can be made until {format_deadline(tournament, deadline)}."
 
 
@@ -1466,7 +1475,10 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             if _is_repeat_hand_in(document, answers, digests):
                 # The same hand-in again (a double submit): already saved, nothing to add.
                 late = document.late and document.is_late(config, at=now)
-                messages.success(request, saved_message(self.tournament, deadline, late, now))
+                messages.success(
+                    request,
+                    saved_message(self.tournament, deadline, late, now, config.deadline_aoe),
+                )
                 return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
             staff = self.staff_can(Cap.DOCS_CONFIGURE)
@@ -1502,7 +1514,9 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 at=now,
             )
 
-        messages.success(request, saved_message(self.tournament, deadline, marked_late, now))
+        messages.success(
+            request, saved_message(self.tournament, deadline, marked_late, now, config.deadline_aoe)
+        )
         return redirect(self._done_url())
 
     def _render(

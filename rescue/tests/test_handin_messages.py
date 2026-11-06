@@ -146,7 +146,7 @@ def test_a_closed_form_is_read_only_and_says_when_it_closed(client, team):
     deadline = timezone.now().replace(year=2020, month=1, day=2, hour=3, minute=0)
     _set(team, "video", default_deadline=deadline, late_policy="closed")
     html = client.get(_url(team, "video")).content.decode()
-    assert "Submissions closed on 2020-01-02 12:00 (Asia/Tokyo)" in html
+    assert "Submissions closed on" in html and "Thu 2 Jan 12:00 Asia/Tokyo" in html
     assert 'name="link"' not in html
 
 

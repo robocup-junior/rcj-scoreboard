@@ -71,18 +71,20 @@ def _todo_item(league):
 # --- R54: shortcuts ------------------------------------------------------------------------
 
 
-def test_shortcuts_are_computed_in_tournament_local_time(tournament):
+def test_both_shortcuts_give_2359_anywhere_on_earth(tournament):
+    from rescue.deadlines import AOE
+
     shortcuts = {s["key"]: s for s in deadline_shortcuts(tournament)}
     assert shortcuts["first_day"]["label"] == "First day of the tournament"
-    assert shortcuts["first_day"]["value"] == "2027-03-29T00:00"
+    assert shortcuts["first_day"]["value"] == "2027-03-29T23:59"
     assert shortcuts["two_weeks_before"]["label"] == "Two weeks before"
-    assert shortcuts["two_weeks_before"]["value"] == "2027-03-15T00:00"
-    # The values read back in the tournament zone, across the clock change, as local midnight.
-    first, _ = parse_deadline(tournament, shortcuts["first_day"]["value"])
-    assert first == datetime.datetime(2027, 3, 29, 0, 0, tzinfo=BERLIN)
-    assert first.utcoffset() == datetime.timedelta(hours=2)
-    before, _ = parse_deadline(tournament, shortcuts["two_weeks_before"]["value"])
-    assert before.utcoffset() == datetime.timedelta(hours=1)
+    assert shortcuts["two_weeks_before"]["value"] == "2027-03-15T23:59"
+    assert {s["zone"] for s in shortcuts.values()} == {"aoe"}
+    raw = datetime.datetime.strptime(shortcuts["first_day"]["value"], "%Y-%m-%dT%H:%M")
+    deadline = raw.replace(tzinfo=AOE)
+    assert deadline == datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
+    # A hand-in at 23:00 UTC on the day itself is not late.
+    assert datetime.datetime(2027, 3, 29, 23, 0, tzinfo=datetime.UTC) < deadline
 
 
 def test_parse_deadline_blank_and_garbage(tournament):
@@ -172,3 +174,45 @@ def test_marking_sent_needs_the_materials_capability(client, tournament, league)
     response = client.post(_hub(tournament), {"action": "links_sent", "league": league.pk})
     assert response.status_code in (403, 404)
     assert _todo_item(league)[0].state == "open"
+
+
+def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
+    client, tournament, league, host
+):
+    import json
+
+    from rescue.materials import ensure_material
+    from rescue.tests.test_materials_description import _item_kwargs
+
+    config, _ = ensure_material(league, "tdp")
+    url = reverse("materials:config", kwargs=_item_kwargs(league, config))
+    page = client.get(url).content.decode()
+    assert page.index("Anywhere on Earth") < page.index("Tournament zone")  # AoE first
+    data = {
+        "deadline_zone": "aoe",
+        "default_deadline": "2027-03-29T23:59",
+        "requirement": "required",
+        "hand_in": "form",
+        "formats": "",
+        "late_policy": "accept_late",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(config.blocks),
+        "blocks_editor": "json",
+        "scoring_max_points": "7",
+        "scoring_bonus_points": "0",
+    }
+    assert client.post(url, data).status_code == 302
+    config.refresh_from_db()
+    assert config.deadline_aoe
+    assert config.default_deadline == datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
+    reread = client.get(url).content.decode()
+    assert 'value="2027-03-29T23:59"' in reread
+    hub = client.get(_hub(tournament)).content.decode()
+    assert "Mon 29 Mar 23:59 AoE" in hub and "data-deadline=" in hub
+    data["deadline_zone"] = "tournament"
+    data["default_deadline"] = "2027-03-29T23:59"
+    client.post(url, data)
+    config.refresh_from_db()
+    assert not config.deadline_aoe
+    assert config.default_deadline == datetime.datetime(2027, 3, 29, 21, 59, tzinfo=datetime.UTC)
+    assert "Mon 29 Mar 23:59 Europe/Berlin" in client.get(_hub(tournament)).content.decode()

@@ -113,7 +113,7 @@ def test_portal_card_shows_the_deadline_in_the_tournament_timezone(client, team)
     deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
     _set(team, "video", default_deadline=deadline)
     html = client.get(_url(team, None, name="team_portal_home")).content.decode()
-    assert "Due 20 Nov 18:00" in html
+    assert "Due" in html and "Sat 20 Nov 18:00 Europe/Berlin" in html
 
 
 def test_off_material_is_not_found_and_a_bad_link_is_refused(client, team):

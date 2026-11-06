@@ -86,28 +86,26 @@ def blocks_for(kind: str, hand_in: str, label: str | None = None) -> list[dict]:
 
 
 def deadline_shortcuts(tournament) -> list[dict]:
-    """The deadline buttons of a material: ``[{"key", "label", "value"}]`` with ``value`` as a
-    ``datetime-local`` string in the tournament's own time zone. "First day of the tournament"
-    is midnight at the start of its first day, "Two weeks before" the same moment 14 days
-    earlier, so teams hand in before the day they are reviewed or play."""
-    from datetime import datetime, time, timedelta
+    """The deadline buttons of an item: ``[{"key", "label", "value", "zone"}]``. Both give 23:59
+    "Anywhere on Earth" (UTC-12) on the day: ``value`` is that wall time as a ``datetime-local``
+    string and ``zone`` is ``"aoe"``, so a hand-in made any time on the day is on time for
+    every team. "First day of the tournament" is its first day, "Two weeks before" the day 14
+    days earlier."""
+    from datetime import timedelta
 
-    from core.models import tournament_tz
-
-    tz = tournament_tz(tournament)
-    first_day = datetime.combine(tournament.start_date, time(0, 0), tzinfo=tz)
-    two_weeks_before = datetime.combine(
-        tournament.start_date - timedelta(days=14), time(0, 0), tzinfo=tz
-    )
+    first_day = tournament.start_date
+    two_weeks_before = first_day - timedelta(days=14)
     return [
         {
             "key": "first_day",
             "label": "First day of the tournament",
-            "value": first_day.strftime("%Y-%m-%dT%H:%M"),
+            "value": f"{first_day:%Y-%m-%d}T23:59",
+            "zone": "aoe",
         },
         {
             "key": "two_weeks_before",
             "label": "Two weeks before",
-            "value": two_weeks_before.strftime("%Y-%m-%dT%H:%M"),
+            "value": f"{two_weeks_before:%Y-%m-%d}T23:59",
+            "zone": "aoe",
         },
     ]
