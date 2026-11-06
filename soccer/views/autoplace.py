@@ -72,6 +72,7 @@ class _ProposedRow(NamedTuple):
     # How much the match matters to the referee planner, 0 to 1 (read-only, #382), and why.
     importance: str = ""
     importance_why: str = ""
+    match_number: int | None = None
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
@@ -82,6 +83,7 @@ def _proposed_row(placement, tz_name: str, ctx: ImportanceContext) -> _ProposedR
     importance = match_importance(placement.match, ctx)
     return _ProposedRow(
         match_code=placement.match.code,
+        match_number=placement.match.number,
         start_iso=placement.start.isoformat(timespec="minutes"),
         field_name=placement.field.name,
         referee_names=", ".join(

@@ -13,8 +13,8 @@
   <div class="soccer-edit-layout">
     <section class="soccer-edit-main">
       <div class="soccer-section-heading"><h2>Time &amp; field</h2><p>Choose the new slot, then save when the schedule is clear.</p></div>
-      <form method="post" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug code=match.code %}">
-        {% url 'soccer:match_schedule' slug=tournament.slug code=match.code as schedule_url %}
+      <form method="post" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">
+        {% url 'soccer:match_schedule' slug=tournament.slug number=match.number as schedule_url %}
         {% include "soccer/_schedule_form.html" %}
       </form>
     </section>

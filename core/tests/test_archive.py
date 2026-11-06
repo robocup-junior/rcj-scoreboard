@@ -109,7 +109,9 @@ def test_live_write_goes_through(host_client, tournament, league):
 
 def test_json_callers_get_a_json_lock(scorer_client, tournament, match):
     _archive(tournament)
-    url = reverse("soccer:match_result_json", kwargs={"slug": tournament.slug, "code": match.code})
+    url = reverse(
+        "soccer:match_result_json", kwargs={"slug": tournament.slug, "number": match.number}
+    )
     response = scorer_client.post(
         url,
         data={"home_goals": 1, "away_goals": 0, "version": match.version},
@@ -125,10 +127,10 @@ def test_json_callers_get_a_json_lock(scorer_client, tournament, match):
 def test_jump_to_match_still_works_when_archived(scorer_client, tournament, match):
     _archive(tournament)
     url = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
-    response = scorer_client.post(url, {"code": match.code})
+    response = scorer_client.post(url, {"number": match.number})
     assert response.status_code == 302
     assert response.url == reverse(
-        "soccer:match_edit", kwargs={"slug": tournament.slug, "code": match.code}
+        "soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number}
     )
 
 

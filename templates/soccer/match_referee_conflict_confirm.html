@@ -42,4 +42,4 @@
   <button type="submit" class="btn btn-warning">Assign anyway</button>
 {% endblock %}
 
-{% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug code=match.code %}{% endblock %}
+{% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}{% endblock %}

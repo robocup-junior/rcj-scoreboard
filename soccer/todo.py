@@ -218,7 +218,7 @@ def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:
                 hint=f"{first.code} and {second.code} overlap. Move one of them.",
                 url=reverse(
                     "soccer:match_schedule",
-                    kwargs={"slug": ctx.tournament.slug, "code": first.code},
+                    kwargs={"slug": ctx.tournament.slug, "number": first.number},
                 ),
                 cap=Cap.SCHEDULE_EDIT,
                 required=True,
