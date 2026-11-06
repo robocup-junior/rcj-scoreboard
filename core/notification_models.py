@@ -15,7 +15,7 @@ import secrets
 
 from django.conf import settings
 from django.db import models
-from django.db.models.functions import Lower
+from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
 
 CHANNEL_EMAIL = "email"
@@ -34,11 +34,6 @@ class NotificationSettings(models.Model):
         help_text="Master switch. Nothing is planned or sent while this is off.",
     )
     reminders_enabled = models.BooleanField(default=True, verbose_name="Send reminders")
-    reminder_lead_minutes = models.PositiveSmallIntegerField(
-        default=30,
-        verbose_name="Reminder lead time (minutes)",
-        help_text="How long before a match, run or appointment the reminder goes out (5-240).",
-    )
     changes_enabled = models.BooleanField(default=True, verbose_name="Send change notices")
     batch_minutes = models.PositiveSmallIntegerField(
         default=3,
@@ -54,10 +49,6 @@ class NotificationSettings(models.Model):
         help_text="Adds a follow form to the public team schedule; addresses are confirmed first.",
     )
     reply_to = models.EmailField(blank=True, help_text="Optional Reply-To for notification mail.")
-    # Several reminders per kind (S16, S26): ``{"offsets": {kind: [minutes before]},
-    # "minimum": {kind: [minutes before]}, "once": {event pk: [ISO times]}}``. Empty: every
-    # reminder uses ``reminder_lead_minutes``. Read and written by ``core.reminders``.
-    reminder_plan = models.JSONField(default=dict, blank=True, editable=False)
     enabled_at = models.DateTimeField(null=True, blank=True, editable=False)
     enabled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -72,10 +63,6 @@ class NotificationSettings(models.Model):
         verbose_name_plural = "notification settings"
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(reminder_lead_minutes__gte=5, reminder_lead_minutes__lte=240),
-                name="core_notificationsettings_lead_5_240",
-            ),
-            models.CheckConstraint(
                 condition=models.Q(batch_minutes__lte=60),
                 name="core_notificationsettings_batch_0_60",
             ),
@@ -84,11 +71,73 @@ class NotificationSettings(models.Model):
     def __str__(self):
         return f"Notifications for tournament {self.tournament_id}"
 
+    def save(self, *args, **kwargs):
+        creating = self._state.adding
+        super().save(*args, **kwargs)
+        if creating:
+            from core import reminders
+
+            reminders.seed(self.tournament)
+
     @classmethod
     def for_tournament(cls, tournament) -> NotificationSettings:
         """The saved row, or an unsaved default one (a GET must not create it)."""
         found = cls.objects.filter(tournament=tournament).first()
         return found if found is not None else cls(tournament=tournament)
+
+
+class ReminderRule(models.Model):
+    """What reminds whom, how long before (C2 section 1.2). One table for every level.
+
+    The selectors say where the rule applies; which are set is its *level*: nothing set is
+    the tournament, ``discipline``, ``league``, ``team`` (a team implies its league) or
+    ``item_key`` (one calendar item). ``category=""`` is a wildcard at any level. The most
+    specific rule that matches an item wins (``core.reminders.resolve``); ``minimum`` is
+    what the levels below may not drop.
+
+    ``reminders`` is a list of ``{"before": minutes}`` or ``{"at": ISO time}``.
+    """
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="reminder_rules"
+    )
+    category = models.CharField(max_length=40, blank=True)
+    discipline = models.CharField(max_length=16, blank=True)
+    league = models.ForeignKey(
+        "core.League", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+    )
+    team = models.ForeignKey(
+        "core.Team", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+    )
+    item_key = models.CharField(max_length=80, blank=True)
+    reminders = models.JSONField(default=list, blank=True)
+    minimum = models.JSONField(default=list, blank=True)
+    set_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            # One rule per set of selectors; the empty ones count as equal (NULL does not).
+            models.UniqueConstraint(
+                "tournament",
+                "category",
+                "discipline",
+                Coalesce("league", 0),
+                Coalesce("team", 0),
+                "item_key",
+                name="core_reminderrule_unique_selectors",
+            )
+        ]
+
+    def __str__(self):
+        return f"Reminders for {self.category or 'everything'} (tournament {self.tournament_id})"
 
 
 class NotifierStatus(models.Model):
