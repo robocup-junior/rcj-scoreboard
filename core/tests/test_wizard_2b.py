@@ -43,7 +43,7 @@ def _local(tournament, moment):
 
 
 def test_there_are_eleven_steps_and_inspection_and_hand_ins_are_two_of_them():
-    assert len(wizard.STEPS) == 11
+    assert len(wizard.STEPS) == 12
     keys = list(wizard.KEYS)
     assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
     assert wizard.step_for_page("materials:hub") == "handin"

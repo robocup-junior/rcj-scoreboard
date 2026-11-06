@@ -153,6 +153,14 @@ STEPS: tuple[Step, ...] = (
         pages=("notification_settings",),
         side="Mail",
     ),
+    Step(
+        "modules",
+        "Comms modules",
+        "Which communication module (by MAC address) belongs to which robot and team.",
+        pages=("setup_modules",),
+        needs=("leagues",),
+        side="Leagues",
+    ),
 )
 BY_KEY = {step.key: step for step in STEPS}
 KEYS = tuple(step.key for step in STEPS)

@@ -162,7 +162,7 @@ def test_the_last_step_finishes_setup_and_lands_on_the_dashboard_todos(host_clie
 
 def test_there_is_no_review_step_and_a_stored_review_key_is_ignored(started):
     assert "review" not in wizard.KEYS
-    assert wizard.LAST == "remind"
+    assert wizard.LAST == "modules"
     wizard.mark(started, "review", wizard.DONE)
     assert wizard.open_count(started) == len(wizard.STEPS) - 1  # only Basics is done
 
