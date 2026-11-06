@@ -235,6 +235,10 @@ class MailTemplate(models.Model):
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.
     purpose = models.CharField(max_length=24, blank=True, default="", choices=Purpose.choices)
+    #: Who saved it ("Save as template…" on the compose screen); blank for seeded rows.
+    created_by = models.ForeignKey(
+        "core.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     class Meta:
         ordering = ["-is_system", "name", "id"]

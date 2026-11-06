@@ -253,6 +253,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",
+        "tournament:mail_template_save_as",
         "tournament:mail_template_delete",
         "tournament:mail_template_edit",
         "tournament:mail_template_list",

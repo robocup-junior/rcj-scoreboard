@@ -206,6 +206,7 @@ LOCKED = frozenset(
         "tournament:staff_roles",
         "tournament:mail_compose",
         "tournament:mail_template_create",
+        "tournament:mail_template_save_as",
         "tournament:mail_template_edit",
         "tournament:mail_template_delete",
         "soccer:match_edit",
