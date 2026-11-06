@@ -277,6 +277,9 @@ TAGS: dict[str, Tags] = {
         },
     ),
     "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
+    "soccer.InspectionChecklist": _none(SETUP, "a checklist is shared by the leagues that pick it"),
+    "soccer.InspectionChecklistItem": _none(SETUP, "an item of a shared checklist"),
+    "soccer.InspectionChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
