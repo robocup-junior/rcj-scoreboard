@@ -314,6 +314,16 @@ urlpatterns = [
         outgoing_mails.OutgoingMailActionView.as_view(),
         name="mail_outgoing_action",
     ),
+    path(
+        "mail/drafts/",
+        outgoing_mails.MailDraftsView.as_view(),
+        name="mail_drafts",
+    ),
+    path(
+        "mail/drafts/<int:pk>/delete/",
+        outgoing_mails.MailDraftDeleteView.as_view(),
+        name="mail_draft_delete",
+    ),
     # The two old log pages are gone; their addresses open Outgoing mails.
     path(
         "mail/sent/",

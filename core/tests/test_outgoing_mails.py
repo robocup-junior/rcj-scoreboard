@@ -223,7 +223,7 @@ def test_a_scheduled_mailing_is_one_row_and_dont_send_makes_it_a_draft(world):
         status="scheduled",
     )
     page = html(world)
-    assert "Hand-in reminder" in page and "1 recipients (fixed)" in page and "scheduled" in page
+    assert "Hand-in reminder" in page and "1 recipient (fixed)" in page and "scheduled" in page
     key = f"mailing-{mailing.pk}"
     confirm = world.client.get(world.act, {"row": key, "do": "dont_send"}).content.decode()
     assert "goes to Drafts" in confirm
@@ -329,3 +329,85 @@ def test_the_test_mode_strip_has_the_rewrite_button_for_those_who_may_send_mail(
         reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
     ).content.decode()
     assert "rewrite-links-strip" in page
+
+
+# --- Drafts (P-N12b) -----------------------------------------------------------------------------
+
+
+def a_draft(world, **kw):
+    defaults = dict(
+        tournament=world.tournament,
+        subject="Poster reminder",
+        html_body="<p>Hello</p>",
+        plain_body="Hello",
+        fixed=True,
+        fixed_recipients=[{"email": "a@example.test", "team_id": world.home.pk}],
+        status="draft",
+        created_by=world.host,
+    )
+    return Mailing.objects.create(**{**defaults, **kw})
+
+
+def test_the_drafts_page_lists_who_saved_what_with_open_and_delete(world):
+    draft = a_draft(world)
+    url = reverse("tournament:mail_drafts", kwargs={"slug": world.tournament.slug})
+    page = world.client.get(url).content.decode()
+    assert "Poster reminder" in page and "1 recipient (fixed)" in page
+    assert world.host.email in page
+    assert f"?draft={draft.pk}" in page and f"mail/drafts/{draft.pk}/delete/" in page
+
+
+def test_open_puts_the_draft_back_in_the_editor(world):
+    draft = a_draft(world)
+    compose = reverse("tournament:mail_compose", kwargs={"slug": world.tournament.slug})
+    form = world.client.get(compose, {"draft": draft.pk}).context["form"]
+    assert form.initial["subject"] == "Poster reminder"
+    assert [t.pk for t in form.initial["teams"]] == [world.home.pk]
+
+
+def test_delete_asks_in_red_first_and_the_draft_is_gone_after(world):
+    draft = a_draft(world)
+    url = reverse(
+        "tournament:mail_draft_delete", kwargs={"slug": world.tournament.slug, "pk": draft.pk}
+    )
+    page = world.client.get(url).content.decode()
+    assert "draft-delete-confirm" in page and "Delete the draft" in page and "never sent" in page
+    assert Mailing.objects.filter(pk=draft.pk).exists()  # asking deletes nothing
+    assert world.client.post(url).status_code == 302
+    assert not Mailing.objects.filter(pk=draft.pk).exists()
+    assert LogEntry.objects.filter(object_pk=str(draft.pk), action=2).exists()
+
+
+def test_a_scheduled_mailing_held_back_lands_in_drafts_and_the_count_shows(world):
+    mailing = a_draft(world, status="scheduled", send_at=world.now + dt.timedelta(hours=2))
+    key = f"mailing-{mailing.pk}"
+    confirm = world.client.get(world.act, {"row": key, "do": "dont_send"}).content.decode()
+    assert "Hold back" in confirm and "goes to Drafts and is not sent" in confirm
+    world.client.post(world.act, {"row": key, "do": "dont_send"})
+    drafts = reverse("tournament:mail_drafts", kwargs={"slug": world.tournament.slug})
+    assert "Poster reminder" in world.client.get(drafts).content.decode()
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
+    side = world.client.get(dashboard).content.decode()
+    assert "Drafts (1)" in side and "Send a mail" in side and "Outgoing mails" in side
+    assert "Notification settings" in side
+
+
+def test_a_committee_sees_and_deletes_only_its_own_drafts(client, world):
+    mine = a_draft(world, subject="Mine", created_by=None)
+    committee = make_caller("soccer.committee", world.tournament)
+    own = a_draft(world, subject="Own", created_by=committee)
+    client.force_login(committee)
+    url = reverse("tournament:mail_drafts", kwargs={"slug": world.tournament.slug})
+    page = client.get(url).content.decode()
+    assert "Own" in page and "Mine" not in page
+    delete = reverse(
+        "tournament:mail_draft_delete", kwargs={"slug": world.tournament.slug, "pk": mine.pk}
+    )
+    client.post(delete)
+    assert Mailing.objects.filter(pk=mine.pk).exists()
+    client.post(
+        reverse(
+            "tournament:mail_draft_delete", kwargs={"slug": world.tournament.slug, "pk": own.pk}
+        )
+    )
+    assert not Mailing.objects.filter(pk=own.pk).exists()

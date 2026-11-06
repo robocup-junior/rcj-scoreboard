@@ -303,9 +303,17 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 f"'{subject}' is sent now instead of {upcoming._fmt(obj.send_at, tz)}: its "
                 "recipients are worked out now."
                 if action == "send_now"
-                else f"'{subject}' is held back: it goes to Drafts and is not sent "
-                f"{upcoming._fmt(obj.send_at, tz)}."
+                else f"'{subject}' goes to Drafts and is not sent {upcoming._fmt(obj.send_at, tz)}."
             )
+            if action == "dont_send":
+                return {
+                    "subject": subject,
+                    "replace": replace,
+                    "action": action,
+                    "title": "Hold back",
+                    "button": "Hold back",
+                    "now": now,
+                }
         else:
             email, states = obj
             subject = f"Schedule changes for {self.tournament.name}"
@@ -451,3 +459,54 @@ class OutgoingRedirectView(_MailScopeMixin, View):
         url = reverse("tournament:mail_outgoing", kwargs={"slug": self.tournament.slug})
         query = request.META.get("QUERY_STRING", "")
         return redirect(f"{url}?{query}" if query else url)
+
+
+# --- Drafts --------------------------------------------------------------------------------------
+
+
+class MailDraftsView(_OutgoingScope, TemplateView):
+    """Mail -> Drafts: composed mail that is saved but not queued. Hosts see every draft of the
+    tournament, a committee its own. Open puts it back into the editor; Delete asks first."""
+
+    template_name = "mail/drafts.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        drafts = self.scoped_mailings(
+            Mailing.objects.filter(tournament=self.tournament, status=Mailing.Status.DRAFT)
+        ).select_related("created_by")
+        ctx.update(
+            drafts=drafts.order_by("-updated_at", "-id"),
+            tz_name=str(tournament_tz(self.tournament)),
+        )
+        return ctx
+
+
+class MailDraftDeleteView(TournamentLockedPostMixin, _OutgoingScope, View):
+    """GET: the red confirmation. POST: delete the draft (it was never sent)."""
+
+    template_name = "mail/draft_delete.html"
+
+    def draft(self):
+        return self.scoped_mailings(
+            Mailing.objects.filter(
+                pk=self.kwargs["pk"], tournament=self.tournament, status=Mailing.Status.DRAFT
+            )
+        ).first()
+
+    def get(self, request, *args, **kwargs):
+        draft = self.draft()
+        if draft is None:
+            messages.error(request, "That draft does not exist any more.")
+            return redirect("tournament:mail_drafts", slug=self.tournament.slug)
+        return render(request, self.template_name, {"tournament": self.tournament, "draft": draft})
+
+    def post(self, request, *args, **kwargs):
+        draft = self.draft()
+        if draft is not None:
+            subject = draft.subject
+            draft.delete()  # audited: the Activity page shows who deleted it
+            messages.success(request, f"Deleted the draft '{subject}'.")
+        else:
+            messages.error(request, "That draft does not exist any more; nothing was deleted.")
+        return redirect("tournament:mail_drafts", slug=self.tournament.slug)

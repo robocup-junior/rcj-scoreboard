@@ -331,7 +331,26 @@ class MailComposeView(_MailScopeMixin, View):
             "hidden_fields": [(key, value) for key, values in resent for value in values],
         }
 
+    def _draft(self, request):
+        draft_id = request.GET.get("draft")
+        if not (draft_id or "").isdigit():
+            return None
+        drafts = Mailing.objects.filter(
+            pk=int(draft_id), tournament=self.tournament, status=Mailing.Status.DRAFT
+        )
+        if not self.staff.everything:
+            drafts = drafts.filter(created_by=request.user)
+        return drafts.first()
+
     def _initial(self, request):
+        draft = self._draft(request)
+        if draft is not None:  # Drafts -> Open: the editor, filled in from the saved row
+            team_ids = {r["team_id"] for r in draft.fixed_recipients if r.get("team_id")}
+            return {
+                "subject": draft.subject,
+                "html_body": draft.html_body,
+                "teams": list(self.mail_teams().filter(pk__in=team_ids)),
+            }
         template_id = request.GET.get("template")
         if not template_id:
             return {}
