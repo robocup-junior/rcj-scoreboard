@@ -275,7 +275,6 @@ def test_enabling_shows_counts_first_and_then_welcomes_host_signups(host_client,
     form = {
         "enabled": "on",
         "reminders_enabled": "on",
-        "reminder_lead_minutes": "30",
         "batch_minutes": "10",
         "urgent_minutes": "60",
     }
@@ -294,7 +293,6 @@ def test_a_stale_confirm_count_is_shown_again(host_client, world):
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     form = {
         "enabled": "on",
-        "reminder_lead_minutes": "30",
         "batch_minutes": "10",
         "urgent_minutes": "60",
         "confirm_enable": "5",
