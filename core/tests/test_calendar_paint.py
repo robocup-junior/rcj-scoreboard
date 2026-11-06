@@ -20,15 +20,6 @@ def paint_url(tournament):
     return reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug})
 
 
-def cal(tournament, field, **extra):
-    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return (
-        base
-        + f"?paint=field:{field.pk}&date={tournament.start_date}"
-        + "".join(f"&{k}={v}" for k, v in extra.items())
-    )
-
-
 def payload(tournament, field, **extra):
     return {
         "field": field.pk,
@@ -52,17 +43,6 @@ def windows(field, day=None):
 @pytest.fixture
 def table(tournament, league):
     return open_field(tournament, name="Table 1", start=T(9), end=T(10))
-
-
-def test_paint_mode_shows_a_labelled_cell_per_quarter_hour(host_client, tournament, table):
-    page = host_client.get(cal(tournament, table))
-    html = page.content.decode()
-    cells = [p for p in page.context["grid"].placed if p.item.kind == "cell"]
-    assert len(cells) >= 56
-    assert html.count('tabindex="0"') >= 1
-    assert 'aria-label="Table 1, 09:00 to 09:15, available"' in html
-    assert 'aria-label="Table 1, 10:00 to 10:15, not available"' in html
-    assert 'role="status"' in html and "aria-live" in html
 
 
 def test_painting_available_adds_or_extends_windows(host_client, tournament, table):
@@ -148,7 +128,6 @@ def test_only_someone_who_may_change_fields_can_paint(client_for, tournament, ta
         .status_code
         == 403
     )
-    assert client_for("soccer.scorekeeper").get(cal(tournament, table)).context["paint"] is None
     assert (
         client_for("host").post(paint_url(tournament), payload(tournament, table)).status_code
         == 302
@@ -166,7 +145,6 @@ def test_archived_tournaments_cannot_be_painted(host_client, tournament, table):
     tournament.save()
     assert host_client.post(paint_url(tournament), payload(tournament, table)).status_code == 423
     assert windows(table) == [(T(9), T(10))]
-    assert host_client.get(cal(tournament, table)).context["paint"] is None
 
 
 def test_the_field_page_links_to_paint_mode(host_client, tournament, table):

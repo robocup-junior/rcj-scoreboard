@@ -58,16 +58,16 @@ def stage_cleaner(tournament):
     return clean
 
 
-#: Query parameters that keep the page on the classic renderer: painting a table's playing
-#: times, placing a picked match from its slot list. The new calendar does neither.
-CLASSIC_PARAMS = ("paint", "pick", "classic")
+#: Query parameters that keep the page on the classic renderer: placing a picked match from
+#: its slot list. The new calendar does not (until SOFT-1).
+CLASSIC_PARAMS = ("pick", "classic")
 
 
 class CalendarView(CapabilityRequiredMixin, TemplateView):
     """The tournament calendar (the new page, ``calendar/app.html``): days by tables, events,
     chip filters, drag and drop, blocks, selection and a list view. Anyone who may see a
-    schedule somewhere; what they see is cut to their leagues. ``?paint=`` and ``?pick=`` (and
-    ``?classic=1``) still render the classic page, which those two jobs are built on."""
+    schedule somewhere; what they see is cut to their leagues. ``?pick=`` (and ``?classic=1``) still
+    render the classic page, which placing a match is built on. Hours are painted in the app."""
 
     required_caps = Cap.SCHEDULE_VIEW
     template_name = "calendar/page.html"
@@ -114,25 +114,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         return wanted if days[0] <= wanted <= days[-1] else days[0]
 
     @cached_property
-    def paint(self):
-        """The table whose playing times are being painted (``?paint=field:<pk>``), if the
-        caller may change them."""
-        kind, _, pk = self.request.GET.get("paint", "").partition(":")
-        if kind != "field" or not pk.isdigit() or self.tournament.is_archived:
-            return None
-        field = (
-            Field.objects.filter(tournament=self.tournament, pk=int(pk))
-            .prefetch_related("availability", "leagues")
-            .first()
-        )
-        if field is None or not may_write_field(self.staff, field, self.tournament):
-            return None
-        return field
-
-    @cached_property
     def view_name(self) -> str:
-        if self.paint is not None:
-            return "day"  # painting is a one-day, one-table job
         return self.filter_state.values.get("view", "week")
 
     @cached_property
@@ -205,7 +187,6 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             "view": self.view_name,
             "date": self.day.isoformat(),
             **({"pick": self.pick.code} if self.pick is not None else {}),
-            **({"paint": f"field:{self.paint.pk}"} if self.paint is not None else {}),
             **({"league": values["league"].pk} if "league" in values else {}),
             **({"stage": values["stage"].pk} if "stage" in values else {}),
             **overrides,
@@ -257,7 +238,6 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             leagues=leagues,
             league_filter=league,
             stage=stage,
-            paint=self.paint,
             pick=self.pick,
             after_place=self.request.path + self.query(pick=None),
             return_to=self.request.get_full_path(),
@@ -281,11 +261,6 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             if slot.state != "conflict"
         ]
         ctx.update(
-            paint=self.paint,
-            paint_missing=bool(self.request.GET.get("paint")) and self.paint is None,
-            paint_digest=digest(self.paint.availability.all()) if self.paint else "",
-            paint_cancel_url=self.query(paint=None),
-            paint_days=[(d.isoformat(), d, d == self.day) for d in days],
             pick=self.pick,
             pick_missing=bool(self.request.GET.get("pick")) and self.pick is None,
             pick_cancel_url=self.query(pick=None),

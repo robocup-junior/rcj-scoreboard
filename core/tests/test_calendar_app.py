@@ -328,7 +328,7 @@ def test_the_calendar_list_toggle_is_a_plain_view_switch(host_client, w):
 # --- the old URLs ---------------------------------------------------------------------------
 
 
-def test_the_classic_renderer_stays_for_painting_and_picking(host_client, w):
+def test_the_classic_renderer_stays_for_picking(host_client, w):
     html = host_client.get(
         page(w.t, classic=1, view="day", date=w.t.start_date.isoformat())
     ).content.decode()
@@ -337,8 +337,8 @@ def test_the_classic_renderer_stays_for_painting_and_picking(host_client, w):
         page(w.t, view="day", date=w.t.start_date.isoformat(), pick=w.m1.code)
     ).content.decode()
     assert "cal-page" in pick
-    paint = host_client.get(page(w.t, paint=f"field:{w.f1.pk}")).content.decode()
-    assert "cal-page" in paint
+    gone = host_client.get(page(w.t, paint=f"field:{w.f1.pk}")).content.decode()
+    assert "cal-app" in gone and "cal-paintform" not in gone  # the old ?paint= link opens the app
 
 
 def test_old_view_links_still_work(host_client, w):
