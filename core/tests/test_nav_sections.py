@@ -39,7 +39,7 @@ pytestmark = pytest.mark.django_db
         ("tournament:my_matches", "my_matches"),
         ("rescue:my_reviews", "my_reviews"),
         # Look-alike prefixes: referee availability vs field availability.
-        ("tournament:referee_availability_create", "referees"),
+        ("tournament:calendar_referees", "calendar"),
         ("tournament:availability_create", "fields"),
         ("tournament:field_detail", "fields"),
         ("tournament:volunteer_role_delete", "volunteers"),

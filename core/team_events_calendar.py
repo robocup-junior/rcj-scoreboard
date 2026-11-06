@@ -44,8 +44,9 @@ _VENUE_DETAIL = {
 
 
 def _lane_for(event) -> str:
-    if event.field_id:
-        return f"field:{event.field_id}"
+    held = event.held_fields
+    if held:
+        return f"field:{held[0].pk}"
     return f"place:{(event.place or 'unplaced').strip().lower()}"
 
 
@@ -61,8 +62,7 @@ class TeamEventCalendar:
             TeamEvent.objects.filter(
                 tournament=ctx.tournament, starts_at__lt=last, ends_at__gt=first
             )
-            .select_related("field")
-            .prefetch_related("leagues", "teams")
+            .prefetch_related("leagues", "teams", "fields")
             .order_by("starts_at", "pk")
         )
         shown_ids = {league.pk for league in ctx.leagues}
@@ -99,8 +99,8 @@ class TeamEventCalendar:
             if key in seen:
                 continue
             seen.add(key)
-            if event.field_id:
-                lanes.append(Lane(key, event.field.name, "Soccer"))
+            if event.held_fields:
+                lanes.append(Lane(key, event.held_fields[0].name, "Soccer"))
             else:
                 lanes.append(Lane(key, event.place or "No place yet", ROOMS))
         return lanes
@@ -114,7 +114,9 @@ class TeamEventCalendar:
         return f"{url}?{urlencode({'next': ctx.return_to})}" if ctx.return_to else url
 
     def items(self, ctx: CalendarContext) -> list[CalItem]:
-        events = self._events(ctx)
+        from core.event_categories import attach_labels
+
+        events = attach_labels(ctx.tournament, self._events(ctx))
         venue = [e for e in events if e.is_venue]
         rest = [e for e in events if not e.is_venue]
         items = self._venue_items(ctx, venue)

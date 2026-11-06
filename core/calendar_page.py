@@ -22,6 +22,7 @@ from collections import defaultdict
 from django.urls import reverse
 
 from core.availability import digest as availability_digest
+from core.event_categories import categories_of
 from core.numbering import natural_name_key
 from core.roles import Cap
 from core.team_event_models import TeamEvent
@@ -32,6 +33,7 @@ from core.team_events import (
     can_see_drafts,
     conflict_count,
     editable_leagues,
+    published_view,
     scope_league_ids,
 )
 
@@ -339,7 +341,7 @@ class CalendarData:
         )
         if not can_see_drafts(self.staff, editable=mine):
             # Viewers see published events only: no name, place, time or count of a draft.
-            rows = [event for event in rows if not event.is_draft]
+            rows = published_view([event for event in rows if not event.is_draft])
         team_league = {}
         for event in rows:
             for team in event.teams.all():
@@ -351,7 +353,10 @@ class CalendarData:
             f for f in self._fields_raw if not f["leagues"] or set(f["leagues"]) & self.visible_ids
         ]
         out = []
+        cats = {c.key: c for c in categories_of(self.tournament)}
         for event in rows:
+            event._category_labels = {k: c.label for k, c in cats.items()}
+            first = cats.get(event.kind)
             scope_leagues = scope_league_ids(event, self.all_leagues)  # None: everyone
             league_ids = set(scope_leagues or ()) | {team_league[t.pk] for t in event.teams.all()}
             if not event.is_competition_wide and not league_ids & self.visible_ids:
@@ -371,10 +376,14 @@ class CalendarData:
                     "name": event.name,
                     "kind": event.kind,
                     "kindLabel": event.get_kind_display(),
-                    "labels": list(event.labels or ()),
+                    "categories": list(event.categories or [event.kind]),
+                    "colour": first.colour if first else "",
+                    "scheduling": event.scheduling,
                     "venue": event.is_venue,
-                    "info": event.info_only or event.kind == TeamEvent.Kind.INFO,
+                    "info": event.is_info or event.kind == TeamEvent.Kind.INFO,
                     "draft": event.is_draft,
+                    "pub": event.publish_state,
+                    "public": event.public,
                     "scope": scope_of(event),
                     "start": event.starts_at.isoformat(),
                     "end": event.ends_at.isoformat(),
@@ -383,7 +392,8 @@ class CalendarData:
                     if start.date() == end.date()
                     else end.strftime("%Y-%m-%d %H:%M"),
                     "segments": self.segments(event.starts_at, event.ends_at),
-                    "table": event.field_id,
+                    "held": sorted(event.field_ids),
+                    "table": min(event.field_ids) if event.field_ids else None,
                     "tables": band_tables,
                     "place": event.place,
                     "teamCount": len(members.get(event.pk, ())),
@@ -459,9 +469,9 @@ class CalendarData:
             "eventEditTemplate": self._url("tournament:team_event_edit", pk=0).replace(
                 "/0/", "/{id}/"
             ),
-            "series": self._url("tournament:team_event_series"),
             "paint": self._url("tournament:calendar_paint"),
             "publishDrafts": self._url("tournament:team_event_publish"),
+            "reminders": self._url("tournament:calendar_reminders"),
         }
 
     def build(self) -> dict:

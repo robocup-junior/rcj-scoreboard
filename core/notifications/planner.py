@@ -81,14 +81,9 @@ def is_urgent(item, now, conf) -> bool:
 def reminder_points(item, rules) -> list[tuple[str, datetime.datetime]]:
     """``[(key, when)]``: every reminder of one item, from the rules of ``core.reminders``.
 
-    An event's own lead time (``Item.lead_minutes``) replaces the rules' times before the
-    start; fixed times from the rules stay.
+    An event's own reminders are an item rule (``event:<pk>``) like any other.
     """
-    found = reminders.effective_with_source(rules, item.target)
-    entries = found.reminders
-    if item.lead_minutes is not None:
-        entries = reminders.as_entries([item.lead_minutes], found.fixed_times)
-    return reminders.points(entries, item.start)
+    return reminders.points(reminders.resolve(rules, item.target), item.start)
 
 
 # --- the plan of one recipient -----------------------------------------------------------
