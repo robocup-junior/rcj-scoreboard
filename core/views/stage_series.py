@@ -124,7 +124,8 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             return self._copy(request, leagues, copy, posted)
         if add in posted:
             rows = posted[add]
-            posted[add] = [*rows, series.next_row(rows)]
+            # Nothing is suggested after a final: a blank row, whose type is chosen.
+            posted[add] = [*rows, series.next_row(rows) or series.Row(name="", kind="")]
             self.focus = f"s.{add}.{len(rows)}.name"
             return self._show(posted, {})
         errors: dict[str, str] = {}

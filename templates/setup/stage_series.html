@@ -66,6 +66,7 @@
               <div class="col-md-3">
                 <label class="form-label" for="{{ prefix }}kind">Type</label>
                 <select class="form-select form-select-sm" id="{{ prefix }}kind" name="{{ prefix }}kind" data-kind-select{% if row.locked %} data-locked{% endif %}>
+                  {% if not row.kind %}<option value="" selected>Choose a type</option>{% endif %}
                   {% for value, label in kinds %}<option value="{{ value }}"{% if row.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
                 </select>
               </div>

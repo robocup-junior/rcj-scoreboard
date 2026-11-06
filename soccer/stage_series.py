@@ -156,7 +156,8 @@ def parse_rows(post, abbrev: str, *, keep_blank: bool = False) -> list[Row]:
         kind = get("kind", SWISS)
         row = Row(
             name=" ".join(get("name").split()),
-            kind=kind if kind in dict(KINDS) else SWISS,
+            # A blank type stays blank (nothing is suggested after a final): Save asks for one.
+            kind=kind if kind in dict(KINDS) or kind == "" else SWISS,
             stage_id=stage_id,
             rounds=number("rounds"),
             legs=2 if get("legs") == "2" else 1,
@@ -189,6 +190,9 @@ def check(rows: list[Row]) -> None:
             problems.append(f"{label}: give the stage a name.")
         if len(row.name) > 100:
             problems.append(f"{label}: the name is longer than 100 characters.")
+        if not row.kind:
+            problems.append(f"{label}: choose the type of the stage.")
+            continue
         if row.kind == SWISS and row.rounds is not None and row.rounds < 1:
             problems.append(f"{label}: Swiss needs at least 1 round.")
         if row.kind == GROUPS and not 2 <= row.groups <= MAX_GROUPS:
@@ -561,12 +565,34 @@ def copy_series(source, target, *, actor=None) -> Result:
     return apply_series(target, rows, actor=actor)
 
 
-def next_row(rows: list[Row]) -> Row:
-    """The row "Add stage" suggests after ``rows``. Only a default: every type stays on offer.
+def plays_final(row: Row) -> bool:
+    """Whether a knockout row plays the final: the Final itself and the page playoff (its final
+    is inside it). Nothing follows a final."""
+    return row.kind == KNOCKOUT and row.size in ("2", "page_playoff")
 
-    After a bigger knockout, the matching smaller one (semi-finals, then the final); after the
-    final, a round robin (never Swiss); otherwise a knockout after a stage that is not one.
+
+def config_plays_final(config) -> bool:
+    """The same for a saved stage's config: a final (a bracket of 2, with or without its small
+    final) or a page playoff."""
+    return (
+        config is not None
+        and config.se_bracket_size is not None
+        and (
+            config.knockout_format in ("page_playoff", "final_third") or config.se_bracket_size == 2
+        )
+    )
+
+
+def next_row(rows: list[Row]) -> Row | None:
+    """The row "Add stage" suggests after ``rows``, or ``None``: nothing is suggested after a
+    stage that plays the final (no round robin, Swiss, semi-finals or quarter-finals after it).
+    Only a default: every type stays on offer.
+
+    After a bigger knockout, the matching smaller one (semi-finals, then the final); after a
+    stage that is not a knockout, a knockout.
     """
+    if rows and plays_final(rows[-1]):
+        return None
     if not rows or rows[-1].kind != KNOCKOUT:
         return Row(name="", kind=KNOCKOUT if rows else SWISS)
     last = rows[-1]
@@ -603,12 +629,14 @@ __all__ = [
     "SeriesError",
     "apply_series",
     "check",
+    "config_plays_final",
     "copy_preview",
     "copy_series",
     "copy_sources",
     "knockout_choices",
     "next_row",
     "parse_rows",
+    "plays_final",
     "rows_for",
     "takes",
 ]

@@ -235,17 +235,59 @@ def test_a_locked_stage_keeps_its_stored_intake_and_says_so(soccer_league):
     assert any("intake" in note for note in result.notes)
 
 
-def test_add_stage_suggests_the_matching_next_stage_and_never_swiss_after_finals():
-    nxt = series.next_row
-    assert nxt([]).kind == series.SWISS
-    assert nxt([series.Row(name="S", kind=series.SWISS)]).kind == series.KNOCKOUT
-    semi = nxt([series.Row(name="K", kind=series.KNOCKOUT, size="8")])
-    assert (semi.kind, semi.size) == (series.KNOCKOUT, "4")
-    final = nxt([series.Row(name="K", kind=series.KNOCKOUT, size="4")])
-    assert (final.kind, final.size) == (series.KNOCKOUT, "2")
-    after_final = nxt([series.Row(name="K", kind=series.KNOCKOUT, size="2")])
-    assert after_final.kind != series.SWISS
-    assert nxt([series.Row(name="K", kind=series.KNOCKOUT, size="final_third")]).size == "2"
+def _after(*rows):
+    return series.next_row(list(rows))
+
+
+def _ko(size, **kw):
+    return series.Row(name="K", kind=series.KNOCKOUT, size=size, **kw)
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        # The user's checklist (H-N56 a): the suggestion (kind, size) after the last row.
+        ([], (series.SWISS, "4")),
+        ([series.Row(name="S", kind=series.SWISS)], (series.KNOCKOUT, "4")),
+        ([series.Row(name="R", kind=series.ROUND_ROBIN)], (series.KNOCKOUT, "4")),
+        ([series.Row(name="G", kind=series.GROUPS)], (series.KNOCKOUT, "4")),
+        ([_ko("8")], (series.KNOCKOUT, "4")),  # semi-finals after quarter-finals
+        ([_ko("16")], (series.KNOCKOUT, "8")),
+        ([_ko("4")], (series.KNOCKOUT, "2")),  # the final after the semi-finals
+        # Nothing after a stage that plays the final: no round robin, Swiss, semis or quarters.
+        ([_ko("2")], None),
+        ([_ko("2", third=True)], None),
+        ([_ko("page_playoff")], None),
+        ([series.Row(name="S", kind=series.SWISS), _ko("4"), _ko("2")], None),
+    ],
+)
+def test_add_stage_suggests_the_matching_next_stage_and_nothing_after_a_final(rows, expected):
+    row = series.next_row(rows)
+    if expected is None:
+        assert row is None
+    else:
+        assert (row.kind, row.size) == expected
+
+
+def test_a_blank_type_row_is_kept_and_save_asks_for_the_type():
+    post = {"s.SR.0.name": "Extra", "s.SR.0.kind": ""}
+    (row,) = series.parse_rows(post, "SR", keep_blank=True)
+    assert row.kind == ""
+    with pytest.raises(series.SeriesError, match="choose the type"):
+        series.check([row])
+
+
+def test_a_saved_final_plays_the_final_as_a_config_too(soccer_league):
+    series.apply_series(
+        soccer_league,
+        [
+            series.Row(name="Swiss", kind=series.SWISS, rounds=3),
+            series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
+        ],
+    )
+    swiss, final = soccer_league.stages.order_by("order")
+    assert series.config_plays_final(final.soccer_config)
+    assert not series.config_plays_final(swiss.soccer_config)
 
 
 def test_a_knockout_that_takes_the_best_n_ignores_a_posted_count():

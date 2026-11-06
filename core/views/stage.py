@@ -30,6 +30,7 @@ from core.roles import Cap
 from core.stage_summary import fixture_summaries, next_stage_ready
 from core.views.league import format_suggestion_inputs
 from core.views.ordering import AppendOrderMixin, ReorderMixin
+from soccer import stage_series as series
 from soccer import standings
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.format_suggestions import suggest_formats
@@ -61,6 +62,11 @@ class _SoccerLeagueMixin:
         if league.league_type != League.Type.SOCCER:
             raise Http404
         return league
+
+
+def _league_ends_with_a_final(league) -> bool:
+    last = league.stages.select_related("soccer_config").order_by("order").last()
+    return last is not None and series.config_plays_final(getattr(last, "soccer_config", None))
 
 
 class _StageFormMixin(FormPageMixin):
@@ -217,10 +223,11 @@ class StageCreateView(
     submit_label = "Create"
 
     def get_initial(self):
-        return {
-            **super().get_initial(),
-            "third_place_match": True,
-        }
+        initial = {**super().get_initial(), "third_place_match": True}
+        if _league_ends_with_a_final(self.league):
+            # Nothing is suggested after a stage that plays the final (H-N56 a).
+            initial.update(stage_type="", name="")
+        return initial
 
     def get_form_title(self):
         return f"New stage in {self.league.abbrev}"
@@ -297,6 +304,15 @@ class StageCreateNextView(
     submit_label = "Create & advance"
 
     def get_initial(self):
+        if series.config_plays_final(getattr(self.stage, "soccer_config", None)):
+            # The source plays the final: nothing is suggested after it (H-N56 a).
+            return {
+                **super().get_initial(),
+                "name": "",
+                "stage_type": "",
+                "seed_source_stage": self.stage.pk,
+                "third_place_match": True,
+            }
         return {
             **super().get_initial(),
             "name": "Finals",
