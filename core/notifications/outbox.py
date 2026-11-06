@@ -25,6 +25,7 @@ from django.db.models import F
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from core.mail_models import TEST_MODE_REASON
 from core.mail_views import send_outbound_email
 from core.models import (
     NotificationOptIn,
@@ -199,7 +200,12 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
     send_outbound_email(mail, connection=connection, headers=rendered.headers)
     settled = (Status.SENT, Status.ERROR)
     if mail.status != Status.ERROR:
-        _finish(mail, only=settled, sent_at=timezone.now(), reason="")
+        _finish(
+            mail,
+            only=settled,
+            sent_at=timezone.now(),
+            reason=TEST_MODE_REASON if settings.MAIL_TEST_MODE else "",
+        )
         result.sent += 1
     elif mail.attempts < MAX_ATTEMPTS:
         wait = _retry_delay(mail.attempts)
@@ -224,7 +230,7 @@ def drain(now=None, *, dry_run: bool = False) -> DrainResult:
     """Send what is due. Safe to call from several processes at once."""
     now = now or timezone.now()
     result = DrainResult()
-    if not settings.PUBLIC_BASE_URL:
+    if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
         result.blocked = "no PUBLIC_BASE_URL"
         if not dry_run:  # say why they wait: the Outgoing mails page shows this reason
             _outbox().filter(status=Status.QUEUED, send_after__lte=now).update(

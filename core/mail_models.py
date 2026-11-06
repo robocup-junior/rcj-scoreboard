@@ -37,6 +37,10 @@ def new_tracking_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+#: The reason of a row that test mode "sent" without delivering it (``MAIL_TEST_MODE``).
+TEST_MODE_REASON = "would have been sent (test mode)"
+
+
 class OutboundEmail(models.Model):
     """One row per (email send, recipient) — mirrors the source's
     per-recipient ``mail`` row exactly (a bulk compose to N teams creates

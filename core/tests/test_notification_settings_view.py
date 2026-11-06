@@ -101,3 +101,37 @@ def test_the_urgent_window_saves(host_client):
 
 def test_the_urgent_window_defaults_to_an_hour():
     assert NotificationSettings().urgent_minutes == 60
+
+
+@pytest.mark.parametrize(("test_mode", "text"), [(True, b"Test mode"), (False, b"Production")])
+def test_the_settings_page_shows_the_mail_mode_read_only(host_client, test_mode, text):
+    with override_settings(MAIL_TEST_MODE=test_mode):
+        page = host_client.get(host_client.url)
+    assert text in page.content and b'name="mail_test_mode"' not in page.content
+
+
+def test_the_test_mode_strip_shows_on_any_page_for_every_signed_in_user(client):
+    tournament = TournamentFactory()
+    client.force_login(make_caller("referee", tournament))
+    with override_settings(MAIL_TEST_MODE=True):
+        page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+        assert b"Test mode: nothing is delivered" in page.content
+    with override_settings(MAIL_TEST_MODE=False):
+        page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+        assert b"test-mode-strip" not in page.content
+
+
+def test_the_test_mode_strip_is_not_shown_to_visitors(client):
+    with override_settings(MAIL_TEST_MODE=True):
+        assert b"test-mode-strip" not in client.get("/accounts/login/").content
+
+
+def test_the_context_processor_needs_a_signed_in_user(rf):
+    from django.contrib.auth.models import AnonymousUser
+
+    from core.context_processors import mail_test_mode
+
+    request = rf.get("/")
+    request.user = AnonymousUser()
+    with override_settings(MAIL_TEST_MODE=True):
+        assert mail_test_mode(request) == {"mail_test_mode": False}
