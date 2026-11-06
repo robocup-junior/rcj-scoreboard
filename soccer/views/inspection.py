@@ -36,6 +36,7 @@ from soccer.inspection import (
     sync_conditions,
     tournament_today,
 )
+from soccer.inspection_checklists import checklist_for as checklist_for_league
 from soccer.inspection_criteria import BATTERY, CHOICE, describe_battery, template_for
 from soccer.inspection_custom import checklist_for, custom_items_for, switched_off_keys
 from soccer.inspection_forms import (
@@ -566,7 +567,9 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         """Every inspection of the robot on ``day``, labelled: the plain one, then per match."""
         records = list(
             self.robot.inspections.filter(inspection_date=day)
-            .select_related("for_match__home_team", "for_match__away_team")
+            .select_related(
+                "for_match__home_team", "for_match__away_team", "checklist_version__checklist"
+            )
             .order_by("for_match__scheduled_start", "pk")
         )
         every_game = self.profile.mode == self.profile.Mode.EVERY_GAME
@@ -638,7 +641,9 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         view_date = _requested_date(request, today)
         if not self.can_edit_day(view_date, today):
             return self._render_readonly(view_date, today)
-        form_class = build_inspection_form_class(self.profile.category, self.league)
+        form_class = build_inspection_form_class(
+            self.profile.category, self.league, checklist_for_league(self.league)
+        )
         match, error = self.requested_match(request.GET.get("match"))
         if error:
             messages.error(request, error)
@@ -647,7 +652,10 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         )
 
     def locked_post(self, request, *args, **kwargs):
-        form = build_inspection_form_class(self.profile.category, self.league)(request.POST)
+        checklist = checklist_for_league(self.league)
+        form = build_inspection_form_class(self.profile.category, self.league, checklist)(
+            request.POST
+        )
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
         match, error = self.requested_match(request.POST.get("match"))
@@ -669,6 +677,8 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
                 "notes": form.cleaned_data.get("notes", ""),
                 "inspected_by": request.user,
             }
+            if checklist is not None:  # what was asked stays as it was, whatever is edited later
+                defaults["checklist_version"] = checklist.current_version()
             if not conditional:  # only a Conditional can be cleared
                 defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
             if match is not None:  # one full inspection per robot and match
@@ -809,11 +819,21 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             self.league, self.profile.category, recorded_keys=recorded, with_switched_off=True
         )
         for entry in entries:
-            entry["crit_rows"] = self._crit_rows(entry["inspection"], criteria, off)
+            version = entry["inspection"].checklist_version
+            if version is None:  # recorded before checklists were pinned: today's reading
+                entry["crit_rows"] = self._crit_rows(entry["inspection"], criteria, off)
+                entry["notices"] = notices
+                entry["switched_off"] = [c for c in off if c.key not in recorded]
+                continue
+            # Recorded against a checklist: its labels as they were, never today's.
+            entry["version"] = version
+            entry["crit_rows"] = self._crit_rows(entry["inspection"], version.criteria(), ())
+            entry["notices"] = [
+                row for row in version.items if row["kind"] == "notice" and row["active"]
+            ]
+            entry["switched_off"] = []
         context = self.robot_context(
             entries=entries,
-            notices=notices,
-            switched_off=[c for c in off if c.key not in recorded],
             **self.photo_context(view_date),
             view_date=view_date,
             date_query=f"?date={view_date.isoformat()}",
@@ -1044,7 +1064,9 @@ class ModuleRegistryView(_ModuleFormView):
     required_caps = {"GET": Cap.SOCCER_INSPECT, "POST": Cap.SOCCER_MODULES_MANAGE}
 
     def get_context_data(self, **kwargs):
-        modules = Module.objects.filter(tournament=self.tournament).select_related("robot__team")
+        modules = Module.objects.filter(tournament=self.tournament).select_related(
+            "robot__team", "team"
+        )
         return super().get_context_data(modules=modules, **kwargs)
 
 
