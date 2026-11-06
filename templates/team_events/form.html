@@ -25,10 +25,9 @@
       </div>
       <fieldset class="mb-3">
         <legend class="h6">Who is it for?</legend>
-        <p class="text-muted small mb-2">Pick any combination. Nothing picked means the whole competition{% if not form.can_global %} (hosts only){% endif %}.</p>
-        {% include "tournament/_form_field.html" with field=form.disciplines %}
-        {% include "tournament/_form_field.html" with field=form.leagues %}
-        {% include "tournament/_form_field.html" with field=form.teams %}
+        <p class="text-muted small mb-2">Tick any mix of groups. Everyone in the tournament{% if not form.can_global %} is for hosts{% endif %} reaches all of them.</p>
+        {% if form.audience.errors %}<div class="text-danger small mb-1" role="alert">{{ form.audience.errors|join:" " }}</div>{% endif %}
+        {{ form.audience }}
       </fieldset>
       <div class="row">
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.grid_after %}</div>
@@ -38,8 +37,6 @@
     <div class="col-12 col-lg-4">
       {% include "tournament/_form_field.html" with field=form.public %}<input type="hidden" name="public_present" value="1">
       {% if event %}{% include "tournament/_form_field.html" with field=form.status %}{% else %}{{ form.status }}{% endif %}
-      {% include "tournament/_form_field.html" with field=form.staff_referees %}
-      {% include "tournament/_form_field.html" with field=form.staff_users %}
       {% include "tournament/_form_field.html" with field=form.staff %}
     </div>
   </div>
@@ -59,5 +56,6 @@
   a soft preference and a note has no effect. Rescue has no event awareness yet: its runs are only checked
   here, and a run counts as 12 minutes long.
 </p>
+<script src="{% static 'js/audience_tree.js' %}" defer></script>
 {% if not event %}<script src="{% static 'js/event_labels.js' %}" defer></script>{% endif %}
 {% endblock %}

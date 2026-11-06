@@ -11,7 +11,7 @@ from django.utils import timezone
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import as_add_events
+from tests.helpers import as_add_events, legacy_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -30,17 +30,19 @@ def local(tournament, hour, minute=0):
 
 
 def payload(tournament, **extra):
-    return {
-        "name": "Interview",
-        "kind": "interview",
-        "starts_at": local(tournament, 10),
-        "ends_at": local(tournament, 10, 15),
-        "place": "Room B",
-        "field": "",
-        "staff": "",
-        "status": "scheduled",
-        **extra,
-    }
+    return legacy_audience(
+        {
+            "name": "Interview",
+            "kind": "interview",
+            "starts_at": local(tournament, 10),
+            "ends_at": local(tournament, 10, 15),
+            "place": "Room B",
+            "field": "",
+            "staff": "",
+            "status": "scheduled",
+            **extra,
+        }
+    )
 
 
 def event(tournament, *, teams=(), leagues=(), **fields):
@@ -347,7 +349,7 @@ def test_any_committee_involved_edits_a_mixed_sport_event_and_keeps_the_other_sp
     page = soccer.get(edit)
     assert page.status_code == 200
     # The rescue team stays offered, so saving does not drop it.
-    assert rescue_team in page.context["form"].fields["teams"].queryset
+    assert rescue_team.pk in page.context["form"].fields["audience"].directory.teams
     data = payload(tournament, leagues=[soccer_league.pk], teams=[rescue_team.pk], name="Renamed")
     # It touches a league the soccer committee cannot schedule: they confirm first (C-CAL-1).
     asked = soccer.post(edit, data)

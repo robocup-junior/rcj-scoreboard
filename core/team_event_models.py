@@ -24,6 +24,7 @@ from django.db import models
 from django.db.models.signals import m2m_changed, post_delete, pre_delete
 from django.dispatch import receiver
 
+from core.audience import effective as audience_effective
 from core.models import Field, League, Team, Tournament
 
 KIND_VALUES = [
@@ -178,8 +179,8 @@ class TeamEvent(models.Model):
         related_name="team_events",
         help_text="One team, or a group of teams, besides the scope above.",
     )
-    #: Who it is for in the one audience shape (``core.audience``). Until the readers switch to
-    #: ``core.audience.resolve`` it mirrors the scope fields, which stay the source.
+    #: Who it is for in the one audience shape (``core.audience``): the source. The scope fields
+    #: below are written from it on save and stay as the record of who it named.
     audience = models.JSONField(default=dict, blank=True)
     scheduling = models.CharField(
         max_length=5,
@@ -248,7 +249,8 @@ class TeamEvent(models.Model):
         "tables": "tables",
         "status": "status",
         "scope": "who it is for",
-        "people": "people running it",
+        "people": "who it is for",
+        "audience": "who it is for",
         "public": "public",
     }
 
@@ -392,6 +394,7 @@ class TeamEvent(models.Model):
                 "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
                 "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
             },
+            "audience": audience_effective(self),
             "public": self.public,
         }
 
@@ -448,7 +451,10 @@ class TeamEvent(models.Model):
 
     @property
     def is_competition_wide(self) -> bool:
-        """Nothing selected: the whole competition. Reads the prefetch cache when there is one."""
+        """Everyone in the tournament is ticked (an event without an audience: nothing selected in
+        its scope fields). Reads the prefetch cache when there is one."""
+        if self.audience:
+            return bool(self.audience.get("everyone"))
         return not (self.disciplines or self.leagues.all() or self.teams.all())
 
     def clean(self):
@@ -509,7 +515,7 @@ def _sweep_emptied_events(final: bool):
     for event in TeamEvent.objects.filter(pk__in=pks).prefetch_related("leagues", "teams"):
         if event.disciplines:
             continue
-        if event.is_competition_wide:
+        if not (event.leagues.all() or event.teams.all()):  # its scope columns went with the rows
             event.delete()
         elif not final and event.leagues.all():
             keep.add(event.pk)

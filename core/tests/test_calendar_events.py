@@ -20,7 +20,7 @@ from core.team_events import (
     scope_q,
 )
 from core.tests.factories import LeagueFactory, TeamFactory
-from tests.helpers import as_add_events
+from tests.helpers import as_add_events, legacy_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -54,18 +54,20 @@ def make(tournament, *, teams=(), leagues=(), disciplines="", **fields):
 
 
 def payload(tournament, **extra):
-    return {
-        "name": "Briefing",
-        "kind": "briefing",
-        "starts_at": f"{tournament.start_date.isoformat()}T10:00",
-        "ends_at": f"{tournament.start_date.isoformat()}T10:15",
-        "place": "Hall",
-        "field": "",
-        "staff": "",
-        "status": "scheduled",
-        "grid_after": "",
-        **extra,
-    }
+    return legacy_audience(
+        {
+            "name": "Briefing",
+            "kind": "briefing",
+            "starts_at": f"{tournament.start_date.isoformat()}T10:00",
+            "ends_at": f"{tournament.start_date.isoformat()}T10:15",
+            "place": "Hall",
+            "field": "",
+            "staff": "",
+            "status": "scheduled",
+            "grid_after": "",
+            **extra,
+        }
+    )
 
 
 @pytest.fixture
@@ -335,17 +337,17 @@ def test_events_for_team_follow_the_scope_and_visibility(tournament, soccer_leag
 
 def test_the_form_has_the_scope_picker_with_select_lists(host_client, tournament, world):
     html = host_client.get(url("team_event_create", tournament)).content.decode()
-    for name in ("disciplines", "leagues", "teams", "scheduling"):
+    for name in ("audience", "scheduling"):
         assert f'name="{name}"' in html
-    assert html.count("data-select-list") >= 2  # leagues and teams
-    assert 'value="soccer"' in html and 'value="onstage"' in html
+    assert "data-audience-tree" in html and "data-picklist" in html
+    assert 'value="d:soccer"' in html and 'value="everyone"' in html
 
 
 def test_a_host_saves_each_kind_of_scope(host_client, tournament, soccer_league, world):
     create = url("team_event_create", tournament)
     cases = [
         ({}, "", set(), set()),
-        ({"disciplines": ["soccer", "rescue"]}, "soccer,rescue", set(), set()),
+        ({"disciplines": ["soccer", "rescue"]}, "rescue,soccer", set(), set()),
         ({"leagues": [soccer_league.pk]}, "", {soccer_league.pk}, set()),
         ({"teams": [world["rescue_a"].pk]}, "", set(), {world["rescue_a"].pk}),
         (

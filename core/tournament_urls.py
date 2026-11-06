@@ -7,6 +7,7 @@ from core.ical import views as ical_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
+    audience,
     calendar,
     calendar_api,
     catigoal_import,
@@ -313,6 +314,7 @@ urlpatterns = [
         calendar_api.CalendarRemindersView.as_view(),
         name="calendar_reminders",
     ),
+    path("audience/preview/", audience.AudiencePreviewView.as_view(), name="audience_preview"),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
     path(
