@@ -8,8 +8,27 @@ the same rule in ``static/js/calendar_app.js`` (``matchState``): keep the two in
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from core.calendar_filters import event_state, match_state, parse
 from core.calendar_page import build_calendar_data, list_days
+
+
+@dataclass(frozen=True)
+class Slice:
+    """How much of the calendar an embed shows (SLICE-7 a). The Calendar page uses the default
+    and is unchanged. An embed passes what it needs: ``tables`` (table ids; ``None`` = all),
+    ``events_lane`` (the Events lane at the left), ``paint`` (Hours mode on from the start) and
+    ``toggle`` (the "Full calendar" switch at the top right; every embed has it)."""
+
+    tables: tuple[int, ...] | None = None
+    events_lane: bool = True
+    paint: bool = False
+    toggle: bool = False
+
+    @property
+    def tables_csv(self) -> str:
+        return ",".join(str(t) for t in self.tables) if self.tables is not None else ""
 
 
 def scope_badge(scope, leagues, teams) -> str:
@@ -32,7 +51,7 @@ def first_day_of_stage(data: dict, stage_id: int) -> str:
 
 
 def app_page_context(
-    tournament, staff, get, return_to, *, stage=None, data=None, compact=False
+    tournament, staff, get, return_to, *, stage=None, data=None, compact=False, slice=None
 ) -> dict:
     """The template context of the calendar component.
 
@@ -41,6 +60,8 @@ def app_page_context(
     smaller grid without being an embed of a stage (the wizard's Breaks step).
     """
     data = data if data is not None else build_calendar_data(tournament, staff)
+    if slice is None:
+        slice = Slice(toggle=True) if stage is not None else Slice()
     leagues = {lg["id"]: lg for lg in data["leagues"]}
     teams = {t["id"]: t for t in data["teams"]}
     state = parse(get)
@@ -86,6 +107,7 @@ def app_page_context(
         "day": day,
         "embed_stage": stage.pk if stage is not None else None,
         "compact": compact or stage is not None,
+        "slice": slice,
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
         "disciplines": [
             {**d, "chip": f"d:{d['key']}", "state": state.chip(f"d:{d['key']}")}

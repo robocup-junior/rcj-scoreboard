@@ -347,12 +347,22 @@ class CalendarData:
         members = audiences([e for e in rows if not e.is_venue])
         conflicts = conflict_count(self.tournament, rows)
         locked = self.tournament.is_archived
+        shown = [
+            f for f in self._fields_raw if not f["leagues"] or set(f["leagues"]) & self.visible_ids
+        ]
         out = []
         for event in rows:
             scope_leagues = scope_league_ids(event, self.all_leagues)  # None: everyone
             league_ids = set(scope_leagues or ()) | {team_league[t.pk] for t in event.teams.all()}
             if not event.is_competition_wide and not league_ids & self.visible_ids:
                 continue
+            # The band (P-C4): the tables of the leagues in the scope; a table serving no league
+            # serves them all. A whole-competition event spans every table.
+            band_tables = [
+                f["id"]
+                for f in shown
+                if event.is_competition_wide or not f["leagues"] or set(f["leagues"]) & league_ids
+            ]
             editable = can_edit_event(self.staff, event, editable=mine) and not locked
             start, end = self.local(event.starts_at), self.local(event.ends_at)
             out.append(
@@ -361,6 +371,7 @@ class CalendarData:
                     "name": event.name,
                     "kind": event.kind,
                     "kindLabel": event.get_kind_display(),
+                    "labels": list(event.labels or ()),
                     "venue": event.is_venue,
                     "info": event.info_only or event.kind == TeamEvent.Kind.INFO,
                     "draft": event.is_draft,
@@ -373,6 +384,7 @@ class CalendarData:
                     else end.strftime("%Y-%m-%d %H:%M"),
                     "segments": self.segments(event.starts_at, event.ends_at),
                     "table": event.field_id,
+                    "tables": band_tables,
                     "place": event.place,
                     "teamCount": len(members.get(event.pk, ())),
                     "conflicts": conflicts.get(event.pk, 0),
@@ -440,6 +452,7 @@ class CalendarData:
             "marks": self._url("tournament:calendar_marks"),
             "move": self._url("tournament:calendar_move"),
             "swap": self._url("tournament:calendar_swap"),
+            "shift": self._url("tournament:calendar_shift"),
             "unplace": self._url("tournament:calendar_unplace"),
             "eventMove": self._url("tournament:calendar_event_move"),
             "eventNew": self._url("tournament:team_event_create"),

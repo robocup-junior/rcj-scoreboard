@@ -138,6 +138,7 @@ class _EventFormView(_EventAccessMixin, TemplateView):
             "leagues": list(event.leagues.all()),
             "teams": list(event.teams.all()),
             "info_only": event.info_only,
+            "labels": list(event.labels or ()),
             "grid_after": event.grid_after,
             "custom_start": event.custom_start,
             "staff_referees": list(event.staff_referees.all()),
