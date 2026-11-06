@@ -1117,3 +1117,20 @@ def test_preview_confirm_names_the_volunteers_it_overwrites(host_client, tournam
     assert "1 existing volunteer: Ada Lovelace (" in html
     assert "age 31 to 32" in html
     assert "assigned roles are left as they are; 1 new volunteer added" in html
+
+
+def test_several_disciplines_and_roles_can_be_picked_in_the_filters(
+    host_client, tournament, vocabulary, roster
+):
+    both = host_client.get(
+        _url("volunteer_list", tournament), {"league_type": ["soccer", "rescue"]}
+    )
+    assert {roster["judge"], roster["wisher"]} <= set(both.context["volunteers"])
+    assert roster["bystander"] not in set(both.context["volunteers"])
+    assert both.context["filters"]["league_types"] == ["soccer", "rescue"]
+    assert 'name="league_type"' in both.content.decode()
+    roles = host_client.get(
+        _url("volunteer_list", tournament),
+        {"role": [str(vocabulary["maze"].pk), "soccer.scorekeeper"]},
+    )
+    assert {roster["judge"], roster["scorer"]} == set(roles.context["volunteers"])
