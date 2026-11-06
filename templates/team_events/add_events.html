@@ -1,36 +1,66 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static %}
-{% block title %}Add events · {{ tournament.name }}{% endblock %}
-{% block tournament_heading %}Add events{% endblock %}
+{% block title %}{% if edit %}Edit event{% else %}Add events{% endif %} · {{ tournament.name }}{% endblock %}
+{% block tournament_heading %}{% if edit %}Edit event{% else %}Add events{% endif %}{% endblock %}
 
 {% block tournament_content %}
 <a class="btn btn-sm btn-outline-secondary mb-2" href="{{ cancel_url }}">&larr; Back to the calendar</a>
+{% if edit %}
+  <nav class="small text-muted mb-2" aria-label="Breadcrumb">
+    <a href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a> &rarr; {{ event.name }} ({{ event.get_kind_display }}) &rarr; Edit
+  </nav>
+  <div class="alert alert-{% if status_line.state == 'changed' %}warning{% elif status_line.state == 'draft' %}secondary{% else %}success{% endif %} mb-3" role="status" data-status-line>
+    <strong>{{ status_line.label }}</strong>
+    {% if status_line.state == "changed" %}
+      {{ status_line.since }} &mdash; {{ status_line.changes|join:", " }}{% if status_line.still %} &middot; {{ status_line.still }}{% endif %}
+      <div class="mt-2 d-flex flex-wrap gap-2 align-items-start">
+        <a class="btn btn-sm btn-primary" href="{{ status_line.publish_url }}">Publish the change</a>
+        <form method="post" action="{{ status_line.discard_url }}" class="d-inline">
+          {% csrf_token %}
+          {% include "_replace_confirm.html" with label="Discard the change" replaces=status_line.replaces by=status_line.by confirm="Yes, discard the change" small=True kind="danger" %}
+        </form>
+      </div>
+    {% elif status_line.state == "draft" %}
+      Only the organizers see it until you publish it.
+    {% endif %}
+  </div>
+{% endif %}
 <form method="post" id="add-events-form" novalidate data-plan-url="{{ plan_url }}" data-probe-url="{{ probe_url }}"
-      data-prefill-day="{{ prefill.day }}" data-prefill-start="{{ prefill.start }}">
+      data-prefill-day="{{ prefill.day }}" data-prefill-start="{{ prefill.start }}"{% if edit %} data-edit="1" data-exclude-event="{{ event.pk }}"{% endif %}>
   {% csrf_token %}
   {% include "_error_summary.html" %}
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
   {% include "team_events/_warnings.html" %}
   <input type="hidden" name="public_present" value="1">
-  {{ form.items_json }}{{ form.skip_teams }}
+  {% if edit %}<input type="hidden" name="reminders_present" value="1">{{ form.status }}{% else %}{{ form.skip_teams }}{% endif %}
+  {{ form.items_json }}
   <div class="row g-3">
     <div class="col-12 col-lg-8">
       {% include "tournament/_form_field.html" with field=form.name %}
       {% include "tournament/_form_field.html" with field=form.kind %}
-      {% include "tournament/_form_field.html" with field=form.scheduling %}
+      <fieldset class="mb-3">
+        <legend class="h6">Scheduling</legend>
+        <div class="btn-group" role="group" aria-label="Scheduling" data-scheduling-segment>
+          {% for radio in form.scheduling %}
+            <input type="radio" class="btn-check" name="{{ radio.data.name }}" id="{{ radio.id_for_label }}" value="{{ radio.data.value }}"{% if radio.data.selected %} checked{% endif %}>
+            <label class="btn btn-outline-secondary" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label>
+          {% endfor %}
+        </div>
+        <div class="form-text" data-from-scheduling></div>
+        <div class="form-text">{{ form.scheduling.help_text }}</div>
+      </fieldset>
       <div class="row">
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.tables %}</div>
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.place %}</div>
       </div>
       <fieldset class="mb-3">
         <legend class="h6">Who is it for?</legend>
-        <p class="text-muted small mb-2">Pick any combination. Nothing picked means the whole competition{% if not form.can_global %} (hosts only){% endif %}.</p>
-        {# SWAP: today's scope widgets; the audience tree (P-C20) and the pick list (P-V5a) replace them #}
-        {% include "tournament/_form_field.html" with field=form.disciplines %}
-        {% include "tournament/_form_field.html" with field=form.leagues %}
-        {% include "tournament/_form_field.html" with field=form.teams %}
+        <p class="text-muted small mb-2">Tick any mix of groups. Everyone in the tournament{% if not form.can_global %} is for hosts{% endif %} reaches all of them.</p>
+        {% if form.audience.errors %}<div class="text-danger small mb-1" role="alert">{{ form.audience.errors|join:" " }}</div>{% endif %}
+        {{ form.audience }}
       </fieldset>
+      {% if not edit %}
       <fieldset class="mb-3" data-when>
         <legend class="h6">When</legend>
         {{ form.when }}
@@ -46,24 +76,43 @@
         <button type="button" class="btn btn-outline-primary btn-sm" data-place>Place the events</button>
         <span class="small text-muted" data-place-status role="status"></span>
       </fieldset>
+      {% endif %}
     </div>
     <div class="col-12 col-lg-4">
-      {% include "tournament/_form_field.html" with field=form.public %}
+      <div class="mb-3">
+        <div class="form-check">
+          {{ form.public }}
+          <label class="form-check-label" for="{{ form.public.id_for_label }}">{{ form.public.label }}</label>
+        </div>
+        <div class="form-text" data-from-public></div>
+        <div class="form-text">{{ form.public.help_text }}</div>
+      </div>
       {% include "tournament/_form_field.html" with field=form.grid_after %}
-      {% include "tournament/_form_field.html" with field=form.staff_referees %}
-      {% include "tournament/_form_field.html" with field=form.staff_users %}
+      {% if edit %}{% include "tournament/_form_field.html" with field=form.custom_start %}{% endif %}
       {% include "tournament/_form_field.html" with field=form.staff %}
+      {% if edit %}
+      <fieldset class="mb-3" data-reminders>
+        <legend class="h6">Reminders</legend>
+        <p class="small mb-2">Now in effect: {{ reminder_now }}</p>
+        {% include "notifications/_reminder_rows.html" with name="evrem" rows=reminder_rows units=reminder_units label="Reminders" %}
+        {% include "notifications/_reminder_at_rows.html" with name="evrem_at" times=reminder_at label="Reminders" %}
+        <div class="form-text">These become this event's own reminders. Left as they are, the category's apply.</div>
+      </fieldset>
+      {% endif %}
     </div>
   </div>
+  {% if edit %}<p class="mt-2 mb-0" data-edit-line aria-live="polite"></p>{% endif %}
   <div class="d-flex gap-2 mt-3">
-    <button type="submit" class="btn btn-primary">Add events</button>
+    <button type="submit" class="btn btn-primary">{% if edit %}Save{% else %}Add events{% endif %}</button>
     {% if foreign_leagues %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Add" name="confirm_leagues" %}{% endif %}
     {% if warnings %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Add" name="confirm_overlaps" %}{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
 <div class="cal2-banner warn mt-3" data-proposed-warnings hidden><strong data-proposed-count></strong><ul class="mb-0"></ul></div>
+{{ category_info|json_script:"category-info" }}
 {% include "calendar/_component.html" %}
 <script src="{% static 'js/event_labels.js' %}" defer></script>
+<script src="{% static 'js/audience_tree.js' %}" defer></script>
 <script src="{% static 'js/add_events.js' %}" defer></script>
 {% endblock %}

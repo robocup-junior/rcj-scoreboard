@@ -10,8 +10,10 @@ module since it is forward at step 8::
 
     core.publish_state.state(item) -> "draft" | "published" | "changed"
 
-Still open (P-P1 with P-C19): event item keys in ``publish_notice.apply``, ``items`` on the
-publish preview and publish views, and the pop-up from the event form's status line.
+Events go through the publish pop-up like matches (P-P4): ``items`` on the preview and publish
+views, ``event:<pk>`` keys in ``publish_notice.apply``, and the event form's status line opens it
+(``calendar/?publish=event:<pk>``). Who an event is for comes from ``core.audience`` (the
+prefetch below is what ``publish_snapshot`` reads for an event written with scope fields only).
 """
 
 from __future__ import annotations

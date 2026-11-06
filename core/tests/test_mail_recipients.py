@@ -70,7 +70,9 @@ AUDIENCES = {
 }
 
 
-@pytest.mark.parametrize("audience,handin", list(itertools.product(AUDIENCES, ["any", "missing", "complete"])))
+@pytest.mark.parametrize(
+    "audience,handin", list(itertools.product(AUDIENCES, ["any", "missing", "complete"]))
+)
 def test_the_filter_narrows_teams_only(world, audience, handin):
     """4 audiences x 3 filters = the 12 cases; the filter never touches the other sections."""
     rule = {"audience": AUDIENCES[audience](world), "handin": handin, "items": ["Poster"]}
@@ -98,12 +100,18 @@ def test_missing_items_are_named_and_contacts_come_by_kind(world):
     done = next(h for h in result.teams if h.team.name == "Done")
     assert done.missing == ["Short-form video"]
     assert result.counts["members"] == 1 and result.counts["mentors"] == 2
-    mentors_only = evaluate({"audience": AUDIENCES["se_teams_mentors"](world)}, tournament=world["t"])
+    mentors_only = evaluate(
+        {"audience": AUDIENCES["se_teams_mentors"](world)}, tournament=world["t"]
+    )
     assert mentors_only.counts["members"] == 0 and mentors_only.counts["mentors"] == 2
 
 
 def test_an_item_list_narrows_what_missing_means(world):
-    rule = {"audience": AUDIENCES["se_teams"](world), "handin": "missing", "items": ["Short-form video"]}
+    rule = {
+        "audience": AUDIENCES["se_teams"](world),
+        "handin": "missing",
+        "items": ["Short-form video"],
+    }
     assert set(_names(evaluate(rule, tournament=world["t"]))) == {"Done", "Gap"}
     rule["items"] = ["Poster"]
     assert _names(evaluate(rule, tournament=world["t"])) == ["Gap"]
@@ -117,11 +125,17 @@ def test_excluded_teams_are_left_out(world):
 def test_other_sections_resolve_and_deduplicate(world):
     t = world["t"]
     se_vol = VolunteerFactory(tournament=t, email="v1@x.test")
-    VolunteerAssignmentFactory(volunteer=se_vol, role=VolunteerRoleFactory(tournament=t, league=world["se"]))
+    VolunteerAssignmentFactory(
+        volunteer=se_vol, role=VolunteerRoleFactory(tournament=t, league=world["se"])
+    )
     general = VolunteerFactory(tournament=t, email="gen@x.test")
-    VolunteerAssignmentFactory(volunteer=general, role=VolunteerRoleFactory(tournament=t, league=None))
+    VolunteerAssignmentFactory(
+        volunteer=general, role=VolunteerRoleFactory(tournament=t, league=None)
+    )
     twin = VolunteerFactory(tournament=t, email="ref@x.test")  # same address as the referee
-    VolunteerAssignmentFactory(volunteer=twin, role=VolunteerRoleFactory(tournament=t, league=world["se"]))
+    VolunteerAssignmentFactory(
+        volunteer=twin, role=VolunteerRoleFactory(tournament=t, league=world["se"])
+    )
     committee = UserFactory(email="comm@x.test")
     StaffGrantFactory(user=committee, tournament=t, role="soccer.committee")
     audience = {

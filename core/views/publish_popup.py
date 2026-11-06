@@ -1,8 +1,8 @@
 """The publish pop-up's facts (MAIL-C a, P-P1): what Publish would tell people, and what starts
 too soon for the batching window. The pop-up itself is ``calendar_app.js`` (``wirePublish``).
 
-``items`` are matches today (``matches: [ids]``). The events part waits for P-C19: the same
-answer then takes ``items: [{kind, id}]`` and ``core.publish_items`` supplies the event rows.
+Items are matches (``matches`` / ``match:<pk>``) and events (``event:<pk>``): ``?items=match:1,event:2``
+(``?matches=1,2`` still works). An event row has ``kind: "event"`` and its name as ``code``.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from soccer.published import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
 
 
 def _what(match, tz) -> str:
-    """"was moved to Sat 14:20", "is new", "changed: table, referees"."""
+    """ "was moved to Sat 14:20", "is new", "changed: table, referees"."""
     if not match.is_published:
         return "is new"
     keys = changed_fields(match.published_snapshot, snapshot_of(match))
@@ -29,13 +29,14 @@ def _what(match, tz) -> str:
 
 
 class CalendarPublishPreviewView(_Api):
-    """``GET ?matches=1,2,3`` -> the list the pop-up shows: one row per match that Publish
-    would change, with ``urgent`` set when it starts within the short-notice warning time."""
+    """``GET ?items=match:1,event:2`` (or ``?matches=1,2,3``) -> the list the pop-up shows: one row
+    per match or event that Publish would change, with ``urgent`` set when it starts within the
+    short-notice warning time."""
 
     required_caps = Cap.SCHEDULE_EDIT
 
     def get(self, request, *args, **kwargs):
-        ids = [int(i) for i in request.GET.get("matches", "").split(",") if i.isdigit()]
+        ids, event_ids = parse_items(request.GET.get("items", ""), request.GET.get("matches", ""))
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         limit = publish_bar.short_notice_minutes(self.tournament)
         now = timezone.now()
@@ -65,18 +66,87 @@ class CalendarPublishPreviewView(_Api):
                     "changed": m.is_published,
                 }
             )
+        event_items = self.event_rows(event_ids, tz, limit, now)
+        items += event_items
         return _json(
             {
                 "ok": True,
                 "items": items,
+                "notify": self.notify(event_items),
                 "warning_minutes": limit,
                 "notices": list(publishing_notices()),
             }
         )
+
+    def notify(self, event_items):
+        """What publishing the events will tell people (addresses, teams, batching), or ``None``
+        when notifications are off or no event is in the list."""
+        from core.team_events import publish_notice
+
+        ids = [i["id"] for i in event_items]
+        if not ids:
+            return None
+        events = list(self.tournament.team_events.filter(pk__in=ids))
+        return publish_notice(self.tournament, events)
+
+    def event_rows(self, event_ids, tz, limit, now) -> list[dict]:
+        from core import publish_state
+        from core.team_events import (
+            can_edit_event,
+            change_lines,
+            editable_leagues,
+            event_league_ids,
+        )
+
+        if not event_ids:
+            return []
+        mine = editable_leagues(self.staff, self.tournament)
+        events = self.tournament.team_events.filter(pk__in=event_ids).prefetch_related(
+            "leagues", "teams__league", "staff_referees", "staff_users", "fields"
+        )
+        rows = []
+        for e in events.order_by("starts_at", "pk"):
+            state = publish_state.state(e)
+            if state == publish_state.PUBLISHED:
+                continue  # nothing to publish
+            if not can_edit_event(self.staff, e, editable=mine) or not (
+                Cap.TOURNAMENT_SETTINGS in self.staff.caps()
+                or event_league_ids(e) & {lg.pk for lg in mine}
+            ):
+                continue
+            minutes = int((e.starts_at - now).total_seconds() // 60)
+            rows.append(
+                {
+                    "id": e.pk,
+                    "kind": "event",
+                    "code": e.name,
+                    "what": "is new"
+                    if state == publish_state.DRAFT
+                    else "changed: " + ", ".join(change_lines(e, tz) or ["details"]),
+                    "start": e.starts_at.astimezone(tz).strftime("%a %H:%M"),
+                    "minutes": minutes,
+                    "urgent": 0 <= minutes <= limit,
+                    "table": None,
+                    "changed": state == publish_state.CHANGED,
+                }
+            )
+        return rows
+
+
+def parse_items(items: str, matches: str = "") -> tuple[list[int], list[int]]:
+    """``(match ids, event ids)`` of ``match:1,event:2`` plus the older ``matches=1,2``."""
+    match_ids = [int(i) for i in matches.split(",") if i.isdigit()]
+    event_ids = []
+    for key in items.split(","):
+        kind, _, ident = key.strip().partition(":")
+        if ident.isdigit() and kind == "match":
+            match_ids.append(int(ident))
+        elif ident.isdigit() and kind == "event":
+            event_ids.append(int(ident))
+    return list(dict.fromkeys(match_ids)), list(dict.fromkeys(event_ids))
 
 
 def publishing_notices():
     from core import publish_notice
 
     return publish_notice.NOTICES
-

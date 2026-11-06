@@ -12,7 +12,10 @@ from core.models import NotificationSettings, OutboundEmail
 from core.notifications.planner import plan_tournament
 from soccer import publishing
 from soccer.published import CHANGED
-from soccer.tests.test_publish_changes import publish, resave, world  # noqa: F401
+from soccer.tests import test_publish_changes as _base
+
+world = _base.world  # the fixture of the publish tests
+publish, resave = _base.publish, _base.resave
 
 pytestmark = pytest.mark.django_db
 
@@ -90,13 +93,19 @@ def test_dont_notify_publishes_and_never_mails_it(host_client, world):
     assert r.status_code == 200, r.content
     m.refresh_from_db()
     assert m.publish_state != CHANGED
-    later = timezone.now() + dt.timedelta(minutes=NotificationSettings.objects.get().batch_minutes + 5)
+    later = timezone.now() + dt.timedelta(
+        minutes=NotificationSettings.objects.get().batch_minutes + 5
+    )
     plan_tournament(world.t, later)
     assert not OutboundEmail.objects.filter(kind="change").exists()
 
 
 def test_an_unknown_notice_is_refused(host_client, world):
     m = _soon_changed(world, 300)
-    r = post(host_client, url(world, "calendar_publish"), {"verb": "publish", "matches": [m.pk], "notice": "x"})
+    r = post(
+        host_client,
+        url(world, "calendar_publish"),
+        {"verb": "publish", "matches": [m.pk], "notice": "x"},
+    )
     assert r.status_code == 400
     assert publish_notice.NOTICES == ("batch", "now", "none") and publishing.PUBLISH

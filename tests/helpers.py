@@ -131,12 +131,50 @@ def entry_markers(entry) -> dict:
     return {k: v for k, v in entry.additional_data.items() if k not in DERIVED_KEYS}
 
 
+def legacy_audience(data: dict) -> dict:
+    """An old-shape scope in an event payload (``disciplines``, ``leagues``, ``teams``,
+    ``staff_referees``, ``staff_users``: ids) as the audience tree's POST (``audience``: the
+    value encoding of ``core.audience``). Nothing selected is Everyone, as it was."""
+    data = dict(data)
+    disciplines = data.pop("disciplines", None) or []
+    leagues = data.pop("leagues", None) or []
+    teams = data.pop("teams", None) or []
+    referees = data.pop("staff_referees", None) or []
+    users = data.pop("staff_users", None) or []
+    values = [f"d:{d}" for d in disciplines]
+    values += [f"l:teams:{getattr(v, 'pk', v)}" for v in leagues]
+    values += [f"t:{getattr(v, 'pk', v)}" for v in teams]
+    values += [f"r:{getattr(v, 'pk', v)}" for v in referees]
+    values += [f"u:{getattr(v, 'pk', v)}" for v in users]
+    if not (disciplines or leagues or teams) and "audience" not in data:
+        values.append("everyone")
+    if "audience" not in data:
+        data["audience"] = values
+    return data
+
+
+def as_edit_event(data: dict) -> dict:
+    """An old-shape event payload as the edit screen's POST: the event is its one placed item in
+    ``items_json`` (there are no Day, Start or End fields, P-C16')."""
+    import json
+
+    data = legacy_audience(data)
+    start, end = data.pop("starts_at", None), data.pop("ends_at", None)
+    if hasattr(start, "strftime"):
+        start, end = start.strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")
+    tables = data.pop("tables", None) or ([data["field"]] if data.get("field") else [])
+    data.pop("field", None)
+    item = {"start": start, "end": end, "tables": tables, "place": data.get("place", "")}
+    data["items_json"] = json.dumps([item]) if start else ""
+    return data
+
+
 def as_add_events(data: dict) -> dict:
     """An old-shape event payload (``starts_at``, ``ends_at``, ``field`` ...) as the Add events
     screen's POST: the same event as one placed item in ``items_json`` (P-C16)."""
     import json
 
-    data = dict(data)
+    data = legacy_audience(data)
     start, end = data.pop("starts_at", None), data.pop("ends_at", None)
     if hasattr(start, "strftime"):
         start, end = start.strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")
@@ -148,3 +186,25 @@ def as_add_events(data: dict) -> dict:
     data.setdefault("length", 15)
     data["items_json"] = json.dumps([item]) if start else ""
     return data
+
+
+def publish_items(client, tournament, items, verb="publish", **extra):
+    """The publish pop-up's write: ``items`` are ``("event", pk)`` / ``("match", pk)`` pairs."""
+    import json
+
+    from django.urls import reverse
+
+    return client.post(
+        reverse("tournament:calendar_publish", kwargs={"slug": tournament.slug}),
+        json.dumps({"verb": verb, "items": [{"kind": k, "id": i} for k, i in items], **extra}),
+        content_type="application/json",
+    )
+
+
+def publish_keys(response) -> list[str]:
+    """The item keys the old publish page hands to the calendar (``calendar/?publish=...``)."""
+    from urllib.parse import parse_qs, urlparse
+
+    assert response.status_code == 302 and "/calendar/" in response["Location"], response
+    query = parse_qs(urlparse(response["Location"]).query)
+    return [k for k in (query.get("publish") or [""])[0].split(",") if k]

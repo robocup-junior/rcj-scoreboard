@@ -40,6 +40,7 @@ from core.team_events import (
     can_edit_event,
     editable_leagues,
     event_league_ids,
+    publish_events,
     summarise,
     unschedulable_leagues,
 )
@@ -405,24 +406,58 @@ class CalendarUnplaceView(_Api):
 
 class CalendarPublishView(_Api):
     """The publish split button on the calendar and the fixtures page: one verb for the
-    selected matches, those of leagues the caller may schedule (``schedule.edit``)."""
+    selected matches and events (``items: [{kind, id}]``; ``matches: [ids]`` still works), those
+    the caller may schedule (``schedule.edit``; an event: the one they may edit, C-CAL-1).
+    Events are published through ``publish_events``, which keeps the first-publish welcome mail
+    (queued once, whatever mix is published)."""
 
     required_caps = Cap.SCHEDULE_EDIT
     verbs = (*publishing.ACTIONS, "hide_placeholders", "show_placeholders")
+
+    def items(self, body) -> tuple[list[int], list[int]]:
+        raw = body.get("matches")
+        match_ids = [int(i) for i in raw if str(i).isdigit()] if isinstance(raw, list) else []
+        event_ids = []
+        for item in body.get("items") or []:
+            if not isinstance(item, dict) or not str(item.get("id", "")).isdigit():
+                continue
+            if item.get("kind") == "match":
+                match_ids.append(int(item["id"]))
+            elif item.get("kind") == "event":
+                event_ids.append(int(item["id"]))
+        return list(dict.fromkeys(match_ids)), list(dict.fromkeys(event_ids))
 
     def post(self, request, *args, **kwargs):
         body = self.body()
         verb = body.get("verb")
         if verb not in self.verbs:
             raise _BadRequest("Choose Publish, Make internal or a placeholder setting.")
-        raw = body.get("matches")
-        ids = [int(i) for i in raw if str(i).isdigit()] if isinstance(raw, list) else []
+        ids, event_ids = self.items(body)
         rows = Match.objects.filter(
             pk__in=ids, stage__league__tournament=self.tournament
         ).select_related("stage__league")
         mine = [m.pk for m in rows if Cap.SCHEDULE_EDIT in self.staff.caps(m.stage.league)]
-        if not mine:
-            raise _BadRequest("Select at least one match you may publish.")
+        editable = editable_leagues(self.staff, self.tournament)
+        host = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
+        events = [
+            e
+            for e in self.tournament.team_events.filter(pk__in=event_ids).prefetch_related(
+                "leagues", "teams__league", "staff_referees", "staff_users", "fields"
+            )
+            if can_edit_event(self.staff, e, editable=editable)
+            # In bulk, only the caller's own leagues (a host: any), as the old page did.
+            and (host or event_league_ids(e) & {lg.pk for lg in editable})
+        ]
+        if verb in ("hide_placeholders", "show_placeholders"):
+            events = []
+        if not mine and not events:
+            raise _BadRequest("Select at least one item you may publish.")
+        notice = body.get("notice", publish_notice.BATCH)
+        if notice not in publish_notice.NOTICES:
+            raise _BadRequest("Choose Send now, Wait for batching or Don't notify.")
+        changed = 0
+        skipped = []
+        done_events = []
         try:
             if verb in ("hide_placeholders", "show_placeholders"):
                 changed = publishing.set_hide_placeholders(
@@ -431,21 +466,29 @@ class CalendarPublishView(_Api):
                 return _json(
                     {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
                 )
-            result = publishing.set_visibility(self.tournament, mine, verb, actor=request.user)
-            notice = body.get("notice", publish_notice.BATCH)
-            if notice not in publish_notice.NOTICES:
-                raise _BadRequest("Choose Send now, Wait for batching or Don't notify.")
-            if verb in (publishing.PUBLISH, publishing.REPUBLISH) and result.changed:
-                publish_notice.apply(self.tournament, notice, mine)
+            if mine:
+                result = publishing.set_visibility(self.tournament, mine, verb, actor=request.user)
+                changed, skipped = result.changed, result.skipped
+            if events:
+                try:
+                    done_events = publish_events(self.tournament, events, verb)
+                except TeamEventError as exc:
+                    raise _BadRequest(" ".join(exc.errors)) from exc
+            if verb in (publishing.PUBLISH, publishing.REPUBLISH) and (changed or done_events):
+                publish_notice.apply(
+                    self.tournament, notice, mine, event_pks=[e.pk for e in done_events]
+                )
         except TournamentArchived as exc:
             # Archived between the page load and the locked write: the same 423 as the other
             # calendar writes.
             from core.mixins import archived_response
 
             return archived_response(request, exc.tournament)
-        text = f"{PUBLISH_LABELS[verb]} {result.changed} match(es)."
-        if result.skipped:
-            text += " Skipped: " + "; ".join(result.skipped[:6]) + "."
+        text = f"{PUBLISH_LABELS[verb]} {changed} match(es)."
+        if events:
+            text = f"{PUBLISH_LABELS[verb]} {changed} match(es) and {len(done_events)} event(s)."
+        if skipped:
+            text += " Skipped: " + "; ".join(skipped[:6]) + "."
         return _json({"ok": True, "message": text})
 
 
@@ -683,6 +726,9 @@ class CalendarRemindersView(_Api):
         verb = body.get("verb", "replace")
         try:
             minutes = reminders_describe.parse_minutes(body.get("rows"))
+            at = reminders_describe.parse_at(
+                body.get("rows"), zoneinfo.ZoneInfo(self.tournament.timezone)
+            )
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
         if why := self.allowed(level, sel):
@@ -693,18 +739,18 @@ class CalendarRemindersView(_Api):
             return _json(
                 {
                     "bullets": reminders_describe.describe_change(
-                        self.tournament, level, sel, verb, minutes
+                        self.tournament, level, sel, verb, minutes, at
                     )
                 }
             )
         if self.tournament.is_archived:
             return archived_response(request, self.tournament)
-        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes)
+        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes, at)
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 written = reminders_describe.apply(
-                    self.tournament, level, sel, verb, minutes, user=request.user
+                    self.tournament, level, sel, verb, minutes, user=request.user, at=at
                 )
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
@@ -766,7 +812,11 @@ class EventProbeMarksView(_PlanBase):
         except event_plan.PlanError as exc:
             raise _BadRequest(str(exc)) from exc
         scope = event_plan.form_scope(params, self.tournament)
-        rows = event_plan.marks(self.tournament, items, scope) if items else []
+        rows = (
+            event_plan.marks(self.tournament, items, scope, exclude_pk=params.exclude_event)
+            if items
+            else []
+        )
         return _json({"items": event_plan.as_json(self.tournament, items, rows)})
 
 
@@ -775,7 +825,8 @@ class CalendarMoveColumnView(_Api):
 
     POST ``{target, matches: [ids]}`` (select them and drag them to another column) or
     ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves),
-    with ``availability`` (``move``, ``copy``, ``none``; only for ``source``), ``confirm`` (match
+    with ``move_hours`` (one tick in the one dialog: the table's hours from ``since`` on go to the
+    target too; off, only the matches move; the older ``availability`` still works), ``confirm`` (match
     ids whose warnings were accepted) and ``preview`` (judge and roll back). The answer lists
     every match as moved, needs your confirmation or refused, like the old plan table. Anyone who
     may change a league's schedule moves its matches; the fields capability grants the move for
@@ -832,7 +883,7 @@ class CalendarMoveColumnView(_Api):
                     source,
                     target,
                     since,
-                    mode=body.get("availability", "none"),
+                    mode="move" if body.get("move_hours") else body.get("availability", "none"),
                     confirm_pks=confirm,
                     actor=request.user,
                     apply=apply,

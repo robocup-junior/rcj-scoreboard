@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 
 from core import referee_calendar as rc
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from soccer.models import MatchReferee, Referee, RefereeAvailability, RefereeLeagueEligibility
 from soccer.tests.factories import MatchFactory, RefereeFactory, StageFactory
 
@@ -239,3 +239,102 @@ def test_the_referees_list_and_page_point_to_the_calendar(host_client, tournamen
         )
     ).content.decode()
     assert "Show on the referee calendar" in detail and "Add a window" not in detail
+
+
+# --- P-C9b: the leftovers -------------------------------------------------------------------
+
+
+def test_league_and_name_are_pick_lists_and_the_swap_markers_are_gone(
+    host_client, tournament, refs
+):
+    html = host_client.get(page(tournament)).content.decode()
+    assert html.count("data-pl-popover") == 2
+    assert 'name="league"' in html and 'name="referee"' in html
+    assert "Anna Berg" in html and "Jonas Mayer" in html
+    # Leagues only (no discipline or team rows), and the names are grouped by league.
+    league_part = html.split('id="ref-league"')[1].split('id="ref-name"')[0]
+    assert "(SE)" in league_part and "(SL)" in league_part and "data-pl-group" not in league_part
+    name_part = html.split('id="ref-name"')[1]
+    assert name_part.count("data-pl-group") >= 2  # SE and SL
+    import subprocess
+
+    out = subprocess.run(
+        ["git", "grep", "-n", "SWAP", "--", "templates/calendar/referees.html"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.stdout.strip() == ""
+
+
+def test_referee_presets_the_name_pick_list_and_several_are_allowed(host_client, tournament, refs):
+    response = host_client.get(page(tournament, referee=refs["jonas"].pk))
+    html = response.content.decode()
+    assert [t["name"] for t in data_of(response)["tables"]] == ["Jonas Mayer"]
+    jonas_row = html.split('id="ref-name"')[1].split(f'value="{refs["jonas"].pk}"')[1][:80]
+    assert "checked" in jonas_row
+    both = host_client.get(
+        f"{page(tournament)}?referee={refs['jonas'].pk}&referee={refs['anna'].pk}"
+    )
+    assert {t["name"] for t in data_of(both)["tables"]} == {"Anna Berg", "Jonas Mayer"}
+    assert {
+        t["name"]
+        for t in data_of(host_client.get(page(tournament, league=refs["league"].pk)))["tables"]
+    } == {"Anna Berg"}
+
+
+def test_hovering_a_count_block_lists_who_is_available_and_who_is_on_a_shift(
+    host_client, tournament, refs
+):
+    stage = StageFactory(league=refs["league"])
+    match = MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=refs["league"]),
+        away_team=TeamFactory(league=refs["league"]),
+    )
+    match.scheduled_start = local(tournament, 9, 0)
+    match.field = FieldFactory(tournament=tournament)
+    match.save()
+    MatchReferee.objects.create(match=match, referee=refs["anna"])
+    data = data_of(host_client.get(page(tournament, mode="count")))
+    first = tournament.start_date.isoformat()
+    labels = [e["kindLabel"] for e in data["events"] if e["segments"][0]["day"] == first]
+    assert "2 available · 1 on a shift: Anna Berg" in labels
+    assert "1 available" in labels  # 12:00-13:00: only Anna
+
+
+def test_clicking_a_count_block_opens_per_referee_filtered_to_those_referees(
+    host_client, tournament, refs
+):
+    data = data_of(host_client.get(page(tournament, mode="count", league=refs["league"].pk)))
+    first = tournament.start_date.isoformat()
+    block = next(e for e in data["events"] if e["segments"][0]["day"] == first and e["name"] == "1")
+    assert f"mode=per&league={refs['league'].pk}" in block["url"]
+    assert block["url"].endswith(f"&referee={refs['anna'].pk}")
+    followed = host_client.get(block["url"])
+    assert [t["name"] for t in data_of(followed)["tables"]] == ["Anna Berg"]
+    assert data_of(followed)["mode"] == "per"
+
+
+def test_a_kept_shift_shows_the_existing_availability_warning(host_client, tournament, refs):
+    stage = StageFactory(league=refs["league"])
+    match = MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=refs["league"]),
+        away_team=TeamFactory(league=refs["league"]),
+    )
+    match.scheduled_start = local(tournament, 10, 20)
+    match.field = FieldFactory(tournament=tournament)
+    match.save()
+    MatchReferee.objects.create(match=match, referee=refs["anna"])
+    shift = lambda: next(  # noqa: E731
+        m
+        for m in data_of(host_client.get(page(tournament)))["matches"]
+        if m["table"] == refs["anna"].pk
+    )
+    assert shift()["problem"] == ""
+    assert paint(host_client, tournament, [refs["anna"]], keep="1").status_code == 200
+    from soccer import warnings
+
+    assert shift()["problem"] == warnings.sentence(warnings.REFEREE_OVERLAP, referee="Anna Berg")
+    assert "cannot take this match at this time" in shift()["problem"]

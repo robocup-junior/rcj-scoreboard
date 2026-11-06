@@ -24,6 +24,7 @@ from django.db import models
 from django.db.models.signals import m2m_changed, post_delete, pre_delete
 from django.dispatch import receiver
 
+from core.audience import effective as audience_effective
 from core.models import Field, League, Team, Tournament
 
 KIND_VALUES = [
@@ -80,10 +81,10 @@ class EventCategory(models.Model):
     order = models.PositiveSmallIntegerField(default=0)
     built_in = models.BooleanField(default=False)
     default_who = models.JSONField(
-        default=list,
+        default=dict,
         blank=True,
-        help_text="Who an item of this category is for by default (teams, mentors, referees, "
-        "volunteers).",
+        help_text="Who an item of this category is for by default, in the audience shape "
+        "without ids (core.audience): sections that cover everyone of a kind, and the contacts.",
     )
     default_scheduling = models.CharField(max_length=5, blank=True, default="")
     default_public = models.BooleanField(default=False)
@@ -103,9 +104,15 @@ class EventCategory(models.Model):
     def __str__(self):
         return self.label
 
+    @property
+    def who(self) -> list[str]:
+        """``default_who`` as the category page's ticks (``WHO_VALUES``)."""
+        from core.audience import to_who
+
+        return to_who(self.default_who)
+
 
 class TeamEvent(models.Model):
-
     class Kind(models.TextChoices):
         INTERVIEW = "interview", "Interview"
         TECHNICAL_CHALLENGE = "technical_challenge", "Technical challenge"
@@ -179,8 +186,8 @@ class TeamEvent(models.Model):
         related_name="team_events",
         help_text="One team, or a group of teams, besides the scope above.",
     )
-    #: Who it is for in the one audience shape (``core.audience``). Until the readers switch to
-    #: ``core.audience.resolve`` it mirrors the scope fields, which stay the source.
+    #: Who it is for in the one audience shape (``core.audience``): the source. The scope fields
+    #: below are written from it on save and stay as the record of who it named.
     audience = models.JSONField(default=dict, blank=True)
     scheduling = models.CharField(
         max_length=5,
@@ -249,7 +256,8 @@ class TeamEvent(models.Model):
         "tables": "tables",
         "status": "status",
         "scope": "who it is for",
-        "people": "people running it",
+        "people": "who it is for",
+        "audience": "who it is for",
         "public": "public",
     }
 
@@ -393,8 +401,15 @@ class TeamEvent(models.Model):
                 "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
                 "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
             },
+            "audience": audience_effective(self),
             "public": self.public,
         }
+
+    def restore_snapshot(self, snapshot: dict) -> None:
+        """Put the working values back to ``snapshot`` (``publish_state.discard``)."""
+        from core.team_events import restore_from_snapshot
+
+        restore_from_snapshot(self, snapshot)
 
     @property
     def held_fields(self) -> list:
@@ -449,7 +464,10 @@ class TeamEvent(models.Model):
 
     @property
     def is_competition_wide(self) -> bool:
-        """Nothing selected: the whole competition. Reads the prefetch cache when there is one."""
+        """Everyone in the tournament is ticked (an event without an audience: nothing selected in
+        its scope fields). Reads the prefetch cache when there is one."""
+        if self.audience:
+            return bool(self.audience.get("everyone"))
         return not (self.disciplines or self.leagues.all() or self.teams.all())
 
     def clean(self):
@@ -510,7 +528,7 @@ def _sweep_emptied_events(final: bool):
     for event in TeamEvent.objects.filter(pk__in=pks).prefetch_related("leagues", "teams"):
         if event.disciplines:
             continue
-        if event.is_competition_wide:
+        if not (event.leagues.all() or event.teams.all()):  # its scope columns went with the rows
             event.delete()
         elif not final and event.leagues.all():
             keep.add(event.pk)
