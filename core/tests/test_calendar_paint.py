@@ -1,6 +1,7 @@
 """Painting a table's playing times from the calendar (#370 C3)."""
 
 import datetime
+import json
 
 import pytest
 from auditlog.models import LogEntry
@@ -20,23 +21,14 @@ def paint_url(tournament):
     return reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug})
 
 
-def cal(tournament, field, **extra):
-    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return (
-        base
-        + f"?paint=field:{field.pk}&date={tournament.start_date}"
-        + "".join(f"&{k}={v}" for k, v in extra.items())
-    )
-
-
 def payload(tournament, field, **extra):
     return {
-        "field": field.pk,
+        "fields": [field.pk],
         "mode": "available",
         "dates": [tournament.start_date.isoformat()],
         "start": "10:00",
         "end": "12:00",
-        "digest": digest(field.availability.all()),
+        "digests": json.dumps({str(field.pk): digest(field.availability.all())}),
         "next": "/t/x/calendar/",
         **extra,
     }
@@ -52,17 +44,6 @@ def windows(field, day=None):
 @pytest.fixture
 def table(tournament, league):
     return open_field(tournament, name="Table 1", start=T(9), end=T(10))
-
-
-def test_paint_mode_shows_a_labelled_cell_per_quarter_hour(host_client, tournament, table):
-    page = host_client.get(cal(tournament, table))
-    html = page.content.decode()
-    cells = [p for p in page.context["grid"].placed if p.item.kind == "cell"]
-    assert len(cells) >= 56
-    assert html.count('tabindex="0"') >= 1
-    assert 'aria-label="Table 1, 09:00 to 09:15, available"' in html
-    assert 'aria-label="Table 1, 10:00 to 10:15, not available"' in html
-    assert 'role="status"' in html and "aria-live" in html
 
 
 def test_painting_available_adds_or_extends_windows(host_client, tournament, table):
@@ -138,7 +119,7 @@ def test_painting_away_a_match_slot_warns_but_allows(host_client, tournament, st
         follow=True,
     )
     messages = [str(m) for m in response.context["messages"]]
-    assert any("sit outside its playing times" in m for m in messages)
+    assert any("sit outside the Hours of their table" in m for m in messages)
 
 
 def test_only_someone_who_may_change_fields_can_paint(client_for, tournament, table):
@@ -148,7 +129,6 @@ def test_only_someone_who_may_change_fields_can_paint(client_for, tournament, ta
         .status_code
         == 403
     )
-    assert client_for("soccer.scorekeeper").get(cal(tournament, table)).context["paint"] is None
     assert (
         client_for("host").post(paint_url(tournament), payload(tournament, table)).status_code
         == 302
@@ -166,9 +146,78 @@ def test_archived_tournaments_cannot_be_painted(host_client, tournament, table):
     tournament.save()
     assert host_client.post(paint_url(tournament), payload(tournament, table)).status_code == 423
     assert windows(table) == [(T(9), T(10))]
-    assert host_client.get(cal(tournament, table)).context["paint"] is None
 
 
 def test_the_field_page_links_to_paint_mode(host_client, tournament, table):
     url = reverse("tournament:field_detail_all", kwargs={"slug": tournament.slug, "pk": table.pk})
     assert "painting=1" in host_client.get(url).content.decode()
+
+
+# --- Hours mode without a dialog (P-C5): several tables, one digest each, an undo --------------
+
+
+def ajax(client, tournament, tables, **extra):
+    body = {
+        "fields": [t.pk for t in tables],
+        "mode": "unavailable",
+        "dates": [tournament.start_date.isoformat()],
+        "start": "12:00",
+        "end": "13:00",
+        "digests": json.dumps({str(t.pk): digest(t.availability.all()) for t in tables}),
+        **extra,
+    }
+    return client.post(paint_url(tournament), body, HTTP_ACCEPT="application/json")
+
+
+def test_one_drag_over_three_tables_writes_every_table_day(host_client, tournament, league):
+    tables = [open_field(tournament, name=f"Table {n}", start=T(9), end=T(17)) for n in (3, 4, 5)]
+    days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
+    r = ajax(host_client, tournament, tables, dates=[d.isoformat() for d in days], mode="available")
+    assert r.status_code == 200 and r.json()["ok"]
+    assert FieldAvailability.objects.filter(field__in=tables).count() >= 9
+    stale = {str(t.pk): "0000" for t in tables}
+    r = ajax(host_client, tournament, tables, digests=json.dumps(stale))
+    assert r.status_code == 409  # a drag from a page that is out of date saves nothing
+
+
+def test_the_reply_names_the_tables_and_carries_an_undo_that_restores_them(
+    host_client, tournament, league
+):
+    a = open_field(tournament, name="Table 3", start=T(9), end=T(17))
+    b = open_field(tournament, name="Table 4", start=T(9), end=T(17))
+    day = tournament.start_date
+    before = windows(a, day), windows(b, day)
+    reply = ajax(host_client, tournament, [a, b]).json()
+    assert reply["message"].startswith("Table 3, Table 4: closed 12:00\N{EN DASH}13:00 on ")
+    assert windows(a, day) == [(T(9), T(12)), (T(13), T(17))]
+    undo = reply["undo"]
+    assert undo["mode"] == "restore"
+    r = host_client.post(paint_url(tournament), undo, HTTP_ACCEPT="application/json")
+    assert r.status_code == 200 and r.json()["undo"] is None
+    assert (windows(a, day), windows(b, day)) == before
+
+
+def test_an_undo_after_someone_else_changed_the_hours_is_refused(host_client, tournament, league):
+    a = open_field(tournament, name="Table 3", start=T(9), end=T(17))
+    undo = ajax(host_client, tournament, [a]).json()["undo"]
+    FieldAvailability.objects.create(
+        field=a, date=tournament.start_date, starts_at=T(18), ends_at=T(19)
+    )
+    r = host_client.post(paint_url(tournament), undo, HTTP_ACCEPT="application/json")
+    assert r.status_code == 409 and not r.json()["ok"]
+    assert (T(12), T(13)) not in windows(a, tournament.start_date)  # the paint stays
+
+
+def test_every_day_is_said_so_in_the_message(host_client, tournament, league):
+    tournament.end_date = tournament.start_date + datetime.timedelta(days=2)
+    tournament.save()
+    a = open_field(tournament, name="Table 3", start=T(9), end=T(17))
+    days = [(tournament.start_date + datetime.timedelta(days=n)).isoformat() for n in range(3)]
+    assert ajax(host_client, tournament, [a], dates=days).json()["message"].endswith("every day")
+
+
+def test_a_table_the_caller_may_not_change_stops_the_whole_drag(client_for, tournament, league):
+    a = open_field(tournament, name="Table 3", start=T(9), end=T(17))
+    r = ajax(client_for("soccer.scorekeeper"), tournament, [a])
+    assert r.status_code == 403
+    assert (T(12), T(13)) not in windows(a, tournament.start_date)

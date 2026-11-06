@@ -10,7 +10,7 @@ from django.db.models import Q
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
-from core.team_event_models import VENUE_KINDS, TeamEvent
+from core.team_event_models import AVOID, KIND_PRESET_LABELS, LABEL_VALUES, VENUE_KINDS, TeamEvent
 from core.widgets import SelectListMultiple
 
 
@@ -99,6 +99,17 @@ class TeamEventForm(_EventFormBase):
         label="Event category",
         choices=_kind_choices(TeamEvent.Kind.choices),
         initial=TeamEvent.Kind.INTERVIEW,
+    )
+    labels = forms.MultipleChoiceField(
+        label="Labels",
+        choices=[
+            (LABEL_VALUES[0], "Avoid: nothing is placed here"),
+            (LABEL_VALUES[1], "Try to avoid: placed only with a warning"),
+        ],
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Any event can carry them. The categories Avoid and Try to avoid tick their "
+        "label for you when you add the event.",
     )
     starts_at = TournamentDateTimeField()
     ends_at = TournamentDateTimeField()
@@ -217,7 +228,13 @@ class TeamEventForm(_EventFormBase):
                 "Choose a discipline, a league or teams: only hosts can add an event for the "
                 "whole competition.",
             )
-        if kind != TeamEvent.Kind.BLOCKED:
+        labels = list(cleaned.get("labels") or [])
+        if self.event is None and not labels and kind in KIND_PRESET_LABELS:
+            labels = [
+                KIND_PRESET_LABELS[kind]
+            ]  # a new Avoid / Try to avoid category sets its label
+        cleaned["labels"] = labels
+        if AVOID not in labels:
             cleaned["grid_after"] = ""
         elif not cleaned.get("grid_after"):
             self.add_error("grid_after", "Choose where the grid continues after this block.")
@@ -233,6 +250,7 @@ class TeamEventForm(_EventFormBase):
 
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items()}
+        data["labels"] = list(data.get("labels") or [])
         data["disciplines"] = list(data.get("disciplines") or [])
         data["leagues"] = list(data.get("leagues") or [])
         data["teams"] = list(data.get("teams") or [])

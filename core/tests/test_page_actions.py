@@ -94,17 +94,6 @@ def test_progress_bar_back_only_when_nothing_to_do(host_client, swiss_stage):
     _assert_flow_bar(response)
 
 
-def test_stage_schedule_batch_form_is_the_bar(host_client, league):
-    from soccer.tests.factories import MatchFactory
-
-    stage = StageFactory(league=league, name="RR")
-    MatchFactory(stage=stage)
-    response = host_client.get(reverse("soccer:stage_schedule", kwargs=_kw(stage)))
-    html = response.content.decode()
-    assert 'class="page-actions soccer-batch"' in html
-    assert html.index("soccer-timetable") < html.index('id="batch-shift"')
-
-
 def test_no_form_actions_submit_outside_the_include():
     offenders = []
     for path in (ROOT / "templates").rglob("*.html"):

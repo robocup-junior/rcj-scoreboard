@@ -119,6 +119,25 @@ def test_an_event_for_a_team_of_the_match_marks_the_slot_amber(host_client, w, t
     assert (w.f2.pk, minutes(11, 5)) not in found  # a clear slot has no mark
 
 
+def test_dropping_on_a_lunch_band_warns_amber_and_never_blocks(host_client, w, tournament):
+    TeamEvent.objects.create(
+        tournament=tournament,
+        name="Lunch",
+        kind="lunch",
+        starts_at=at(tournament, 10),
+        ends_at=at(tournament, 10, 40),
+    )
+    _data, found = marks(host_client, w, w.m)
+    amber = found[(w.f2.pk, minutes(10, 15))]
+    assert amber["level"] == "amber" and "Overlaps Lunch (10:00-10:40)" in amber["reasons"]
+    url = api("calendar_move", tournament)
+    payload = move_payload(w, w.m, "10:15", w.f2)
+    asked = post(host_client, url, payload)
+    assert asked.status_code == 409 and "team_event_overlap" in asked.json()["kinds"]
+    payload["confirm"] = {"kinds": asked.json()["kinds"]}
+    assert post(host_client, url, payload).status_code == 200  # confirmed, so it saves
+
+
 def test_marks_need_edit_rights_in_the_league(client_for, w):
     other = LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")
     assert other.pk != w.league.pk
@@ -750,3 +769,60 @@ def test_the_calendar_page_marks_a_played_match_as_editable(host_client, w):
     data = host_client.get(api("calendar_data", w.t)).json()
     item = next(m for m in data["matches"] if m["id"] == w.m.pk)
     assert item["done"] and item["edit"]
+
+
+# --- dragging a selection (P-C11) ---------------------------------------------------------------
+
+
+def shift_body(w, matches, minutes, **extra):
+    rows = []
+    for m in matches:
+        m.refresh_from_db()
+        rows.append({"id": m.pk, "version": m.version})
+    return {"matches": rows, "minutes": minutes, **extra}
+
+
+def test_a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_client, w):
+    url = api("calendar_shift", w.t)
+    body = shift_body(w, [w.o, w.x], 25)
+    asked = post(host_client, url, body)
+    assert asked.status_code == 409
+    j = asked.json()
+    assert j["needs_confirm"] and j["shift"] and j["head"].startswith("Move 2 matches: ")
+    assert "→" in j["head"]
+    w.o.refresh_from_db()
+    assert w.o.scheduled_start == at(w.t, 9)  # nothing written yet
+    r = post(host_client, url, {**body, "confirm": {"shift": True}})
+    assert r.status_code == 200, r.content
+    w.o.refresh_from_db()
+    w.x.refresh_from_db()
+    assert w.o.scheduled_start == at(w.t, 9, 25) and w.x.scheduled_start == at(w.t, 10, 15)
+
+
+def test_a_selection_drag_marks_each_match_before_the_drop(host_client, w):
+    body = shift_body(w, [w.m], 50, preview=True)  # C plays x at 09:50
+    levels = post(host_client, api("calendar_shift", w.t), body).json()["levels"]
+    assert levels == {str(w.m.pk): "red"}
+    clear = post(host_client, api("calendar_shift", w.t), shift_body(w, [w.o], 25, preview=True))
+    assert clear.json()["levels"][str(w.o.pk)] in ("ok", "amber")
+
+
+def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
+    url = api("calendar_shift", w.t)
+    body = shift_body(w, [w.m], 50)
+    asked = post(host_client, url, {**body, "confirm": {"shift": True}})
+    assert asked.status_code == 409 and asked.json()["strong"]
+    ok = post(host_client, url, {**body, "confirm": {"shift": True, "strong": True}})
+    assert ok.status_code == 200
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9, 50)
+
+
+def test_a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_rights(
+    host_client, client_for, w
+):
+    url = api("calendar_shift", w.t)
+    assert post(host_client, url, shift_body(w, [w.o], 7)).status_code == 400
+    assert post(host_client, url, {"matches": [], "minutes": 5}).status_code == 400
+    r = post(client_for("soccer.scorekeeper"), url, shift_body(w, [w.o], 25))
+    assert r.status_code == 403
