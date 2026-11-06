@@ -15,4 +15,12 @@ class Migration(migrations.Migration):
             name='setup_wizard',
             field=models.JSONField(blank=True, default=dict, editable=False),
         ),
+        # The tournament-wide third-place default is gone: each stage keeps its own tick (P-S2).
+        # It lives in this step's own migration, not a new one, so it is an ancestor of every
+        # later step's migrations (their tests build old states and need the column's removal
+        # in their history).
+        migrations.RemoveField(
+            model_name='tournament',
+            name='has_third_place_match',
+        ),
     ]
