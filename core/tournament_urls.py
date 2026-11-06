@@ -317,6 +317,16 @@ urlpatterns = [
         ical_views.ICalLinkRevokeView.as_view(),
         name="ical_link_revoke",
     ),
+    path(
+        "event-categories/",
+        team_event.EventCategoriesView.as_view(),
+        name="event_categories",
+    ),
+    path(
+        "event-categories/<int:pk>/delete/",
+        team_event.EventCategoryDeleteView.as_view(),
+        name="event_category_delete",
+    ),
     path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
     path("team-events/series/", team_event.TeamEventSeriesView.as_view(), name="team_event_series"),

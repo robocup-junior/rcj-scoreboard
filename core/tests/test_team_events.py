@@ -82,7 +82,6 @@ def team(league):
     "kwargs",
     [
         pytest.param({"ends_at": datetime.datetime(2020, 1, 1, tzinfo=UTC)}, id="ends-before"),
-        pytest.param({"kind": "bogus"}, id="unknown-kind"),
         pytest.param({"visibility": "bogus"}, id="unknown-visibility"),
         pytest.param({"status": "bogus"}, id="unknown-status"),
     ],

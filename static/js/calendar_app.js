@@ -282,7 +282,15 @@
   }
   const hasLabel = (e, l) => (e.labels || []).includes(l);
   const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try_to_avoid') ? ' tta' : '');
+  function hexHs(hex) { // "#rrggbb" -> [hue, saturation %] for the --eh / --es variables
+    const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+    let hue = 0;
+    if (d) hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [Math.round(((hue * 60) + 360) % 360), Math.round(d ? d / (1 - Math.abs(2 * l - 1)) * 100 : 0)];
+  }
   function eventStyle(e) {
+    if (e.colour && /^#[0-9a-f]{6}$/i.test(e.colour)) { const [ch, cs] = hexHs(e.colour); return '--eh:' + ch + ';--es:' + cs + '%'; }
     let hh = 260, ss = '25%';
     if (e.kind === 'lunch') { hh = 38; ss = '85%'; }
     else if (e.kind === 'ceremony' || e.kind === 'award') { hh = 330; ss = '45%'; }

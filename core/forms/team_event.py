@@ -9,6 +9,7 @@ from django.db.models import Q
 
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
+from core.event_categories import categories_of
 from core.numbering import natural_name_key
 from core.team_event_models import AVOID, KIND_PRESET_LABELS, LABEL_VALUES, VENUE_KINDS, TeamEvent
 from core.widgets import SelectListMultiple
@@ -85,19 +86,21 @@ class _EventFormBase(forms.Form):
         return value
 
 
-_KIND_LABELS = {"blocked": "Avoid", "soft": "Try to avoid"}
-
-
-def _kind_choices(choices):
-    """Form-only labels for the two venue categories: the model's choice labels stay (no migration)."""
-    return [(value, _KIND_LABELS.get(value, label)) for value, label in choices]
+def _category_choices(tournament, *, venue=True, keep=None):
+    """The tournament's event categories (P-C2); ``keep`` stays offered when an edited event
+    carries a key that is no longer a category."""
+    rows = categories_of(tournament, for_events=True)
+    choices = [(c.key, c.label) for c in rows if venue or c.key not in VENUE_KINDS]
+    if keep and keep not in {k for k, _ in choices}:
+        choices.append((keep, keep.replace("_", " ").capitalize()))
+    return choices
 
 
 class TeamEventForm(_EventFormBase):
     name = forms.CharField(max_length=120)
     kind = forms.ChoiceField(
         label="Event category",
-        choices=_kind_choices(TeamEvent.Kind.choices),
+        choices=(),
         initial=TeamEvent.Kind.INTERVIEW,
     )
     labels = forms.MultipleChoiceField(
@@ -193,6 +196,9 @@ class TeamEventForm(_EventFormBase):
         self.can_global = can_global
         self.event = event
         self._setup_common(tournament, leagues)
+        self.fields["kind"].choices = _category_choices(
+            tournament, keep=event.kind if event else None
+        )
         self.fields["leagues"].help_text = (
             "Every team of these leagues, including teams added later. Leagues you cannot "
             "schedule ask for a confirmation when you save."
@@ -268,7 +274,7 @@ class SeriesForm(_EventFormBase):
     )
     kind = forms.ChoiceField(
         label="Event category",
-        choices=_kind_choices([c for c in TeamEvent.Kind.choices if c[0] not in VENUE_KINDS]),
+        choices=(),
         initial=TeamEvent.Kind.INTERVIEW,
     )
     leagues = forms.ModelMultipleChoiceField(
@@ -303,6 +309,7 @@ class SeriesForm(_EventFormBase):
     def __init__(self, *args, tournament, leagues, **kwargs):
         super().__init__(*args, **kwargs)
         self._setup_common(tournament, leagues)
+        self.fields["kind"].choices = _category_choices(tournament, venue=False)
         self.fields["staff_referees"].widget = forms.SelectMultiple()
         self.fields["staff_users"].widget = forms.SelectMultiple()
         self.initial.setdefault(

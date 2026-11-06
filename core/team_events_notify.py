@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from django.utils import timezone
 
+from core.event_categories import attach_labels
 from core.models import Team
 from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
@@ -114,6 +115,7 @@ def team_event_items(tournament) -> list[Item]:
     team_ids = set().union(*members.values())
     league_of = dict(Team.objects.filter(pk__in=team_ids).values_list("pk", "league_id"))
     items = []
+    events = attach_labels(tournament, events)
     for event in events:
         fp = {
             "start": event.starts_at.isoformat(),

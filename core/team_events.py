@@ -807,6 +807,7 @@ def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
 _PLAIN = (
     "name",
     "kind",
+    "categories",
     "starts_at",
     "ends_at",
     "place",

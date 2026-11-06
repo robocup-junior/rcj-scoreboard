@@ -13,9 +13,12 @@ from functools import cached_property
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
+
+from core import event_categories as cats
 
 from core.archive import TournamentArchived
 from core.forms.team_event import SeriesForm, TeamEventForm
@@ -491,3 +494,144 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
             return redirect(self.url("tournament:team_event_list"))
         messages.success(request, f"Published {len(published)} events.")
         return redirect(self.url("tournament:team_event_list"))
+
+
+# --- Event categories (P-C2, AUD-2 a) ---------------------------------------------------
+
+
+def _reminder_text(rule) -> str:
+    from core import reminders
+
+    if rule is None or not rule.reminders:
+        return ""
+    befores = [e["before"] for e in rule.reminders if "before" in e]
+    text = ", ".join(reminders.describe(m) for m in sorted(befores, reverse=True))
+    if any("at" in e for e in rule.reminders):
+        text = (text + " + fixed times").lstrip(" +")
+    return text + " before" if befores else text
+
+
+class EventCategoriesView(_EventAccessMixin, TemplateView):
+    """Calendar -> Event categories: one table of every category with its defaults. Everyone who
+    sees the calendar reads it; hosts edit it (a category is tournament-local)."""
+
+    template_name = "team_events/categories.html"
+    required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.TOURNAMENT_SETTINGS}
+
+    def rows(self):
+        from core.notification_models import ReminderRule
+
+        counts = cats.item_counts(self.tournament)
+        rules = {
+            r.category: r
+            for r in ReminderRule.objects.filter(
+                tournament=self.tournament, discipline="", league=None, team=None, item_key=""
+            )
+        }
+        return [
+            {
+                "c": c,
+                "count": counts.get(c.key, 0),
+                "reminders": _reminder_text(rules.get(c.key)),
+                "has_rule": c.key in rules,
+                "deletable": not c.built_in,
+            }
+            for c in cats.categories_of(self.tournament)
+        ]
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(
+            rows=kwargs.get("rows") or self.rows(),
+            who_values=cats.WHO_VALUES,
+            scheduling_choices=cats.SCHEDULING_CHOICES,
+            can_edit=self.is_host and not self.tournament.is_archived,
+            error=kwargs.get("error", ""),
+            new=kwargs.get("new", {}),
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        if self.tournament.is_archived:
+            return archived_response(request, self.tournament)
+        post = request.POST
+        try:
+            with transaction.atomic():
+                for row in cats.categories_of(self.tournament):
+                    if f"label_{row.pk}" not in post:
+                        continue
+                    cats.update_category(
+                        row,
+                        label=post.get(f"label_{row.pk}", ""),
+                        colour=""
+                        if post.get(f"auto_{row.pk}")
+                        else post.get(f"colour_{row.pk}", ""),
+                        who=post.getlist(f"who_{row.pk}"),
+                        scheduling=post.get(f"scheduling_{row.pk}", ""),
+                        public=post.get(f"public_{row.pk}") == "1",
+                    )
+                if post.get("new_label", "").strip():
+                    cats.add_category(
+                        self.tournament,
+                        post["new_label"],
+                        colour="" if post.get("new_auto") else post.get("new_colour", ""),
+                        who=post.getlist("new_who"),
+                        scheduling=post.get("new_scheduling", ""),
+                        public=post.get("new_public") == "1",
+                    )
+        except cats.CategoryError as exc:
+            return self.render_to_response(
+                self.get_context_data(error=str(exc), new=post), status=400
+            )
+        messages.success(request, "Saved the event categories.")
+        return redirect(self.url("tournament:event_categories"))
+
+
+class EventCategoryDeleteView(_EventAccessMixin, TemplateView):
+    """The red confirmation: an unused category goes at once; with items it asks where they go."""
+
+    template_name = "team_events/category_delete.html"
+    required_caps = {"GET": Cap.TOURNAMENT_SETTINGS, "POST": Cap.TOURNAMENT_SETTINGS}
+
+    @cached_property
+    def category(self):
+        return get_object_or_404(
+            self.tournament.event_categories.all(), pk=self.kwargs["pk"], built_in=False
+        )
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        events = cats.events_in(self.tournament, self.category.key)
+        ctx.update(
+            category=self.category,
+            events=events,
+            others=[
+                c
+                for c in cats.categories_of(self.tournament, for_events=True)
+                if c.pk != self.category.pk
+            ],
+            error=kwargs.get("error", ""),
+            cancel_url=self.url("tournament:event_categories"),
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        if self.tournament.is_archived:
+            return archived_response(request, self.tournament)
+        move_to = None
+        if request.POST.get("move_to"):
+            move_to = self.tournament.event_categories.filter(pk=request.POST["move_to"]).first()
+        try:
+            moved = cats.delete_category(self.category, move_to=move_to)
+        except cats.CategoryError as exc:
+            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
+        messages.success(
+            request,
+            f"Deleted {self.category.label}"
+            + (
+                f"; moved {moved} event{'s' if moved != 1 else ''} to {move_to.label}."
+                if moved
+                else "."
+            ),
+        )
+        return redirect(self.url("tournament:event_categories"))

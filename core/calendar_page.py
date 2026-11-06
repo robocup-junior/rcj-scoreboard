@@ -22,6 +22,7 @@ from collections import defaultdict
 from django.urls import reverse
 
 from core.availability import digest as availability_digest
+from core.event_categories import categories_of
 from core.numbering import natural_name_key
 from core.roles import Cap
 from core.team_event_models import TeamEvent
@@ -351,7 +352,10 @@ class CalendarData:
             f for f in self._fields_raw if not f["leagues"] or set(f["leagues"]) & self.visible_ids
         ]
         out = []
+        cats = {c.key: c for c in categories_of(self.tournament)}
         for event in rows:
+            event._category_labels = {k: c.label for k, c in cats.items()}
+            first = cats.get(event.kind)
             scope_leagues = scope_league_ids(event, self.all_leagues)  # None: everyone
             league_ids = set(scope_leagues or ()) | {team_league[t.pk] for t in event.teams.all()}
             if not event.is_competition_wide and not league_ids & self.visible_ids:
@@ -371,6 +375,8 @@ class CalendarData:
                     "name": event.name,
                     "kind": event.kind,
                     "kindLabel": event.get_kind_display(),
+                    "categories": list(event.categories or [event.kind]),
+                    "colour": first.colour if first else "",
                     "labels": list(event.labels or ()),
                     "venue": event.is_venue,
                     "info": event.info_only or event.kind == TeamEvent.Kind.INFO,

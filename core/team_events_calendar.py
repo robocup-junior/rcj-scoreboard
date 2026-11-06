@@ -114,7 +114,9 @@ class TeamEventCalendar:
         return f"{url}?{urlencode({'next': ctx.return_to})}" if ctx.return_to else url
 
     def items(self, ctx: CalendarContext) -> list[CalItem]:
-        events = self._events(ctx)
+        from core.event_categories import attach_labels
+
+        events = attach_labels(ctx.tournament, self._events(ctx))
         venue = [e for e in events if e.is_venue]
         rest = [e for e in events if not e.is_venue]
         items = self._venue_items(ctx, venue)

@@ -54,6 +54,58 @@ LABEL_VALUES = (AVOID, TRY_TO_AVOID)
 KIND_PRESET_LABELS = {"blocked": AVOID, "soft": TRY_TO_AVOID}
 
 
+#: What an item does to the scheduler (P-C3' fills the item side; a category's default uses it
+#: now): ``info`` never warns, ``""`` is Normal, ``try`` is placed over only with a warning,
+#: ``avoid`` is never placed over.
+SCHEDULING_VALUES = ("info", "", "try", "avoid")
+SCHEDULING_CHOICES = [
+    ("info", "Info only"),
+    ("", "Normal"),
+    ("try", "Try to avoid"),
+    ("avoid", "Avoid"),
+]
+WHO_VALUES = ("teams", "mentors", "referees", "volunteers")
+
+
+class EventCategory(models.Model):
+    """What sort of calendar item it is (P-C2; AUD-1 a, AUD-2 a, VIS-2 a). Tournament-local rows
+    seeded from the old kinds (``core.event_categories.ensure``). The ``key`` is what
+    ``TeamEvent.kind`` / ``categories`` hold and what reminder rules narrow by; the rest are the
+    defaults an item starts from. ``match`` and ``shift`` are built in and not offered on events."""
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="event_categories"
+    )
+    key = models.SlugField(max_length=40)
+    label = models.CharField(max_length=60)
+    colour = models.CharField(max_length=7, blank=True, help_text="#rrggbb; empty: automatic.")
+    order = models.PositiveSmallIntegerField(default=0)
+    built_in = models.BooleanField(default=False)
+    default_who = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Who an item of this category is for by default (teams, mentors, referees, "
+        "volunteers).",
+    )
+    default_scheduling = models.CharField(max_length=5, blank=True, default="")
+    default_public = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["order", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "key"], name="core_eventcategory_tourn_key"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(default_scheduling__in=list(SCHEDULING_VALUES)),
+                name="core_eventcategory_scheduling_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.label
+
+
 class TeamEvent(models.Model):
     class Kind(models.TextChoices):
         INTERVIEW = "interview", "Interview"
@@ -92,7 +144,13 @@ class TeamEvent(models.Model):
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="team_events")
     name = models.CharField(max_length=120)
-    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.INTERVIEW)
+    #: The key of the first (primary) event category; ``categories`` holds all of them.
+    kind = models.CharField(max_length=40, default=Kind.INTERVIEW)
+    categories = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Event category keys, the first decides colour and defaults.",
+    )
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     place = models.CharField(
@@ -197,10 +255,6 @@ class TeamEvent(models.Model):
                 name="core_teamevent_ends_after_start",
             ),
             models.CheckConstraint(
-                condition=models.Q(kind__in=KIND_VALUES),
-                name="core_teamevent_kind_valid",
-            ),
-            models.CheckConstraint(
                 condition=models.Q(grid_after__in=["", "restart", "keep", "custom"]),
                 name="core_teamevent_grid_after_valid",
             ),
@@ -230,7 +284,26 @@ class TeamEvent(models.Model):
 
     def save(self, *args, **kwargs):
         self.apply_preset_labels()
+        self.sync_categories()
         super().save(*args, **kwargs)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._loaded_kind = self.kind
+
+    def sync_categories(self):
+        """``kind`` is the first category. If code changed ``kind`` since the row was loaded the
+        category list follows it; otherwise the list decides and ``kind`` follows."""
+        keys = [k for k in dict.fromkeys(self.categories or []) if k]
+        if not keys:
+            keys = [self.kind]
+        elif keys[0] != self.kind:
+            if self.kind != self._loaded_kind:
+                keys = [self.kind, *[k for k in keys if k != self.kind]]
+            else:
+                self.kind = keys[0]
+        self.categories = keys
+        self._loaded_kind = self.kind
 
     def apply_preset_labels(self):
         """A new item of an old category (Avoid, Try to avoid) gets its label, unless the
@@ -239,6 +312,18 @@ class TeamEvent(models.Model):
             preset = KIND_PRESET_LABELS.get(self.kind)
             if preset:
                 self.labels = [preset]
+
+    def get_kind_display(self) -> str:
+        """The label of the first event category. Loops attach the tournament's labels once
+        (``core.event_categories.attach_labels``); a lone event asks the database."""
+        labels = getattr(self, "_category_labels", None)
+        if labels is None:
+            labels = dict(
+                EventCategory.objects.filter(tournament_id=self.tournament_id).values_list(
+                    "key", "label"
+                )
+            )
+        return labels.get(self.kind) or self.kind.replace("_", " ").capitalize()
 
     @property
     def is_cancelled(self) -> bool:

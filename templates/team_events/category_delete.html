@@ -1,0 +1,25 @@
+{% extends "tournament/_base_confirm.html" %}
+
+{% block tournament_heading %}Event categories{% endblock %}
+{% block confirm_heading %}Delete the category {{ category.label }}{% endblock %}
+{% block confirm_lead %}
+  {% if events %}
+    <p><strong>{{ events|length }} event{{ events|length|pluralize }}</strong> {{ events|length|pluralize:"is,are" }} in this category. Move {{ events|length|pluralize:"it,them" }} to another category first.</p>
+  {% else %}
+    <p>No event is in this category.</p>
+  {% endif %}
+{% endblock %}
+{% block confirm_warning %}The category goes for good. Reminder rules set for it go with it{% if events %}; the moved events follow the rules of the category they move to{% endif %}.{% endblock %}
+{% block confirm_error %}{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}{% endblock %}
+{% block confirm_form_extra %}
+  {% if events %}
+    <div class="mb-3">
+      <label class="form-label" for="move_to">Move them to</label>
+      <select class="form-select" name="move_to" id="move_to" required>
+        {% for c in others %}<option value="{{ c.pk }}">{{ c.label }}</option>{% endfor %}
+      </select>
+    </div>
+  {% endif %}
+{% endblock %}
+{% block confirm_submit %}<button type="submit" class="btn btn-danger">{% if events %}Move and delete{% else %}Delete{% endif %}</button>{% endblock %}
+{% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

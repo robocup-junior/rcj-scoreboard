@@ -94,7 +94,6 @@ def world(tournament, soccer_league, rescue_league):
 @pytest.mark.parametrize(
     "kwargs",
     [
-        pytest.param({"kind": "bogus"}, id="unknown-kind"),
         pytest.param({"kind": "blocked", "grid_after": "custom"}, id="custom-needs-a-start"),
         pytest.param(
             {"kind": "blocked", "grid_after": "keep", "custom_start": 1}, id="start-only-custom"
