@@ -1,6 +1,7 @@
 """P-M7: the hand-in filter page and its prefill of the mail compose page."""
 
 import datetime
+import json
 
 import pytest
 from django.urls import reverse
@@ -78,9 +79,9 @@ def test_mail_the_selected_teams_prefills_compose_and_sends_nothing(world, clien
     alpha, beta, gamma = world["teams"]
     compose = reverse("tournament:mail_compose", kwargs={"slug": world["tournament"].slug})
     response = client.get(compose, {"teams": [beta.pk, gamma.pk]})
-    form = response.context["form"]
-    assert sorted(form.initial["teams"]) == sorted([beta.pk, gamma.pk])
-    assert alpha.pk not in form.initial["teams"]
+    teams = json.loads(response.context["rule_json"])["audience"]["sections"][0]["teams"]
+    assert sorted(teams) == sorted([beta.pk, gamma.pk])
+    assert alpha.pk not in teams
     from core.mail_models import OutboundEmail
 
     assert not OutboundEmail.objects.exists()

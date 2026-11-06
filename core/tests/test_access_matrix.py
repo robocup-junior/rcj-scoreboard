@@ -322,6 +322,8 @@ CAPABILITIES = {
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_recipients": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_template_save_text": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_sent_log": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_outgoing": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_drafts": CapabilityRule(Cap.MAIL_SEND, None),

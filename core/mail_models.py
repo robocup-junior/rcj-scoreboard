@@ -309,6 +309,12 @@ class Mailing(models.Model):
         if self.fixed:
             count = len(self.fixed_recipients or [])
             return f"{count} recipient{'s' if count != 1 else ''} (fixed)"
+        if (self.recipient_rule or {}).get("audience") is not None:
+            from core.mail_recipients import describe
+
+            return (
+                f"{describe(self.recipient_rule, self.tournament)} (checked again when it is sent)"
+            )
         return "everyone who matches (checked again when it is sent)"
 
     def hold(self, *, actor=None) -> bool:

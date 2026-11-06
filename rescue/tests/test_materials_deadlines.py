@@ -236,7 +236,11 @@ def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
     config, _ = ensure_material(league, "tdp")
     url = reverse("materials:config", kwargs=_item_kwargs(league, config))
     page = client.get(url).content.decode()
-    assert page.index("Anywhere on Earth") < page.index("Tournament zone") < page.index(">Africa/Abidjan<")
+    assert (
+        page.index("Anywhere on Earth")
+        < page.index("Tournament zone")
+        < page.index(">Africa/Abidjan<")
+    )
     data = {
         "deadline_zone": "Asia/Tokyo",
         "default_deadline": "2027-03-29T23:59",

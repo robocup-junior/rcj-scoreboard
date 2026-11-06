@@ -120,7 +120,9 @@ def test_the_standard_items_button_seeds_them_and_the_hub_lists_them(
     LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
     assert client.get(_hub(tournament)).status_code == 200
     assert not DocumentConfig.objects.filter(league=league).exists()
-    client.post(reverse("materials:use_standard", kwargs={"slug": tournament.slug}), {"league": league.pk})
+    client.post(
+        reverse("materials:use_standard", kwargs={"slug": tournament.slug}), {"league": league.pk}
+    )
     page = client.get(_hub(tournament))
     assert DocumentConfig.objects.filter(league=league).count() == 4
     assert not DocumentConfig.objects.filter(league__league_type="rescue").exists()

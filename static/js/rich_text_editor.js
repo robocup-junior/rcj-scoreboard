@@ -217,6 +217,8 @@
     });
 
     if (textarea.value) quill.clipboard.dangerouslyPasteHTML(textarea.value);
+    // Other page scripts (the mail screen's template picker) set the text through this.
+    textarea._quill = quill;
 
     if (uploadUrl && questionId) {
       wireImageUpload(quill, quill.getModule("toolbar"), uploadUrl, questionId);

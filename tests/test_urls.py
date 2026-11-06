@@ -250,6 +250,7 @@ EXPECTED_GATES = {
         "tournament:notification_log",
         "tournament:notification_lookup",
         "tournament:mail_compose",
+        "tournament:mail_recipients",
         "tournament:mail_detail",
         "tournament:mail_sent_log",
         "tournament:mail_outgoing",
@@ -260,6 +261,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",
         "tournament:mail_template_save_as",
+        "tournament:mail_template_save_text",
         "tournament:mail_template_delete",
         "tournament:mail_template_edit",
         "tournament:mail_template_list",

@@ -427,6 +427,16 @@ urlpatterns = [
         name="mail_template_create",
     ),
     path(
+        "mail/recipients/",
+        mail_views.MailRecipientsView.as_view(),
+        name="mail_recipients",
+    ),
+    path(
+        "mail/templates/save-text/",
+        mail_views.SaveAsSavedTextView.as_view(),
+        name="mail_template_save_text",
+    ),
+    path(
         "mail/templates/save-as/",
         mail_views.SaveAsTemplateView.as_view(),
         name="mail_template_save_as",

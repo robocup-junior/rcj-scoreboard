@@ -1,5 +1,7 @@
 """P-M14: saved texts, compose by purpose, the confirm preview and the derived "sent"."""
 
+import json
+
 import pytest
 from django.core import mail
 from django.urls import reverse
@@ -91,7 +93,7 @@ def test_a_send_by_purpose_records_one_typed_row_per_team_and_the_hub_derives_se
     data = {
         "subject": form.initial["subject"],
         "html_body": form.initial["html_body"],
-        "teams": form.initial["teams"],
+        "teams": [alpha.pk, beta.pk],
         "purpose": "handin_link",
     }
     confirm = client.post(url, data)
@@ -107,7 +109,8 @@ def test_a_send_by_purpose_records_one_typed_row_per_team_and_the_hub_derives_se
     assert "1 added since" in html and "Send to the 1 new team" in html
     assert f"teams={gamma.pk}" in html
     again = client.get(url, {"purpose": "handin_link", "league": league.pk, "teams": [gamma.pk]})
-    assert again.context["form"].initial["teams"] == [gamma.pk]
+    sections = json.loads(again.context["rule_json"])["audience"]["sections"]
+    assert sections[0]["teams"] == [gamma.pk] and sections[0]["leagues"] == [league.pk]
 
 
 def test_the_template_list_marks_saved_texts(client, tournament, league, host):
