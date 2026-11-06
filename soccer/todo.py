@@ -59,13 +59,13 @@ class HandInLinks:
     earliest_deadline: datetime | None
 
 
-def _wide_items(league_ids) -> dict[int, list[tuple[str, datetime | None]]]:
+def _wide_items(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
     """``{league_id: [(requirement, deadline)]}`` of the items that are on and have no league of
     their own (P-M3) but reach that soccer league: the ones for everyone and for all soccer
-    teams. Two queries however many leagues there are."""
+    teams. One query however many leagues there are (``leagues`` are the loaded rows)."""
     from rescue.documents import DocumentConfig
 
-    leagues = list(League.objects.filter(pk__in=league_ids))
+    leagues = list(leagues)
     if not leagues:
         return {}
     wide: dict[int, list[tuple[str, str, datetime | None]]] = {}
@@ -90,7 +90,7 @@ def _wide_items(league_ids) -> dict[int, list[tuple[str, datetime | None]]]:
     }
 
 
-def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
+def _hand_in_links(league_ids, wide) -> dict[int, HandInLinks]:
     """Leagues with an item that is on, and how many of their teams have no hand-in link mail
     yet ("sent" is derived from the mails sent, ``OutboundEmail``, not from a stamp)."""
     from core.mail_models import OutboundEmail
@@ -106,7 +106,7 @@ def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
     )
     pairs = list(configs)
     # An item with no league (P-M3) is an item of every soccer league it reaches.
-    for league_id, items in _wide_items(league_ids).items():
+    for league_id, items in wide.items():
         pairs += [(league_id, req, dl) for req, dl in items]
     for league_id, requirement, deadline in pairs:
         info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
@@ -154,7 +154,7 @@ def _items_without_rubric(league_ids) -> dict[int, list]:
     return out
 
 
-def _items_without_deadline(league_ids) -> dict[int, int]:
+def _items_without_deadline(league_ids, wide) -> dict[int, int]:
     from django.db.models import Count
 
     from rescue.documents import DocumentConfig
@@ -169,7 +169,7 @@ def _items_without_deadline(league_ids) -> dict[int, int]:
         .annotate(n=Count("pk"))
     )
     out = dict(rows)
-    for league_id, items in _wide_items(league_ids).items():
+    for league_id, items in wide.items():
         wide = sum(1 for _req, deadline in items if deadline is None)
         if wide:
             out[league_id] = out.get(league_id, 0) + wide
@@ -179,6 +179,7 @@ def _items_without_deadline(league_ids) -> dict[int, int]:
 def load(ctx: TodoContext) -> SoccerData:
     leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
     league_ids = {league.pk for league in leagues}
+    wide = _wide_items(leagues)  # items with no league that reach these leagues (P-M3)
     stages = [
         stage
         for league in leagues
@@ -221,9 +222,9 @@ def load(ctx: TodoContext) -> SoccerData:
         field_counts=field_counts,
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
-        hand_in_links=_hand_in_links(league_ids),
+        hand_in_links=_hand_in_links(league_ids, wide),
         no_rubric=_items_without_rubric(league_ids),
-        no_deadline=_items_without_deadline(league_ids),
+        no_deadline=_items_without_deadline(league_ids, wide),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
