@@ -68,13 +68,29 @@ def fmt_when(value, tz: ZoneInfo) -> str:
     return value.astimezone(tz).strftime("%a %d %b %H:%M")
 
 
+DEFAULT_SHORT_NOTICE_MINUTES = 60
+
+
+def short_notice_minutes(conf) -> int:
+    """The tournament's short-notice warning time (Scheduling settings), the one number the
+    batching skip, the warnings and the Outgoing mails "urgent" pill share."""
+    from django.core.exceptions import ObjectDoesNotExist
+
+    try:
+        return conf.tournament.schedule_template.short_notice_minutes
+    except ObjectDoesNotExist:
+        return DEFAULT_SHORT_NOTICE_MINUTES
+
+
 def _starts_within_urgent(start, now, conf) -> bool:
-    return start is not None and start - now <= datetime.timedelta(minutes=conf.urgent_minutes)
+    return start is not None and start - now <= datetime.timedelta(
+        minutes=short_notice_minutes(conf)
+    )
 
 
 def is_urgent(item, now, conf) -> bool:
-    """A published change to ``item`` is urgent when the item starts within
-    ``conf.urgent_minutes``: its notice is not held for the batching window."""
+    """A published change to ``item`` is urgent when the item starts within the tournament's
+    short-notice warning time: its notice is not held for the batching window."""
     return _starts_within_urgent(item.start, now, conf)
 
 

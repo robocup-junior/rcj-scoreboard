@@ -754,7 +754,7 @@ VALID_WRITES = {
     "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
     "tournament:notification_settings": (
-        lambda w: {"reminders_enabled": "on", "batch_minutes": "10", "urgent_minutes": "60"},
+        lambda w: {"reminders_enabled": "on", "batch_minutes": "10"},
         {},
     ),
     "soccer:match_result_json": (
