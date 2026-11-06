@@ -159,13 +159,14 @@ def test_a_team_that_handed_a_wide_item_in_is_no_longer_missing_it(tournament, s
 
 
 def test_the_hub_has_the_two_wide_groups_above_the_leagues(client, tournament, se, host):
-    create_wide_item(tournament, "Code of conduct")
+    item = create_wide_item(tournament, "Code of conduct")
     html = client.get(reverse("materials:hub", kwargs={"slug": tournament.slug})).content.decode()
     marks = ("league-everyone", "league-soccer", f"league-{se.pk}")
     everyone, soccer, league = (html.index(f'id="{m}"') for m in marks)
     assert everyone < soccer < league
     assert "Code of conduct" in html
-    assert reverse("materials:config_wide", kwargs={"slug": tournament.slug, "pk": 1}) in html
+    url = reverse("materials:config_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
+    assert url in html
 
 
 def _data(config, **extra):

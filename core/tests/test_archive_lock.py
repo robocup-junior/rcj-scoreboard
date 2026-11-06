@@ -184,7 +184,6 @@ LOCKED = frozenset(
         "tournament:join_link_action",
         "tournament:join_link_create",
         "tournament:setup_reminders",
-        "tournament:referee_join_code",
         "tournament:volunteer_request_decide",
         "tournament:league_create",
         "tournament:league_select",
