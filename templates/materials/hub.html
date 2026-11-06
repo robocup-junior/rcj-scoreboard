@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz document_tags wizard_extras %}
+{% load static tz document_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -9,8 +9,6 @@
 {% block tournament_heading %}Team materials{% endblock %}
 
 {% block tournament_content %}
-{% wizard_on_page "handin" as in_handin %}
-{% if in_handin %}{% include "materials/_wizard_guide.html" %}{% endif %}
 {% include "materials/_tabs.html" %}
 <style>
   .mat-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
