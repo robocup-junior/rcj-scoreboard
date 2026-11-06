@@ -173,8 +173,16 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             ]
             entry["sports"] = sorted({ROLES[k].sport.value for k in entry["roles"]})
             people_rows.append(entry)
+        defaults = set(default_role_keys_for(tournament, self.request.user))
+        # Only the roles the caller may give get a box; the others stay blank, so the columns
+        # still line up with the table above.
         invite_cells = [
-            {"role": role, "disabled": role.key not in self.grantable} for role in role_columns
+            {
+                "role": role,
+                "offered": role.key in self.grantable,
+                "checked": role.key in self.grantable and role.key in defaults,
+            }
+            for role in role_columns
         ]
         known_accounts = _known_accounts(tournament)
         ctx.update(
