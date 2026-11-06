@@ -258,8 +258,8 @@ def test_the_calendar_is_embedded_with_this_stage_in_front_and_the_rest_faded(ho
     assert states[placed.ms[0].pk] == "show" and states[placed.foreign.pk] == "grey"
     # The list view has its checkboxes there too, with the faded row marked.
     assert "data-row-select" in body and "is-grey" in body
-    # The filter chips are not part of the embed.
-    assert '<div class="cal2-filters" aria-label="Filters" hidden>' in body
+    # The filter chips wait behind the Full calendar toggle.
+    assert '<div class="cal2-filters" aria-label="Filters" data-slice-hide>' in body
 
 
 def test_auto_place_sits_on_the_calendar_box_and_returns_to_the_page(host_client, placed):
@@ -357,3 +357,9 @@ def test_the_checks_need_the_schedule_view_and_a_soccer_stage(client_for, public
     rescue = StageFactory(league=rr.league, league_app="rescue", stage_type="line", order=5)
     # Other sports have nothing to check here: an empty answer, no soccer data.
     assert client_for("host").get(checks_url(rescue)).json()["checks"] == []
+
+
+def test_the_embedded_calendar_has_the_full_calendar_toggle_and_hides_its_toolbars(host_client, rr):
+    _r, body = get(host_client, rr)
+    assert 'data-slice-toggle="1"' in body and "data-slice-btn" in body
+    assert "data-slice-hide" in body  # the filters and the Hours button wait behind the toggle

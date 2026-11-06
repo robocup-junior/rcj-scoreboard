@@ -1,7 +1,7 @@
 {% load static %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if embed_stage %} data-stage="{{ embed_stage }}" data-compact="1"{% endif %}>
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if embed_stage %} data-stage="{{ embed_stage }}" data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
   <div class="cal2-bar" role="toolbar" aria-label="Calendar controls">
     <div class="cal2-seg" role="group" aria-label="View">
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
@@ -17,11 +17,12 @@
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
     </div>
-    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if embed_stage %} hidden{% endif %}>Hours: drag over a table column to mark when that field can be used.</span>
+    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %}>Hours: drag over a table column to mark when that field can be used.</span>
     <span class="cal2-count" data-count role="status"></span>
+    {% if slice.toggle %}<button type="button" class="btn btn-sm cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every table, the Events lane and all the toolbars">Full calendar</button>{% endif %}
   </div>
 
-  <div class="cal2-filters" aria-label="Filters"{% if embed_stage %} hidden{% endif %}>
+  <div class="cal2-filters" aria-label="Filters"{% if slice.toggle %} data-slice-hide{% endif %}>
     <div class="cal2-chips" role="group" aria-label="Discipline">
       <span>Discipline</span>
       {% for d in disciplines %}
@@ -55,7 +56,7 @@
     <button type="button" class="btn btn-sm" data-select-all>Select all</button>
     {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
-    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if embed_stage %} hidden{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
+    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
     <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events.</span>
     <span class="cal2-bulk" data-bulk-actions>

@@ -503,3 +503,19 @@ def test_hours_mode_has_a_toolbar_and_no_dialog(host_client, w):
     assert "data-hours-every" in html and "data-hours-zoom" in html
     assert "never stop you" in html  # the Hours note under the toolbar
     assert 'id="cal2-paint"' not in html and "On these days" not in html
+
+
+# --- the slice and the Full calendar toggle (P-C6) ---------------------------------------------
+
+
+def test_the_page_has_no_toggle_and_the_default_slice_changes_nothing(host_client, w):
+    html = host_client.get(page(w.t)).content.decode()
+    assert "data-slice-btn" not in html and "data-slice-tables" not in html
+    assert "data-slice-hide" not in html
+
+
+def test_a_slice_lists_its_tables_as_data_flags():
+    from core.calendar_component import Slice
+
+    one = Slice(tables=(7,), events_lane=False, paint=True, toggle=True)
+    assert one.tables_csv == "7" and Slice().tables_csv == "" and Slice().tables is None

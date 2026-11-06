@@ -1,6 +1,8 @@
 /* The tournament calendar (calendar/app.html, static/js/calendar_app.js). Tokens come from rcj-theme.css. */
 .cal2 { --rh: 1.5px; --hatch: rgba(120, 100, 90, .35); display: grid; gap: .7rem; }
 .cal2 [hidden] { display: none !important; }
+.cal2.sliced [data-slice-hide] { display: none !important; }
+.cal2-fulltoggle { margin-left: auto; }
 .cal2-bar, .cal2-filters, .cal2-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
 .cal2-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--bs-border-radius); overflow: hidden; background: var(--surface); }
 .cal2-seg button { border: 0; border-right: 1px solid var(--line); background: none; padding: .3rem .9rem; color: var(--ink-2); }

@@ -203,7 +203,26 @@
   /* ---- geometry ---- */
   const shownDays = () => (S.day === 'tour' ? D.days : D.days.filter((d) => d.date === S.day));
   const Y = (min) => (min - D.from) * PXM;
-  const LW = 112;
+  let LW = 112; // the Events lane's width; 0 when a slice leaves the lane out
+  /* ---- the slice (SLICE-7 a): an embed may show only some tables, no Events lane, Hours mode from the start;
+     the "Full calendar" toggle (state in localStorage) shows everything and every toolbar ---- */
+  const SLICE = {
+    toggle: !!root.dataset.sliceToggle,
+    tables: root.dataset.sliceTables != null ? root.dataset.sliceTables.split(',').filter(Boolean).map(Number) : null,
+    lane: root.dataset.sliceLane !== '0',
+    paint: !!root.dataset.slicePaint,
+  };
+  const sliceKey = 'rcj-calendar-full';
+  S.full = false;
+  try { S.full = !SLICE.toggle || localStorage.getItem(sliceKey) === '1'; } catch (e) { S.full = !SLICE.toggle; }
+  const sliced = () => SLICE.toggle && !S.full;
+  const sliceTables = () => (sliced() && SLICE.tables ? D.tables.filter((t) => SLICE.tables.includes(t.id)) : D.tables);
+  function applySlice() {
+    LW = sliced() && !SLICE.lane ? 0 : 112;
+    root.classList.toggle('sliced', sliced());
+    const b = $('[data-slice-btn]');
+    if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; }
+  }
   function columns(days, hostW) {
     const hidden = {}, visible = {};
     if (S.level === 'every') {
@@ -212,12 +231,13 @@
         (matchState(m) === 'hide' ? hidden : visible)[m.table] = true;
       }
     }
-    const n = D.tables.length || 1;
+    const shown = sliceTables();
+    const n = shown.length || 1;
     const cw = days.length === 1
       ? clamp(Math.floor((hostW - 50 - LW) / n), 70, 130)
       : clamp(Math.floor((hostW - 50 - days.length * LW) / (days.length * n)), 38, 100);
     let x = LW;
-    return D.tables.map((t) => {
+    return shown.map((t) => {
       const col = !!hidden[t.id] && !visible[t.id];
       const w = col ? 12 : cw, g = { id: t.id, x, w, col };
       x += w; return g;
@@ -310,7 +330,7 @@
     g.append(h('div', { class: 'cal2-dhead' },
       h('div', { class: 'cal2-dtitle' }, day.full),
       h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + LW + 'px ' + cols.map((c) => c.w + 'px').join(' ') },
-        h('div', { class: 'cal2-lh lane' }, 'Events'),
+        LW ? h('div', { class: 'cal2-lh lane' }, 'Events') : null,
         cols.map((c) => {
           const t = TBL[c.id];
           return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''),
@@ -318,7 +338,7 @@
           c.col ? '' : t.short || t.name, c.col ? null : h('small', {}, test(c) ? 'test' : t.badge));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
-    body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));
+    if (LW) body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));
     // grid lines: the selected league's slot length, else 15 minutes
     const grid = gridFor(league, day.date);
     const first = grid.anchor + Math.ceil((D.from - grid.anchor) / grid.step) * grid.step;
@@ -363,7 +383,7 @@
         style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : ''));
     }
     const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
-    for (const { e, seg } of events) {
+    for (const { e, seg } of (LW ? events : [])) {
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
       const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
@@ -979,5 +999,15 @@
   };
 
   wire();
+  applySlice();
+  const sliceBtn = $('[data-slice-btn]');
+  if (sliceBtn) {
+    sliceBtn.addEventListener('click', () => {
+      S.full = !S.full;
+      try { localStorage.setItem(sliceKey, S.full ? '1' : '0'); } catch (e) { /* the choice just is not remembered */ }
+      applySlice(); renderAll();
+    });
+  }
+  if (SLICE.paint && D.canPaint && $('[data-paint-btn]')) setPaint(true);
   renderAll();
 })();
