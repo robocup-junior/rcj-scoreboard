@@ -1,0 +1,29 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Replace deadlines</span>
+{% endblock %}
+
+{% block tournament_heading %}Team materials{% endblock %}
+
+{% block tournament_content %}
+{% include "materials/_tabs.html" %}
+<div class="alert alert-danger" role="alert">
+  <p class="mb-1"><strong>Replaces {{ replaced|length }} deadline{{ replaced|length|pluralize }}:</strong></p>
+  <ul class="mb-0">
+    {% for entry in replaced %}<li>{{ entry.config.name }} ({{ entry.config.league.abbrev }}) {{ entry.old }} &rarr; {{ entry.new }}</li>{% endfor %}
+  </ul>
+</div>
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="action" value="bulk_deadline">
+  <input type="hidden" name="confirmed" value="1">
+  <input type="hidden" name="date" value="{{ date }}">
+  <input type="hidden" name="time" value="{{ time }}">
+  <input type="hidden" name="zone" value="{{ zone }}">
+  {% for pk in ids %}<input type="hidden" name="items" value="{{ pk }}">{% endfor %}
+  <label class="d-block mb-2"><input type="checkbox" name="keep_existing" value="1"> Keep rows that already have a deadline ({{ replaced|length }})</label>
+  <button type="submit" class="btn btn-danger">Replace</button>
+  <a href="{% url 'materials:hub' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
+</form>
+{% endblock %}

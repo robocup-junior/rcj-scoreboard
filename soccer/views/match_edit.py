@@ -11,6 +11,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
+from django.http import HttpResponsePermanentRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -89,12 +90,12 @@ class MatchMixin:
             self._match_cache = get_object_or_404(
                 Match.objects.select_related(*self.match_select_related),
                 stage__league__tournament=self.tournament,
-                code=self.kwargs["code"],
+                number=self.kwargs["number"],
             )
         return self._match_cache
 
     def edit_url(self, match):
-        return self.url("soccer:match_edit", code=match.code)
+        return self.url("soccer:match_edit", number=match.number)
 
     def dashboard(self, warning=None):
         if warning:
@@ -109,6 +110,40 @@ class MatchEditAccessMixin(MatchMixin, RoleRequiredMixin):
 
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_match(user, self.get_match())
+
+
+class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
+    """``/matches/<code>/...`` (the stage-local code, e.g. ``SE#2:07``) to ``/matches/<n>/...``.
+
+    Printed QR codes and bookmarks keep working. Gated like the match page itself, so it
+    reveals no more than the page. 308 keeps the method, so an old form that posts still
+    arrives; the query string is kept. A code that names no numbered match (unknown, or a
+    bye) is a 404.
+    """
+
+    allow_when_archived = True  # writes nothing; the page it leads to refuses
+
+    def get_match(self) -> Match:
+        if not hasattr(self, "_match_cache"):
+            self._match_cache = get_object_or_404(
+                Match.objects.select_related(*self.match_select_related).exclude(number=None),
+                stage__league__tournament=self.tournament,
+                code=self.kwargs["code"],
+            )
+        return self._match_cache
+
+    def get(self, request, *args, **kwargs):
+        match = self.get_match()
+        target = reverse(
+            "soccer:match_edit", kwargs={"slug": self.tournament.slug, "number": match.number}
+        ).removesuffix("edit/")
+        query = request.META.get("QUERY_STRING", "")
+        url = f"{target}{kwargs.get('rest', '')}" + (f"?{query}" if query else "")
+        response = HttpResponsePermanentRedirect(url)
+        response.status_code = 308
+        return response
+
+    post = get
 
 
 def _revocable_tokens_text(match) -> str:

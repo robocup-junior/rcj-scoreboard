@@ -266,7 +266,7 @@ def test_sidebar_link_only_for_hosts(client_for, tournament):
     assert activity_url(tournament) not in client_for("scorer").get(url).content.decode()
     # Committees hold mail.send, so the link must not share the Mail item's check.
     committee = client_for("soccer.committee").get(url).content.decode()
-    assert reverse("tournament:mail_sent_log", kwargs={"slug": tournament.slug}) in committee
+    assert reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug}) in committee
     assert activity_url(tournament) not in committee
 
 

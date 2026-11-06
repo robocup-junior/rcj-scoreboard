@@ -184,7 +184,7 @@ def test_a_result_entry_involves_both_teams_its_league_field_and_referees(
     referee = soccer_factories.MatchRefereeFactory(match=match).referee
     url = reverse(
         "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
     )
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
     response = scorer_client.post(url, data=json.dumps(body), content_type="application/json")
@@ -397,7 +397,7 @@ def test_entering_a_result_adds_at_most_one_query(scorer_client, stage, tag_quer
     tag_queries.clear()
     url = reverse(
         "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
     )
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
     assert (

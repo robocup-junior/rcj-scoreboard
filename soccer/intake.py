@@ -1,9 +1,34 @@
 """What a receiving stage takes from its source's standings: "places X-Y" (#378).
 
-The numbers live on the receiving stage's ``SoccerStageConfig`` (``takes_from_place`` /
-``takes_to_place``), so several stages can draw from one source: Finals takes 1-4,
-Consolation 5-8. The source's own standings cut line is derived from them.
+The places are **derived** (BRK-1 a), never typed: a knockout takes the top ``se_bracket_size``
+of its source; a stage ticked "takes the teams the stage before left out"
+(``takes_left_out``) takes the next places after what an earlier stage of the same source
+takes (Finals 1-4, Consolation 5-8); any other receiver takes everyone. ``derive_places`` works
+the pair out and its writers store it in ``SoccerStageConfig.takes_from_place`` /
+``takes_to_place``, which every reader (auto-seed, the cut line) still reads. The source's own
+standings cut line follows from them.
 """
+
+
+def derive_places(*, size, left_out, earlier_to) -> tuple[int, int | None]:
+    """``(first, last)`` for a receiver: ``size`` is the knockout size (``None``: not a
+    knockout, takes everyone from ``first``); ``earlier_to`` is the last place an earlier stage
+    of the same source takes (``None``: none does, or it takes everyone)."""
+    first = earlier_to + 1 if left_out and earlier_to else 1
+    return first, (first - 1 + size if size else None)
+
+
+def earlier_cut(stage, source) -> int | None:
+    """The last place the nearest earlier stage of ``stage``'s league takes from ``source``."""
+    from soccer.models import SoccerStageConfig
+
+    earlier = SoccerStageConfig.objects.filter(
+        seed_source_stage=source, stage__league_id=stage.league_id, takes_to_place__isnull=False
+    )
+    if stage.pk is not None:  # a stage not saved yet is appended after every other
+        earlier = earlier.filter(stage__order__lt=stage.order)
+    config = earlier.order_by("-stage__order").first()
+    return config.takes_to_place if config else None
 
 
 def places(config) -> tuple[int, int | None]:

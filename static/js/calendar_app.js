@@ -134,7 +134,9 @@
       const yes = $('[data-confirm-yes]');
       yes.textContent = o.button; yes.className = 'btn ' + (o.strong ? 'btn-danger' : 'btn-primary');
       $('[data-silence-row]').hidden = !o.silence; $('[data-silence]').checked = false;
-      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; dlg.close(); resolve({ ok, silence: ok && s }); };
+      const sel = $('[data-confirm-select]'); $('[data-select-row]').hidden = !o.select;
+      if (o.select) { $('[data-select-label]').textContent = o.select.label; sel.replaceChildren(...o.select.options.map(([v, t]) => h('option', { value: v }, t))); }
+      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; const value = o.select ? sel.value : null; dlg.close(); resolve({ ok, silence: ok && s, value }); };
       yes.onclick = () => done(true);
       $('[data-confirm-no]').onclick = () => done(false);
       dlg.oncancel = (e) => { e.preventDefault(); done(false); };
@@ -203,6 +205,7 @@
   }
 
   /* ---- geometry ---- */
+  const syncDayTabs = () => $$('[data-day-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dayBtn === S.day ? 'true' : 'false'));
   const shownDays = () => (S.day === 'tour' ? D.days : D.days.filter((d) => d.date === S.day));
   const Y = (min) => (min - D.from) * PXM;
   let LW = 112; // the Events lane's width; 0 when a slice leaves the lane out
@@ -280,9 +283,17 @@
     if (sc.teams.length === 1) parts.push('TEAM'); else if (sc.teams.length) parts.push('GROUP ' + sc.teams.length);
     return h('span', { class: 'cal2-sb k-' + sc.kind + (big ? ' lg' : ''), title: scopeText(sc) }, parts.length ? parts.join('+') : 'ALL');
   }
-  const hasLabel = (e, l) => (e.labels || []).includes(l);
-  const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try_to_avoid') ? ' tta' : '');
+  const hasLabel = (e, l) => e.scheduling === l;
+  const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try') ? ' tta' : '');
+  function hexHs(hex) { // "#rrggbb" -> [hue, saturation %] for the --eh / --es variables
+    const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+    let hue = 0;
+    if (d) hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [Math.round(((hue * 60) + 360) % 360), Math.round(d ? d / (1 - Math.abs(2 * l - 1)) * 100 : 0)];
+  }
   function eventStyle(e) {
+    if (e.colour && /^#[0-9a-f]{6}$/i.test(e.colour)) { const [ch, cs] = hexHs(e.colour); return '--eh:' + ch + ';--es:' + cs + '%'; }
     let hh = 260, ss = '25%';
     if (e.kind === 'lunch') { hh = 38; ss = '85%'; }
     else if (e.kind === 'ceremony' || e.kind === 'award') { hh = 330; ss = '45%'; }
@@ -294,7 +305,7 @@
   }
   /* An event is drawn as a band across the tables of the leagues in its scope (P-C4): a team's
      event more lightly, an info-only one not at all, and one that holds a table has its own block. */
-  const hasBand = (e) => !e.info && e.table == null && (e.tables || []).length > 0;
+  const hasBand = (e) => !e.info && !(e.held || []).length && (e.tables || []).length > 0;
   function bandRuns(e, cols) { // runs of neighbouring columns the event covers
     const runs = []; let cur = null;
     for (const c of cols) {
@@ -306,6 +317,47 @@
 
   /* ---- rendering the grid ---- */
   const host = () => $('[data-calendar-host]');
+  /* ---- the proposed layer (P-C16): events the Add events screen will create, drawn hatched on the
+     real calendar. They have negative ids, can be dragged (time and table) and resized (bottom
+     edge) and are never saved by the calendar: the form owns them (see add_events.js). Items:
+     {id, name, day, start, end, tables: [ids], level: 'ok'|'amber'|'red', reasons: []}. ---- */
+  const PROP = { items: [] };
+  const propChanged = () => window.dispatchEvent(new CustomEvent('rcj-proposed-change', { detail: { items: PROP.items.map((i) => Object.assign({}, i)) } }));
+  function drawProposed(body, day, cols) {
+    const colOf = (id) => cols.find((c) => c.id === id);
+    for (const p of PROP.items.filter((i) => i.day === day.date)) {
+      const cs = (p.tables || []).map(colOf).filter((c) => c && !c.col);
+      const spots = cs.length ? cs.map((c) => ({ x: c.x, w: c.w, c })) : [{ x: 2, w: Math.max(LW - 4, 60), c: null }];
+      for (const sp of spots) {
+        const rs = h('i', { class: 'cal2-prop-rs', title: 'Drag to change the length' });
+        const el = h('div', { class: 'cal2-prop ' + (p.level || 'ok'), role: 'group', 'data-prop': p.id, tabindex: '0',
+          title: p.name + ' · ' + hhmm(p.start) + '-' + hhmm(p.end) + (p.reasons && p.reasons.length ? ' · ' + p.reasons.join('; ') : ''),
+          style: 'left:' + sp.x + 'px;width:' + sp.w + 'px;top:' + Y(p.start) + 'px;height:' + Math.max(8, (p.end - p.start) * PXM - 1) + 'px' },
+        h('b', {}, p.name), h('span', { class: 'tm' }, hhmm(p.start) + '-' + hhmm(p.end)), rs);
+        el.addEventListener('mousedown', (x) => startPropDrag(x, p, body, cols, el === rs ? 'resize' : x.target === rs ? 'resize' : 'move'));
+        body.append(el);
+      }
+    }
+  }
+  function startPropDrag(e, p, body, cols, mode) {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const r = body.getBoundingClientRect(), y0 = e.clientY, s0 = p.start, e0 = p.end, dur = p.end - p.start;
+    let moved = false;
+    const mm = (x) => {
+      const dm = Math.round((x.clientY - y0) / PXM / 5) * 5;
+      if (Math.abs(x.clientY - y0) > 2) moved = true;
+      if (mode === 'resize') p.end = Math.max(p.start + 5, Math.min(D.to, e0 + dm));
+      else {
+        p.start = Math.max(D.from, Math.min(D.to - dur, s0 + dm)); p.end = p.start + dur;
+        const col = cols.find((c) => !c.col && x.clientX - r.left >= c.x && x.clientX - r.left < c.x + c.w);
+        if (col && (p.tables || []).length === 1) p.tables = [col.id];
+      }
+      renderGrid();
+    };
+    const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); if (moved) propChanged(); };
+    addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+  }
   let G = null; // geometry of the last render
   function renderGrid() {
     const el = host();
@@ -366,6 +418,7 @@
       }
     }
     const colOf = (id) => cols.find((c) => c.id === id);
+    drawProposed(body, day, cols);
     const events = D.events.map((e) => ({ e, seg: e.segments.find((s) => s.day === day.date) }))
       .filter((x) => x.seg && eventState(x.e) !== 'hide');
     for (const { e, seg } of events) { // a band across the tables of the event's scope
@@ -378,16 +431,18 @@
         h('div', {}, e.name, h('small', {}, scopeText(e.scope)))));
       }
     }
-    for (const { e, seg } of events) { // a table an event holds: a blocked range on its column
-      const c = e.table != null ? colOf(e.table) : null;
-      if (!c || c.col) continue;
-      body.append(h('div', { class: 'cal2-blk', title: TBL[c.id].name + ': ' + e.name,
-        style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : ''));
+    for (const { e, seg } of events) { // the tables an event holds: a blocked range on each column
+      for (const t of (e.held || [])) {
+        const c = colOf(t);
+        if (!c || c.col) continue;
+        body.append(h('div', { class: 'cal2-blk', title: TBL[c.id].name + ': ' + e.name,
+          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : ''));
+      }
     }
     const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
     for (const { e, seg } of (LW ? events : [])) {
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
-      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
+      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
         'aria-label': e.name + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
         title: e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
@@ -409,7 +464,7 @@
           role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
           'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start),
           title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start),
-          style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - 2) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
+          style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - (D.personMode ? 11 : 2)) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
         h('div', { class: 'm1' }, m.code), h('div', { class: 'm2' }, m.home + (m.away ? ' - ' + m.away : '')));
         wireItem(el, mkey(m), m.url, !!m.url);
         if (m.edit) {
@@ -460,10 +515,11 @@
     const open = () => { if (url) location.href = url + (url.includes('?') ? '&' : '?') + 'next=' + encodeURIComponent(location.pathname + location.search); };
     el.addEventListener('click', (x) => {
       if (S.area) return;
-      if (x.shiftKey || x.ctrlKey || x.metaKey) { toggleSel(key); return; }
+      if (x.shiftKey && S.anchor && S.anchor !== key) { selectRange(S.anchor, key); refreshSel(); return; } // never clears
+      if (x.ctrlKey || x.metaKey || x.shiftKey) { S.anchor = key; toggleSel(key); return; }
       // A plain click selects just this one (CAL-12 a); Enter or a double click opens it.
       if (S.sel.size === 1 && S.sel.has(key)) return;
-      S.sel.clear(); S.sel.add(key); refreshSel();
+      S.anchor = key; S.sel.clear(); S.sel.add(key); refreshSel();
     });
     el.addEventListener('dblclick', (x) => { if (!S.area && openable) { x.preventDefault(); open(); } });
     el.addEventListener('keydown', (x) => {
@@ -475,6 +531,104 @@
   /* ---- selection ---- */
   function selection() {
     return [...S.sel].map((k) => { const [kind, id] = k.split(':'); return { key: k, kind, id: +id, item: kind === 'event' ? EVENT[id] : MATCH[k] }; }).filter((s) => s.item);
+  }
+  /* ---- the Reminders panel (P-C13, REM-B b): one question first, which level; see core/reminders_describe.py ---- */
+  const REM = { open: false, level: 'items', data: null, rows: [], timer: 0, seq: 0 };
+  const remUnits = [['minutes', 1], ['hours', 60], ['days', 1440]];
+  const remSplit = (m) => { for (const [u, n] of remUnits.slice().reverse()) if (m % n === 0) return [m / n, u]; return [m, 'minutes']; };
+  const remMinutes = () => REM.rows.map((r) => Math.round(+r.value * remUnits.find((u) => u[0] === r.unit)[1])).filter((m) => m > 0);
+  const remLevel = () => {
+    const l = REM.data && REM.data.levels.find((x) => x.id === REM.level);
+    if (!l) return { type: 'items' };
+    return l.type === 'league' ? { type: 'league', league: l.league } : l.type === 'discipline' ? { type: 'discipline', discipline: l.discipline } : { type: l.type };
+  };
+  const remKeys = () => [...S.sel].filter((k) => /^(match|event|run):/.test(k));
+  function remSetRows(minutes) { REM.rows = minutes.map((m) => { const [value, unit] = remSplit(m); return { value, unit }; }); }
+  async function remLoad() {
+    const seq = ++REM.seq, keys = remKeys();
+    if (!keys.length) { REM.data = null; remRender(); return; }
+    const r = await fetch(D.urls.reminders + '?items=' + encodeURIComponent(keys.join(',')), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    if (seq !== REM.seq) return;
+    REM.data = await r.json();
+    if (!REM.data.levels.some((l) => l.id === REM.level)) REM.level = 'items';
+    remSetRows((REM.data.levels.find((l) => l.id === REM.level) || { rows: [] }).rows);
+    remRender();
+  }
+  function remRender() {
+    const box = $('[data-rem]'), d = REM.data;
+    $('[data-rem-count]').textContent = d ? 'Selected (' + d.selected + ')' : 'Nothing selected';
+    const ul = $('[data-rem-selected]'); ul.replaceChildren();
+    if (d) for (const c of d.categories) ul.append(h('li', {}, c.label + ' (' + c.count + '): ' + c.items.map((i) => i.name).join(', ') + (c.count > c.items.length ? ' …' : '')));
+    const lv = $('[data-rem-levels]'); lv.replaceChildren();
+    if (d) for (const l of d.levels) {
+      const radio = h('input', { type: 'radio', name: 'rem-level', value: l.id }); radio.checked = l.id === REM.level;
+      radio.addEventListener('change', () => { REM.level = l.id; remSetRows(l.rows || []); remRender(); });
+      lv.append(h('label', { class: 'cal2-rem-level' }, radio, ' ', h('b', {}, l.label), h('small', { class: 'cal2-muted' }, ' now: ' + (l.now || 'none'))));
+    }
+    const cur = d && d.levels.find((l) => l.id === REM.level);
+    $('[data-rem-now]').textContent = cur ? 'Now in effect: ' + (cur.now || 'none') : '';
+    const rows = $('[data-rem-rows]'); rows.replaceChildren();
+    REM.rows.forEach((r, i) => {
+      const v = h('input', { type: 'number', min: 1, value: r.value, 'aria-label': 'Reminder ' + (i + 1) + ' amount', class: 'cal2-rem-n' });
+      const u = h('select', { 'aria-label': 'Reminder ' + (i + 1) + ' unit' }, ...remUnits.map(([n]) => h('option', { value: n }, n)));
+      u.value = r.unit;
+      v.addEventListener('input', () => { r.value = v.value; remPreview(); }); u.addEventListener('change', () => { r.unit = u.value; remPreview(); });
+      const x = h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': 'Remove this row' }, '×');
+      x.addEventListener('click', () => { REM.rows.splice(i, 1); remRender(); });
+      rows.append(h('div', {}, v, ' ', u, ' before ', x));
+    });
+    for (const b of $$('[data-rem-do]')) b.disabled = !d;
+    const n = d ? d.selected : 0, lvl = cur ? cur.label.split(':')[0] : '';
+    $('[data-rem-do="replace"]').title = cur ? 'Replaces the reminders of ' + (REM.level === 'items' ? n + ' selected items' : lvl.toLowerCase()) : '';
+    remPreview();
+  }
+  function remPreview() {
+    clearTimeout(REM.timer);
+    REM.timer = setTimeout(async () => {
+      const ul = $('[data-rem-summary] ul'); ul.replaceChildren();
+      if (!REM.data) return;
+      const mins = remMinutes(), verb = 'replace';
+      const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb: mins.length ? verb : 'remove', rows: mins, preview: true });
+      if (r.json.bullets) { ul.append(h('li', {}, 'This will:')); for (const b of r.json.bullets) ul.append(h('li', {}, b)); }
+    }, 150);
+  }
+  async function remDo(verb) {
+    const err = $('[data-rem-error]'); err.hidden = true;
+    const mins = remMinutes();
+    if (verb === 'remove') {
+      const a = await ask(['Removes every reminder of ' + REM.data.selected + ' selected items (or of the chosen level); they fall back to nothing, not to the default.'], { title: 'Remove all reminders?', strong: true, button: 'Remove all reminders' });
+      if (!a.ok) return;
+    }
+    const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows: mins });
+    if (r.status === 200 && r.json.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; }
+    err.textContent = r.json.error || 'Could not save.'; err.hidden = false;
+  }
+  function remToggle(open) {
+    REM.open = open; $('[data-rem]').hidden = !open;
+    if (open) { REM.level = 'items'; remLoad(); }
+  }
+
+  /* ---- shift-click range (P-C21): see calendar_range.js ---- */
+  function layoutOf(key) {
+    const R = window.CalendarRange, tabs = sliceTables(), days = shownDays();
+    const dayIx = (d) => days.findIndex((x) => x.date === d);
+    const colIx = (t) => tabs.findIndex((x) => x.id === t);
+    if (key.startsWith('event:')) {
+      const e = EVENT[+key.split(':')[1]], seg = e && e.segments[0];
+      if (!seg || dayIx(seg.day) < 0) return null;
+      const held = (e.held || []).map(colIx).filter((i) => i >= 0);
+      return { key, pos: R.position(dayIx(seg.day), held.length ? Math.min(...held) : -1, tabs.length), start: seg.start, end: seg.end };
+    }
+    const m = MATCH[key];
+    if (!m || m.day == null || dayIx(m.day) < 0 || colIx(m.table) < 0) return null;
+    return { key, pos: R.position(dayIx(m.day), colIx(m.table), tabs.length), start: m.start, end: m.start + m.dur };
+  }
+  function selectRange(fromKey, toKey) {
+    const a = layoutOf(fromKey), b = layoutOf(toKey);
+    if (!a || !b) { S.sel.add(toKey); return; }
+    const items = selectable().map(layoutOf).filter(Boolean);
+    for (const k of window.CalendarRange.rangeBetween(a, b, items)) S.sel.add(k);
+    S.sel.add(toKey);
   }
   function toggleSel(key) { S.sel.has(key) ? S.sel.delete(key) : S.sel.add(key); refreshSel(); }
   function selectable() {
@@ -513,6 +667,7 @@
       const btn = $('[data-bulk="' + b.id + '"]');
       if (btn) btn.disabled = b.enabled ? !b.enabled(selection()) : n === 0;
     }
+    if (REM.open) remLoad();
     root.dispatchEvent(new CustomEvent('rcj-calendar-selection', { detail: { selection: selection() } }));
   }
 
@@ -612,7 +767,8 @@
       const m = d.obj, g = gridFor(LG[m.league], day);
       const start = clamp(snap(D.from + (y - (d.grab || 0)) / PXM, g), D.from, D.to - m.dur);
       const days = D.days.map((x2) => x2.date), delta = (days.indexOf(day) - days.indexOf(m.day)) * 1440 + start - m.start;
-      return { day, start, end: start + m.dur, multi: true, delta };
+      const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
+      return { day, start, end: start + m.dur, multi: true, delta, col: col && !col.col ? col : null };
     }
     const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
     if (!col || col.col) return null;
@@ -689,7 +845,12 @@
     clearGhost();
     if (!t || !d) return;
     const when = t.day + 'T' + hhmm(t.start);
-    if (d.multi) { if (t.delta) await shiftSelection(d.multi, t.delta); return; }
+    if (d.multi) {
+      const anchor = d.obj.table; // dropped on another table's column: move them there, keeping their times
+      if (t.col && anchor != null && t.col.id !== anchor) { await moveMatches({ matches: d.multi.map((m) => m.id), target: t.col.id }, null); return; }
+      if (t.delta) await shiftSelection(d.multi, t.delta);
+      return;
+    }
     if (d.kind === 'event') {
       if (d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
       await write(D.urls.eventMove, { event: d.obj.id, start: when });
@@ -716,12 +877,16 @@
   /* ---- drawing a new event in the Events lane; selecting an area ---- */
   function startDraw(e, body, day) {
     if (e.button !== 0 || !D.canAdd || D.archived || S.view !== 'calendar') return;
+    if (root.dataset.noDraw) return; // the Add events screen draws its own proposed items
     const r = body.getBoundingClientRect();
-    if (e.clientX - r.left >= LW || e.target.closest('.cal2-ev')) return;
+    if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-blk')) return;
+    const px = e.clientX - r.left;
+    const col = px >= LW && G ? G.cols.find((c) => !c.col && px >= c.x && px < c.x + c.w) : null; // CAL-A b: a drag on a table
+    if (px >= LW && !col) return;
     e.preventDefault();
     const rowAt = (cy) => D.from + Math.round((cy - r.top) / PXM);
     const a0 = rowAt(e.clientY); let a1 = a0;
-    const band = h('div', { class: 'cal2-drawsel', style: 'width:' + (LW - 4) + 'px' }); body.append(band);
+    const band = h('div', { class: 'cal2-drawsel', style: col ? 'left:' + col.x + 'px;width:' + col.w + 'px' : 'width:' + (LW - 4) + 'px' }); body.append(band);
     const upd = () => { const s = Math.min(a0, a1), z = Math.max(a0, a1); band.style.top = Y(s) + 'px'; band.style.height = Math.max(6, (z - s) * PXM) + 'px'; };
     upd();
     const mm = (x) => { a1 = clamp(rowAt(x.clientY), D.from, D.to); upd(); };
@@ -737,6 +902,7 @@
       }
       const p = new URLSearchParams({ date: day.date, start: hhmm(s), end: hhmm(Math.min(z, 1439)), next: location.pathname + location.search });
       if (league) p.append('leagues', league.id);
+      if (col) p.append('tables', col.id); // exactly that table, nothing spans several
       location.href = D.urls.eventNew + '?' + p;
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
@@ -779,6 +945,14 @@
       r = await fetch(D.urls.paint, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: fd });
       j = await r.json();
     } catch (err) { toast('That did not work. Nothing was changed.', 'bad'); return null; }
+    if (r.status === 409 && j.assigned) { // painting not available over a shift: unassign, or keep it (flagged)
+      const no = $('[data-confirm-no]'), was = no.textContent;
+      no.textContent = 'Keep the shift (⚠)';
+      const a = await ask(j.assigned.map((x) => x.referee + ' is assigned to ' + x.code + ' at ' + x.start), { title: 'These referees have shifts then', button: 'Unassign them', strong: false });
+      no.textContent = was;
+      fd.set(a.ok ? 'unassign' : 'keep', '1');
+      return sendHours(fd);
+    }
     if (!r.ok || !j.ok) {
       toast((j.errors && j.errors.join(' ')) || 'That did not work. Nothing was changed.', 'bad');
       if (r.status === 409 || r.status === 423) await reload();
@@ -786,6 +960,39 @@
     }
     await reload();
     return j;
+  }
+  /* ---- moving matches to another table is the regular gesture (P-C12): no special mode ---- */
+  async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on
+    const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true, availability: 'none' }));
+    if (pre.status !== 200 || !pre.json.ok) { toast((pre.json.errors && pre.json.errors.join(' ')) || pre.json.error || 'That did not work. Nothing was changed.', 'bad'); return; }
+    const j = pre.json;
+    const lines = [].concat(
+      j.moved.map((r) => r.code + ': moves to ' + j.target),
+      j.confirm.map((r) => r.code + ': needs your confirmation: ' + r.messages.join('; ')),
+      j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; ')));
+    if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
+    const a = await ask(lines, { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false });
+    if (!a.ok) return;
+    let availability = 'none';
+    if (hours) {
+      const src = TBL[hours.source], at = hours.since.slice(11);
+      const h2 = await ask(["Also move " + src.name + "'s hours from " + at + ' to ' + j.target + '?'], { title: 'Hours', button: 'Yes, move the hours', strong: false });
+      if (h2.ok) availability = 'move';
+    }
+    const r = await post(D.urls.moveColumn, Object.assign({}, base, { availability, confirm: j.confirm.map((x) => x.id) }));
+    if (r.status === 200 && r.json.ok) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
+    else toast((r.json.errors && r.json.errors.join(' ')) || 'That did not work.', 'bad');
+    await reload();
+  }
+  async function offerMove(from) { // after closing hours: "Move the 6 matches from 14:00 on -> pick a table" or leave them (they show a warning)
+    for (const [id, info] of Object.entries(from || {})) {
+      const src = TBL[+id]; if (!src) continue;
+      const others = D.tables.filter((t) => t.id !== +id).map((t) => [t.id, t.name]);
+      if (!others.length) continue;
+      const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
+        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the table below', strong: false, select: { label: 'Table', options: others } });
+      if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
+    }
   }
   async function paintHours(tables, date, s, z, skipped) {
     const fd = new URLSearchParams();
@@ -799,6 +1006,7 @@
     if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their table; they stay where they are';
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
+    if (j.stranded_from && Object.keys(j.stranded_from).length) await offerMove(j.stranded_from);
   }
   async function undoHours(undo) {
     const fd = new URLSearchParams();
@@ -989,7 +1197,7 @@
 
   function clearFilters(includeDay) {
     S.chips = {}; S.teams.clear(); S.hideOthers = false;
-    if (includeDay === true) { S.day = 'tour'; const sel = $('[data-day-select]'); if (sel) sel.value = 'tour'; }
+    if (includeDay === true) { S.day = 'tour'; syncDayTabs(); }
     $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
     const tl = $('.cal2-teambox [data-picklist]'); if (tl && tl.picklist) tl.picklist.refresh();
     renderAll();
@@ -998,7 +1206,7 @@
   function wire() {
     $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
-    $('[data-day-select]').addEventListener('change', (e) => { S.day = e.target.value; renderAll(); });
+    $$('[data-day-btn]').forEach((b) => b.addEventListener('click', () => { S.day = b.dataset.dayBtn; syncDayTabs(); renderAll(); }));
     $$('[data-chip]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.chip, n = { show: 'grey', grey: 'hide', hide: 'show' }[chip(k)];
       if (n === 'show') delete S.chips[k]; else S.chips[k] = n;
@@ -1032,6 +1240,14 @@
       }
     }
     $('[data-shift-btn]').addEventListener('click', openShift);
+    const remBtn = $('[data-rem-btn]');
+    if (remBtn) {
+      remBtn.addEventListener('click', () => remToggle(!REM.open));
+      $('[data-rem-close]').addEventListener('click', () => remToggle(false));
+      $('[data-rem-addrow]').addEventListener('click', () => { REM.rows.push({ value: 5, unit: 'minutes' }); remRender(); });
+      $('[data-rem-inherit]').addEventListener('click', () => { const l = REM.data && REM.data.levels.find((x) => x.id === REM.level); remSetRows(l ? l.rows || [] : []); remRender(); });
+      $$('[data-rem-do]').forEach((b) => b.addEventListener('click', () => remDo(b.dataset.remDo)));
+    }
     root.addEventListener('change', (e) => {
       if (!e.target.matches('[data-row-select]')) return;
       const k = e.target.closest('[data-item]').dataset.item;
@@ -1051,6 +1267,10 @@
       refreshSel();
     },
     selection, reload, data: () => D, stage: STAGE, unplace,
+    /* The Add events screen's proposed layer (P-C16). */
+    setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
+    proposed: () => PROP.items.map((i) => Object.assign({}, i)),
+    showDay(date) { if (S.day !== 'tour' && date && D.days.some((d) => d.date === date)) { S.day = date; syncDayTabs(); renderAll(); } },
     /* The stage page's fixture cards start a drag of a match (placed or not) onto the grid. */
     dragMatch(e, key, el) {
       const m = MATCH[key];

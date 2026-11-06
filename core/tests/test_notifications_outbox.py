@@ -214,13 +214,28 @@ def test_sent_opened_mail_still_counts_against_the_send_limits(tourney, client):
         assert outbox.drain().sent == 0
 
 
-def test_composed_mail_is_never_picked_up_by_the_outbox(tourney):
+def test_a_queued_composed_row_is_sent_when_due_and_needs_no_notification_switch(tourney):
+    conf = NotificationSettings.objects.get(tournament=tourney)
+    conf.enabled = False
+    conf.save()
     OutboundEmail.objects.create(
         tournament=tourney,
         to_email="c@example.test",
         subject="composed",
         html_body="<p>x</p>",
         plain_body="x",
+        send_after=timezone.now(),
+    )
+    assert outbox.drain().sent == 1 and mail.outbox[0].subject == "composed"
+    assert mail.outbox[0].alternatives[0][0] == "<p>x</p>"  # the finished body, not rendered again
+
+
+def test_a_composed_row_that_was_already_sent_is_left_alone(tourney):
+    OutboundEmail.objects.create(
+        tournament=tourney,
+        to_email="c@example.test",
+        subject="composed",
+        status=OutboundEmail.Status.SENT,
         send_after=timezone.now(),
     )
     assert outbox.drain().sent == 0 and not mail.outbox

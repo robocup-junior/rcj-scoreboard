@@ -25,7 +25,6 @@ FORM = {
     "reminders_enabled": "on",
     "changes_enabled": "on",
     "batch_minutes": "30",
-    "urgent_minutes": "0",
 }
 
 
@@ -37,7 +36,7 @@ def world(client):
         timezone="UTC", start_date=today - dt.timedelta(1), end_date=today + dt.timedelta(1)
     )
     conf = NotificationSettings.objects.create(
-        tournament=tournament, enabled=True, batch_minutes=30, urgent_minutes=0
+        tournament=tournament, enabled=True, batch_minutes=30
     )
     set_rule(tournament, "match", [15])
     league = LeagueFactory(tournament=tournament, abbrev="SO")
@@ -93,13 +92,6 @@ def test_a_stale_confirmation_is_shown_again(world):
 def test_a_save_that_makes_nothing_due_goes_straight_through(world):
     response = world.post(world.url, {**FORM, "batch_minutes": "20"})
     assert response.status_code == 302
-
-
-@override_settings(PUBLIC_BASE_URL="https://x.example.test")
-def test_changing_the_urgent_window_can_make_a_held_notice_due(world):
-    _pending_change(world)  # the match moved to 3 hours ahead: not urgent at 0 minutes
-    response = world.post(world.url, {**FORM, "urgent_minutes": "240"})
-    assert response.status_code == 200 and b'id="due-now"' in response.content
 
 
 @override_settings(PUBLIC_BASE_URL="https://x.example.test")

@@ -86,7 +86,7 @@
                 <label class="form-label" for="{{ prefix }}size">Knockout starts with</label>
                 <select class="form-select form-select-sm" id="{{ prefix }}size" name="{{ prefix }}size">{% for value, label in knockout_sizes %}<option value="{{ value }}"{% if row.size == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
               </div>
-              {# Only the stage that plays the final has the tick: the page shows it on the last knockout row. #}
+              {# Only a stage that plays a final has the tick (Final, Page playoff, Bracket), never a single round. #}
               <div class="col-md-3" data-third-col{% if not item.plays_final %} hidden{% endif %}>
                 <span class="form-label d-block">&nbsp;</span>
                 <input type="hidden" name="{{ prefix }}third_seen" value="1"{% if not item.plays_final %} disabled{% endif %}>
@@ -137,27 +137,26 @@
         el.hidden = el.getAttribute('data-for').split(' ').indexOf(kind) < 0;
       });
     }
-    // The third place tick belongs to the stage that plays the final: the last knockout row of a league.
-    function syncThird(section) {
-      var rows = section.querySelectorAll('[data-stage-row]');
-      var last = -1;
-      rows.forEach(function (row, i) { if (row.querySelector('[data-kind-select]').value === 'knockout') { last = i; } });
-      rows.forEach(function (row, i) {
-        var col = row.querySelector('[data-third-col]');
-        if (!col) { return; }
-        var shown = i === last && row.querySelector('[data-kind-select]').value === 'knockout';
-        col.hidden = !shown;
-        col.querySelectorAll('input').forEach(function (el) { el.disabled = !shown; });
-      });
+    // The third place tick belongs to a stage that plays a final: not to one that plays a single round.
+    function syncThird(row) {
+      var col = row.querySelector('[data-third-col]');
+      if (!col) { return; }
+      var size = row.querySelector('[name$=".size"]');
+      var shown = row.querySelector('[data-kind-select]').value === 'knockout' && !(size && size.value.indexOf('round:') === 0);
+      var box = col.querySelector('[type=checkbox]');
+      if (shown && col.hidden && box && size) { box.checked = size.value !== '2'; }
+      col.hidden = !shown;
+      col.querySelectorAll('input').forEach(function (el) { el.disabled = !shown; });
     }
     document.querySelectorAll('[data-stage-row]').forEach(function (row) {
-      var section = row.closest('[data-league]');
-      row.querySelector('[data-kind-select]').addEventListener('change', function () { sync(row); syncThird(section); });
+      row.querySelector('[data-kind-select]').addEventListener('change', function () { sync(row); syncThird(row); });
+      var size = row.querySelector('[name$=".size"]');
+      if (size) { size.addEventListener('change', function () { syncThird(row); }); }
       var intake = row.querySelector('[name$=".intake"]');
       if (intake) { intake.addEventListener('change', function () { sync(row); }); }
       sync(row);
     });
-    document.querySelectorAll('[data-league]').forEach(syncThird);
+    document.querySelectorAll('[data-stage-row]').forEach(syncThird);
     var focus = "{{ focus|escapejs }}";
     var target = focus && document.getElementById(focus);
     // After "Add stage" the page is shown again: land on the new row instead of the top.

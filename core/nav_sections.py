@@ -29,7 +29,7 @@ _MY_MATERIAL_REVIEWS = Section(
     "my_material_reviews", "My materials reviews", "materials:my_reviews"
 )
 _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
-_MAIL = Section("mail", "Mail", "tournament:mail_sent_log")
+_MAIL = Section("mail", "Mail", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields", "tournament:field_list_all")
 _INSPECTION = Section("inspection", "Inspection", None)
@@ -69,6 +69,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:mail_", _MAIL),
     ("tournament:notification_", _MAIL),
     ("tournament:calendar", _CALENDAR),
+    ("tournament:event_categor", _CALENDAR),
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
     ("materials:", _SOCCER),

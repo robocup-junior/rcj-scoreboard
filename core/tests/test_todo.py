@@ -728,3 +728,54 @@ def test_an_item_that_waits_for_a_stage_names_it_in_the_line(soccer):
 def test_a_panel_with_nothing_held_has_no_line(soccer):
     panel = build_panel([], staff=HOST, now=datetime.datetime.now(UTC))
     assert panel.held_back == [] and panel.held_count == 0
+
+
+# --- withdrawn teams with open matches (ISS-7) -----------------------------------------------
+
+
+def test_a_withdrawn_team_with_open_matches_is_an_urgent_item_until_none_is_open(soccer):
+    stage = _swiss(soccer, rounds=1, teams=4)
+    match = stage.matches.filter(is_bye=False).first()
+    entry = stage.entries.get(team=match.home_team)
+    assert not [i for i in _items(soccer) if i.step == "withdrawn_matches"]
+
+    entry.status = entry.Status.WITHDRAWN
+    entry.save(update_fields=["status"])
+    item = _by_step(_items(soccer), "withdrawn_matches")
+    assert item.title == f"{entry.team.name} withdrew: 1 open match need a decision"
+    assert item.required and item.state == State.OPEN
+    assert item.urgency(datetime.datetime.now(UTC)) == Urgency.OVERDUE
+
+    report_match(match, 0, 3)  # forfeited, cancelled or replaced all close it the same way
+    assert not [i for i in _items(soccer) if i.step == "withdrawn_matches"]
+
+
+def _semis(league, *, seeded):
+    stage = StageFactory(league=league, name="Semis", stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(
+        stage=stage,
+        se_bracket_size=4,
+        knockout_format="single_round",
+        third_place_match=False,
+    )
+    for seed in range(1, 5):
+        StageEntryFactory(stage=stage, seed=seed if seeded else None)
+    generate_single_elim(stage)
+    _report_all(stage)
+    return stage
+
+
+def test_a_single_round_stage_with_level_losers_asks_for_the_places_by_hand(soccer):
+    _setup_done(soccer)
+    with unlogged_writes("test data: entries without a seed"):
+        stage = _semis(soccer, seeded=False)
+    items = [i for i in _items(soccer) if i.step.startswith("shared_place_")]
+    assert sorted(i.step for i in items) == ["shared_place_1", "shared_place_3"]
+    assert all("share place" in i.title and "set the places by hand" in i.title for i in items)
+    assert all(i.stage == stage for i in items)
+
+
+def test_a_single_round_stage_with_distinct_places_asks_for_nothing(soccer):
+    _setup_done(soccer)
+    _semis(soccer, seeded=True)
+    assert not [i for i in _items(soccer) if i.step.startswith("shared_place_")]

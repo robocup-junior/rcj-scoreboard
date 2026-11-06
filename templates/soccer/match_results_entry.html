@@ -55,11 +55,10 @@
 
   {# The top-bar box is hidden on phones, so this field stays. Both open the match popup. #}
   <form method="post" action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}" class="mre-jump"
-        data-popup-url="{% url 'soccer:match_entry_row' slug=tournament.slug code='__CODE__' %}">
+        data-popup-url="{% url 'soccer:match_entry_row' slug=tournament.slug ref='__CODE__' %}">
     {% csrf_token %}
-    {% if filter_league %}<input type="hidden" name="league" value="{{ filter_league }}">{% endif %}
-    <span class="mre-jump-prefix">Jump</span>
-    <input id="mre-jump-code" name="code" autocomplete="off" type="text" placeholder="L030#1:01" aria-label="Match code">
+    <span class="mre-jump-prefix">Enter result for match #</span>
+    <input id="mre-jump-code" name="code" autocomplete="off" type="text" placeholder="37" aria-label="Match number">
     <button type="submit">Open</button>
   </form>
 </div>
@@ -121,7 +120,7 @@
 <div id="mre-refapp-forms" hidden>
   {% for group in time_groups %}{% for m in group.matches %}{% if m.row_state == "enterable" %}
     <form id="refapp-{{ m.code }}" method="post"
-          action="{% url 'soccer:match_referee_app' slug=tournament.slug code=m.code %}">
+          action="{% url 'soccer:match_referee_app' slug=tournament.slug number=m.number %}">
       {% csrf_token %}
     </form>
   {% endif %}{% endfor %}{% endfor %}

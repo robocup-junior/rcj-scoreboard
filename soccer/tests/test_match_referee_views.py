@@ -31,7 +31,7 @@ def referee(tournament):
 
 
 def _url(name, match, **extra):
-    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code, **extra}
+    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number, **extra}
     return reverse(f"soccer:{name}", kwargs=kwargs)
 
 

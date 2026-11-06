@@ -17,6 +17,7 @@ class MailComposeForm(forms.Form):
 
     teams = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
+        required=False,
         widget=PickList(group_by=team_league_group, noun="teams selected"),
         label="Recipients",
         help_text="Teams without matching contacts are skipped. Each address receives one email per selected team.",
@@ -48,6 +49,14 @@ class MailComposeForm(forms.Form):
         help_text="Leave blank to auto-derive from the HTML body.",
     )
 
+    def clean(self):
+        cleaned = super().clean()
+        # The compose screen posts ``audience`` (the tree) and a table of ticked teams; a post
+        # without it is the older team-list form, which needs at least one team.
+        if self.data and "audience" not in self.data and not cleaned.get("teams"):
+            self.add_error("teams", "Pick at least one team.")
+        return cleaned
+
     def __init__(self, *args, teams, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["teams"].queryset = (
@@ -55,8 +64,9 @@ class MailComposeForm(forms.Form):
             .prefetch_related("contacts")
             .order_by("league__abbrev", "name")
         )
-        # Teams start ticked so one mail reaches everyone; untick to narrow it down.
-        if not self.is_bound and "teams" not in self.initial:
+        # The older team-list form starts with every team ticked; the compose screen starts
+        # from its tree instead.
+        if not self.is_bound and "teams" not in self.initial and "audience" not in self.initial:
             self.initial["teams"] = list(self.fields["teams"].queryset.values_list("pk", flat=True))
 
 

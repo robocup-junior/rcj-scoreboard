@@ -252,7 +252,7 @@ def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
     assert _assigned(referee, played)  # played matches keep their referee
     match.refresh_from_db()
     page = host_client.get(
-        reverse("soccer:match_edit", kwargs={"slug": tour.slug, "code": match.code})
+        reverse("soccer:match_edit", kwargs={"slug": tour.slug, "number": match.number})
     ).content.decode()
     assert "Needs a referee." in page
 

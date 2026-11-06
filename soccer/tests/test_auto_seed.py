@@ -24,7 +24,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.services import AutoSeedError, AutoSeedTieAtCut, ConfirmedCutSnapshot
-from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source
+from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source, target_capacity
 from soccer.standings import Row
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
@@ -387,3 +387,17 @@ class TestDefaultSource:
         league = LeagueFactory()
         first = StageFactory(league=league, order=1)
         assert default_source(StageFactory(league=league, order=2)) == first
+
+
+@pytest.mark.django_db
+def test_a_single_round_takes_exactly_its_size_from_the_source():
+    source, _ = _source(8)
+    target = _typed_target(
+        source,
+        STAGE_TYPE_SINGLE_ELIM,
+        se_bracket_size=4,
+        knockout_format="single_round",
+        third_place_match=False,
+    )
+    assert target_capacity(target, source, [None] * 8) == 4
+    assert [name for name, _ in _seeded(auto_seed_from_source(target))] == ["T1", "T2", "T3", "T4"]

@@ -35,6 +35,7 @@ from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
+    KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -726,8 +727,9 @@ class StageForm(forms.ModelForm):
         required=False,
         label="Knockout starts with",
         help_text=(
-            "The first round of the knockout. Byes fill any gap. A page playoff takes 3 teams, "
-            "or 4 with a third-place match; final and third place takes exactly 4."
+            "What the stage plays. A bracket plays through to the final and byes fill any gap; "
+            "Semi-finals, Quarter-finals and Round of 16 play that round only and take exactly "
+            "that many teams. A page playoff takes 3 teams, or 4 with a third-place match."
         ),
     )
     third_place_match = forms.BooleanField(
@@ -762,22 +764,13 @@ class StageForm(forms.ModelForm):
         label="Teams come from",
         help_text="An earlier stage whose standings seed this one. Advance takes its top teams.",
     )
-    source_first_place = forms.IntegerField(
-        min_value=1,
-        max_value=2_147_483_647,
+    takes_left_out = forms.BooleanField(
         required=False,
-        label="Takes from place",
-        help_text="The first place of that stage's standings this stage takes (default 1).",
-    )
-    source_top_n = forms.IntegerField(
-        min_value=1,
-        max_value=2_147_483_647,
-        required=False,
-        label="Takes up to place",
+        label="Takes the teams the stage before left out",
         help_text=(
-            "The last place of that stage's standings this stage takes, e.g. 4 for places 1 to "
-            "4, or 5 to 8 with 'from place 5'. Only this stage sets it; several stages can "
-            "take different places from one source. Empty takes every team."
+            "A consolation stage: it takes the next places of that stage's standings, after the "
+            "places an earlier stage takes from it. Without the tick a knockout takes the top "
+            "teams for its size, and any other stage takes every team."
         ),
     )
 
@@ -865,29 +858,24 @@ class StageForm(forms.ModelForm):
             if self.instance.pk is not None:
                 candidates = candidates.filter(order__lt=self.instance.order)
         if not candidates.exists():
-            del self.fields["seed_source_stage"], self.fields["source_top_n"]
-            del self.fields["source_first_place"]
+            del self.fields["seed_source_stage"], self.fields["takes_left_out"]
             return
         self.fields["seed_source_stage"].queryset = candidates
         config = getattr(self.instance, "soccer_config", None)
         source = config.seed_source_stage if config is not None else None
         if source is not None:
             self.initial.setdefault("seed_source_stage", source.pk)
-            self.initial.setdefault("source_top_n", config.takes_to_place)
-            self.initial.setdefault("source_first_place", config.takes_from_place)
+            self.initial.setdefault("takes_left_out", config.takes_left_out)
         if self.instance.pk is not None and self.instance.matches.exists():
             # Seeded from this source already: changing it needs an unfreeze.
-            for name in ("seed_source_stage", "source_top_n", "source_first_place"):
+            for name in ("seed_source_stage", "takes_left_out"):
                 self.fields[name].disabled = True
             self.fields["seed_source_stage"].help_text = "Fixtures exist; unfreeze to change."
 
     def clean(self):
         cleaned = super().clean()
-        first, last = cleaned.get("source_first_place"), cleaned.get("source_top_n")
-        if (first or last) and not self._effective_source(cleaned):
-            self.add_error("source_top_n", "Choose the stage the teams come from first.")
-        elif first and last and last < first:
-            self.add_error("source_top_n", "The last place cannot be before the first place.")
+        if cleaned.get("takes_left_out") and not self._effective_source(cleaned):
+            self.add_error("takes_left_out", "Choose the stage the teams come from first.")
         if (
             self.instance.pk is None
             and not cleaned.get("name")
@@ -913,6 +901,8 @@ class StageForm(forms.ModelForm):
             cleaned["knockout_format"], cleaned[field] = knockout_format, size
             if knockout_format == KNOCKOUT_FINAL_THIRD:
                 cleaned["third_place_match"] = True  # the format is a final plus a third place
+            elif knockout_format == KNOCKOUT_SINGLE_ROUND:
+                cleaned["third_place_match"] = False  # one round, nothing else
         return cleaned
 
     def check_entry_count(self, entry_count):
@@ -972,15 +962,33 @@ class StageForm(forms.ModelForm):
         if self._posted("seed_source_stage") and not self.fields["seed_source_stage"].disabled:
             # An unposted field keeps the stored source; an empty one clears it.
             defaults["seed_source_stage"] = self.cleaned_data.get("seed_source_stage")
-        # The places this stage takes live on this (receiving) stage.
-        if self._posted("source_top_n") and not self.fields["source_top_n"].disabled:
-            defaults["takes_to_place"] = self.cleaned_data.get("source_top_n")
-        if self._posted("source_first_place") and not self.fields["source_first_place"].disabled:
-            defaults["takes_from_place"] = self.cleaned_data.get("source_first_place") or 1
+        # The places this stage takes are derived (BRK-1 a) and stored on this (receiving) stage.
+        if "takes_left_out" in self.fields and not self.fields["takes_left_out"].disabled:
+            defaults["takes_left_out"] = bool(self.cleaned_data.get("takes_left_out"))
+            places = self.derived_places(stage)
+            if places is not None:
+                defaults["takes_from_place"], defaults["takes_to_place"] = places
         if "seed_source_stage" in defaults and defaults["seed_source_stage"] is None:
-            defaults.setdefault("takes_to_place", None)
-            defaults.setdefault("takes_from_place", 1)
+            defaults.update(takes_to_place=None, takes_from_place=1, takes_left_out=False)
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
+
+    def derived_places(self, stage=None):
+        """``(first, last)`` this stage takes from its source, derived from the knockout size
+        and the "left out" tick; ``None`` for a stage that keeps what it has (not a knockout,
+        not ticked, or without a source)."""
+        from soccer.intake import derive_places, earlier_cut
+
+        cleaned = self.cleaned_data
+        source = self._effective_source(cleaned)
+        if source is None:
+            return None
+        left_out = bool(cleaned.get("takes_left_out"))
+        knockout = cleaned.get("stage_type") == STAGE_TYPE_SINGLE_ELIM
+        if not knockout and not left_out:
+            return None
+        size = cleaned.get("se_bracket_size") if knockout else None
+        target = stage if stage is not None else self.instance
+        return derive_places(size=size, left_out=left_out, earlier_to=earlier_cut(target, source))
 
     def _effective_source(self, cleaned):
         """The chosen source, or the stored one when the field was not posted."""
@@ -1183,6 +1191,8 @@ class ScheduleTemplateForm(forms.ModelForm):
         "apply_grid_anchor_to_leagues",
         "referees_per_match",
         "rest_threshold_minutes",
+        "transition_minutes",
+        "short_notice_minutes",
         "referees_per_match_max",
         "conflict_rule_recorded",
         "conflict_rule_organization",
@@ -1200,6 +1210,8 @@ class ScheduleTemplateForm(forms.ModelForm):
             "grid_anchor",
             "referees_per_match",
             "rest_threshold_minutes",
+            "transition_minutes",
+            "short_notice_minutes",
             "referees_per_match_max",
             "conflict_rule_recorded",
             "conflict_rule_organization",
@@ -1233,9 +1245,10 @@ class ScheduleTemplateForm(forms.ModelForm):
             self.data = self.data.copy()
             if self.instance.referees_per_match_max is not None:
                 self.data["referees_per_match_max"] = self.instance.referees_per_match_max
-        if self.is_bound and "rest_threshold_minutes" not in self.data:
-            self.data = self.data.copy()
-            self.data["rest_threshold_minutes"] = self.instance.rest_threshold_minutes
+        for name in ("rest_threshold_minutes", "transition_minutes", "short_notice_minutes"):
+            if self.is_bound and name not in self.data:
+                self.data = self.data.copy()
+                self.data[name] = getattr(self.instance, name)
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
 

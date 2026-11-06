@@ -233,7 +233,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     lunch = [
         LunchWindow(row.starts_at.astimezone(tz), row.ends_at.astimezone(tz), league_id)
         for row, league_id in venue_events(tournament, [TeamEvent.Kind.LUNCH])
-        if not row.info_only  # an info-only lunch protects nobody's break
+        if not row.is_info  # an info-only lunch protects nobody's break
     ]
 
     weights = Weights(

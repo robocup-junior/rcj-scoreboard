@@ -10,6 +10,7 @@ from django.core import mail
 from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from core.ical import links
 from core.ical_models import CalendarExportLink
@@ -398,8 +399,8 @@ def test_v3_9_draft_lunch_and_blocked_events_never_reach_a_team_feed(world):
     _block(world, "Staff lunch", "lunch", public=False)
     _block(world, "Ceremony", "blocked")
     teams_only = _block(world, "Briefing break", "blocked")
-    teams_only.visibility = "teams"
-    teams_only.save(update_fields=["visibility"])
+    teams_only.published_at = timezone.now()
+    teams_only.save(update_fields=["published_at"])
     _, events = feed(team_link(world))
     names = {str(e["SUMMARY"]) for e in events}
     assert {"Ceremony", "Briefing break"} <= names
@@ -432,18 +433,18 @@ def test_team_feed_shows_info_blocks_only_when_public(world):
 
 
 def test_team_feed_follows_the_scope_and_keeps_the_old_block_uid(world):
-    _team_event(world, "Opening briefing", "teams")  # the whole competition
-    _team_event(world, "Soccer talk", "teams", disciplines="soccer")
-    _team_event(world, "Rescue talk", "teams", disciplines="rescue")
-    _team_event(world, "Draft talk", "draft", disciplines="soccer")
+    _team_event(world, "Opening briefing", True)  # the whole competition
+    _team_event(world, "Soccer talk", True, disciplines="soccer")
+    _team_event(world, "Rescue talk", True, disciplines="rescue")
+    _team_event(world, "Draft talk", False, disciplines="soccer")
     _team_event(
         world,
         "Lunch",
-        "teams",
+        True,
         kind="lunch",
         external_ref={"event_block_id": 77},
     )
-    _team_event(world, "Soft thing", "teams", kind="soft")
+    _team_event(world, "Soft thing", True, kind="soft")
     _, events = feed(team_link(world))
     by_name = {str(e["SUMMARY"]): e for e in events}
     assert {"Opening briefing", "Soccer talk", "Lunch"} <= set(by_name)
@@ -454,7 +455,7 @@ def test_team_feed_follows_the_scope_and_keeps_the_old_block_uid(world):
 # --- team events in personal feeds (U011) ---------------------------------------------------
 
 
-def _team_event(world, name, visibility="teams", *, teams=(), leagues=(), referees=(), **extra):
+def _team_event(world, name, published=True, *, teams=(), leagues=(), referees=(), **extra):
     from core.models import TeamEvent
 
     start = dt.datetime.combine(world["t"].start_date, dt.time(15), tzinfo=LONDON)
@@ -463,7 +464,8 @@ def _team_event(world, name, visibility="teams", *, teams=(), leagues=(), refere
         name=name,
         starts_at=extra.pop("starts_at", start),
         ends_at=extra.pop("ends_at", start + dt.timedelta(minutes=25)),
-        visibility=visibility,
+        published_at=timezone.now() if published else None,
+        public=extra.pop("public", False),
         place=extra.pop("place", "Room B"),
         staff=extra.pop("staff", ""),
         **extra,
@@ -475,8 +477,8 @@ def _team_event(world, name, visibility="teams", *, teams=(), leagues=(), refere
 
 
 def test_team_feed_has_its_team_visible_and_public_events_with_a_real_end(world):
-    mine = _team_event(world, "Interview", "teams", teams=[world["mine"]], staff="Jury 2 SECRET")
-    _team_event(world, "Awards", "public", leagues=[world["league"]])
+    mine = _team_event(world, "Interview", True, teams=[world["mine"]], staff="Jury 2 SECRET")
+    _team_event(world, "Awards", True, public=True, leagues=[world["league"]])
     _, events = feed(team_link(world))
     by_name = {str(e["SUMMARY"]): e for e in events}
     assert {"Interview", "Awards"} <= set(by_name)
@@ -492,9 +494,9 @@ def test_team_feed_has_its_team_visible_and_public_events_with_a_real_end(world)
 
 
 def test_team_feed_leaves_out_draft_cancelled_and_other_teams_events(world):
-    _team_event(world, "Draft", "draft", teams=[world["mine"]])
-    _team_event(world, "Called off", "teams", teams=[world["mine"]], status="cancelled")
-    _team_event(world, "Theirs", "teams", teams=[world["other"]])
+    _team_event(world, "Draft", False, teams=[world["mine"]])
+    _team_event(world, "Called off", True, teams=[world["mine"]], status="cancelled")
+    _team_event(world, "Theirs", True, teams=[world["other"]])
     other_league = LeagueFactory(tournament=world["t"], abbrev="OTH")
     _team_event(world, "Other league", "public", leagues=[other_league])
     names = {str(e["SUMMARY"]) for _, evs in [feed(team_link(world))] for e in evs}
@@ -504,10 +506,10 @@ def test_team_feed_leaves_out_draft_cancelled_and_other_teams_events(world):
 
 def test_referee_feed_has_the_events_they_staff(world):
     me = RefereeFactory(tournament=world["t"])
-    mine = _team_event(world, "Jury", "teams", teams=[world["mine"]], referees=[me])
-    _team_event(world, "Not mine", "teams", teams=[world["mine"]])
-    _team_event(world, "Draft jury", "draft", referees=[me])
-    _team_event(world, "Cancelled jury", "teams", referees=[me], status="cancelled")
+    mine = _team_event(world, "Jury", True, teams=[world["mine"]], referees=[me])
+    _team_event(world, "Not mine", True, teams=[world["mine"]])
+    _team_event(world, "Draft jury", False, referees=[me])
+    _team_event(world, "Cancelled jury", True, referees=[me], status="cancelled")
     link = links.get_or_create_link(world["t"], "referee", referee=me)[0]
     _, events = feed(link)
     assert [str(e["SUMMARY"]) for e in events] == ["Jury"]

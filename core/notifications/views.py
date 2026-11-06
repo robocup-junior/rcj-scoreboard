@@ -270,9 +270,6 @@ class NotifyManageView(View):
         )
 
 
-LOG_LIMIT = 300
-
-
 class _NotificationScopeMixin(_MailScopeMixin):
     """Who may read which deliveries: hosts all; a committee the deliveries about teams of
     leagues it holds ``mail.send`` in, plus referee deliveries with ``referees.manage`` in
@@ -291,51 +288,6 @@ class _NotificationScopeMixin(_MailScopeMixin):
         if self.sees_referees():
             scope |= Q(for_referee=True)
         return qs.filter(scope).distinct()
-
-
-class NotificationLogView(_NotificationScopeMixin, TemplateView):
-    """Every notification queued or sent here: what, to whom, when and why (or why not)."""
-
-    template_name = "notifications/log.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        qs = self.visible_deliveries().prefetch_related("teams")
-        get = self.request.GET
-        status, kind = get.get("status", ""), get.get("kind", "")
-        team, q = get.get("team", ""), (get.get("q") or "").strip()
-        if status in OutboundEmail.Status.values:
-            qs = qs.filter(status=status)
-        else:
-            status = ""
-        if kind in OutboundEmail.Kind.values:
-            qs = qs.filter(kind=kind)
-        else:
-            kind = ""
-        if team.isdigit():
-            qs = qs.filter(teams__pk=int(team))
-        else:
-            team = ""
-        if q:
-            qs = qs.filter(to_email__icontains=q)
-        shown = list(qs.order_by("-created_at", "-id")[: LOG_LIMIT + 1])
-        truncated = len(shown) > LOG_LIMIT
-        shown = shown[:LOG_LIMIT]
-        openable = set(
-            self.detail_emails().filter(pk__in=[d.pk for d in shown]).values_list("pk", flat=True)
-        )
-        for d in shown:
-            d.can_open = bool(d.sent_at) and d.pk in openable
-        ctx.update(
-            deliveries=shown,
-            truncated=truncated,
-            limit=LOG_LIMIT,
-            statuses=OutboundEmail.Status.choices,
-            kinds=[(v, label) for v, label in OutboundEmail.Kind.choices if v != "compose"],
-            teams=self.mail_teams().order_by("name"),
-            selected={"status": status, "kind": kind, "team": team, "q": q},
-        )
-        return ctx
 
 
 class NotificationLookupView(_NotificationScopeMixin, TemplateView):

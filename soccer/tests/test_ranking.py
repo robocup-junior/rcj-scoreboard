@@ -316,3 +316,76 @@ class TestPageAndFinalThirdRanking:
             (4, False),
         ]
         assert [ko.seed[r.team.id] for r in rows[2:]] == [3, 4]
+
+
+class TestSingleRoundRanking:
+    """A stage that plays one round: winners above losers, each half in the prior order (P-S2b)."""
+
+    def _semis(self, **kw):
+        return knockout(4, third=False, knockout_format="single_round", **kw)
+
+    def test_winners_rank_above_losers_whatever_the_seed(self):
+        ko = self._semis()
+        ko.play(upsets={"SF1", "SF2"})  # 4 beats 1, 3 beats 2
+        assert ko.ranking().complete
+        # Winners 3 and 4 first (seed order), then the losers 1 and 2 (seed order).
+        assert ko.places() == [(1, 3), (2, 4), (3, 1), (4, 2)]
+        assert [r.how.split(" ·")[0] for r in ko.ranking().rows] == [
+            "Won the semi-finals",
+            "Won the semi-finals",
+            "Lost in the semi-finals",
+            "Lost in the semi-finals",
+        ]
+
+    def test_losers_follow_the_earlier_stages_order_with_distinct_places(self):
+        ko = self._semis()
+        ko.play(upsets={"SF2"})  # 3 beats 2: winners 1 and 3, losers 2 and 4
+        rows = ko.ranking().rows
+        assert ko.places() == [(1, 1), (2, 3), (3, 2), (4, 4)]
+        assert not any(r.shared for r in rows)
+        assert rows[2].how == "Lost in the semi-finals · ranked by seed 2"
+
+    def test_losers_that_the_earlier_stage_could_not_separate_share_a_place(self):
+        with unlogged_writes("test data: entries without a seed"):
+            ko = self._semis(seeded=False)
+        for match in ko.stage.matches.order_by("sequence"):
+            report_match(match, 1, 0)  # the home side wins both
+        rows = ko.ranking().rows
+        assert [r.place for r in rows] == [1, 1, 3, 3]
+        assert all(r.shared for r in rows)
+
+    def test_the_stage_is_open_until_both_matches_are_played(self):
+        ko = self._semis()
+        ko.play(skip={"SF2"})
+        rows = ko.ranking().rows
+        assert not ko.ranking().complete
+        # The two teams still playing are listed first; SF1's winner and loser follow.
+        assert [r.place for r in rows] == [None, None, 3, 4]
+        assert [ko.seed[r.team.id] for r in rows[2:]] == [1, 4]
+
+    def test_a_final_without_the_tick_after_the_semis_keeps_the_losers_in_seed_order(self):
+        semis = self._semis()
+        semis.play(upsets={"SF2"})  # winners 1 and 3, losers 2 and 4
+        final = StageFactory(
+            league=semis.stage.league,
+            stage_type=STAGE_TYPE_SINGLE_ELIM,
+            order=semis.stage.order + 1,
+        )
+        SoccerStageConfigFactory(
+            stage=final,
+            se_bracket_size=2,
+            third_place_match=False,
+            seed_source_stage=semis.stage,
+            takes_from_place=1,
+            takes_to_place=2,
+        )
+        from soccer.services.auto_seed import auto_seed_from_source
+
+        auto_seed_from_source(final)
+        generate_single_elim(final)
+        for match in final.matches.all():
+            report_match(match, 1, 0)
+        rows = final_ranking(final).rows
+        assert [semis.seed[r.team.id] for r in rows] == [1, 3, 2, 4]
+        assert [r.place for r in rows] == [1, 2, 3, 4]
+        assert not any(r.shared for r in rows)

@@ -1,7 +1,10 @@
 """Drain the notification outbox: claim due rows, send them, record the result.
 
 The outbox is ``OutboundEmail`` itself: a notification is a row of a notification ``kind``
-that is queued without a body and rendered here, at send time.
+that is queued without a body and rendered here, at send time. Rows of every other kind
+(composed mail) are queued with their finished body and are only sent here, when
+``send_after`` has passed. Scheduled ``Mailing`` rows are expanded into such rows at their
+``send_at`` (``expand_due_mailings``), at the start of the pass.
 
 ``drain`` is one idempotent pass. Rows are claimed under ``select_for_update(skip_locked=True)``
 (where the database supports it) and flipped to ``sending`` before any SMTP call, so two
@@ -18,6 +21,7 @@ import datetime
 import logging
 from dataclasses import dataclass, field
 
+from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.mail import get_connection
 from django.db import transaction
@@ -25,8 +29,9 @@ from django.db.models import F
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from core.mail_models import TEST_MODE_REASON
-from core.mail_views import send_outbound_email
+from core.audit import log_change, updated_changes
+from core.mail_models import TEST_MODE_REASON, Mailing
+from core.mail_views import _build_variables, render_template, send_outbound_email
 from core.models import (
     NotificationOptIn,
     NotificationSettings,
@@ -68,14 +73,17 @@ def _retry_delay(attempts: int) -> datetime.timedelta:
 
 
 def _outbox():
-    """Notification rows only: composed mail is sent in the request and never queued here."""
-    return OutboundEmail.objects.filter(kind__in=OutboundEmail.NOTIFICATION_KINDS)
+    """Every row the pass may send: notifications, and composed mail that was queued."""
+    return OutboundEmail.objects.all()
+
+
+def _is_notification(delivery: OutboundEmail) -> bool:
+    return delivery.kind in OutboundEmail.NOTIFICATION_KINDS
 
 
 def _requeue_stale(now) -> int:
     def stale():
         return OutboundEmail.objects.filter(
-            kind__in=OutboundEmail.NOTIFICATION_KINDS,
             status=Status.SENDING,
             claimed_at__lt=now - CLAIM_TTL,
         )
@@ -143,6 +151,8 @@ def _drop_reason(delivery: OutboundEmail, now) -> str:
     tournament = Tournament.objects.get(pk=delivery.tournament_id)
     if tournament.is_archived:
         return "Tournament archived."
+    if not _is_notification(delivery):
+        return ""  # composed mail follows the host's send, not the notification switches
     conf = NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None or not conf.enabled:
         return "Notifications are switched off for this tournament."
@@ -188,16 +198,19 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
         _finish(mail, status=Status.DROPPED, reason=reason)
         result.dropped += 1
         return
-    try:
-        rendered = render_delivery(mail, tracking_token=mail.tracking_token)
-    except BaseUrlMissing:
-        _finish(mail, status=Status.QUEUED, reason="PUBLIC_BASE_URL is not set.")
-        result.blocked = "no PUBLIC_BASE_URL"
-        return
-    apply_rendered(mail, rendered)
+    headers = None
+    if _is_notification(mail):
+        try:
+            rendered = render_delivery(mail, tracking_token=mail.tracking_token)
+        except BaseUrlMissing:
+            _finish(mail, status=Status.QUEUED, reason="PUBLIC_BASE_URL is not set.")
+            result.blocked = "no PUBLIC_BASE_URL"
+            return
+        apply_rendered(mail, rendered)
+        headers = rendered.headers
     # The row stays "sending" (claimed) through the SMTP call; the send moves it to sent or error.
     mail.record_event("retry" if mail.events else "queued")
-    send_outbound_email(mail, connection=connection, headers=rendered.headers)
+    send_outbound_email(mail, connection=connection, headers=headers)
     settled = (Status.SENT, Status.ERROR)
     if mail.status != Status.ERROR:
         _finish(
@@ -226,10 +239,100 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
         result.failed += 1
 
 
+def _recipients_of(mailing: Mailing, now):
+    """``[{"email", "team_id"}]`` for the Mailing, or ``None`` when they cannot be worked out
+    yet (a rule, before ``core.mail_recipients.evaluate`` exists)."""
+    if mailing.fixed:
+        return list(mailing.fixed_recipients or [])
+    try:
+        from core.mail_recipients import evaluate
+    except ImportError:
+        return None
+    return list(
+        evaluate(mailing.recipient_rule, tournament=mailing.tournament, now=mailing.send_at or now)
+    )
+
+
+def _expand(mailing: Mailing, now) -> int | None:
+    """Turn one scheduled Mailing into queued rows. ``None``: left scheduled, not expanded."""
+    from core.models import Team
+
+    with transaction.atomic():
+        # The conditional update is the claim: of two passes (or a pass and "Don't send")
+        # exactly one changes the status, the other sees 0 rows and does nothing.
+        if not Mailing.objects.filter(pk=mailing.pk, status=Mailing.Status.SCHEDULED).update(
+            status=Mailing.Status.SENDING
+        ):
+            return None
+        recipients = _recipients_of(mailing, now)
+        if recipients is None:
+            transaction.set_rollback(True)  # undo the claim: it stays scheduled
+            return None
+        teams = {
+            t.pk: t
+            for t in Team.objects.filter(
+                pk__in={r["team_id"] for r in recipients if r.get("team_id")}
+            ).select_related("league")
+        }
+        created = 0
+        seen = set()
+        for recipient in recipients:
+            email = (recipient.get("email") or "").strip()
+            key = (recipient.get("team_id"), email.lower())
+            if not email or key in seen:
+                continue
+            seen.add(key)
+            team = teams.get(recipient.get("team_id"))
+            variables = {"tournament_name": mailing.tournament.name}
+            if team is not None:
+                variables = {**_build_variables(team, mailing.tournament), **variables}
+            row, was_created = OutboundEmail.objects.get_or_create(
+                dedupe_key=f"mailing:{mailing.pk}:{key[0] or 0}:{email.lower()}",
+                defaults=dict(
+                    tournament=mailing.tournament,
+                    mailing=mailing,
+                    kind=Kind.COMPOSE,
+                    team=team,
+                    to_email=email,
+                    subject=render_template(mailing.subject, variables),
+                    html_body=render_template(mailing.html_body, variables, html=True),
+                    plain_body=render_template(mailing.plain_body, variables),
+                    status=Status.QUEUED,
+                    send_after=now,
+                ),
+            )
+            if was_created:
+                row.record_event("queued")
+                created += 1
+        # Audited: when it went out. The entry reads scheduled -> sent (the claim is internal).
+        changes = updated_changes(mailing, status=Mailing.Status.SENT)
+        Mailing.objects.filter(pk=mailing.pk).update(status=Mailing.Status.SENT, updated_at=now)
+        mailing.status = Mailing.Status.SENT
+        log_change(mailing, action=LogEntry.Action.UPDATE, changes=changes)
+    return created
+
+
+def expand_due_mailings(now=None) -> int:
+    """Expand every scheduled Mailing whose ``send_at`` has come. Returns the rows created."""
+    now = now or timezone.now()
+    total = 0
+    due = Mailing.objects.filter(
+        status=Mailing.Status.SCHEDULED, send_at__lte=now, tournament__is_archived=False
+    ).select_related("tournament")
+    for mailing in due.order_by("send_at", "id"):
+        try:
+            total += _expand(mailing, now) or 0
+        except Exception:
+            logger.exception("Mailing %s could not be expanded", mailing.pk)
+    return total
+
+
 def drain(now=None, *, dry_run: bool = False) -> DrainResult:
     """Send what is due. Safe to call from several processes at once."""
     now = now or timezone.now()
     result = DrainResult()
+    if not dry_run:
+        expand_due_mailings(now)
     if not settings.PUBLIC_BASE_URL and not settings.MAIL_TEST_MODE:
         result.blocked = "no PUBLIC_BASE_URL"
         if not dry_run:  # say why they wait: the Outgoing mails page shows this reason

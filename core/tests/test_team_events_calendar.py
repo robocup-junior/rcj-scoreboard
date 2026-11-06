@@ -35,7 +35,10 @@ def event(tournament, *, teams=(), leagues=(), hour=10, **fields):
         "place": "Room B",
         "staff": SECRET,
     }
+    tables = [fields.pop("field")] if fields.get("field") else []
+    fields.pop("field", None)
     row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
+    row.fields.set(tables)
     row.teams.set(teams)
     row.leagues.set(leagues)
     return row
@@ -63,7 +66,7 @@ def test_an_event_holding_a_table_sits_in_the_tables_lane(host_client, tournamen
 
 
 def test_draft_and_cancelled_events_are_marked(host_client, tournament, league):
-    event(tournament, leagues=[league], name="Plan", visibility="draft")
+    event(tournament, leagues=[league], name="Plan")
     event(tournament, leagues=[league], name="Gone", hour=11, status="cancelled")
     html = host_client.get(day(tournament)).content.decode()
     assert "is-draft" in html and "is-cancelled" in html

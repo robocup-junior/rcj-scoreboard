@@ -12,7 +12,7 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name='documentconfig',
-            name='deadline_aoe',
-            field=models.BooleanField(default=False),
+            name='deadline_zone',
+            field=models.CharField(blank=True, default='', max_length=64),
         ),
     ]

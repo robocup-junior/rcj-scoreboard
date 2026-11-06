@@ -735,7 +735,7 @@ class TestModules:
         assert_access(client_for, modules_url(public_tournament), anon="login", scorer=403)
         resp = committee_client.post(
             modules_url(public_tournament),
-            {"mac_address": "a1b2c3d4e5f6", "label": "comm-1", "module_type": "comm"},
+            {"mac_address": "a1b2c3d4e5f6", "label": "comm-1"},
         )
         assert resp.status_code == 302
         module = Module.objects.get(tournament=public_tournament)
@@ -743,9 +743,7 @@ class TestModules:
 
     def test_registry_rejects_duplicate_mac(self, committee_client, tournament):
         ModuleFactory(tournament=tournament, mac_address=MAC)
-        resp = committee_client.post(
-            modules_url(tournament), {"mac_address": "a1-b2-c3-d4-e5-f6", "module_type": "comm"}
-        )
+        resp = committee_client.post(modules_url(tournament), {"mac_address": "a1-b2-c3-d4-e5-f6"})
         assert resp.status_code == 400
         assert "already registered" in html(resp)
         assert "data-error-summary" in html(resp)
@@ -756,13 +754,11 @@ class TestModules:
         robot = RobotFactory(team=team, number=1)
         tournament = team.league.tournament
         register = robot_url(team, name="soccer:robot_module_register")
-        committee_client.post(register, {"mac_address": "a1b2c3d4e5f6", "module_type": "comm"})
+        committee_client.post(register, {"mac_address": "a1b2c3d4e5f6"})
         registered = Module.objects.get(tournament=tournament)
         assert (registered.mac_address, registered.robot) == (MAC, robot)
 
-        resp = committee_client.post(
-            register, {"mac_address": MAC, "module_type": "comm"}, follow=True
-        )
+        resp = committee_client.post(register, {"mac_address": MAC}, follow=True)
         assert "already registered" in html(resp)
 
         spare = ModuleFactory(tournament=tournament)
@@ -786,20 +782,18 @@ class TestModules:
         ModuleFactory(tournament=tournament, mac_address="AA:AA:AA:AA:AA:AA")
         url = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
 
-        resp = committee_client.post(
-            url, {"mac_address": "aa:aa:aa:aa:aa:aa", "label": "", "module_type": "comm"}
-        )
+        resp = committee_client.post(url, {"mac_address": "aa:aa:aa:aa:aa:aa", "label": ""})
         assert resp.status_code == 400
         assert "already registered" in html(resp)
 
         resp = committee_client.post(
             url + "?next=https://evil.example.com/",
-            {"mac_address": MAC, "label": "left motor", "module_type": "motor"},
+            {"mac_address": MAC, "label": "left motor"},
         )
         assert resp.status_code == 302
         assert resp["Location"] == modules_url(tournament)
         module.refresh_from_db()
-        assert (module.label, module.module_type, module.robot) == ("left motor", "motor", robot)
+        assert (module.label, module.robot) == ("left motor", robot)
 
     def test_delete_module(self, committee_client, tournament):
         module = ModuleFactory(tournament=tournament)
@@ -843,12 +837,10 @@ class TestPageWiring:
             tournament=team.league.tournament,
             mac_address="AA:BB:CC:DD:EE:01",
             label="spare-comm",
-            module_type="sensor",
         )
         page = html(committee_client.get(robot_url(team)))
         assert "js/module_combobox.js" in page and "data-module-combobox" in page
-        # The option's search blob carries the type the visible label omits.
-        assert 'data-search="AA:BB:CC:DD:EE:01 spare-comm sensor"' in page
+        assert 'data-search="AA:BB:CC:DD:EE:01 spare-comm"' in page
 
     def test_registry_and_edit_pages(self, committee_client, profile, team):
         tournament = team.league.tournament
@@ -858,7 +850,7 @@ class TestPageWiring:
         for hook in [*self.SCANNER, "js/mac_input.js", "data-mac-scan", "js/module_search.js"]:
             assert hook in page
         assert 'id="module-search-input"' in page and "data-module-row" in page
-        assert f'data-search="{MAC} comm comm-1 {team.name} #1"' in page
+        assert f'data-search="{MAC} comm-1 {team.name} #1"' in page
 
         edit = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
         # Both lists' Edit links round-trip back to the page they sit on, query string

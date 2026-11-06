@@ -52,7 +52,9 @@ def world(stage, scorer_client, scorer):
     field.leagues.add(stage.league)
     match = _scheduled_match(stage, field=field)
     soccer_factories.MatchRefereeFactory(match=match)
-    url = reverse("soccer:match_result_json", kwargs={"slug": tournament.slug, "code": match.code})
+    url = reverse(
+        "soccer:match_result_json", kwargs={"slug": tournament.slug, "number": match.number}
+    )
     body = {"home_goals": 2, "away_goals": 1, "version": match.version}
     response = scorer_client.post(url, data=json.dumps(body), content_type="application/json")
     assert response.status_code == 200

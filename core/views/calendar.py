@@ -415,6 +415,7 @@ class _PaintWriter(View):
                     "ok": True,
                     "message": message,
                     "stranded": stranded,
+                    "stranded_from": self._stranded_from(fields) if stranded else {},
                     "undo": undo,
                     "digests": {str(k): v for k, v in after_digests.items()},
                 }
@@ -484,7 +485,22 @@ class _PaintWriter(View):
         )
         return f"{names}: {verb} {data['start']:%H:%M}\u2013{data['end']:%H:%M} {days}"
 
+    def _stranded_from(self, fields) -> dict:
+        """``{table id: {"count", "since"}}``: where the matches that no longer fit begin (local ISO
+        time), so the page can offer to move them to another table (P-C12)."""
+        out = {}
+        for field in fields:
+            rows = self._stranded_matches(field)
+            if rows:
+                tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+                first = min(m.scheduled_start for m in rows).astimezone(tz)
+                out[str(field.pk)] = {"count": len(rows), "since": first.strftime("%Y-%m-%dT%H:%M")}
+        return out
+
     def _stranded(self, field) -> int:
+        return len(self._stranded_matches(field))
+
+    def _stranded_matches(self, field) -> list:
         """Scheduled matches on the table that no longer fit one of its windows."""
         import datetime as dt
         import zoneinfo
@@ -505,12 +521,12 @@ class _PaintWriter(View):
         ).select_related(
             "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
         )
-        count = 0
+        out = []
         for match in matches:
             end = match.scheduled_start + effective_match_duration(match)
             if not any(ws <= match.scheduled_start and end <= we for ws, we in windows):
-                count += 1
-        return count
+                out.append(match)
+        return out
 
     def _refuse(self, request, back, errors, status, wants_json=False):
         if wants_json:

@@ -49,7 +49,9 @@ def world(tournament, scorer_client):
     match = _scheduled_match(stage, field=field)
     referee = soccer_factories.MatchRefereeFactory(match=match).referee
     response = scorer_client.post(
-        reverse("soccer:match_result_json", kwargs={"slug": tournament.slug, "code": match.code}),
+        reverse(
+            "soccer:match_result_json", kwargs={"slug": tournament.slug, "number": match.number}
+        ),
         data=json.dumps({"home_goals": 2, "away_goals": 1, "version": match.version}),
         content_type="application/json",
     )

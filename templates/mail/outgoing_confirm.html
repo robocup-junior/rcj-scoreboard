@@ -1,0 +1,19 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block tournament_heading %}{{ title }}{% endblock %}
+{% block tournament_content %}
+<div class="panel">
+  <div class="panel-body">
+    <div class="alert alert-danger" id="outgoing-confirm">
+      <strong>{{ title }}: {{ subject }}</strong>
+      <p class="mb-0">{{ replace }}</p>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="row" value="{{ row }}">
+      <input type="hidden" name="do" value="{{ action }}">
+      <button type="submit" class="btn {% if action == 'dont_send' %}btn-danger{% else %}btn-primary{% endif %}">{{ button }}</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Cancel</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

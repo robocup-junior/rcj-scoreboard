@@ -29,6 +29,7 @@ from core.models import (
 )
 from core.regions import region_for_country
 from core.team_events import write_imported_event
+from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
 from .dto import parse_duration
@@ -439,6 +440,8 @@ def commit_plan(plan, params, *, actor):
             )
         )
         counts[Action.CREATE] += 1
+    if new_objs:
+        assign_numbers(new_objs, new_objs[0].stage.league.tournament_id)
     Match.objects.bulk_create(new_objs, batch_size=500)
     log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 

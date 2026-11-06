@@ -1,0 +1,69 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+{% block title %}Add events · {{ tournament.name }}{% endblock %}
+{% block tournament_heading %}Add events{% endblock %}
+
+{% block tournament_content %}
+<a class="btn btn-sm btn-outline-secondary mb-2" href="{{ cancel_url }}">&larr; Back to the calendar</a>
+<form method="post" id="add-events-form" novalidate data-plan-url="{{ plan_url }}" data-probe-url="{{ probe_url }}"
+      data-prefill-day="{{ prefill.day }}" data-prefill-start="{{ prefill.start }}">
+  {% csrf_token %}
+  {% include "_error_summary.html" %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
+  {% include "team_events/_warnings.html" %}
+  <input type="hidden" name="public_present" value="1">
+  {{ form.items_json }}{{ form.skip_teams }}
+  <div class="row g-3">
+    <div class="col-12 col-lg-8">
+      {% include "tournament/_form_field.html" with field=form.name %}
+      {% include "tournament/_form_field.html" with field=form.kind %}
+      {% include "tournament/_form_field.html" with field=form.scheduling %}
+      <div class="row">
+        <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.tables %}</div>
+        <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.place %}</div>
+      </div>
+      <fieldset class="mb-3">
+        <legend class="h6">Who is it for?</legend>
+        <p class="text-muted small mb-2">Pick any combination. Nothing picked means the whole competition{% if not form.can_global %} (hosts only){% endif %}.</p>
+        {# SWAP: today's scope widgets; the audience tree (P-C20) and the pick list (P-V5a) replace them #}
+        {% include "tournament/_form_field.html" with field=form.disciplines %}
+        {% include "tournament/_form_field.html" with field=form.leagues %}
+        {% include "tournament/_form_field.html" with field=form.teams %}
+      </fieldset>
+      <fieldset class="mb-3" data-when>
+        <legend class="h6">When</legend>
+        {{ form.when }}
+        <div class="row mt-2">
+          <div class="col-6 col-md-3" data-when-field="length">{% include "tournament/_form_field.html" with field=form.length %}</div>
+          <div class="col-6 col-md-3" data-when-field="instances">{% include "tournament/_form_field.html" with field=form.instances %}</div>
+        </div>
+        <div data-slot-teams hidden>
+          <p class="small mb-1"><strong data-slot-count></strong> Untick a team to leave it out.</p>
+          <div data-slot-list class="d-flex flex-wrap gap-2"></div>
+        </div>
+        <p class="text-muted small mb-1">The events are placed for you and drawn on the calendar below; drag them to the time and table you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-place>Place the events</button>
+        <span class="small text-muted" data-place-status role="status"></span>
+      </fieldset>
+    </div>
+    <div class="col-12 col-lg-4">
+      {% include "tournament/_form_field.html" with field=form.public %}
+      {% include "tournament/_form_field.html" with field=form.grid_after %}
+      {% include "tournament/_form_field.html" with field=form.staff_referees %}
+      {% include "tournament/_form_field.html" with field=form.staff_users %}
+      {% include "tournament/_form_field.html" with field=form.staff %}
+    </div>
+  </div>
+  <div class="d-flex gap-2 mt-3">
+    <button type="submit" class="btn btn-primary">Add events</button>
+    {% if foreign_leagues %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Add" name="confirm_leagues" %}{% endif %}
+    {% if warnings %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Add" name="confirm_overlaps" %}{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+  </div>
+</form>
+<div class="cal2-banner warn mt-3" data-proposed-warnings hidden><strong data-proposed-count></strong><ul class="mb-0"></ul></div>
+{% include "calendar/_component.html" %}
+<script src="{% static 'js/event_labels.js' %}" defer></script>
+<script src="{% static 'js/add_events.js' %}" defer></script>
+{% endblock %}

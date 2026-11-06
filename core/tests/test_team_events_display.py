@@ -5,8 +5,10 @@ import zoneinfo
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TeamEvent
+from core.team_events import publish_events
 from core.team_schedule import team_schedule
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
@@ -25,7 +27,8 @@ def make(tournament, *, teams=(), leagues=(), hour=10, **fields):
         "starts_at": datetime.datetime.combine(day, datetime.time(hour), tzinfo=tz),
         "ends_at": datetime.datetime.combine(day, datetime.time(hour, 15), tzinfo=tz),
         "place": "Room B",
-        "visibility": "public",
+        "published_at": timezone.now(),
+        "public": True,
         "staff": SECRET,
     }
     row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
@@ -44,9 +47,9 @@ def titles(schedule):
 
 
 def test_team_schedule_shows_teams_and_public_events_in_time_order(tournament, league, team):
-    make(tournament, teams=[team], name="Late", hour=14, visibility="teams")
-    make(tournament, leagues=[league], name="Early", hour=9, visibility="public")
-    make(tournament, teams=[team], name="Hidden", visibility="draft")
+    make(tournament, teams=[team], name="Late", hour=14, public=False)
+    make(tournament, leagues=[league], name="Early", hour=9)
+    make(tournament, teams=[team], name="Hidden", published_at=None)
     other = TeamFactory(league=LeagueFactory(tournament=tournament))
     make(tournament, teams=[other], name="Someone else")
     rows = [
@@ -94,7 +97,7 @@ def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
     make(tournament, leagues=[league], name="Ceremony", kind="award")
-    make(tournament, teams=[team], name="Teams only", visibility="teams")
+    make(tournament, teams=[team], name="Teams only", public=False)
     make(tournament, teams=[team], name="Cancelled", status="cancelled")
     page = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     client.get(page)
@@ -110,7 +113,7 @@ def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
 def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament, team):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, user=user)
-    row = make(tournament, teams=[team], name="Jury slot", visibility="draft")
+    row = make(tournament, teams=[team], name="Jury slot", published_at=None)
     row.staff_referees.add(referee)
     other = RefereeFactory(tournament=tournament)
     client.force_login(user)
@@ -123,8 +126,7 @@ def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament,
         "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk}
     )
     assert "Jury slot" not in client.get(listing).content.decode()
-    row.visibility = "teams"
-    row.save()
+    publish_events(tournament, [row])
     html = client.get(listing).content.decode()
     assert "Jury slot" in html and SECRET not in html
     unrelated = reverse(
@@ -136,7 +138,7 @@ def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament,
 def test_linked_account_sees_events_it_runs(client, tournament, team):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, user=user)
-    row = make(tournament, teams=[team], name="Award desk", visibility="teams")
+    row = make(tournament, teams=[team], name="Award desk", public=False)
     row.staff_users.add(user)
     client.force_login(user)
     html = client.get(

@@ -12,9 +12,9 @@
       Referee app <span aria-hidden="true">↗</span>
     </button>
   {% elif m.row_state == "scored" or m.row_state == "readonly" %}
-    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Edit</a>
+    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">Edit</a>
   {% else %}
-    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Open →</a>
+    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">Open →</a>
   {% endif %}
   {% team_reach m.home_team %}{% team_reach m.away_team %}
 </div>

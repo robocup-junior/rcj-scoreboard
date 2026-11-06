@@ -421,7 +421,7 @@ class ModuleForm(forms.ModelForm):
 
     class Meta:
         model = Module
-        fields = ["mac_address", "label", "module_type"]
+        fields = ["mac_address", "label"]
 
     def __init__(self, *args, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)

@@ -1,4 +1,4 @@
-"""P-M1 / P-M2: the standard hand-in items are rows, seeded once; Add item offers the rest."""
+"""P-M1 / P-M2 / P-M1': the standard hand-in items are rows, seeded by the button only; Add item offers the rest."""
 
 import datetime
 
@@ -10,8 +10,8 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, 
 from rescue.documents import DocumentConfig, MaterialsSeeded
 from rescue.materials import (
     seed_item,
-    seed_standard_items,
     templates_not_yet_in,
+    use_standard_items,
 )
 from soccer.materials import KINDS
 
@@ -59,20 +59,47 @@ def _hub(tournament):
     return reverse("materials:hub", kwargs={"slug": tournament.slug})
 
 
-def test_creating_a_soccer_league_creates_the_standard_items_as_rows(client, tournament):
+def _use_url(tournament):
+    return reverse("materials:use_standard", kwargs={"slug": tournament.slug})
+
+
+def test_creating_a_soccer_league_creates_no_items(client, tournament):
     _login(client, tournament)
     url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
     client.post(url, _LEAGUE_FORM, follow=True)
     league = League.objects.get(tournament=tournament, abbrev="SOC")
+    assert not DocumentConfig.objects.filter(league=league).exists()
+    assert not MaterialsSeeded.objects.filter(league=league).exists()
+
+
+def test_the_button_seeds_the_four_rows_and_pressing_twice_adds_nothing(client, tournament, league):
+    _login(client, tournament)
+    client.post(_use_url(tournament), {"league": league.pk})
     rows = DocumentConfig.objects.filter(league=league)
     assert set(rows.values_list("template_key", flat=True)) == set(KINDS)
-    assert set(rows.values_list("name", flat=True)) == {
-        "Team description paper",
-        "Poster",
-        "Short-form video",
-        "Engineering journal",
-    }
     assert set(rows.values_list("kind", flat=True)) == {"item"}
+    assert MaterialsSeeded.objects.filter(league=league).count() == 1
+    client.post(_use_url(tournament), {"league": league.pk})
+    assert rows.count() == len(KINDS)
+
+
+def test_the_button_links_rows_of_the_same_template_across_leagues(client, tournament, league):
+    other = LeagueFactory(tournament=tournament, abbrev="SIR", league_type="soccer")
+    _login(client, tournament)
+    client.post(_use_url(tournament), {"league": league.pk})
+    assert DocumentConfig.objects.get(league=league, template_key="poster").shared_key is None
+    client.post(_use_url(tournament), {"league": other.pk})
+    a = DocumentConfig.objects.get(league=league, template_key="poster")
+    b = DocumentConfig.objects.get(league=other, template_key="poster")
+    assert a.shared_key and a.shared_key == b.shared_key
+    assert DocumentConfig.objects.get(league=league, template_key="tdp").shared_key != a.shared_key
+
+
+def test_a_hub_visit_seeds_nothing_and_offers_the_button(client, tournament, league):
+    _login(client, tournament)
+    html = client.get(_hub(tournament)).content.decode()
+    assert not DocumentConfig.objects.filter(league=league).exists()
+    assert "Use the standard items" in html
 
 
 def test_seeding_twice_gives_a_second_row_only_when_the_first_was_deleted(tournament, league):
@@ -98,27 +125,15 @@ def test_templates_not_yet_in_lists_only_the_missing_ones(tournament, league):
     assert "tdp" not in {t["key"] for t in templates_not_yet_in(league)}
 
 
-def test_the_first_hub_visit_seeds_an_existing_league_once(client, tournament, league):
-    _login(client, tournament)
-    assert not DocumentConfig.objects.filter(league=league).exists()
-    html = client.get(_hub(tournament)).content.decode()
-    assert DocumentConfig.objects.filter(league=league).count() == len(KINDS)
-    assert "Team description paper" in html
-    DocumentConfig.objects.filter(league=league, template_key="video").delete()
-    client.get(_hub(tournament))
-    assert not DocumentConfig.objects.filter(league=league, template_key="video").exists()
-    assert MaterialsSeeded.objects.filter(league=league).count() == 1
-
-
 def test_rescue_leagues_are_not_seeded(tournament):
     rescue = LeagueFactory(tournament=tournament, abbrev="RSC", league_type="rescue")
-    assert seed_standard_items(rescue) == 0
+    assert use_standard_items(rescue) == 0
     assert not DocumentConfig.objects.filter(league=rescue).exists()
 
 
 def test_add_item_from_a_template_and_blank_and_duplicate_names(client, tournament, league):
     _login(client, tournament)
-    client.get(_hub(tournament))
+    use_standard_items(league)
     DocumentConfig.objects.filter(league=league, template_key="video").delete()
     client.post(
         _hub(tournament),
@@ -168,7 +183,7 @@ def test_the_hand_in_mail_opens_the_saved_text_and_names_the_deadline_zone(
     plain = render_preview(tournament, form.initial["subject"], form.initial["html_body"])["plain"]
     assert "the date the organizers gave you" in plain
     config.default_deadline = datetime.datetime(2027, 3, 29, 12, 0, tzinfo=datetime.UTC)
-    config.deadline_aoe = True
+    config.deadline_zone = "aoe"
     config.save()
     plain = render_preview(tournament, form.initial["subject"], form.initial["html_body"])["plain"]
     assert "Mon 29 Mar 00:00 AoE" in plain

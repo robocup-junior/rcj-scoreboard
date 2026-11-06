@@ -241,7 +241,7 @@ class TestInterviewNotice:
         client.post(PREVIEW_URL, _form(region, slug="RCJI25", default_country="BR"))
         resp = client.post(CONFIRM_URL, follow=True)
         assert self.NOTICE in _flashed(resp)
-        assert TeamEvent.objects.filter(kind="interview", visibility="draft").exists()
+        assert TeamEvent.objects.filter(kind="interview").exists()
 
     def test_an_import_without_interviews_does_not(self, client, region):
         client.post(PREVIEW_URL, _form(region))

@@ -16,7 +16,7 @@ from core.models import Stage, Team
 from soccer import standings
 from soccer.fixtures.resolve import winner_loser
 from soccer.fixtures.single_elim import round_bucket
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.models import KNOCKOUT_SINGLE_ROUND, STAGE_TYPE_SINGLE_ELIM, Match
 
 # Where a team's prior rank came from; a lower tier outranks a higher one.
 _FROM_SOURCE, _FROM_SEED, _UNKNOWN = 0, 1, 2
@@ -72,7 +72,9 @@ def final_ranking(stage: Stage, *, _seen: frozenset[int] = frozenset()) -> Final
     source = _source_stage(stage, _seen)
     prior = _PriorRanking(entries, source, _seen | {stage.pk})
 
-    terminal = _terminal_matches(matches)
+    config = getattr(stage, "soccer_config", None)
+    one_round = getattr(config, "knockout_format", None) == KNOCKOUT_SINGLE_ROUND
+    terminal = _terminal_matches(matches, one_round)
     playing: list[Team] = []
     blocks: dict[tuple, list[tuple[Team, str, str]]] = {}
     for team_id, (match, outcome) in terminal.items():
@@ -80,7 +82,7 @@ def final_ranking(stage: Stage, *, _seen: frozenset[int] = frozenset()) -> Final
         if outcome == "pending":
             playing.append(team)
             continue
-        order, how = _block(match, outcome)
+        order, how = _block(match, outcome, one_round)
         blocks.setdefault(order, []).append((team, how, outcome))
 
     rows = [
@@ -146,7 +148,7 @@ class _PriorRanking:
         return None
 
 
-def _terminal_matches(matches):
+def _terminal_matches(matches, one_round=False):
     """``{team_id: (match, outcome)}`` for each team's last match, furthest into the bracket."""
     last: dict[int, tuple[tuple, Match]] = {}
     for match in matches:
@@ -154,17 +156,23 @@ def _terminal_matches(matches):
         for team_id in (match.home_team_id, match.away_team_id):
             if team_id is not None and (team_id not in last or depth > last[team_id][0]):
                 last[team_id] = (depth, match)
-    return {team_id: (match, _outcome(match, team_id)) for team_id, (_d, match) in last.items()}
+    return {
+        team_id: (match, _outcome(match, team_id, one_round))
+        for team_id, (_d, match) in last.items()
+    }
 
 
-def _outcome(match, team_id):
-    """``pending``, ``won``, ``lost`` or ``undecided`` (no winner: cancelled, or a tie)."""
+def _outcome(match, team_id, one_round=False):
+    """``pending``, ``won``, ``lost`` or ``undecided`` (no winner: cancelled, or a tie).
+
+    A stage that plays one round carries nobody on, so its winners are "won", not "undecided".
+    """
     if match.status == Match.Status.SCHEDULED:
         return "pending"
     winner, _loser = winner_loser(match)
     if winner is None:
         return "undecided"
-    if winner.id == team_id and _bucket(match.code) not in ("F", "3RD"):
+    if winner.id == team_id and not one_round and _bucket(match.code) not in ("F", "3RD"):
         # Won a round but the bracket never carried the team on.
         return "undecided"
     return "won" if winner.id == team_id else "lost"
@@ -187,10 +195,13 @@ def _round_name(code):
     return names.get(bucket, f"the round of {bucket[1:]}")
 
 
-def _block(match, outcome):
+def _block(match, outcome, one_round=False):
     """``(sort order, how)`` of the block of places a team's last match decides."""
     bucket = _bucket(match.code)
     name = _round_name(match.code)
+    if one_round and outcome == "won":
+        # A one-round stage: the winners are the first block, above every loser.
+        return (_FINAL_ORDER, 0), f"Won {name}"
     if bucket in ("F", "3RD"):
         base = _FINAL_ORDER if bucket == "F" else _THIRD_ORDER
         verb = {"won": "Won", "lost": "Lost"}.get(outcome)

@@ -13,8 +13,7 @@
   {% include "tournament/_form_field.html" with field=form.name %}
   {% if form.seed_source_stage %}
     {% include "tournament/_form_field.html" with field=form.seed_source_stage %}
-    {% include "tournament/_form_field.html" with field=form.source_first_place %}
-    {% include "tournament/_form_field.html" with field=form.source_top_n %}
+    {% include "tournament/_form_field.html" with field=form.takes_left_out %}
   {% endif %}
   {% if feeds %}
     <p class="text-muted mb-3" data-stage-cut-readonly>

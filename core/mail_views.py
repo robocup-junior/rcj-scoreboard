@@ -42,7 +42,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import escape
@@ -53,7 +53,7 @@ from core.html_text import html_to_text
 from core.mail_models import TEST_MODE_REASON
 from core.mail_texts import ensure_mail_texts, render_preview
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
-from core.models import League, MailTemplate, OutboundEmail, Team
+from core.models import League, Mailing, MailTemplate, OutboundEmail, Team
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 
@@ -197,6 +197,35 @@ def _template_pool(tournament):
     return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
 
 
+def template_groups(tournament) -> list[dict]:
+    """The three groups of the compose picker and the template list (MAIL-F note): the saved
+    texts by purpose, the tournament's own templates, the system templates. Each group is
+    ``{"key", "label", "templates"}``; empty groups are left out, so a picker never shows a
+    heading with nothing under it."""
+    pool = _template_pool(tournament)
+    order = {purpose: i for i, purpose in enumerate(MailTemplate.Purpose.values)}
+    saved = sorted(
+        pool.filter(tournament=tournament).exclude(purpose=""),
+        key=lambda t: order.get(t.purpose, len(order)),
+    )
+    groups = [
+        {"key": "saved", "label": "Saved texts", "templates": saved},
+        {
+            "key": "own",
+            "label": "Your templates",
+            "templates": list(
+                pool.filter(tournament=tournament, purpose="").select_related("created_by")
+            ),
+        },
+        {
+            "key": "system",
+            "label": "System templates",
+            "templates": list(pool.filter(tournament__isnull=True)),
+        },
+    ]
+    return [g for g in groups if g["templates"]]
+
+
 def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
     if sent:
         messages.success(request, f"Sent {sent} email(s).")
@@ -318,57 +347,89 @@ class MailComposeView(_MailScopeMixin, View):
     template_name = "mail/compose.html"
     confirm_template_name = "mail/compose_confirm.html"
 
-    def _confirm_context(self, form, teams, recipients, skipped):
-        resent = [
-            (key, values)
-            for key, values in self.request.POST.lists()
-            if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD)
-        ]
+    ACTIONS = {
+        "send_now": "Send now",
+        "send_fixed": "Send to these recipients at",
+        "send_rule": "Send to everyone who matches at",
+        "save_draft": "Save as draft",
+    }
+
+    # --- who may be mailed ------------------------------------------------------------------
+
+    def _scope(self) -> dict:
+        """What the caller may mail, stored in the rule so a scheduled send keeps to it."""
+        everything = self.staff.everything
         return {
-            "tournament": self.tournament,
-            "form": form,
-            "teams": teams,
-            "recipient_count": len(recipients),
-            "address_count": len({email for _team, email in recipients}),
-            "sample": render_preview(
-                self.tournament,
-                form.cleaned_data["subject"],
-                form.cleaned_data["html_body"],
-                form.cleaned_data["plain_body"],
-                team=next(iter(recipients.values()), None),
-            ),
-            "skipped": skipped,
-            "confirm_field": CONFIRM_FIELD,
-            "hidden_fields": [(key, value) for key, values in resent for value in values],
+            "leagues": list(self.mail_leagues().values_list("pk", flat=True)),
+            "referees": everything or "soccer" in self.mail_sports(),
+            "people": everything,
         }
+
+    def _evaluate(self, rule):
+        from core.mail_recipients import evaluate
+
+        return evaluate({"scope": self._scope(), **rule}, tournament=self.tournament)
+
+    # --- the form's starting point ----------------------------------------------------------
+
+    def _draft(self, request):
+        draft_id = request.POST.get("draft") or request.GET.get("draft")
+        if not (draft_id or "").isdigit():
+            return None
+        drafts = Mailing.objects.filter(
+            pk=int(draft_id), tournament=self.tournament, status=Mailing.Status.DRAFT
+        )
+        if not self.staff.everything:
+            drafts = drafts.filter(created_by=request.user)
+        return drafts.first()
+
+    def _team_audience(self, team_ids=(), league=None) -> dict:
+        section = {"kind": "teams", "discipline": None, "leagues": [], "teams": []}
+        if league is not None:
+            section["leagues"] = [league.pk]
+            section["discipline"] = league.league_type
+        section["teams"] = list(team_ids)
+        return {"sections": [section]}
 
     def _purpose_initial(self, request, purpose):
         """``?purpose=handin_link&league=<pk>[&teams=<pk>...]``: the tournament's saved text of
-        that purpose, to the league's teams (or only the listed ones)."""
+        that purpose, to the league's teams (or only the listed ones); a reminder starts on
+        "still has to hand in"."""
         text = ensure_mail_texts(self.tournament)[purpose]
-        teams = self.mail_teams()
         league = self.tournament.leagues.filter(pk=request.GET.get("league") or 0).first()
-        if league is not None:
-            teams = teams.filter(league=league)
         wanted = {int(v) for v in request.GET.getlist("teams") if v.isdigit()}
-        if wanted:
-            teams = teams.filter(pk__in=wanted)
         return {
             "subject": text.subject,
             "html_body": text.html_body,
-            "teams": list(teams.values_list("pk", flat=True)),
             "purpose": purpose,
+            "audience": self._team_audience(sorted(wanted), league),
+            "handin": "missing" if purpose == MailTemplate.Purpose.HANDIN_REMINDER else "any",
         }
 
     def _initial(self, request):
+        draft = self._draft(request)
+        if draft is not None:  # Drafts -> Open: the editor, filled in from the saved row
+            rule = dict(draft.recipient_rule or {})
+            if rule.get("audience") is None:
+                team_ids = sorted(
+                    {r["team_id"] for r in draft.fixed_recipients if r.get("team_id")}
+                )
+                rule = {"audience": self._team_audience(team_ids), "handin": "any", "items": []}
+            return {
+                "subject": draft.subject,
+                "html_body": draft.html_body,
+                "purpose": draft.purpose,
+                "audience": rule.get("audience") or {},
+                "handin": rule.get("handin") or "any",
+                "items": rule.get("items") or [],
+                "excluded": rule.get("excluded") or [],
+            }
         if request.GET.get("purpose") in MailTemplate.Purpose.values:
             return self._purpose_initial(request, request.GET["purpose"])
         if request.GET.getlist("teams"):
             # ``?teams=``: the hand-in filter page's "Mail the selected teams".
-            wanted = {int(v) for v in request.GET.getlist("teams") if v.isdigit()}
-            return {
-                "teams": list(self.mail_teams().filter(pk__in=wanted).values_list("pk", flat=True))
-            }
+            wanted = sorted(int(v) for v in request.GET.getlist("teams") if v.isdigit())
+            return {"audience": self._team_audience(wanted), "handin": "any"}
         template_id = request.GET.get("template")
         if not template_id:
             return {}
@@ -377,76 +438,346 @@ class MailComposeView(_MailScopeMixin, View):
             return {}
         return {"subject": template.subject, "html_body": template.html_body}
 
-    def _context(self, form):
+    def _context(self, form, *, initial=None, draft=None):
+        import json
+
+        from core.mail_recipients import audience_tree, handin_item_names
+
+        initial = initial if initial is not None else {}
+        scope = self._scope()
+        if not self.tournament.is_archived:
+            ensure_mail_texts(self.tournament)  # the saved texts are always in the picker
+        groups = template_groups(self.tournament)
+        rule = {
+            "audience": initial.get("audience") or {},
+            "handin": initial.get("handin") or "any",
+            "items": initial.get("items") or [],
+            "excluded": initial.get("excluded") or [],
+        }
         return {
             "tournament": self.tournament,
             "form": form,
-            "templates": _template_pool(self.tournament),
+            "template_groups": groups,
+            "templates_json": json.dumps(
+                {
+                    str(t.pk): {
+                        "subject": t.subject,
+                        "html_body": t.html_body,
+                        "purpose": t.purpose,
+                        "name": t.name,
+                    }
+                    for g in groups
+                    for t in g["templates"]
+                }
+            ),
+            "tree": audience_tree(
+                self.tournament,
+                league_ids=scope["leagues"],
+                sports=self.mail_sports(),
+                everything=self.staff.everything,
+            ),
+            "rule_json": json.dumps(rule),
+            "handin_items": handin_item_names(self.tournament),
+            "handin": rule["handin"],
+            "handin_checked": rule["items"],
+            "draft": draft,
+            "draft_saved_by": (
+                draft.created_by.get_full_name() or draft.created_by.email
+                if draft is not None and draft.created_by
+                else ""
+            ),
+            "tz_name": self.tournament.timezone,
+            "actions": self.ACTIONS,
         }
 
     def get(self, request, *args, **kwargs):
-        form = MailComposeForm(teams=self.mail_teams(), initial=self._initial(request))
-        return render(request, self.template_name, self._context(form))
+        initial = self._initial(request)
+        form = MailComposeForm(
+            teams=self.mail_teams(),
+            initial={k: v for k, v in initial.items() if k in ("subject", "html_body", "purpose")},
+        )
+        return render(
+            request,
+            self.template_name,
+            self._context(form, initial=initial, draft=self._draft(request)),
+        )
+
+    # --- sending ----------------------------------------------------------------------------
+
+    def _confirm_context(self, form, action, count, result, text):
+        resent = [
+            (key, values)
+            for key, values in self.request.POST.lists()
+            if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD)
+        ]
+        first_team = result["teams"][0] if result["teams"] else None
+        return {
+            "tournament": self.tournament,
+            "form": form,
+            "action_label": self.ACTIONS[action],
+            "action_text": text,
+            "teams": result["teams"],
+            "others": result["others"],
+            "recipient_count": count,
+            "address_count": len({e["email"].lower() for e in result["rows"]}),
+            "sample": render_preview(
+                self.tournament,
+                form.cleaned_data["subject"],
+                form.cleaned_data["html_body"],
+                form.cleaned_data["plain_body"],
+                team=first_team,
+            ),
+            "skipped": result["skipped"],
+            "confirm_field": CONFIRM_FIELD,
+            "hidden_fields": [(key, value) for key, values in resent for value in values],
+        }
+
+    def _resolve(self, request, form):
+        """``(rule, result)``: the people the posted form reaches. ``result`` has ``rows``
+        (``{"email", "team_id"}``), ``teams`` (the teams reached), ``others`` (how many addresses
+        are not a team's), ``skipped`` (teams without a contact) and ``recipients``
+        (``{(team pk, address): team}`` for the teams)."""
+        from core.mail_recipients import rule_from_post
+
+        if "audience" in request.POST:
+            rule = rule_from_post(request.POST)
+            rule["scope"] = self._scope()
+            shown = request.POST.get("teams_shown") and True
+            if shown:
+                ticked = {t.pk for t in form.cleaned_data["teams"]}
+                matching = self._evaluate(rule)
+                rule["excluded"] = [h.team.pk for h in matching.teams if h.team.pk not in ticked]
+            found = self._evaluate(rule)
+            teams = {h.team.pk: h.team for h in found.teams}
+            recipients = {}
+            for hit in found.teams:
+                for kind, email in hit.contacts:
+                    if kind == "mentor" or not form.cleaned_data["mentors_only"]:
+                        recipients[(hit.team.pk, email)] = hit.team
+            rows = [{"email": email, "team_id": pk} for (pk, email) in recipients] + [
+                row for row in found.addresses() if row["team_id"] is None
+            ]
+            return rule, {
+                "rows": rows,
+                "teams": list(teams.values()),
+                "others": sum(1 for r in rows if r["team_id"] is None),
+                "skipped": len(found.skipped_teams),
+                "recipients": recipients,
+                "other_emails": [r["email"] for r in rows if r["team_id"] is None],
+            }
+        teams = list(form.cleaned_data["teams"])
+        recipients, skipped = _recipients(teams, mentors_only=form.cleaned_data["mentors_only"])
+        return None, {
+            "rows": [{"email": e, "team_id": pk} for (pk, e) in recipients],
+            "teams": teams,
+            "others": 0,
+            "skipped": skipped,
+            "recipients": recipients,
+            "other_emails": [],
+        }
+
+    def _send_at(self, request, action):
+        """The aware time of a "send at" button, or ``None`` when it is missing or not ahead."""
+        from datetime import datetime
+
+        from django.utils import timezone
+
+        from core.models import tournament_tz
+
+        raw = (
+            request.POST.get("send_at_fixed" if action == "send_fixed" else "send_at_rule") or ""
+        ).strip()
+        for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"):
+            try:
+                when = datetime.strptime(raw, fmt).replace(tzinfo=tournament_tz(self.tournament))
+            except ValueError:
+                continue
+            return when if when > timezone.now() else None
+        return None
+
+    def _rerender(self, request, form, status=400):
+        return render(
+            request,
+            self.template_name,
+            self._context(
+                form,
+                initial={
+                    "audience": _json_or_empty(request.POST.get("audience")),
+                    "handin": request.POST.get("handin") or "any",
+                    "items": request.POST.getlist("items"),
+                },
+                draft=self._draft(request),
+            ),
+            status=status,
+        )
 
     def post(self, request, *args, **kwargs):
         form = MailComposeForm(request.POST, teams=self.mail_teams())
         if not form.is_valid():
-            return render(request, self.template_name, self._context(form), status=400)
+            return self._rerender(request, form)
+        action = request.POST.get("action") or "send_now"
+        if action not in self.ACTIONS:
+            action = "send_now"
 
-        teams = form.cleaned_data["teams"]
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
         plain_raw = form.cleaned_data["plain_body"] or html_to_text(html_raw)
-        sent = errors = unsent = 0
+        rule, found = self._resolve(request, form)
+        draft = self._draft(request)
+        user = request.user if request.user.is_authenticated else None
 
-        recipients, skipped = _recipients(teams, mentors_only=form.cleaned_data["mentors_only"])
-        # Mass mail: more than one team's worth of recipients needs an explicit confirm.
-        # The count is recomputed here and must match what the confirm page showed, so a
-        # forged or stale confirmation (contacts changed meanwhile) is shown again.
-        if len(teams) > 1 and request.POST.get(CONFIRM_FIELD) != str(len(recipients)):
+        if action == "save_draft":
+            return self._save_draft(
+                request, draft, rule, found, subject_raw, html_raw, plain_raw, form
+            )
+
+        if not found["rows"]:
+            form.add_error(None, "Nobody would get this mail: pick who it is for first.")
+            return self._rerender(request, form)
+        when = None
+        if action in ("send_fixed", "send_rule"):
+            when = self._send_at(request, action)
+            if when is None:
+                form.add_error(None, "Give a time in the future for the scheduled send.")
+                return self._rerender(request, form)
+
+        # Mass mail: more than one team's worth of recipients, any scheduled send, or anyone
+        # who is not a team needs an explicit confirm. The count is recomputed here and must
+        # match what the confirm page showed, so a stale confirmation is shown again.
+        count = len(found["rows"])
+        needs_confirm = len(found["teams"]) > 1 or found["others"] or when is not None
+        if needs_confirm and request.POST.get(CONFIRM_FIELD) != str(count):
+            from core.mail_recipients import describe
+
+            if when is not None:
+                where = when.astimezone(tournament_tz_of(self.tournament)).strftime(
+                    "%a %-d %b %H:%M"
+                )
+                text = (
+                    f"Queued for {where}: {describe(rule, self.tournament)}. The list is worked out again at that time."
+                    if action == "send_rule"
+                    else f"Queued for {where}: these {count} recipients. The list is fixed now."
+                )
+            else:
+                text = f"Send now to {len(found['teams'])} teams ({count} addresses)."
             return render(
                 request,
                 self.confirm_template_name,
-                self._confirm_context(form, teams, recipients, skipped),
+                self._confirm_context(form, action, count, found, text),
             )
 
+        mailing = self._mailing_for(draft, user)
+        mailing.subject, mailing.html_body, mailing.plain_body = subject_raw, html_raw, plain_raw
+        mailing.purpose = form.cleaned_data.get("purpose") or ""
+        mailing.recipient_rule = rule or {}
+        mailing.fixed = action != "send_rule"
+        mailing.fixed_recipients = found["rows"] if mailing.fixed else []
+        if when is not None:
+            mailing.send_at = when
+            mailing.status = Mailing.Status.SCHEDULED
+            mailing.save()
+            messages.success(
+                request,
+                f"Queued for {when.astimezone(tournament_tz_of(self.tournament)):%a %-d %b %H:%M}. See Outgoing mails.",
+            )
+            return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
+        mailing.send_at = None
+        mailing.status = Mailing.Status.SENDING
+        mailing.save()
+        sent, errors, unsent = self._deliver(
+            request, mailing, found, form, subject_raw, html_raw, plain_raw
+        )
+        mailing.status = Mailing.Status.SENT
+        mailing.save(update_fields=["status", "updated_at"])
+        _report_compose_result(
+            request, sent=sent, errors=errors, skipped=found["skipped"], unsent=unsent
+        )
+        return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
+
+    def _mailing_for(self, draft, user):
+        """The draft being edited is the row that is sent or queued (it leaves Drafts); else a new one."""
+        if draft is not None:
+            return draft
+        return Mailing(tournament=self.tournament, created_by=user)
+
+    def _save_draft(self, request, draft, rule, found, subject_raw, html_raw, plain_raw, form):
+        mailing = self._mailing_for(draft, request.user if request.user.is_authenticated else None)
+        mailing.subject, mailing.html_body, mailing.plain_body = subject_raw, html_raw, plain_raw
+        mailing.purpose = form.cleaned_data.get("purpose") or ""
+        if rule is not None:
+            mailing.recipient_rule, mailing.fixed, mailing.fixed_recipients = rule, False, []
+        else:
+            mailing.recipient_rule, mailing.fixed = {}, True
+            mailing.fixed_recipients = found["rows"]
+        mailing.send_at = None
+        mailing.status = Mailing.Status.DRAFT
+        mailing.save()
+        count = Mailing.objects.filter(
+            tournament=self.tournament, status=Mailing.Status.DRAFT
+        ).count()
+        messages.success(request, f"Saved to Drafts ({count}).")
+        return redirect("tournament:mail_drafts", slug=self.tournament.slug)
+
+    def _deliver(self, request, mailing, found, form, subject_raw, html_raw, plain_raw):
+        sent = errors = unsent = 0
         deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
         connection = get_connection()
         _open_connection(connection)
         try:
-            for (_team_pk, email), team in recipients.items():
+            for (_team_pk, email), team in found["recipients"].items():
                 if time.monotonic() >= deadline:
                     unsent += 1
                     continue
-
                 tracking_token = secrets.token_urlsafe(32)
                 variables = _build_variables(team, self.tournament)
                 portal_value, click_map = _prepare_portal_link(
                     request, team, tracking_token, subject_raw, html_raw, plain_raw
                 )
                 variables["portal_url"] = portal_value
-
-                subject = render_template(subject_raw, variables)
-                html_body = render_template(html_raw, variables, html=True)
-                plain_body = render_template(plain_raw, variables)
-                html_body = _append_open_pixel(html_body, request, tracking_token)
-
-                outbound = OutboundEmail.objects.create(
-                    tournament=self.tournament,
+                outbound = self._queue_row(
+                    request,
+                    mailing,
+                    form,
+                    email,
+                    tracking_token,
+                    variables,
+                    click_map,
+                    subject_raw,
+                    html_raw,
+                    plain_raw,
                     team=team,
-                    sport=team.league.league_type,
-                    team_name=team.name,
-                    tracking_token=tracking_token,
-                    to_email=email,
-                    subject=subject,
-                    html_body=html_body,
-                    plain_body=plain_body,
-                    status=OutboundEmail.Status.QUEUED,
-                    click_map=click_map,
-                    kind=form.cleaned_data["purpose"] or OutboundEmail.Kind.COMPOSE,
                 )
-                outbound.record_event("queued")
-
+                send_outbound_email(outbound, connection=connection)
+                if outbound.status == OutboundEmail.Status.ERROR:
+                    errors += 1
+                else:
+                    sent += 1
+            for email in dict.fromkeys(found["other_emails"]):
+                if time.monotonic() >= deadline:
+                    unsent += 1
+                    continue
+                tracking_token = secrets.token_urlsafe(32)
+                variables = {
+                    "team_name": "",
+                    "team_id": "",
+                    "tournament_name": self.tournament.name,
+                    "league_name": "",
+                    "deadline": "",
+                    "portal_url": "",
+                }
+                outbound = self._queue_row(
+                    request,
+                    mailing,
+                    form,
+                    email,
+                    tracking_token,
+                    variables,
+                    {},
+                    subject_raw,
+                    html_raw,
+                    plain_raw,
+                    team=None,
+                )
                 send_outbound_email(outbound, connection=connection)
                 if outbound.status == OutboundEmail.Status.ERROR:
                     errors += 1
@@ -454,48 +785,113 @@ class MailComposeView(_MailScopeMixin, View):
                     sent += 1
         finally:
             connection.close()
+        return sent, errors, unsent
 
-        _report_compose_result(request, sent=sent, errors=errors, skipped=skipped, unsent=unsent)
-        return redirect("tournament:mail_sent_log", slug=self.tournament.slug)
-
-
-# ---------------------------------------------------------------------------
-# Host: sent log
-# ---------------------------------------------------------------------------
-
-
-class MailSentLogView(_MailScopeMixin, TemplateView):
-    """Status-colored table of every ``OutboundEmail`` sent for this
-    tournament, filterable by team (``?team=<pk>``) and subject
-    (``?q=...``)."""
-
-    template_name = "mail/sent_log.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        qs = self.mail_emails().select_related("team")
-        team_id = self.request.GET.get("team") or ""
-        q = (self.request.GET.get("q") or "").strip()
-        kind = self.request.GET.get("kind") or ""
-        if kind in OutboundEmail.Kind.values:
-            qs = qs.filter(kind=kind)
-        else:
-            kind = ""
-        if team_id:
-            qs = qs.filter(team_id=team_id)
-        if q:
-            qs = qs.filter(subject__icontains=q)
-        ctx.update(
-            {
-                "emails": qs[:500],
-                "teams": self.mail_teams().order_by("name"),
-                "selected_team": team_id,
-                "selected_kind": kind,
-                "kinds": OutboundEmail.Kind.choices,
-                "q": q,
-            }
+    def _queue_row(
+        self,
+        request,
+        mailing,
+        form,
+        email,
+        tracking_token,
+        variables,
+        click_map,
+        subject_raw,
+        html_raw,
+        plain_raw,
+        *,
+        team,
+    ):
+        outbound = OutboundEmail.objects.create(
+            tournament=self.tournament,
+            mailing=mailing,
+            team=team,
+            sport=team.league.league_type if team is not None else "",
+            team_name=team.name if team is not None else "",
+            tracking_token=tracking_token,
+            to_email=email,
+            subject=render_template(subject_raw, variables),
+            html_body=_append_open_pixel(
+                render_template(html_raw, variables, html=True), request, tracking_token
+            ),
+            plain_body=render_template(plain_raw, variables),
+            status=OutboundEmail.Status.QUEUED,
+            click_map=click_map,
+            kind=form.cleaned_data["purpose"] or OutboundEmail.Kind.COMPOSE,
         )
-        return ctx
+        outbound.record_event("queued")
+        return outbound
+
+
+def _json_or_empty(raw):
+    import json
+
+    try:
+        value = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def tournament_tz_of(tournament):
+    from core.models import tournament_tz
+
+    return tournament_tz(tournament)
+
+
+class MailRecipientsView(_MailScopeMixin, View):
+    """POST the compose form's who-fields: the recipients block (the matching teams with their
+    missing items, a line for the other sections) as an HTML fragment. Nothing is saved."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        from core.mail_recipients import evaluate, rule_from_post
+
+        rule = rule_from_post(request.POST)
+        excluded = {int(v) for v in request.POST.getlist("excluded") if v.isdigit()}
+        scope = {
+            "leagues": list(self.mail_leagues().values_list("pk", flat=True)),
+            "referees": self.staff.everything or "soccer" in self.mail_sports(),
+            "people": self.staff.everything,
+        }
+        found = evaluate({**rule, "scope": scope}, tournament=self.tournament)
+        mentors_only = bool(request.POST.get("mentors_only"))
+        rows = []
+        for hit in found.teams:
+            kinds = [e for k, e in hit.contacts if k == "mentor" or not mentors_only]
+            rows.append(
+                {
+                    "team": hit.team,
+                    "missing": hit.missing,
+                    "members": sum(1 for k, _ in hit.contacts if k == "member"),
+                    "mentors": sum(1 for k, _ in hit.contacts if k == "mentor"),
+                    "addresses": len(kinds),
+                    "included": hit.team.pk not in excluded,
+                }
+            )
+        included = [r for r in rows if r["included"]]
+        other = []
+        if found.referees:
+            other.append(f"Referees ({len(found.referees)})")
+        if found.volunteers:
+            other.append(f"Volunteers ({len(found.volunteers)})")
+        other += [u["name"] for u in found.users if u["name"]]
+        return render(
+            request,
+            "mail/_compose_recipients.html",
+            {
+                "rows": rows,
+                "match_count": len(rows),
+                "address_count": sum(r["addresses"] for r in included)
+                + len(found.referees)
+                + len(found.volunteers)
+                + len(found.users),
+                "unticked": len(rows) - len(included),
+                "other": other,
+                "show_handin": rule["handin"] != "any",
+            },
+        )
 
 
 class MailDetailView(_MailScopeMixin, DetailView):
@@ -525,7 +921,8 @@ class MailTemplateListView(_MailTemplatesMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["templates"] = _template_pool(self.tournament)
+        ctx["groups"] = template_groups(self.tournament)
+        ctx["templates"] = [t for g in ctx["groups"] for t in g["templates"]]
         return ctx
 
 
@@ -548,6 +945,64 @@ class MailTemplateCreateView(_MailTemplatesMixin, View):
             messages.success(request, "Template created.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
         return render(request, self.template_name, self._context(form), status=400)
+
+
+class SaveAsTemplateView(_MailTemplatesMixin, View):
+    """POST name + subject + body: a new template owned by the tournament, for the compose
+    screen's "Save as template…" (P-M14b). Answers JSON (``id``, ``name``) when the caller asks
+    for it, otherwise goes back to the template list. A name already used gets a number."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        name = " ".join((request.POST.get("name") or "").split())[:120]
+        subject = (request.POST.get("subject") or "").strip()[:255]
+        wants_json = "application/json" in request.headers.get("Accept", "")
+        if not name or not subject:
+            error = "Give the template a name and a subject."
+            if wants_json:
+                return JsonResponse({"error": error}, status=400)
+            messages.error(request, error)
+            return redirect("tournament:mail_template_list", slug=self.tournament.slug)
+        taken = set(
+            MailTemplate.objects.filter(
+                Q(tournament=self.tournament) | Q(tournament__isnull=True)
+            ).values_list("name", flat=True)
+        )
+        unique, n = name, 1
+        while unique in taken:
+            n += 1
+            suffix = f" ({n})"
+            unique = f"{name[: 120 - len(suffix)]}{suffix}"
+        template = MailTemplate.objects.create(
+            tournament=self.tournament,
+            name=unique,
+            subject=subject,
+            html_body=sanitize_host_html(request.POST.get("html_body") or ""),
+            is_system=False,
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+        if wants_json:
+            return JsonResponse({"id": template.pk, "name": template.name}, status=201)
+        messages.success(request, f"Saved the template {template.name}.")
+        return redirect("tournament:mail_template_list", slug=self.tournament.slug)
+
+
+class SaveAsSavedTextView(_MailTemplatesMixin, View):
+    """POST subject + body for one purpose: writes the tournament's saved text back
+    ("Save as the saved text" on the compose screen). Answers JSON."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
+        subject = (request.POST.get("subject") or "").strip()
+        if text is None or not subject:
+            return JsonResponse({"error": "Pick a saved text and give it a subject."}, status=400)
+        text.subject = subject[:255]
+        text.html_body = sanitize_host_html(request.POST.get("html_body") or "")
+        text.save(update_fields=["subject", "html_body"])
+        return JsonResponse({"name": text.name})
 
 
 class MailTemplateEditView(_MailTemplatesMixin, View):
