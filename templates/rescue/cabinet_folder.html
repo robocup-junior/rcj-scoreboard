@@ -2,14 +2,14 @@
 {% load team_tags %}
 
 {% block topbar_crumbs_extra %}
-  {% if not league %}{# a league folder's crumb is the league itself #}
+  {% if team %}{# a league folder's crumb is the league itself #}
   <span class="sep">/</span>
   <span class="cur">{{ team.name }}</span>
   {% endif %}
 {% endblock %}
 
 {% block tournament_heading %}
-  Cabinet &middot; {% if league %}{{ league.abbrev }} &middot; {{ league.name }}{% else %}{{ team.name }}{% endif %}
+  Cabinet &middot; {% if league %}{{ league.abbrev }} &middot; {{ league.name }}{% elif team %}{{ team.name }}{% elif sport %}All {{ sport_label }} teams{% else %}Everyone{% endif %}
 {% endblock %}
 
 {% block tournament_content %}

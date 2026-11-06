@@ -405,6 +405,9 @@ CAPABILITIES = {
     "rescue:cabinet_browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:cabinet_league": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:cabinet_team": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:cabinet_everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:cabinet_sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "materials:cabinet_browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:team_portal_create": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:cabinet_file": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:document_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -487,6 +490,10 @@ EMPTY_POST_404 = frozenset(
 # the capability (a committee only reads mail sent to teams of its sport). The world's one email
 # goes to a soccer team.
 OBJECT_SPORT_404 = {"tournament:mail_detail": (Cap.MAIL_SEND, SOCCER)}
+
+# The sport folder is for that sport's committee and hosts (the route's own sport), the
+# Everyone folder for hosts only (P-M4).
+HOST_ONLY_403 = frozenset({"rescue:cabinet_everyone"})
 
 # The Cabinet and surveys are open to the committee of every sport (#402), but one folder or
 # survey belongs to a league: past the gate, a caller without the capability in the object's
@@ -980,6 +987,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
 
     values = {
         "slug": world.tournament.slug,
+        "sport": sport,
         "item": _team_item_pk(world, sport, path),
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
@@ -1093,6 +1101,14 @@ def expected_outcome(
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
             return Outcome.NOT_FOUND
+    if (
+        outcome is Outcome.ALLOW
+        and route.name == "rescue:cabinet_sport"
+        and Cap.TEAM_RESOURCES not in caller.caps(sport or SOCCER)
+    ):
+        return Outcome.FORBIDDEN
+    if outcome is Outcome.ALLOW and route.name in HOST_ONLY_403 and not caller.everything:
+        return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403:
         cap, object_sport = OBJECT_SPORT_403[route.name]
         # The file downloads take no POST: the gate lets it through to a 405.

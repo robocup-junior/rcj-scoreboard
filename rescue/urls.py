@@ -146,6 +146,16 @@ urlpatterns = [
         name="cabinet_browse",
     ),
     path(
+        "rescue/cabinet/everyone/",
+        cabinet.CabinetFolderView.as_view(),
+        name="cabinet_everyone",
+    ),
+    path(
+        "rescue/cabinet/sport/<str:sport>/",
+        cabinet.CabinetFolderView.as_view(),
+        name="cabinet_sport",
+    ),
+    path(
         "rescue/cabinet/league/<str:abbrev>/",
         cabinet.CabinetFolderView.as_view(),
         name="cabinet_league",

@@ -10,8 +10,7 @@
   </div>
   <div class="panel-body">
     <p class="muted">
-      Files your league shares with every team, plus files shared just with
-      your team.
+      Files shared with everyone, with every team of your sport and of your league, plus files shared just with your team.
     </p>
   </div>
   {% if files %}
@@ -31,7 +30,7 @@
               <td class="stack-title">
                 <a href="{% url 'rescue:team_cabinet_file' slug=tournament.slug team_pk=team.pk token=portal_token file_pk=file.pk %}">{{ file.original_name }}</a>
               </td>
-              <td>{% if file.team_id %}Team{% else %}League{% endif %}</td>
+              <td>{% if file.team_id %}Team{% elif file.league_id %}League{% elif file.sport %}All {{ file.sport|capfirst }} teams{% else %}Everyone{% endif %}</td>
               <td>{{ file.size|filesizeformat }}</td>
               <td>{{ file.created_at|date:"Y-m-d H:i" }}</td>
             </tr>

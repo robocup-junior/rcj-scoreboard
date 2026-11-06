@@ -139,9 +139,12 @@ EXPECTED_GATES = {
         "rescue:team_portal_create",
     },
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
+        "materials:cabinet_browse",
         "rescue:cabinet_browse",
+        "rescue:cabinet_everyone",
         "rescue:cabinet_file",
         "rescue:cabinet_league",
+        "rescue:cabinet_sport",
         "rescue:cabinet_team",
         "rescue:survey_answer_file",
         "rescue:survey_answers",

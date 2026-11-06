@@ -106,7 +106,9 @@ def _rubric_todos(league):
     from core.scopes import StaffSnapshot
     from core.todo import TodoContext, league_todo
 
-    ctx = TodoContext.load(league.tournament, staff=StaffSnapshot(everything=True), leagues=[league])
+    ctx = TodoContext.load(
+        league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]
+    )
     return [i for i in league_todo(league, ctx=ctx) if i.step == "item_rubric"]
 
 

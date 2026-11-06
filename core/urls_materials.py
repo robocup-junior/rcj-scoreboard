@@ -5,12 +5,13 @@ engineering journal per league. Rescue keeps its own ``rescue:`` names."""
 
 from django.urls import path
 
-from rescue import documents, materials, portal, review
+from rescue import cabinet, documents, materials, portal, review
 
 app_name = "materials"
 
 urlpatterns = [
     path("materials/", materials.MaterialsHubView.as_view(), name="hub"),
+    path("materials/cabinet/", cabinet.SoccerCabinetBrowseView.as_view(), name="cabinet_browse"),
     path(
         "leagues/<str:abbrev>/materials/<int:pk>/",
         materials.MaterialConfigView.as_view(),
