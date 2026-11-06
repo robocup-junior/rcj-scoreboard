@@ -841,7 +841,10 @@ def test_a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_cl
     assert "→" in j["head"]
     w.o.refresh_from_db()
     assert w.o.scheduled_start == at(w.t, 9)  # nothing written yet
+    # The factory's matches are published: the move asks for the "these are published" tick.
     r = post(host_client, url, {**body, "confirm": {"shift": True}})
+    assert r.status_code == 409 and r.json()["published"] == 2
+    r = post(host_client, url, {**body, "confirm": {"shift": True, "published": True}})
     assert r.status_code == 200, r.content
     w.o.refresh_from_db()
     w.x.refresh_from_db()
@@ -859,9 +862,10 @@ def test_a_selection_drag_marks_each_match_before_the_drop(host_client, w):
 def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
     url = api("calendar_shift", w.t)
     body = shift_body(w, [w.m], 50)
-    asked = post(host_client, url, {**body, "confirm": {"shift": True}})
+    asked = post(host_client, url, {**body, "confirm": {"shift": True, "published": True}})
     assert asked.status_code == 409 and asked.json()["strong"]
-    ok = post(host_client, url, {**body, "confirm": {"shift": True, "strong": True}})
+    confirm = {"shift": True, "strong": True, "published": True}
+    ok = post(host_client, url, {**body, "confirm": confirm})
     assert ok.status_code == 200
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9, 50)
@@ -875,3 +879,39 @@ def test_a_selection_drag_is_for_one_stage_in_steps_of_five_and_needs_edit_right
     assert post(host_client, url, {"matches": [], "minutes": 5}).status_code == 400
     r = post(client_for("soccer.scorekeeper"), url, shift_body(w, [w.o], 25))
     assert r.status_code == 403
+
+
+# --- INT-3 a: the "these are published" tick only confirms (P-P3) -------------------------------
+
+
+def _publish(w, *matches):
+    from soccer import publishing
+
+    publishing.set_visibility(w.t, [m.pk for m in matches], publishing.PUBLISH)
+
+
+def test_moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(host_client, w):
+    from core.models import OutboundEmail
+    from soccer.published import CHANGED
+
+    _publish(w, w.o, w.x)
+    url = api("calendar_shift", w.t)
+    body = shift_body(w, [w.o, w.x], 25)
+    asked = post(host_client, url, {**body, "confirm": {"shift": True}})
+    assert asked.status_code == 409 and asked.json()["published"] == 2
+    w.o.refresh_from_db()
+    assert w.o.scheduled_start == at(w.t, 9)  # nothing written without the tick
+    r = post(host_client, url, {**body, "confirm": {"shift": True, "published": True}})
+    assert r.status_code == 200, r.content
+    w.o.refresh_from_db()
+    assert w.o.scheduled_start == at(w.t, 9, 25) and w.o.publish_state == CHANGED
+    assert not OutboundEmail.objects.exists()  # the teams are told at Publish, not by the move
+
+
+def test_moving_unpublished_matches_needs_no_tick(host_client, w):
+    for m in (w.o, w.x):
+        m.visibility = "internal"
+        m.save()
+    url = api("calendar_shift", w.t)
+    asked = post(host_client, url, {**shift_body(w, [w.o, w.x], 25), "confirm": {"shift": True}})
+    assert asked.status_code == 200
