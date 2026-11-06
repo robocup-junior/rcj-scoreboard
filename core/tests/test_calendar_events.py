@@ -20,7 +20,7 @@ from core.team_events import (
     scope_q,
 )
 from core.tests.factories import LeagueFactory, TeamFactory
-from tests.helpers import as_add_events, legacy_audience
+from tests.helpers import as_add_events, as_edit_event, legacy_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -267,8 +267,11 @@ def test_v3_1_deleting_all_the_teams_of_a_group_event_in_one_query(tournament, w
 
 
 def test_an_event_cannot_name_a_league_of_another_tournament(tournament):
-    with pytest.raises(ValueError):
-        make(tournament).leagues.add(LeagueFactory())
+    from django.db import transaction
+
+    other = LeagueFactory()
+    with pytest.raises(ValueError), transaction.atomic():
+        make(tournament).leagues.add(other)
 
 
 # --- the filters the calendar uses -------------------------------------------------------
@@ -400,11 +403,11 @@ def test_info_only_and_the_blocked_grid_fields_are_saved(host_client, tournament
         grid_after="custom",
         custom_start=f"{tournament.start_date.isoformat()}T10:30",
     )
-    assert host_client.post(edit, blocked).status_code == 302
+    assert host_client.post(edit, as_edit_event(blocked)).status_code == 302
     saved.refresh_from_db()
     assert saved.grid_after == "custom" and saved.custom_start.minute == 30
     early = {**blocked, "custom_start": f"{tournament.start_date.isoformat()}T10:05"}
-    assert host_client.post(edit, early).status_code == 400
+    assert host_client.post(edit, as_edit_event(early)).status_code == 400
     note = host_client.post(
         create,
         as_add_events(

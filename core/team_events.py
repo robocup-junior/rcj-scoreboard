@@ -1056,7 +1056,7 @@ def band_warnings(tournament, items: list[dict], league_ids_of) -> dict[object, 
     return found
 
 
-def probe_items(tournament, form_data: dict, items: list[dict]):
+def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None):
     """The warnings of a batch of proposed items, per item index: the overlap check (games, runs,
     events, tables, people) with the transition time, plus the Avoid and Try to avoid periods.
 
@@ -1079,7 +1079,7 @@ def probe_items(tournament, form_data: dict, items: list[dict]):
                 data["audience"] = audience_module.for_team(
                     data["audience"], item["team"].pk, item["team"].league.league_type
                 )
-        probe = _probe(tournament, data, key=i)
+        probe = _probe(tournament, data, key=i, exclude_pk=exclude_pk)
         probes.append(
             Probe(
                 key=i,
@@ -1090,6 +1090,7 @@ def probe_items(tournament, form_data: dict, items: list[dict]):
                 staff_referee_ids=probe.staff_referee_ids,
                 staff_user_ids=probe.staff_user_ids,
                 transition=transition,
+                exclude_pk=exclude_pk,
             )
         )
         band_items.append({"key": i, "starts_at": item["start"], "ends_at": item["end"]})
@@ -1189,6 +1190,148 @@ def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent
         event.status = TeamEvent.Status.CANCELLED if cancelled else TeamEvent.Status.SCHEDULED
         event.save(update_fields=["status", "updated_at"])
         return event
+
+
+def change_lines(event: TeamEvent, tz) -> list[str]:
+    """What differs between the working values and the published snapshot, in words ("moved
+    08:15 -> 08:30"): the status line of the edit screen."""
+    snap = event.published_snapshot
+    if snap is None:
+        return []
+    from django.utils.dateparse import parse_datetime
+
+    def local(raw):
+        return parse_datetime(raw).astimezone(tz)
+
+    now = event.publish_snapshot()
+    lines = []
+    if snap.get("name") != now["name"]:
+        lines.append(f"renamed {snap.get('name')} -> {now['name']}")
+    if snap.get("start") != now["start"]:
+        old, new = local(snap["start"]), local(now["start"])
+        fmt = "%H:%M" if old.date() == new.date() else "%a %H:%M"
+        lines.append(f"moved {old:{fmt}} -> {new:{fmt}}")
+    if snap.get("end") != now["end"]:
+        lines.append(f"now ends {local(now['end']):%H:%M}")
+    if snap.get("place") != now["place"]:
+        lines.append(f"place {snap.get('place') or 'none'} -> {now['place'] or 'none'}")
+    if snap.get("tables") != now["tables"]:
+        lines.append("tables changed")
+    if snap.get("status") != now["status"]:
+        lines.append("cancelled" if now["status"] == TeamEvent.Status.CANCELLED else "reinstated")
+    if snap.get("public") != now["public"]:
+        lines.append("now public" if now["public"] else "no longer public")
+    if (snap.get("audience") is not None and snap.get("audience") != now["audience"]) or (
+        snap.get("audience") is None
+        and (snap.get("scope") != now["scope"] or snap.get("people") != now["people"])
+    ):
+        lines.append("who it is for changed")
+    return lines
+
+
+def still_seen_by(event: TeamEvent) -> str:
+    """Who still sees the published values: the kinds of people the published audience names."""
+    a = (event.published_snapshot or {}).get("audience") or {}
+    if a.get("everyone"):
+        return "Everyone"
+    words = []
+    kinds = {sec.get("kind") for sec in a.get("sections", ())} | (
+        {"teams"} if a.get("disciplines") else set()
+    )
+    for kind, word in (("teams", "Teams"), ("referees", "Referees"), ("volunteers", "Volunteers")):
+        if kind in kinds:
+            words.append(word)
+    if a.get("people"):
+        words.append("The people named")
+    return " and ".join(words) or "People"
+
+
+def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
+    """Write the published values back as the working values (the one write path: lock, audit,
+    scope columns). Called by ``publish_state.discard``."""
+    from django.utils.dateparse import parse_datetime
+
+    tournament = event.tournament
+    audience = snapshot.get("audience") or audience_module.seen(
+        event, audience_module.Directory(tournament)
+    )
+    table_ids = snapshot.get("tables", ())
+    data = {
+        "name": snapshot["name"],
+        "kind": event.kind,
+        "starts_at": parse_datetime(snapshot["start"]),
+        "ends_at": parse_datetime(snapshot["end"]),
+        "place": snapshot.get("place", ""),
+        "fields": list(Field.objects.filter(tournament=tournament, pk__in=table_ids)),
+        "staff": event.staff,
+        "public": snapshot.get("public", event.public),
+        "status": snapshot.get("status", event.status),
+        "scheduling": event.scheduling,
+        "grid_after": event.grid_after,
+        "custom_start": event.custom_start,
+        "audience": audience,
+    }
+    save_team_event(tournament, data, event=event, confirm=True)
+
+
+def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
+    """``(replaces, by)`` for the discard confirmation: each differing value as it is now and as
+    people see it."""
+    snap = event.published_snapshot
+    if snap is None:
+        return "", ""
+    from django.utils.dateparse import parse_datetime
+
+    now = event.publish_snapshot()
+    directory = audience_module.Directory(event.tournament)
+    table_names = dict(
+        Field.objects.filter(pk__in=set(snap.get("tables", ())) | set(now["tables"])).values_list(
+            "pk", "name"
+        )
+    )
+
+    def when(raw):
+        return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
+
+    def tables(ids):
+        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no table"
+
+    def people(audience_json):
+        if not audience_json:
+            return "nobody"
+        lines = audience_module.resolve(event.tournament, audience_json, directory).lines
+        return "; ".join(lines) or "nobody"
+
+    fields = [
+        ("name", "name", lambda v: f"“{v}”"),
+        ("start", "start", when),
+        ("end", "end", when),
+        ("place", "place", lambda v: v or "none"),
+        ("tables", "tables", tables),
+        ("status", "status", lambda v: v),
+        ("public", "public", lambda v: "yes" if v else "no"),
+    ]
+    replaces, by = [], []
+    for key, label, fmt in fields:
+        if snap.get(key) != now[key]:
+            replaces.append(f"{label} {fmt(now[key])}")
+            by.append(f"{label} {fmt(snap.get(key))}")
+    old = snap.get("audience") or audience_module.seen(event, directory)
+    if old != now["audience"]:
+        replaces.append(f"who it is for: {people(now['audience'])}")
+        by.append(f"who it is for: {people(old)}")
+    return "; ".join(replaces), "; ".join(by)
+
+
+def discard_changes(tournament, event: TeamEvent) -> list[str]:
+    """ "Discard the change": the working values go back to what people see. Returns what was
+    different, in words; an event with nothing to discard is left alone."""
+    from core import publish_state
+
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
+        return publish_state.discard(event)
 
 
 def delete_team_event(tournament, event: TeamEvent) -> None:

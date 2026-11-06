@@ -153,6 +153,22 @@ def legacy_audience(data: dict) -> dict:
     return data
 
 
+def as_edit_event(data: dict) -> dict:
+    """An old-shape event payload as the edit screen's POST: the event is its one placed item in
+    ``items_json`` (there are no Day, Start or End fields, P-C16')."""
+    import json
+
+    data = legacy_audience(data)
+    start, end = data.pop("starts_at", None), data.pop("ends_at", None)
+    if hasattr(start, "strftime"):
+        start, end = start.strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")
+    tables = data.pop("tables", None) or ([data["field"]] if data.get("field") else [])
+    data.pop("field", None)
+    item = {"start": start, "end": end, "tables": tables, "place": data.get("place", "")}
+    data["items_json"] = json.dumps([item]) if start else ""
+    return data
+
+
 def as_add_events(data: dict) -> dict:
     """An old-shape event payload (``starts_at``, ``ends_at``, ``field`` ...) as the Add events
     screen's POST: the same event as one placed item in ``items_json`` (P-C16)."""

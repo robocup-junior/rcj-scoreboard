@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core import audience as aud
-from core.forms.team_event import TeamEventForm
+from core.forms.team_event import EditEventForm
 from core.models import NotificationSettings, TeamEvent
 from core.notifications import optin as optins
 from core.team_events import (
@@ -242,14 +242,10 @@ def form(tournament, host=True, **data):
         "leagues": list(tournament.leagues.all()),
         "can_global": host,
     }
-    base = {
-        "name": "Briefing",
-        "kind": "briefing",
-        "starts_at": f"{tournament.start_date.isoformat()}T10:00",
-        "ends_at": f"{tournament.start_date.isoformat()}T11:00",
-        **data,
-    }
-    return TeamEventForm(base, **kwargs)
+    day = tournament.start_date.isoformat()
+    item = {"start": f"{day}T10:00", "end": f"{day}T11:00", "tables": [], "place": "Hall"}
+    base = {"name": "Briefing", "kind": "briefing", "items_json": json.dumps([item]), **data}
+    return EditEventForm(base, **kwargs)
 
 
 def test_the_field_cleans_to_the_audience_and_renders_the_tree(tournament, world):

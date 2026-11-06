@@ -82,6 +82,17 @@ def differences(item) -> list[str]:
     return list(dict.fromkeys(labels[key] for key in keys))
 
 
+def discard(item) -> list[str]:
+    """ "Discard the change": put the working values back to the published snapshot. Returns the
+    readable names of what differed (nothing changed: nothing is written). The item class
+    provides ``restore_snapshot(snapshot)``, which writes through its own save path."""
+    words = differences(item)
+    if not words:
+        return []
+    item.restore_snapshot(item.published_snapshot)
+    return words
+
+
 def set_published(items, action: str, *, now=None) -> list:
     """Publish, republish or take back ``items`` and return the ones that changed.
 
