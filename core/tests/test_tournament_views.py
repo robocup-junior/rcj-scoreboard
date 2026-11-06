@@ -733,3 +733,50 @@ def test_tournament_pages_carry_the_first_day_for_date_pickers(host_client, tour
     ).content.decode()
     assert f'data-tournament-start="{tournament.start_date:%Y-%m-%d}"' in html
     assert "js/datetime_open_month.js" in html
+
+
+# -- one set of settings for create and edit (P-S3) ---------------------------------------------
+
+_SHARED_SETTINGS = [
+    "name",
+    "slug",
+    "start_date",
+    "end_date",
+    "day_starts_at",
+    "day_ends_at",
+    "timezone",
+    "description",
+    "is_public",
+    "show_join_link_to_members",
+    "accept_volunteer_requests",
+    "volunteers_may_decide_requests",
+    "default_roles",
+    "default_roles_for_self_added",
+]
+
+
+def test_create_and_edit_show_the_same_settings_in_the_same_sections(
+    client_for, host_client, tournament
+):
+    create = client_for("region_admin").get(CREATE_URL)
+    edit = host_client.get(f"/t/{tournament.slug}/edit/")
+    assert create.status_code == edit.status_code == 200
+    create_form, edit_form = create.context["form"], edit.context["form"]
+    assert all(name in create_form.fields and name in edit_form.fields for name in _SHARED_SETTINGS)
+    assert [title for title, _ in create_form.sections] == ["Basics", "Start from", "Setup options"]
+    assert [title for title, _ in edit_form.sections] == ["Basics", "Setup options"]
+    # Only creation has the region and the "Start from" choices.
+    assert {"region", "start_from", "copy_from"} <= set(create_form.fields)
+    assert not {"region", "start_from", "copy_from"} & set(edit_form.fields)
+    html = create.content.decode()
+    for field_name in ("name", "slug", "timezone", "description", "copy_from", "is_public"):
+        assert f'name="{field_name}"' in html
+    assert 'data-date-range="start"' in html and 'data-date-range="end"' in edit.content.decode()
+
+
+def test_the_setup_options_show_their_defaults_on_create(client_for):
+    form = client_for("region_admin").get(CREATE_URL).context["form"]
+    model_defaults = Tournament._meta
+    for name in ("is_public", "show_join_link_to_members", "accept_volunteer_requests"):
+        assert form[name].initial == model_defaults.get_field(name).default
+    assert form.initial["default_roles"], "the default roles come pre-ticked"

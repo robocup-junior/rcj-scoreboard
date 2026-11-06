@@ -1,0 +1,13 @@
+{% comment %}
+  The tournament settings, in sections (core.forms.tournament.TournamentSettingsForm.sections):
+  Basics, Start from (create only) and Setup options. Create, edit and the organizer-request
+  review all lay their form out with this, so they show the same settings.
+{% endcomment %}
+{% for title, fields in form.sections %}
+  <section class="mb-4" aria-labelledby="settings-{{ forloop.counter }}">
+    <h2 class="h5 mb-3" id="settings-{{ forloop.counter }}">{{ title }}</h2>
+    {% for field in fields %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+  </section>
+{% endfor %}
