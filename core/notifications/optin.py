@@ -224,5 +224,4 @@ def own_toggle(user, tournament) -> dict | None:
     return {
         "active": bool(optin and optin.active),
         "post_url": reverse("tournament:my_notifications", kwargs={"slug": tournament.slug}),
-        "lead_minutes": conf.reminder_lead_minutes,
     }

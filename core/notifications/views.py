@@ -42,11 +42,13 @@ from core.models import (
 from core.notifications import optin as optins
 from core.notifications.audience import enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
+from core.notifications.preview import Preview, preview
 from core.ratelimit import client_ip
 from core.roles import Cap
 from core.team_contacts import linked_teams
 
 CONFIRM_FIELD = "confirm_enable"
+DUE_FIELD = "confirm_due"
 
 
 class NotificationSettingsView(
@@ -74,27 +76,38 @@ class NotificationSettingsView(
     def form_valid(self, form):
         conf = form.instance
         conf.tournament = self.tournament
+        post = self.request.POST
         turning_on = conf.enabled and "enabled" in form.changed_data
+        counts = enable_counts(self.tournament) if turning_on else None
+        # Mail that would go out at once because of this save (S17 a, MAIL-25 a, MAIL-26 b).
+        ahead = preview(self.tournament, conf) if conf.enabled else Preview()
+        # Switching on mails people, and a change can make mail due now: show who and what
+        # first (every mass mail is confirmed). Both are re-read here, so a stale confirm is
+        # shown again.
+        need_enable = turning_on and post.get(CONFIRM_FIELD) != str(counts["addresses"])
+        need_due = bool(ahead) and post.get(DUE_FIELD) != str(len(ahead.due_now))
+        if need_enable or need_due:
+            return render(
+                self.request,
+                "notifications/settings_confirm.html",
+                {
+                    **self.get_context_data(form=form),
+                    "counts": counts,
+                    "turning_on": turning_on,
+                    "ahead": ahead,
+                    "queued_after_save": conf.enabled and conf.reminders_enabled,
+                    "base_url_missing": not settings.PUBLIC_BASE_URL,
+                    "confirm_field": CONFIRM_FIELD,
+                    "due_field": DUE_FIELD,
+                    "hidden_fields": [
+                        (key, value)
+                        for key, values in post.lists()
+                        if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD, DUE_FIELD)
+                        for value in values
+                    ],
+                },
+            )
         if turning_on:
-            counts = enable_counts(self.tournament)
-            # Switching on mails people: show who it reaches first (every mass mail is
-            # confirmed). The count is re-read here, so a stale confirm is shown again.
-            if self.request.POST.get(CONFIRM_FIELD) != str(counts["addresses"]):
-                return render(
-                    self.request,
-                    "notifications/settings_confirm.html",
-                    {
-                        **self.get_context_data(form=form),
-                        "counts": counts,
-                        "confirm_field": CONFIRM_FIELD,
-                        "hidden_fields": [
-                            (key, value)
-                            for key, values in self.request.POST.lists()
-                            if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD)
-                            for value in values
-                        ],
-                    },
-                )
             conf.enabled_at = timezone.now()
             conf.enabled_by = self.request.user
         response = super().form_valid(form)

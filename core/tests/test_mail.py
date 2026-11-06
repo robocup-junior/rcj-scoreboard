@@ -962,3 +962,22 @@ def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tou
     sent = mail.outbox[-1]
     assert sent.body == row.plain_body
     assert sent.alternatives[0][1] == "text/html"
+
+
+def test_a_composed_mail_in_test_mode_is_marked_sent_and_not_delivered(host_client, tournament):
+    from django.test import override_settings
+
+    from core.mail_models import TEST_MODE_REASON
+
+    row = OutboundEmail.objects.create(
+        tournament=tournament, to_email="a@example.test", subject="Hi", html_body="<p>Hi</p>"
+    )
+    from core.mail_views import send_outbound_email
+
+    with override_settings(MAIL_TEST_MODE=True):
+        send_outbound_email(row)
+    row.refresh_from_db()
+    assert not mail.outbox
+    assert row.status == "sent" and row.reason == TEST_MODE_REASON == (
+        "would have been sent (test mode)"
+    )
