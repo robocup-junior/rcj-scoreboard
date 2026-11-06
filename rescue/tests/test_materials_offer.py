@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import League, StaffGrant, TournamentMembership
-from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from rescue.documents import DocumentConfig, MaterialsSeeded
 from rescue.materials import (
     seed_item,
@@ -152,16 +152,23 @@ def test_delete_asks_first_and_names_the_hand_ins(client, tournament, league):
     assert not DocumentConfig.objects.filter(pk=config.pk).exists()
 
 
-def test_the_default_hand_in_mail_names_the_deadline_only_when_one_is_set(
+def test_the_hand_in_mail_opens_the_saved_text_and_names_the_deadline_zone(
     client, tournament, league
 ):
     _login(client, tournament)
+    team = TeamFactory(league=league)
     mail = reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
-    seed_item(league, "tdp")
-    html = client.get(mail, {"handin": league.pk}).content.decode()
-    assert "Please submit by" not in html and "Hand in your materials" in html
-    config = DocumentConfig.objects.get(league=league, template_key="tdp")
+    config, _ = seed_item(league, "tdp")
+    response = client.get(mail, {"purpose": "handin_link", "league": league.pk})
+    form = response.context["form"]
+    assert form.initial["teams"] == [team.pk] and form.initial["purpose"] == "handin_link"
+    assert "Hand in your materials" in form.initial["subject"]
+    from core.mail_texts import render_preview
+
+    plain = render_preview(tournament, form.initial["subject"], form.initial["html_body"])["plain"]
+    assert "the date the organizers gave you" in plain
     config.default_deadline = datetime.datetime(2027, 3, 29, 12, 0, tzinfo=datetime.UTC)
+    config.deadline_aoe = True
     config.save()
-    html = client.get(mail, {"handin": league.pk}).content.decode()
-    assert "Please submit by" in html and "29 March 2027" in html
+    plain = render_preview(tournament, form.initial["subject"], form.initial["html_body"])["plain"]
+    assert "Mon 29 Mar 00:00 AoE" in plain

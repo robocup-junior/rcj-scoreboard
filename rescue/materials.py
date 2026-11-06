@@ -194,31 +194,46 @@ def create_blank_item(league, name, tournament=None):
     )
 
 
-def handin_mail_default(league) -> tuple[str, str]:
-    """``(subject, html body)`` of the default mail that sends a league's hand-in links.
-    The body asks teams to submit by the earliest deadline of the league's active materials,
-    in the tournament's time zone, and leaves that sentence out when none has a deadline."""
-    from django.utils import timezone as dj_timezone
+def team_deadline_text(team, tournament) -> str:
+    """``${deadline}`` of the hand-in mails: the earliest deadline of the team's league's items
+    that are on, in the zone it was set in; a plain sentence part when none has one."""
+    from rescue.deadlines import deadline_text
 
-    from core.models import tournament_tz
-
-    deadlines = [
-        c.default_deadline
-        for c in DocumentConfig.objects.filter(league=league, enabled=True)
+    configs = [
+        c
+        for c in DocumentConfig.objects.filter(league=team.league, enabled=True)
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
         if c.default_deadline
     ]
-    body = (
-        "<p>Hi ${team_name},</p>"
-        "<p>Please hand in your materials for <strong>${tournament_name}</strong> "
-        "(${league_name}) through your private link.</p>"
-    )
-    if deadlines:
-        due = dj_timezone.localtime(min(deadlines), tournament_tz(league.tournament))
-        body += f"<p>Please submit by {due:%A %-d %B %Y, %H:%M} ({league.tournament.timezone}).</p>"
-    body += '<p><a href="${portal_url}">Hand in your materials</a></p>'
-    return "Hand in your materials - ${tournament_name}", body
+    if not configs:
+        return "the date the organizers gave you"
+    earliest = min(configs, key=lambda c: c.default_deadline)
+    return deadline_text(earliest.default_deadline, earliest.deadline_aoe, tournament)
+
+
+def handin_mail_status(league) -> dict:
+    """What the hub says about a league's hand-in link mail, derived from the mails sent
+    (``OutboundEmail`` of type hand-in link): when, to how many teams, and which teams were
+    added since (they have no such mail yet)."""
+    from core.mail_models import OutboundEmail
+
+    rows = OutboundEmail.objects.filter(
+        tournament_id=league.tournament_id,
+        kind=OutboundEmail.Kind.HANDIN_LINK,
+        team__league=league,
+    ).exclude(status=OutboundEmail.Status.ERROR)
+    sent_to = set(rows.values_list("team_id", flat=True))
+    last = rows.order_by("-created_at").first()
+    new = [
+        pk for pk in league.teams.order_by("name").values_list("pk", flat=True) if pk not in sent_to
+    ]
+    return {
+        "sent": bool(sent_to),
+        "sent_at": last.created_at if last else None,
+        "sent_count": len(sent_to),
+        "new_teams": new,
+    }
 
 
 def parse_deadline(tournament, raw):
@@ -237,27 +252,6 @@ def parse_deadline(tournament, raw):
         except ValueError:
             continue
     return None, False
-
-
-def mark_links_sent(league, *, at=None) -> int:
-    """Record that the teams of ``league`` were sent their hand-in links: stamps every soccer
-    material that is on and still unstamped; returns how many were stamped. The tournament row
-    is locked first, so an archive that lands meanwhile refuses the write."""
-    from django.utils import timezone
-
-    at = at or timezone.now()
-    with transaction.atomic():
-        lock_tournament(league.tournament_id)
-        configs = list(
-            DocumentConfig.objects.filter(league=league, links_sent_at=None, enabled=True)
-            .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-            .exclude(requirement=DocumentConfig.Requirement.OFF)
-        )
-        for config in configs:
-            # One save per row, so each stamp is audit-logged.
-            config.links_sent_at = at
-            config.save(update_fields=["links_sent_at"])
-        return len(configs)
 
 
 def _is_on(config) -> bool:
@@ -336,10 +330,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                     "cells": cells,
                     "templates": templates_not_yet_in(league),
                     "team_count": teams.get(league.pk, 0),
-                    "links_pending": bool(on) and any(c.links_sent_at is None for c in on),
-                    "links_sent_at": max(
-                        (c.links_sent_at for c in on if c.links_sent_at), default=None
-                    ),
+                    "mail": handin_mail_status(league) if on else None,
                 }
             )
         ctx.update(
@@ -351,7 +342,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                     for key, text in RULES.items()
                 ],
                 "todo": materials_todo(self.tournament),
-                "links_rows": [row for row in rows if row["links_pending"] or row["links_sent_at"]],
+                "mail_texts": self._mail_texts(),
             }
         )
         return ctx
@@ -360,8 +351,8 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         action = request.POST.get("action")
         if action == "conflict_rules":
             return self._save_conflict_rules(request)
-        if action == "links_sent":
-            return self._links_sent(request)
+        if action == "save_text":
+            return self._save_text(request)
         if action == "add_item":
             return self._add_item(request)
         return redirect("materials:hub", slug=self.tournament.slug)
@@ -398,14 +389,35 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             "materials:config", slug=self.tournament.slug, abbrev=league.abbrev, pk=config.pk
         )
 
-    def _links_sent(self, request):
-        league = next(
-            (lg for lg in self._leagues() if str(lg.pk) == request.POST.get("league")), None
-        )
-        if league is None:
+    def _mail_texts(self):
+        """The two saved texts with a preview as the sample team would receive them."""
+        from core.mail_texts import ensure_mail_texts, render_preview
+
+        texts = ensure_mail_texts(self.tournament) if not self.tournament.is_archived else {}
+        return [
+            {
+                "purpose": purpose,
+                "text": text,
+                "preview": render_preview(self.tournament, text.subject, text.html_body),
+            }
+            for purpose, text in texts.items()
+        ]
+
+    @locks_tournament
+    def _save_text(self, request):
+        from core.mail_texts import ensure_mail_texts
+
+        text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
+        if text is None:
             raise Http404
-        mark_links_sent(league)
-        messages.success(request, f"Marked the hand-in links of {league.abbrev} as sent.")
+        subject = (request.POST.get("subject") or "").strip()
+        if not subject:
+            messages.error(request, "The subject cannot be empty; nothing was saved.")
+            return redirect("materials:hub", slug=self.tournament.slug)
+        text.subject = subject
+        text.html_body = sanitize_host_html(request.POST.get("html_body") or "")
+        text.save(update_fields=["subject", "html_body"])
+        messages.success(request, f"Saved the {text.name.lower()} text.")
         return redirect("materials:hub", slug=self.tournament.slug)
 
     @locks_tournament

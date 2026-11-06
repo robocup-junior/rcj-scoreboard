@@ -12,7 +12,7 @@ from core.scopes import StaffSnapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from core.todo import TodoContext, league_todo
 from rescue.documents import DocumentConfig
-from rescue.materials import ensure_soccer_materials, mark_links_sent, parse_deadline
+from rescue.materials import ensure_soccer_materials, parse_deadline
 from rescue.tests.factories import item_pk
 from soccer.materials import deadline_shortcuts
 
@@ -122,29 +122,46 @@ def test_no_todo_before_materials_exist(league):
     assert _todo_item(league) == []
 
 
-def test_todo_stays_open_until_the_links_are_marked_sent(client, tournament, league, host):
+def _link_mail(team, status="sent"):
+    from core.mail_models import OutboundEmail
+
+    return OutboundEmail.objects.create(
+        tournament=team.league.tournament,
+        team=team,
+        team_name=team.name,
+        sport="soccer",
+        to_email="a@example.test",
+        subject="Links",
+        kind=OutboundEmail.Kind.HANDIN_LINK,
+        status=status,
+        tracking_token=f"t{team.pk}{status}",
+    )
+
+
+def test_todo_stays_open_until_every_team_was_sent_its_link(client, tournament, league, host):
+    from core.tests.factories import TeamFactory
+
     ensure_soccer_materials(league)
+    first, second = TeamFactory(league=league), TeamFactory(league=league)
     (item,) = _todo_item(league)
     assert item.title == "Send the hand-in links to teams"
     assert item.state == "open"
     assert item.required  # the tdp and poster are required
     assert item.url == _hub(tournament)
-
-    response = client.post(_hub(tournament), {"action": "links_sent", "league": league.pk})
-    assert response.status_code == 302
-    (item,) = _todo_item(league)
-    assert item.state == "done"
-    assert (
-        DocumentConfig.objects.filter(league=league, links_sent_at=None, requirement="off").count()
-        == 0
-    )
-
-
-def test_a_material_added_later_reopens_the_todo(league):
-    ensure_soccer_materials(league)
-    mark_links_sent(league)
+    _link_mail(first)
+    _link_mail(second, status="error")  # a failed send is not a sent link
+    assert _todo_item(league)[0].state == "open"
+    _link_mail(second)
     assert _todo_item(league)[0].state == "done"
-    _update(league, {"template_key": "video"}, links_sent_at=None)
+
+
+def test_a_team_added_later_reopens_the_todo(league):
+    from core.tests.factories import TeamFactory
+
+    ensure_soccer_materials(league)
+    _link_mail(TeamFactory(league=league))
+    assert _todo_item(league)[0].state == "done"
+    TeamFactory(league=league)
     assert _todo_item(league)[0].state == "open"
 
 
@@ -164,16 +181,6 @@ def test_the_todo_is_due_at_the_earliest_deadline(league, tournament):
         default_deadline=datetime.datetime(2027, 3, 20, tzinfo=BERLIN),
     )
     assert _todo_item(league)[0].due == early
-
-
-def test_marking_sent_needs_the_materials_capability(client, tournament, league):
-    ensure_soccer_materials(league)
-    user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="scorekeeper")
-    client.force_login(user)
-    response = client.post(_hub(tournament), {"action": "links_sent", "league": league.pk})
-    assert response.status_code in (403, 404)
-    assert _todo_item(league)[0].state == "open"
 
 
 def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(

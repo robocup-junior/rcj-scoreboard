@@ -41,6 +41,7 @@
   <form method="post" class="panel-body" novalidate>
     {% csrf_token %}
     {% include "_error_summary.html" %}
+    {{ form.purpose }}
     {% include "tournament/_form_field.html" with field=form.subject %}
     {% include "tournament/_form_field.html" with field=form.html_body %}
     {% include "tournament/_form_field.html" with field=form.plain_body %}

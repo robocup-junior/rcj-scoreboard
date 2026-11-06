@@ -322,9 +322,6 @@ class DocumentConfig(models.Model):
     #: The host set ``default_deadline`` in "Anywhere on Earth" (UTC-12) rather than the
     #: tournament's zone; only changes how the deadline is shown and typed (P-M13).
     deadline_aoe = models.BooleanField(default=False)
-    #: When the host said the teams were sent their hand-in links (soccer materials; the
-    #: to-do "Send the hand-in links to teams" stays open until then). Rescue ignores it.
-    links_sent_at = models.DateTimeField(null=True, blank=True)
     late_policy = models.CharField(
         max_length=12, choices=LatePolicy.choices, default=LatePolicy.CLOSED
     )

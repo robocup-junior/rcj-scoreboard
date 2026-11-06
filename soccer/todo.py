@@ -58,6 +58,10 @@ class HandInLinks:
 
 
 def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
+    """Leagues with an item that is on, and how many of their teams have no hand-in link mail
+    yet ("sent" is derived from the mails sent, ``OutboundEmail``, not from a stamp)."""
+    from core.mail_models import OutboundEmail
+    from core.models import Team
     from rescue.documents import DocumentConfig
 
     out: dict[int, HandInLinks] = {}
@@ -65,15 +69,32 @@ def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
         DocumentConfig.objects.filter(league_id__in=league_ids, enabled=True)
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .values_list("league_id", "requirement", "default_deadline", "links_sent_at")
+        .values_list("league_id", "requirement", "default_deadline")
     )
-    for league_id, requirement, deadline, sent_at in configs:
+    for league_id, requirement, deadline in configs:
         info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
         info.materials += 1
-        info.unsent += sent_at is None
         info.required |= requirement == DocumentConfig.Requirement.REQUIRED
         if deadline and (info.earliest_deadline is None or deadline < info.earliest_deadline):
             info.earliest_deadline = deadline
+    if out:
+        teams = dict(
+            Team.objects.filter(league_id__in=out)
+            .values_list("league_id")
+            .annotate(n=Count("pk"))
+            .order_by()
+        )
+        sent = dict(
+            OutboundEmail.objects.filter(
+                kind=OutboundEmail.Kind.HANDIN_LINK, team__league_id__in=out
+            )
+            .exclude(status=OutboundEmail.Status.ERROR)
+            .values_list("team__league_id")
+            .annotate(n=Count("team", distinct=True))
+            .order_by()
+        )
+        for league_id, info in out.items():
+            info.unsent = max(teams.get(league_id, 0) - sent.get(league_id, 0), 0)
     return out
 
 
@@ -248,8 +269,8 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             phase=PHASE_SETUP + 5,
             title="Send the hand-in links to teams",
             hint=(
-                "Each team has a private link to hand in its materials; send it with a team "
-                "mail, then mark the links as sent."
+                "Each team has a private link to hand in its materials; send it with the "
+                "hand-in link mail."
                 if links.unsent
                 else "The hand-in links were sent."
             ),

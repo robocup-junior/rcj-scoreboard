@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz document_tags %}
+{% load static tz document_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -39,6 +39,13 @@
       {% else %}
         <p class="muted">No items yet.</p>
       {% endif %}
+      {% if row.mail and not tournament.is_archived %}
+      <p class="mb-2">
+        {% if row.mail.sent %}<span class="pill ok">Sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"j M H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}</span>{% else %}<span class="pill accent">Hand-in links not sent yet</span>{% endif %}
+        {% if row.mail.sent and row.mail.new_teams %}<span class="muted">&middot; {{ row.mail.new_teams|length }} added since</span> <a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}{% for pk in row.mail.new_teams %}&amp;teams={{ pk }}{% endfor %}">Send to the {{ row.mail.new_teams|length }} new team{{ row.mail.new_teams|length|pluralize }}</a>{% elif not row.mail.sent %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}">Write the hand-in mail</a>{% endif %}
+        {% if row.mail.sent %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_reminder&amp;league={{ row.league.pk }}">Send a reminder</a>{% endif %}
+      </p>
+      {% endif %}
       {% if not tournament.is_archived %}
       <form method="post" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add an item to {{ row.league.abbrev }}">{% csrf_token %}
         <input type="hidden" name="action" value="add_item">
@@ -60,24 +67,6 @@
   <p class="muted">This tournament has no soccer leagues.</p>
 {% endif %}
 
-{% if links_rows and not tournament.is_archived %}
-<section class="panel mt-3" aria-labelledby="links-title">
-  <div class="panel-head"><div class="panel-title" id="links-title">Hand-in links for the teams</div></div>
-  <div class="panel-body">
-    <p class="muted">Each team has a private link where it hands in its materials. Send them with a team mail that contains <code>${portal_url}</code>, then mark them as sent here; the to-do "Send the hand-in links to teams" stays open until you do.</p>
-    <ul class="list-unstyled">
-      {% for row in links_rows %}
-        <li class="mb-2"><strong>{{ row.league.abbrev }}</strong>
-          {% if row.links_pending %}<span class="pill accent">Not sent yet</span>{% else %}<span class="pill ok">Sent{% if row.links_sent_at %} {% timezone tournament.timezone %}{{ row.links_sent_at|date:"j M H:i" }}{% endtimezone %}{% endif %}</span>{% endif %}
-          <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?handin={{ row.league.pk }}">Write the mail</a>
-          {% if row.links_pending %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="links_sent"><input type="hidden" name="league" value="{{ row.league.pk }}"><button type="submit" class="btn btn-sm btn-primary">Mark as sent</button></form>{% endif %}
-        </li>
-      {% endfor %}
-    </ul>
-  </div>
-</section>
-{% endif %}
-
 {% if todo %}
 <section class="panel mt-3" aria-labelledby="todo-title">
   <div class="panel-head"><div class="panel-title" id="todo-title">Required materials still missing</div></div>
@@ -92,6 +81,35 @@
     {% endfor %}
   </div>
 </section>
+{% endif %}
+
+{% if mail_texts %}
+<section class="panel mt-3" aria-labelledby="texts-title">
+  <div class="panel-head"><div class="panel-title" id="texts-title">Mail texts</div></div>
+  <div class="panel-body">
+    <p class="muted">Every hand-in mail opens in the editor with the text below. Variables: <code>${team_name}</code>, <code>${league_name}</code>, <code>${tournament_name}</code>, <code>${deadline}</code>, <code>${portal_url}</code>.</p>
+    {% for entry in mail_texts %}
+    <form method="post" class="mb-4">{% csrf_token %}
+      <input type="hidden" name="action" value="save_text">
+      <input type="hidden" name="purpose" value="{{ entry.purpose }}">
+      <h3 class="h6">{{ entry.text.name }}</h3>
+      <label class="form-label" for="subject-{{ entry.purpose }}">Subject</label>
+      <input class="form-control mb-2" id="subject-{{ entry.purpose }}" name="subject" value="{{ entry.text.subject }}" maxlength="255">
+      <label class="form-label" for="body-{{ entry.purpose }}">Text</label>
+      <textarea class="form-control mb-2" id="body-{{ entry.purpose }}" name="html_body" rows="6" data-rich-text="true">{{ entry.text.html_body }}</textarea>
+      <button type="submit" class="btn btn-primary">Save</button>
+      <details class="mt-2"><summary>Preview as {{ entry.preview.team.name|default:"an example team" }} would receive it</summary>
+        <p class="mb-1"><strong>Subject:</strong> {{ entry.preview.subject }}</p>
+        <div class="border rounded p-2 mb-1">{{ entry.preview.html|safe }}</div>
+        <pre class="border rounded p-2" style="white-space: pre-wrap">{{ entry.preview.plain }}</pre>
+      </details>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/quill.min.js' %}"></script>
+<script src="{% static 'js/rich_text_editor.js' %}"></script>
 {% endif %}
 
 {% if not tournament.is_archived %}
