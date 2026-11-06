@@ -722,7 +722,8 @@ class CalendarMoveColumnView(_Api):
 
     POST ``{target, matches: [ids]}`` (select them and drag them to another column) or
     ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves),
-    with ``availability`` (``move``, ``copy``, ``none``; only for ``source``), ``confirm`` (match
+    with ``move_hours`` (one tick in the one dialog: the table's hours from ``since`` on go to the
+    target too; off, only the matches move; the older ``availability`` still works), ``confirm`` (match
     ids whose warnings were accepted) and ``preview`` (judge and roll back). The answer lists
     every match as moved, needs your confirmation or refused, like the old plan table. Anyone who
     may change a league's schedule moves its matches; the fields capability grants the move for
@@ -779,7 +780,7 @@ class CalendarMoveColumnView(_Api):
                     source,
                     target,
                     since,
-                    mode=body.get("availability", "none"),
+                    mode="move" if body.get("move_hours") else body.get("availability", "none"),
                     confirm_pks=confirm,
                     actor=request.user,
                     apply=apply,

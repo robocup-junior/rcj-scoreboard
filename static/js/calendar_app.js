@@ -135,9 +135,10 @@
       const yes = $('[data-confirm-yes]');
       yes.textContent = o.button; yes.className = 'btn ' + (o.strong ? 'btn-danger' : 'btn-primary');
       $('[data-silence-row]').hidden = !o.silence; $('[data-silence]').checked = false;
+      const tick = $('[data-confirm-tick]'); $('[data-tick-row]').hidden = !o.tick; tick.checked = false; if (o.tick) $('[data-tick-label]').textContent = o.tick.label;
       const sel = $('[data-confirm-select]'); $('[data-select-row]').hidden = !o.select;
       if (o.select) { $('[data-select-label]').textContent = o.select.label; sel.replaceChildren(...o.select.options.map(([v, t]) => h('option', { value: v }, t))); }
-      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; const value = o.select ? sel.value : null; dlg.close(); resolve({ ok, silence: ok && s, value }); };
+      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; const value = o.select ? sel.value : null; dlg.close(); resolve({ ok, silence: ok && s, value, tick: ok && !!o.tick && tick.checked }); };
       yes.onclick = () => done(true);
       $('[data-confirm-no]').onclick = () => done(false);
       dlg.oncancel = (e) => { e.preventDefault(); done(false); };
@@ -989,7 +990,7 @@
   }
   /* ---- moving matches to another table is the regular gesture (P-C12): no special mode ---- */
   async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on
-    const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true, availability: 'none' }));
+    const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true }));
     if (pre.status !== 200 || !pre.json.ok) { toast((pre.json.errors && pre.json.errors.join(' ')) || pre.json.error || 'That did not work. Nothing was changed.', 'bad'); return; }
     const j = pre.json;
     const lines = [].concat(
@@ -997,15 +998,16 @@
       j.confirm.map((r) => r.code + ': needs your confirmation: ' + r.messages.join('; ')),
       j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; ')));
     if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
-    const a = await ask(lines, { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false });
-    if (!a.ok) return;
-    let availability = 'none';
+    // One confirmation: the hours go along only when the tick (off by default) says so.
+    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false };
     if (hours) {
       const src = TBL[hours.source], at = hours.since.slice(11);
-      const h2 = await ask(["Also move " + src.name + "'s hours from " + at + ' to ' + j.target + '?'], { title: 'Hours', button: 'Yes, move the hours', strong: false });
-      if (h2.ok) availability = 'move';
+      opts.tick = { label: 'Also move ' + src.name + "'s hours from " + at + ' on to ' + j.target + ': ' + j.target + ' gets them from then on and ' + src.name + ' has none from then on.' };
     }
-    const r = await post(D.urls.moveColumn, Object.assign({}, base, { availability, confirm: j.confirm.map((x) => x.id) }));
+    const a = await ask(lines, opts);
+    if (!a.ok) return;
+    const moveHours = !!(hours && a.tick);
+    const r = await post(D.urls.moveColumn, Object.assign({}, base, { move_hours: moveHours ? 1 : 0, confirm: j.confirm.map((x) => x.id) }));
     if (r.status === 200 && r.json.ok) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
     else toast((r.json.errors && r.json.errors.join(' ')) || 'That did not work.', 'bad');
     await reload();
