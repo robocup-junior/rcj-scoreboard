@@ -150,11 +150,22 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
     @cached_property
     def filters(self) -> dict:
         get = self.request.GET
-        role = get.get("role", "")
+        known_roles = {option.token for option in self.options}
+        roles = [r for r in dict.fromkeys(get.getlist("role")) if r in known_roles]
+        valid_types = {*League.Type.values, "none"}
+        types = (
+            [self.sport]
+            if self.sport
+            else [t for t in dict.fromkeys(get.getlist("league_type")) if t in valid_types]
+        )
         return {
             "q": get.get("q", "").strip(),
-            "league_type": self.sport or get.get("league_type", ""),
-            "role": role if role in {option.token for option in self.options} else "",
+            # Several may be picked (pick lists); empty means all. The single-value keys are
+            # kept for the grid and the old links: set only when exactly one is picked.
+            "league_types": types,
+            "league_type": types[0] if len(types) == 1 else "",
+            "roles": roles,
+            "role": roles[0] if len(roles) == 1 else "",
             "unassigned": get.get("unassigned") == "1",
         }
 
@@ -172,12 +183,25 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
                 | Q(preferences__icontains=query)
                 | Q(external_id__iexact=query)
             )
-        if filters["league_type"] in League.Type.values:
-            qs = in_discipline(qs, filters["league_type"])
-        elif filters["league_type"] == "none":
-            qs = qs.filter(league_type="")
-        if filters["role"]:
-            qs = holding(qs, self.tournament, filters["role"])
+        if filters["league_types"]:
+            wanted = Q(pk__in=[])
+            for kind in filters["league_types"]:
+                if kind == "none":
+                    wanted |= Q(league_type="")
+                else:
+                    wanted |= Q(
+                        pk__in=in_discipline(self.tournament.volunteers.all(), kind).values("pk")
+                    )
+            qs = qs.filter(wanted)
+        if filters["roles"]:
+            held_pks = set()
+            for token in filters["roles"]:
+                held_pks |= set(
+                    holding(self.tournament.volunteers.all(), self.tournament, token).values_list(
+                        "pk", flat=True
+                    )
+                )
+            qs = qs.filter(pk__in=held_pks)
         if filters["unassigned"]:
             qs = without_roles(qs, self.tournament)
         # Pre-sorted by league type so a host works through one family at a time; those
@@ -211,6 +235,8 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         ctx["filters"] = self.filters
         ctx["filter_roles"] = self.options
         ctx["filter_league_types"] = League.Type.ordered_choices()
+        ctx["discipline_pick"] = [*League.Type.ordered_choices(), ("none", "Not set")]
+        ctx["role_pick"] = [(o.token, o.label) for o in self.options]
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
         tokens = assigned_tokens(self.tournament, ctx["volunteers"])

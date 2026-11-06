@@ -49,6 +49,7 @@ from core.models import Field, League, Tournament
 from core.nav import NextUrlMixin, safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap
+from core.widgets import league_label
 from soccer.models import FieldAvailability
 
 SHARED_FIELD_WARNING = "This field is shared by every league in this tournament."
@@ -279,6 +280,10 @@ class _TournamentListEditor(_FieldListContent):
         state = self.editor_state or {}
         typed = state.get("renames", {})
         labels = {str(lg.pk): lg.abbrev for lg in self._tournament_leagues}
+        offered = (
+            self._tournament_leagues if self.writable_leagues() is None else self.writable_leagues()
+        )
+        league_pick = [(lg.pk, league_label(lg)) for lg in offered]
         return {
             "rows": [
                 {
@@ -289,7 +294,11 @@ class _TournamentListEditor(_FieldListContent):
                 for f in fields
             ],
             "drafts": [
-                {**d, "label": labels.get(d["league"], "any league")}
+                {
+                    **d,
+                    "label": ", ".join(labels.get(v, "?") for v in d["league"].split(",") if v)
+                    or "any league",
+                }
                 for d in state.get("drafts", [])
             ],
             "error": state.get("error", ""),
@@ -301,6 +310,8 @@ class _TournamentListEditor(_FieldListContent):
                 else self.writable_leagues()
             ),
             "league": state.get("league", ""),
+            "league_pick": league_pick,
+            "league_selected": [v for v in state.get("league", "").split(",") if v],
             "max_bulk": MAX_BULK,
         }
 
@@ -471,7 +482,8 @@ class TournamentFieldNamesView(
             if key.startswith("existing_") and key.removeprefix("existing_").isdigit()
         }
         names = post.getlist("new")
-        league = post.get("league", "")
+        # "For" is a pick list: several leagues are kept as one comma list ("3,5"); none = any.
+        league = ",".join(x for x in post.getlist("league") if x)
         draft_leagues = (
             post.getlist("new_league") if "new_league" in post else [league] * len(names)
         )
@@ -530,12 +542,12 @@ class TournamentFieldNamesView(
         """The league the new fields serve: none (any league), one the caller may use, or None
         when the caller has to pick one (a committee cannot create "any league" fields)."""
         allowed = self.writable_leagues()
-        if not value:
+        wanted = [v for v in value.split(",") if v]
+        if not wanted:
             return [] if allowed is None else None
-        league = next(
-            (lg for lg in allowed or self._tournament_leagues if str(lg.pk) == value), None
-        )
-        return None if league is None else [league]
+        pool = allowed or self._tournament_leagues
+        chosen = [next((lg for lg in pool if str(lg.pk) == v), None) for v in wanted]
+        return None if any(lg is None for lg in chosen) else chosen
 
     def _add_drafts(self, add, state) -> str:
         if add == "one":

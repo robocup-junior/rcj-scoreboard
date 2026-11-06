@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}
+{% load nav_extras picklist_tags %}
 
 {% block tournament_actions %}
   {% if is_host %}
@@ -45,22 +45,11 @@
     </div>
     {% if not sport %}
     <div class="col-md-2">
-      <select class="form-select" name="league_type" aria-label="League">
-        <option value="">All leagues</option>
-        {% for value, label in filter_league_types %}
-          <option value="{{ value }}" {% if value == filters.league_type %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-        <option value="none" {% if filters.league_type == "none" %}selected{% endif %}>Not set</option>
-      </select>
+      {% picklist "league_type" discipline_pick selected=filters.league_types popover="Disciplines" id="vol-disciplines" %}
     </div>
     {% endif %}
     <div class="col-md-3">
-      <select class="form-select" name="role" aria-label="Role">
-        <option value="">All roles</option>
-        {% for role in filter_roles %}
-          <option value="{{ role.token }}" {% if role.token == filters.role %}selected{% endif %}>{{ role.label }}</option>
-        {% endfor %}
-      </select>
+      {% picklist "role" role_pick selected=filters.roles popover="Roles" id="vol-roles" %}
     </div>
     <div class="col-md-2">
       <label class="form-check">
@@ -176,7 +165,7 @@
   <span class="form-text align-self-center">Saves the league and roles of every row shown.</span>
 </div>
 </form>
-{% elif filters.q or filters.role or filters.unassigned or filters.league_type and not sport %}
+{% elif filters.q or filters.roles or filters.unassigned or filters.league_types and not sport %}
   <p class="text-muted">No volunteers match this filter.</p>
 {% elif sport %}
   <p class="text-muted">

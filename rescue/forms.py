@@ -857,24 +857,26 @@ class RescueCsvImportForm(forms.Form):
 
 
 class RescueReviewAssignmentForm(forms.Form):
-    """Add one (block, reviewer, optional team) grant on
-    ``rescue.review.RescueReviewAssignmentView``. ``team`` left blank
-    means "every team in the league" (``ReviewAssignment.team``
-    nullable)."""
+    """Add grants on ``rescue.review.RescueReviewAssignmentView``: every ticked block for every
+    ticked reviewer. ``team`` with none ticked means "every team in the league"
+    (``ReviewAssignment.team`` nullable); several teams give one grant each."""
 
-    review_block = forms.ModelChoiceField(
+    review_block = forms.ModelMultipleChoiceField(
         queryset=ReviewBlock.objects.none(),
-        widget=forms.Select(attrs={"class": "form-select"}),
+        widget=PickList(rows=6, noun="blocks selected"),
+        label="Blocks",
     )
-    reviewer = forms.ModelChoiceField(
+    reviewer = forms.ModelMultipleChoiceField(
         queryset=DocumentReviewer.objects.none(),
-        widget=forms.Select(attrs={"class": "form-select"}),
+        widget=PickList(rows=6, noun="reviewers selected"),
+        label="Reviewers",
     )
-    team = forms.ModelChoiceField(
+    team = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        empty_label="All teams",
-        widget=forms.Select(attrs={"class": "form-select"}),
+        widget=PickList(rows=6, noun="teams selected"),
+        label="Teams",
+        help_text="None ticked: every team.",
     )
 
     def __init__(self, *args, league, **kwargs):

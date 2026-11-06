@@ -258,7 +258,7 @@
       refreshLabel();
       if (submit && key() !== openValues) {
         var form = pop.closest("form");
-        if (form && !form.hasAttribute("data-pl-no-submit")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
+        if (form && !pop.closest("[data-pl-no-submit]")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
       }
     }
     btn.addEventListener("click", function () { if (panel.hidden) open(); else close(true); });

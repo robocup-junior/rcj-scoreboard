@@ -175,6 +175,13 @@ class PickList(forms.CheckboxSelectMultiple):
         collect(self.tree(name, value or [], attrs))
         return [(None, flat, 0)]
 
+    def value_from_datadict(self, data, files, name):
+        # A blank value (a stale "All teams" option posted by an old form or a script) is "none".
+        values = super().value_from_datadict(data, files, name)
+        if isinstance(values, (list, tuple)):
+            return [v for v in values if v != ""]
+        return values
+
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
         widget = context["widget"]

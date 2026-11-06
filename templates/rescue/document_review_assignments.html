@@ -36,16 +36,17 @@
       {% csrf_token %}
       <input type="hidden" name="action" value="add">
       <div class="col-md-4">
-        <label class="form-label">Block</label>
+        <label class="form-label">Blocks</label>
         {{ add_form.review_block }}
       </div>
       <div class="col-md-3">
-        <label class="form-label">Reviewer</label>
+        <label class="form-label">Reviewers</label>
         {{ add_form.reviewer }}
       </div>
       <div class="col-md-3">
-        <label class="form-label">Team</label>
+        <label class="form-label">Teams</label>
         {{ add_form.team }}
+        <div class="form-text">None ticked: every team.</div>
         {% if material %}<label class="muted"><input type="checkbox" name="confirm_conflict" value="1"> Assign even if the reviewer has a conflict of interest with the team (logged)</label>{% endif %}
       </div>
       <div class="col-md-2">

@@ -1,4 +1,4 @@
-{% comment %} The names editor: one text input per field plus draft rows, created on Save. Used by the
+{% load picklist_tags %}{% comment %} The names editor: one text input per field plus draft rows, created on Save. Used by the
    tournament Fields page, which is also the wizard step "Fields and tables" (one component for
    both). ``editor`` comes from TournamentFieldListView.editor_context. {% endcomment %}
 <section class="panel mb-3" aria-labelledby="names-title" data-field-names>
@@ -40,11 +40,9 @@
           <input class="form-control form-control-sm" id="bulk_count" name="bulk_count" type="number" min="1" max="{{ editor.max_bulk }}" value="{{ editor.count }}">
         </div>
         <div class="col-sm-3">
-          <label class="form-label" for="field_league">For</label>
-          <select class="form-select form-select-sm" id="field_league" name="league">
-            <option value="">Any league</option>
-            {% for lg in editor.leagues %}<option value="{{ lg.pk }}"{% if editor.league == lg.pk|stringformat:"s" %} selected{% endif %}>{{ lg.name }} ({{ lg.abbrev }})</option>{% endfor %}
-          </select>
+          <label class="form-label">For</label>
+          <div data-pl-no-submit>{% picklist "league" editor.league_pick selected=editor.league_selected popover="Leagues" id="field_league" %}</div>
+          <div class="form-text">None ticked: any league.</div>
         </div>
         <div class="col-sm-2"><button class="btn btn-sm btn-outline-primary" type="submit" name="add" value="bulk">Add field rows</button></div>
       </div>
