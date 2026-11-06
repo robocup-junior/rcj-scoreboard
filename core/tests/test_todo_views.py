@@ -140,10 +140,11 @@ def test_people_without_league_rights_cannot_dismiss(client_for, soccer, role):
 
 @pytest.fixture
 def rescue(public_tournament):
+    # An order far above the factory sequence, which can reach a small fixed one (flaky).
     from rescue.league_provisioning import provision_rescue_league
 
     league = LeagueFactory(
-        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=50
+        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=30_000
     )
     provision_rescue_league(league, "line")
     return league
