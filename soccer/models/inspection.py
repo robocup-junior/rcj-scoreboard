@@ -404,6 +404,59 @@ class InspectionChecklistVersion(models.Model):
         ]
 
 
+class InspectionPoint(models.Model):
+    """A moment at which a league's robots are inspected, and the checklist used then
+    (INS-A a, INS-B a). A league with no stored point derives one from its profile's ``mode``
+    (``soccer.inspection_checklists.points_for``); ``mode`` stays until the desk reads points."""
+
+    class Moment(models.TextChoices):
+        CHECK_IN = "check_in", "At check-in"
+        EACH_MORNING = "each_morning", "Each morning"
+        BEFORE_EACH_MATCH = "before_each_match", "Before each match"
+        CUSTOM = "custom", "Other"
+
+    #: What each profile mode becomes: ``mode -> (moment, name)``.
+    FROM_MODE = {
+        "once": ("check_in", "Check-in"),
+        "daily": ("each_morning", "Each morning"),
+        "every_game": ("before_each_match", "Before each match"),
+    }
+
+    league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="inspection_points")
+    name = models.CharField(max_length=100)
+    moment = models.CharField(max_length=20, choices=Moment.choices)
+    checklist = models.ForeignKey(
+        "InspectionChecklist",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="points",
+    )
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["league", "order", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    moment__in=["check_in", "each_morning", "before_each_match", "custom"]
+                ),
+                name="soccer_inspectionpoint_moment_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if (
+            self.checklist_id
+            and self.league_id
+            and self.checklist.tournament_id != self.league.tournament_id
+        ):
+            raise ValidationError({"checklist": "The checklist belongs to another tournament."})
+
+
 class Robot(models.Model):
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="robots")
     number = models.PositiveSmallIntegerField(
@@ -516,6 +569,19 @@ class Inspection(models.Model):
     )
     inspected_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # The inspection point it was recorded at. Nothing sets it until the desk records against
+    # points; a deleted point leaves the record in place.
+    point = models.ForeignKey(
+        InspectionPoint, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # The checklist as it was when recorded (INS-3 a): a later edit never changes this record.
+    checklist_version = models.ForeignKey(
+        InspectionChecklistVersion,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="inspections",
     )
     notes = models.TextField(blank=True)
     # An open Conditional blocks the robot until it is cleared (every condition met, or the

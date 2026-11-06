@@ -283,17 +283,32 @@ def parse_condition_lines(text: str) -> list[str]:
     return lines
 
 
-def build_inspection_form_class(category: str, league=None):
+class _Notice:
+    """A checklist notice as the recording page lists it (``.label``), never recorded."""
+
+    def __init__(self, label):
+        self.label = label
+
+
+def build_inspection_form_class(category: str, league=None, checklist=None):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
 
     With ``league``, the hosts' own checks join the standard ones and their notices are kept
-    on ``form.notices`` (shown to the inspector, never recorded).
+    on ``form.notices`` (shown to the inspector, never recorded). With ``checklist`` (the
+    league's ``InspectionChecklist``), its active items are the criteria instead, and the
+    rulebook template and custom items are not read.
     """
-    criteria, notices, switched_off = (
-        checklist_for(league, category, with_switched_off=True)
-        if league is not None
-        else (template_for(category), [], [])
-    )
+    if checklist is not None:
+        items = checklist.active_items()
+        criteria = [c for c in (item.criterion() for item in items) if c is not None]
+        notices = [_Notice(item.label) for item in items if item.kind == "notice"]
+        switched_off = []
+    else:
+        criteria, notices, switched_off = (
+            checklist_for(league, category, with_switched_off=True)
+            if league is not None
+            else (template_for(category), [], [])
+        )
     fields = {}
     for crit in criteria:
         key = f"crit_{crit.key}"

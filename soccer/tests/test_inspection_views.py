@@ -918,3 +918,58 @@ class TestModuleTeamSelect:
         )
         assert resp.status_code == 400
         assert not Module.objects.filter(tournament=tournament).exists()
+
+
+class TestChecklistVersionOnRecords:
+    """P-D1: an inspection keeps the checklist as it was; the next one reads the edit."""
+
+    @pytest.fixture
+    def checklist(self, league, profile):
+        from soccer.inspection_checklists import seed_league_checklist
+
+        return seed_league_checklist(league, "infrared")
+
+    def _record(self, client, team, **extra):
+        return client.post(robot_url(team), {**FULL_PASS, **extra})
+
+    def test_recording_writes_the_current_version(self, inspector_client, team, checklist):
+        assert self._record(inspector_client, team).status_code == 302
+        inspection = Inspection.objects.get(robot__team=team)
+        assert inspection.checklist_version == checklist.current_version()
+        assert inspection.checklist_version.number == 1
+
+    def test_without_a_checklist_nothing_is_pinned(self, inspector_client, profile, team):
+        assert self._record(inspector_client, team).status_code == 302
+        assert Inspection.objects.get(robot__team=team).checklist_version is None
+
+    def test_history_is_frozen(self, inspector_client, team, checklist, profile):
+        today = tournament_today(profile.league.tournament)
+        self._record(inspector_client, team)
+        item = checklist.items.get(key="weight_g")
+        item.label = "Robot mass"
+        item.save()
+        # The record is moved to yesterday so it is shown read-only.
+        past = today - datetime.timedelta(days=1)
+        with unlogged_writes("test data: move the record to yesterday"):
+            Inspection.objects.filter(robot__team=team).update(inspection_date=past)
+        page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
+        assert "Weight" in page and "Robot mass" not in page
+        assert f"Checked against {checklist.name} v1" in page
+
+    def test_edit_applies_to_future_inspections(self, inspector_client, team, checklist):
+        self._record(inspector_client, team)
+        item = checklist.items.get(key="weight_g")
+        item.label = "Robot mass"
+        item.save()
+        assert "Robot mass" in html(inspector_client.get(robot_url(team)))
+        self._record(inspector_client, team)  # the day's record is edited: latest wins
+        inspection = Inspection.objects.get(robot__team=team)
+        assert inspection.checklist_version.number == 2
+        labels = {row["key"]: row["label"] for row in inspection.checklist_version.items}
+        assert labels["weight_g"] == "Robot mass"
+
+    def test_an_old_record_without_a_version_reads_as_before(self, inspector_client, profile, team):
+        past = tournament_today(profile.league.tournament) - datetime.timedelta(days=1)
+        InspectionFactory(robot=RobotFactory(team=team, number=1), inspection_date=past)
+        page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
+        assert "Checked against" not in page

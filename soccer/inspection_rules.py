@@ -151,9 +151,11 @@ def _resolve(requests) -> dict:
     open_ids = []
     if team_ids:
         max_date = max(r.date for r in profiled)
-        for inspection in Inspection.objects.filter(
-            robot__team_id__in=team_ids, inspection_date__lte=max_date
-        ).order_by("robot_id", "-inspection_date", "-pk"):
+        for inspection in (
+            Inspection.objects.filter(robot__team_id__in=team_ids, inspection_date__lte=max_date)
+            .select_related("checklist_version__checklist")
+            .order_by("robot_id", "-inspection_date", "-pk")
+        ):
             by_robot.setdefault(inspection.robot_id, []).append(inspection)
             if inspection.is_open_conditional:
                 open_ids.append(inspection.pk)
