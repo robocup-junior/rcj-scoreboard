@@ -588,6 +588,10 @@ class TestScheduleSettingsView:
         assert warnings_at < positions[0] < positions[1] < positions[2]
         assert warnings_at < html.index("they never stop you") and html.count("never stop you") == 1
         assert positions[2] < html.index("they never stop you")
+        # The group is last and holds only the three numbers (EVT-4).
+        form = host_client.get(url).context["form"]
+        after = html[warnings_at:]
+        assert [n for n in form.fields if f'name="{n}"' in after] == list(form.WARNING_LABELS)
 
     def test_the_three_warning_numbers_save(self, host_client, tournament, url):
         payload = _schedule_payload(
