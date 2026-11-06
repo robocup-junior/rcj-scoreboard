@@ -2550,3 +2550,41 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .select-list-tools { margin-bottom: 0.5rem; }
 .select-list-search { max-width: 22rem; }
 .select-list-count { margin-top: 0.25rem; }
+
+/* The pick list (core.widgets.PickList, static/js/picklist.js): search, sticky headings, count. */
+.pl-tools { margin-bottom: 0.4rem; }
+.pl-search { max-width: 22rem; }
+.pl-foot { margin-top: 0.25rem; display: flex; align-items: center; gap: 0.25rem; }
+.pl-clear { padding: 0 0.25rem; }
+.picklist .pl-scroll {
+  max-height: calc(var(--pl-rows, 12) * 1.75rem); overflow-y: auto; position: relative;
+  border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 6px; background: var(--bs-body-bg, #fff);
+}
+[data-pl-row][hidden], .pl-group[hidden] { display: none !important; }
+.picklist .pl-row { margin: 0; padding: 0.15rem 0.5rem; min-height: 1.75rem; display: flex; align-items: center; gap: 0.4rem; }
+.picklist .pl-row .form-check-input { margin: 0; float: none; flex: none; }
+.picklist .pl-group .pl-group > .pl-row, .picklist .pl-group .pl-group > .pl-head { padding-left: 1.4rem; }
+.picklist .pl-head {
+  position: sticky; top: calc(var(--pl-depth, 0) * 1.9rem); z-index: calc(5 - var(--pl-depth, 0));
+  display: flex; align-items: center; gap: 0.4rem; height: 1.9rem; padding: 0 0.5rem;
+  background: var(--bs-tertiary-bg, #f1f3f5); border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+  font-weight: 600; font-size: 0.9rem;
+}
+.picklist .pl-head .form-check-input { margin: 0; flex: none; }
+.picklist .pl-title { margin: 0; flex: 1 1 auto; }
+.picklist .pl-n { margin-left: auto; font-weight: 400; color: var(--bs-secondary-color, #6c757d); font-size: 0.8rem; white-space: nowrap; }
+.picklist .pl-via { font-weight: 400; font-style: italic; font-size: 0.8rem; color: var(--bs-secondary-color, #6c757d); }
+.picklist .pl-covered > .pl-row, .picklist .pl-row.pl-covered { color: var(--bs-secondary-color, #6c757d); }
+.picklist .pl-group.pl-covered > .pl-head { opacity: 0.75; }
+
+/* Pick list as a filter-bar drop-down (core.widgets.PickList popover=...). */
+.pl-pop { position: relative; display: inline-block; }
+.pl-pop-btn { text-align: left; white-space: nowrap; }
+.pl-pop-panel {
+  position: absolute; z-index: 40; top: calc(100% + 2px); left: 0; width: 22rem; max-width: 90vw;
+  padding: 0.5rem; background: var(--bs-body-bg, #fff); border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+}
+.pl-pop-panel[hidden] { display: none; }
+.pl-pop-panel .pl-search { max-width: none; }
+.pl-pop-foot { margin-top: 0.25rem; text-align: right; font-size: 0.85rem; }
