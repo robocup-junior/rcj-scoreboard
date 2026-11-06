@@ -221,6 +221,7 @@ CAPABILITIES = {
     "tournament:calendar_marks": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_swap": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_shift": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_unplace": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_event_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),

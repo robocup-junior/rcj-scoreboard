@@ -19,7 +19,7 @@ from soccer import ripple
 from soccer import warnings as registry
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule_forms import BatchShiftForm
+from soccer.schedule_forms import ShiftMinutesForm
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import stage_schedule_url
 
@@ -89,7 +89,7 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
         action = request.POST.get("action", "preview")
         if action == "apply":
             return self.apply(request)
-        form = BatchShiftForm(request.POST)
+        form = ShiftMinutesForm(request.POST)
         selection = self.selection()
         if not form.is_valid() or selection is None:
             messages.error(

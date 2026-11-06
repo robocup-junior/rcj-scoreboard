@@ -138,7 +138,9 @@
       yes.onclick = () => done(true);
       $('[data-confirm-no]').onclick = () => done(false);
       dlg.oncancel = (e) => { e.preventDefault(); done(false); };
-      dlg.showModal(); yes.focus();
+      dlg.classList.toggle('cal2-semi', !!o.semi);
+      if (o.semi) dlg.show(); else dlg.showModal();
+      yes.focus();
     });
   }
   async function post(url, body) {
@@ -521,8 +523,29 @@
     e.dataTransfer.setData('text/plain', d.key);
     e.dataTransfer.effectAllowed = 'move';
     setTimeout(() => { el.classList.add('src'); }, 0);
-    if (d.kind === 'match' && d.obj.day) { const tray = $('[data-tray]'); if (tray) tray.hidden = false; } // a drop zone to unplace
-    if (d.kind !== 'block') loadMarks(d);
+    if (d.kind === 'match') d.multi = dragSelection(d);
+    if (d.kind === 'match' && d.obj.day && !d.multi) { const tray = $('[data-tray]'); if (tray) tray.hidden = false; } // a drop zone to unplace
+    if (d.kind !== 'block' && !d.multi) loadMarks(d);
+    if (d.multi) { d.levels = {}; previewShift(d, 0); }
+  }
+  /* Dragging one of several selected matches moves the whole selection (CAL-11 b): the matches of
+     one stage that are placed and may be moved; the others in the selection stay where they are. */
+  function dragSelection(d) {
+    if (!S.sel.has(d.key)) return null;
+    const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
+    if (ms.length < 2 || !ms.includes(d.obj) || ms.some((m) => !m.edit || m.day == null || m.table == null)) return null;
+    if (new Set(ms.map((m) => m.stage)).size !== 1) return null;
+    return ms;
+  }
+  let previewTimer = null;
+  function previewShift(d, delta) { // the ripple as the drag preview: each moved match marked by what it would collide with
+    clearTimeout(previewTimer);
+    if (!delta) { d.levels = {}; return; }
+    previewTimer = setTimeout(async () => {
+      const rows = d.multi.map((m) => ({ id: m.id, version: m.version }));
+      const r = await post(D.urls.shift, { matches: rows, minutes: delta, preview: true });
+      if (S.drag === d && r.status === 200 && r.json.levels) { d.levels = r.json.levels; d.levelsFor = delta; if (d.last) showGhost(target(d.last.e, d.last.body), d.last.body); }
+    }, 120);
   }
   function endDrag() { S.drag = null; renderTray(); clearGhost(); $$('.cal2-mark').forEach((x) => x.remove()); $$('.src').forEach((x) => x.classList.remove('src')); }
   let ghost = null;
@@ -585,6 +608,12 @@
       const start = clamp(snap(D.from + (y - d.grab) / PXM, g), D.from, D.to - d.dur);
       return { day, start, end: start + d.dur, lane: true };
     }
+    if (d.multi) { // time only: the whole selection keeps its tables
+      const m = d.obj, g = gridFor(LG[m.league], day);
+      const start = clamp(snap(D.from + (y - (d.grab || 0)) / PXM, g), D.from, D.to - m.dur);
+      const days = D.days.map((x2) => x2.date), delta = (days.indexOf(day) - days.indexOf(m.day)) * 1440 + start - m.start;
+      return { day, start, end: start + m.dur, multi: true, delta };
+    }
     const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
     if (!col || col.col) return null;
     const m = d.obj, g = gridFor(LG[m.league], day);
@@ -608,6 +637,7 @@
     if (!t) { clearGhost(); return; }
     e.preventDefault(); e.dataTransfer.dropEffect = 'move';
     S.drag.last = { e: { clientX: e.clientX, clientY: e.clientY }, body };
+    if (S.drag.multi) { if (S.drag.levelsFor !== t.delta) previewShift(S.drag, t.delta); showGhost(t, body); return; }
     t.over = matchUnder(e, S.drag);
     showGhost(t, body);
   }
@@ -615,6 +645,18 @@
     if (!ghost || ghost.parentNode !== body) { clearGhost(); ghost = h('div', { class: 'cal2-ghost' }); body.append(ghost); }
     const d = S.drag;
     let cls = 'ok', text = hhmm(t.start);
+    if (d.multi) {
+      ghost.className = 'cal2-ghost cal2-ghost-group';
+      ghost.style.cssText = 'left:0;top:0;width:0;height:0';
+      ghost.replaceChildren(...d.multi.filter((m) => m.day === t.day || (t.delta && m.day)).map((m) => {
+        const c = G.cols.find((x) => x.id === m.table);
+        if (!c || c.col) return null;
+        const lv = (d.levels || {})[m.id] || 'ok', s = m.start + t.delta;
+        return h('div', { class: 'cal2-ghost ' + (lv === 'red' ? 'bad' : lv === 'amber' ? 'warn' : 'ok') + ' cal2-ghost-one',
+          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(s) + 'px;height:' + m.dur * PXM + 'px' }, hhmm(s));
+      }).filter(Boolean));
+      return;
+    }
     if (d.kind === 'block') {
       ghost.className = 'cal2-ghost ok';
       ghost.style.cssText = 'left:' + (d.el.offsetLeft) + 'px;width:' + d.el.offsetWidth + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
@@ -647,6 +689,7 @@
     clearGhost();
     if (!t || !d) return;
     const when = t.day + 'T' + hhmm(t.start);
+    if (d.multi) { if (t.delta) await shiftSelection(d.multi, t.delta); return; }
     if (d.kind === 'event') {
       if (d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
       await write(D.urls.eventMove, { event: d.obj.id, start: when });
@@ -826,6 +869,31 @@
       if (!res.ok) return;
     }
     shiftPost(all, delta);
+  }
+
+  /* The selection drag's write: the first answer is the pop-up on top of the calendar ("Move 12
+     matches: Sat 14:00 -> 14:20 - 2 warnings"), then the confirmed request writes it. */
+  async function shiftSelection(ms, minutes) {
+    const rows = ms.map((m) => ({ id: m.id, version: m.version }));
+    let confirm = {};
+    for (let round = 0; round < 4; round++) {
+      const r = await post(D.urls.shift, { matches: rows, minutes, confirm });
+      const j = r.json;
+      if (r.status === 200 && j.ok) { toast(j.message, 'ok'); await reload(); return true; }
+      if (r.status === 409 && j.needs_confirm) {
+        const res = await ask([j.head].concat(j.warnings), {
+          title: j.strong ? 'Needs confirmation' : 'Move the selection?', semi: true, strong: j.strong,
+          button: j.strong ? 'Move them anyway (red)' : 'Move them anyway',
+        });
+        if (!res.ok) return false;
+        confirm = { shift: true, strong: !!j.strong };
+        continue;
+      }
+      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+      if (j.stale) await reload();
+      return false;
+    }
+    return false;
   }
 
   /* ---- shifting matches through the existing ripple preview ---- */

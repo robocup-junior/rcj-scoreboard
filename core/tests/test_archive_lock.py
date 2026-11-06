@@ -283,6 +283,7 @@ LOCKED = frozenset(
         "tournament:field_hours",
         "tournament:calendar_move",
         "tournament:calendar_swap",
+        "tournament:calendar_shift",
         "tournament:calendar_unplace",
         "tournament:calendar_event_move",
         "tournament:ical_link_create",

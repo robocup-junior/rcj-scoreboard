@@ -133,6 +133,9 @@
 .cal2-toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 99; padding: .55rem 1rem; border-radius: 8px; max-width: 90vw; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .cal2-toast.ok { background: var(--ok); }
 .cal2-toast.bad { background: #b3261e; }
+#cal2-confirm.cal2-semi { position: fixed; inset: 5rem 1.5rem auto auto; margin: 0; z-index: 100; max-width: 28rem; box-shadow: 0 8px 28px rgba(0,0,0,.3); }
+.cal2-ghost-group { background: none; border: 0; pointer-events: none; }
+.cal2-ghost-one { position: absolute; font-size: .62rem; pointer-events: none; }
 .cal2-undo { margin-left: .2rem; background: #fff; color: var(--ink); }
 .cal2-note { padding: .4rem .7rem; background: var(--warn-soft); border-left: 3px solid var(--warn); border-radius: 4px; }
 .cal2-bulk { display: inline-flex; gap: .3rem; }
