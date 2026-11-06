@@ -43,6 +43,8 @@ class SoccerData:
     inspection_leagues: frozenset[int]
     #: ``{league_id: HandInLinks}`` for leagues with a soccer material that is on
     hand_in_links: dict[int, HandInLinks]
+    #: ``{league_id: [(item pk, item name)]}``: scored items that have no rubric yet (MAT-8 a)
+    no_rubric: dict[int, list] = field(default_factory=dict)
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
 
@@ -72,6 +74,25 @@ def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
         info.required |= requirement == DocumentConfig.Requirement.REQUIRED
         if deadline and (info.earliest_deadline is None or deadline < info.earliest_deadline):
             info.earliest_deadline = deadline
+    return out
+
+
+def _items_without_rubric(league_ids) -> dict[int, list]:
+    from rescue.documents import DocumentConfig
+
+    out: dict[int, list] = {}
+    configs = (
+        DocumentConfig.objects.filter(
+            league_id__in=league_ids, enabled=True, counts_toward_ranking=True
+        )
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .filter(review_blocks__isnull=True)
+        .order_by("order", "id")
+    )
+    for config in configs:
+        if not config.is_unscored:
+            out.setdefault(config.league_id, []).append((config.pk, config.name))
     return out
 
 
@@ -121,6 +142,7 @@ def load(ctx: TodoContext) -> SoccerData:
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
         hand_in_links=_hand_in_links(league_ids),
+        no_rubric=_items_without_rubric(league_ids),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
@@ -237,6 +259,24 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             due=links.earliest_deadline or ctx.event_start,
             done=links.unsent == 0,
             step="handin_links",
+        )
+
+    for item_pk, item_name in data.no_rubric.get(league.pk, []):
+        add(
+            key=f"league:{league.pk}:rubric:{item_pk}",
+            stage=None,
+            phase=PHASE_SETUP + 5,
+            title=f"{item_name} ({league.abbrev}) has no rubric yet",
+            hint="Reviewers need a rubric to score it. Set one on the item's rubric page.",
+            url=reverse(
+                "materials:review_config",
+                kwargs={**league_kw, "item": item_pk},
+            ),
+            cap=Cap.DOCS_CONFIGURE,
+            required=True,
+            due=ctx.event_start,
+            done=False,
+            step="item_rubric",
         )
 
     # --- Each stage ---------------------------------------------------------------------

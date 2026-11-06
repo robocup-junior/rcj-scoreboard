@@ -100,3 +100,28 @@ def test_the_list_is_on_the_hub_and_its_query_count_is_flat(client, league):
     few = count()
     TeamFactory.create_batch(25, league=league)
     assert count() == few
+
+
+def _rubric_todos(league):
+    from core.scopes import StaffSnapshot
+    from core.todo import TodoContext, league_todo
+
+    ctx = TodoContext.load(league.tournament, staff=StaffSnapshot(everything=True), leagues=[league])
+    return [i for i in league_todo(league, ctx=ctx) if i.step == "item_rubric"]
+
+
+def test_a_scored_item_without_a_rubric_is_a_todo_until_one_is_set(league):
+    """MAT-8 a: 'Poster (SOC) has no rubric yet'; unscored items never ask for one."""
+    from rescue.materials import rubric_payload
+    from rescue.review import sync_review_blocks
+    from soccer.materials import load_template
+
+    assert _rubric_todos(league) == []
+    poster = DocumentConfig.objects.get(league=league, template_key="poster")
+    journal = DocumentConfig.objects.get(league=league, template_key="journal")
+    poster.review_blocks.all().delete()
+    journal.review_blocks.all().delete()
+    titles = [i.title for i in _rubric_todos(league)]
+    assert titles == ["Poster (SOC) has no rubric yet"]
+    sync_review_blocks(league, rubric_payload(load_template("poster")), config=poster)
+    assert _rubric_todos(league) == []
