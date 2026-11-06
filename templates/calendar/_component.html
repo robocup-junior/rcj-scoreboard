@@ -1,7 +1,7 @@
 {% load static %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}>
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
   <div class="cal2-bar" role="toolbar" aria-label="Calendar controls">
     <div class="cal2-seg" role="group" aria-label="View">
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
@@ -17,11 +17,12 @@
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
     </div>
-    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if embed_stage %} hidden{% endif %}>Hours: drag over a table column to mark when that field can be used.</span>
+    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %}>Hours: drag over a table column to mark when that field can be used.</span>
     <span class="cal2-count" data-count role="status"></span>
+    {% if slice.toggle %}<button type="button" class="btn btn-sm cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every table, the Events lane and all the toolbars">Full calendar</button>{% endif %}
   </div>
 
-  <div class="cal2-filters" aria-label="Filters"{% if embed_stage %} hidden{% endif %}>
+  <div class="cal2-filters" aria-label="Filters"{% if slice.toggle %} data-slice-hide{% endif %}>
     <div class="cal2-chips" role="group" aria-label="Discipline">
       <span>Discipline</span>
       {% for d in disciplines %}
@@ -55,13 +56,24 @@
     <button type="button" class="btn btn-sm" data-select-all>Select all</button>
     {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
-    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if embed_stage %} hidden{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
+    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
     <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events.</span>
+    <span class="cal2-muted cal2-hint">A click selects one; Enter or a double click opens it.</span>
     <span class="cal2-bulk" data-bulk-actions>
       {% if can_publish %}{% include "soccer/_publish_split.html" with verb_id="cal2-publish-verb" button_id="cal2-publish-selected" calendar=True %}{% endif %}
       <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches earlier or later, with a preview of what it collides with">Shift selected&hellip;</button>
     </span>
+  </div>
+
+  <div class="cal2-bar cal2-hoursbar" role="toolbar" aria-label="Hours" data-hours-bar data-calendar-only hidden>
+    <div class="cal2-seg" role="group" aria-label="Paint as">
+      <button type="button" data-hours-mode="available" aria-pressed="true" title="Drag over the hours a table is open for matches">Open</button>
+      <button type="button" data-hours-mode="unavailable" aria-pressed="false" title="Drag over the hours a table is closed">Closed</button>
+    </div>
+    <label class="cal2-small"><input type="checkbox" data-hours-every> Every day</label>
+    <label class="cal2-small"><input type="checkbox" data-hours-zoom> Zoom (5-minute steps, otherwise 15)</label>
+    <span class="cal2-muted cal2-hint">Drag over one or more table columns.{% if not breaks_lines %} These hours guide automatic scheduling and give warnings when broken; they never stop you.{% endif %}</span>
   </div>
 
   <div class="cal2-legend" aria-label="Legend">
@@ -71,7 +83,7 @@
     <span><i class="lg-fade"></i>faded: another stage or league (moving it asks first)</span>{% endif %}
     <span><i class="lg-blk"></i>blocked table range</span>
     <span><i class="lg-test"></i>test table</span>
-    <span class="cal2-muted">Drag matches and events. Drag in the Events lane to draw a new event. Enter opens an item, Space selects it.</span>
+    <span class="cal2-muted">Drag matches and events. Drag in the Events lane to draw a new event. Enter or a double click opens an item, Space selects it.</span>
   </div>
 
   <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>
@@ -112,25 +124,6 @@
       <div class="cal2-actions">
         <button type="button" class="btn" data-shift-no>Cancel</button>
         <button type="button" class="btn btn-primary" data-shift-go>Preview the shift</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="cal2-paint" aria-labelledby="cal2-paint-h">
-    <form method="dialog">
-      <h3 id="cal2-paint-h" data-paint-title>Hours</h3>
-      <p class="cal2-muted">Set when this table is open. A match has to fit inside the open hours. Matches already placed stay where they are.</p>
-      <fieldset class="cal2-paintmode">
-        <legend class="visually-hidden">Paint as</legend>
-        <label><input type="radio" name="cal2-paintmode" value="available" data-paint-mode checked> Open (playing)</label>
-        <label><input type="radio" name="cal2-paintmode" value="unavailable" data-paint-mode> Closed</label>
-      </fieldset>
-      <label>From <input type="time" step="300" data-paint-start></label>
-      <label>To <input type="time" step="300" data-paint-end></label>
-      <fieldset><legend class="cal2-small">On these days</legend><div class="cal2-paintdays" data-paint-days></div></fieldset>
-      <div class="cal2-actions">
-        <button type="button" class="btn" data-paint-no>Cancel</button>
-        <button type="button" class="btn btn-primary" data-paint-go>Apply</button>
       </div>
     </form>
   </dialog>

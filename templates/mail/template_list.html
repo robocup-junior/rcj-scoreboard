@@ -26,7 +26,7 @@
         <tbody>
           {% for t in templates %}
             <tr>
-              <td class="stack-title">{{ t.name }}</td>
+              <td class="stack-title">{{ t.name }}{% if t.purpose %} <span class="pill ok">Saved text</span>{% endif %}</td>
               <td>{{ t.subject }}</td>
               <td>
                 {% if t.is_system %}

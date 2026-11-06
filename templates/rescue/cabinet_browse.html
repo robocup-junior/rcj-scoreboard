@@ -1,9 +1,28 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load team_tags %}
 
-{% block tournament_heading %}Cabinet{% endblock %}
+{% block tournament_heading %}Cabinet &middot; {{ sport_label }}{% endblock %}
 
 {% block tournament_content %}
+{% if everyone_folder or sport_folder %}
+<div class="rescue-section-label">&#127760; Wider folders</div>
+<div class="rescue-card-grid">
+  {% if everyone_folder %}
+  <a class="rescue-common-card" href="{% url 'rescue:cabinet_everyone' slug=tournament.slug %}">
+    <div class="rescue-common-card-icon">&#128193;</div>
+    <div class="rescue-common-card-title">Everyone</div>
+    <div class="rescue-common-card-desc">{{ everyone_count }} file{{ everyone_count|pluralize }} &middot; shared with every team of the tournament</div>
+  </a>
+  {% endif %}
+  {% if sport_folder %}
+  <a class="rescue-common-card" href="{% url 'rescue:cabinet_sport' slug=tournament.slug sport=sport %}">
+    <div class="rescue-common-card-icon">&#128193;</div>
+    <div class="rescue-common-card-title">All {{ sport_label }} teams</div>
+    <div class="rescue-common-card-desc">{{ sport_count }} file{{ sport_count|pluralize }} &middot; shared with every {{ sport_label }} team</div>
+  </a>
+  {% endif %}
+</div>
+{% endif %}
 <div class="rescue-section-label">&#127942; League folders</div>
 {% if leagues %}
   <div class="rescue-card-grid">

@@ -8,6 +8,7 @@ log and the per-kind confirmations:
   checks and ``change_schedule`` writes it;
 * ``calendar/swap/`` swaps two matches' slots in one ``swap_match_slots`` call (always asks);
 * ``calendar/unplace/`` takes a match off the calendar (``calendar_moves.unplace_match``);
+* ``calendar/shift/`` moves the selected matches of one stage together (``soccer.ripple``);
 * ``calendar/event-move/`` moves an event through ``save_team_event``.
 
 Nothing is refused for a soft or hard clash (amber / red): the answer is ``409`` with
@@ -43,7 +44,7 @@ from core.team_events import (
 from soccer import calendar_moves, publishing
 from soccer import warnings as registry
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChange, ScheduleChangeError
+from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
 
 PUBLISH_LABELS = {
     publishing.PUBLISH: "Published",
@@ -504,3 +505,111 @@ class CalendarEventMoveView(_Api):
         except TeamEvent.DoesNotExist:
             raise Http404 from None
         return _json({"ok": True, "message": f"Moved {event.name}."})
+
+
+class CalendarShiftView(_Api):
+    """Move the selected matches of one stage together by a delta: the drag of a selection
+    (``schedule.edit`` in the league). The ripple service (``soccer.ripple``) says what the shift
+    collides with: ``preview`` answers per match for the drag, the first real call asks (the
+    pop-up on top of the calendar), the confirmed one writes through ``change_schedule`` with the
+    problems the user saw accepted. A red level (a team in two places, a played match) needs the
+    stronger confirmation. Nothing is refused for a clash."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def post(self, request, *args, **kwargs):
+        from soccer import ripple
+
+        body = self.body()
+        minutes = body.get("minutes")
+        rows = body.get("matches")
+        if type(minutes) is not int or not minutes or minutes % 5:
+            raise _BadRequest("Shift by a number of minutes in steps of 5.")
+        if not isinstance(rows, list) or not rows:
+            raise _BadRequest("Select one or more matches.")
+        selection = {}
+        matches = []
+        for row in rows:
+            if not isinstance(row, dict) or type(row.get("version")) is not int:
+                raise _BadRequest("Send each match with its version.")
+            match = self.match(row.get("id"))
+            if match.pk in selection:
+                raise _BadRequest("Each match only once.")
+            if not self.may_move(match):
+                return _json({"error": f"You may not move {match.code}."}, 403)
+            selection[match.pk] = row["version"]
+            matches.append(match)
+        stages = {m.stage_id for m in matches}
+        if len(stages) != 1:
+            raise _BadRequest("Select matches of one stage.")
+        stage = matches[0].stage
+        result = ripple.preview(stage, selection, minutes)
+        if result.errors:
+            return _refuse(result.errors, stale=False)
+        if body.get("preview"):
+            return _json({"ok": True, "levels": _levels_by_match(result)})
+        raw = body.get("confirm")
+        raw = raw if isinstance(raw, dict) else {}
+        if not raw.get("shift") or (result.level == registry.RED and not raw.get("strong")):
+            return _ask_shift(result, matches, minutes, self.tournament.timezone)
+        try:
+            data = ripple.load_token(result.token)
+            changes = [
+                ScheduleChange(m, selection[m.pk], datetime.datetime.fromisoformat(start), m.field)
+                for m in matches
+                for pk, _version, start, _field in data["moves"]
+                if pk == m.pk
+            ]
+            change_schedule(
+                changes,
+                actor=request.user,
+                accepted_problems={(pk, kind) for pk, kind in data["accepted"]},
+                expected_versions=dict(data["watched"]),
+                check_grid=True,
+                confirm_grid=data.get("confirm_grid", False),
+            )
+        except ScheduleChangeError as exc:
+            return _refuse(exc.errors, stale=exc.stale)
+        count = len(changes)
+        return _json(
+            {
+                "ok": True,
+                "message": f"Moved {count} match{'es' if count != 1 else ''} by {minutes} minutes.",
+            }
+        )
+
+
+def _levels_by_match(result) -> dict[str, str]:
+    """``{match pk: "ok" | "amber" | "red"}`` for the drag preview."""
+    levels = {m.match.pk: "ok" for m in result.moves}
+    for c in result.collisions:
+        got = registry.level_of([c.kind]) or "amber"
+        if levels[c.match.pk] != "red":
+            levels[c.match.pk] = "red" if got == registry.RED else "amber"
+    return {str(pk): level for pk, level in levels.items()}
+
+
+def _ask_shift(result, matches, minutes, tz_name):
+    tz = zoneinfo.ZoneInfo(tz_name)
+    first = min(result.moves, key=lambda m: m.old_start)
+    old, new = first.old_start.astimezone(tz), first.new_start.astimezone(tz)
+    count = len(result.moves)
+    warnings = [f"{c.match.code}: {c.message}" for c in result.collisions]
+    head = (
+        f"Move {count} match{'es' if count != 1 else ''}: {old:%a %H:%M} → {new:%a %H:%M}"
+        if old.date() != new.date()
+        else f"Move {count} match{'es' if count != 1 else ''}: {old:%a %H:%M} → {new:%H:%M}"
+    )
+    if warnings:
+        head += f" · {len(warnings)} warning{'s' if len(warnings) != 1 else ''}"
+    strong = result.level == registry.RED
+    return _json(
+        {
+            "needs_confirm": True,
+            "shift": True,
+            "strong": strong,
+            "head": head,
+            "warnings": warnings,
+        },
+        409,
+    )

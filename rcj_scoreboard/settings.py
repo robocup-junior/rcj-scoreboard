@@ -77,6 +77,7 @@ TEMPLATES = [
                 "core.context_processors.nav",
                 "core.context_processors.pending_toasts",
                 "core.context_processors.deployment_metadata",
+                "core.context_processors.mail_test_mode",
             ],
         },
     },
@@ -224,6 +225,12 @@ MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 # call. Who calls it (a loop container, host cron, a task queue) is deployment's choice.
 # Links in these mails cannot come from a request, so notifications stay off without this.
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
+# Test mode (the default): nothing is delivered. Outgoing mail is marked sent with the reason
+# "would have been sent (test mode)", no SMTP call is made, and links fall back to
+# MAIL_TEST_BASE_URL when PUBLIC_BASE_URL is not set. Production sets RCJ_PRODUCTION=1. The
+# variable name is to be confirmed with mrshu (docs/deploy.md, "Test mode").
+MAIL_TEST_MODE = not env.bool("RCJ_PRODUCTION", default=False)
+MAIL_TEST_BASE_URL = "http://localhost:8000"
 # Sends per rolling minute across the site (the pass counts what already went out).
 NOTIFY_SEND_PER_MINUTE = env.int("NOTIFY_SEND_PER_MINUTE", default=30)
 # Runaway fuse on reminder and change mail per rolling hour. Welcome mails (a host just

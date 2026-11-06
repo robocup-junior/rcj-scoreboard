@@ -149,7 +149,7 @@ def test_followers_get_published_matches_and_never_internal_ones(world):
             scheduled_start=dt.datetime(2030, 3, 14, 14, tzinfo=dt.UTC),
         )
     plan_tournament(world.tournament, dt.datetime(2030, 3, 14, 8, tzinfo=dt.UTC))
-    plan_tournament(world.tournament, dt.datetime(2030, 3, 14, 13, 40, tzinfo=dt.UTC))
+    plan_tournament(world.tournament, dt.datetime(2030, 3, 14, 13, 50, tzinfo=dt.UTC))
     d = OutboundEmail.objects.get(kind="reminder")
     assert "PublicRival" in str(d.payload) and "DraftRival" not in str(d.payload)
     assert d.payload["manage_path"].startswith("/notify/follow/")

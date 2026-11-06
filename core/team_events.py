@@ -28,7 +28,7 @@ from django.utils import timezone
 from core.archive import lock_tournament
 from core.audit import log_change
 from core.models import Field, Team, TeamContact, Tournament
-from core.team_event_models import VENUE_KINDS, TeamEvent
+from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
 
 Span = tuple[datetime.datetime, datetime.datetime]
 
@@ -198,6 +198,26 @@ def venue_events(tournament, kinds, *, day_range=None) -> list[tuple[TeamEvent, 
     leagues = list(tournament.leagues.all())
     found = []
     for event in rows:
+        ids = scope_league_ids(event, leagues)
+        for league_id in [None] if ids is None else sorted(ids):
+            found.append((event, league_id))
+    return found
+
+
+def labelled_events(tournament, label) -> list[tuple[TeamEvent, int | None]]:
+    """Like ``venue_events``, for every scheduled event carrying ``label`` (Avoid, Try to
+    avoid), whatever its category. ``try_to_avoid`` leaves out items that are also Avoid. An
+    item scoped to single teams only has no league to block, so it adds no entry."""
+    rows = (
+        TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED)
+        .prefetch_related("leagues")
+        .order_by("starts_at", "pk")
+    )
+    leagues = list(tournament.leagues.all())
+    found = []
+    for event in rows:
+        if label not in (event.labels or ()) or (label != AVOID and event.is_avoid):
+            continue
         ids = scope_league_ids(event, leagues)
         for league_id in [None] if ids is None else sorted(ids):
             found.append((event, league_id))
@@ -796,6 +816,7 @@ _PLAIN = (
     "status",
     "reminder_lead_minutes",
     "info_only",
+    "labels",
     "grid_after",
     "custom_start",
 )
@@ -843,6 +864,8 @@ def save_team_event(
                 setattr(event, name, data[name])
         if "disciplines" in data:
             event.disciplines = ",".join(data["disciplines"])
+        event.labels_chosen = "labels" in data
+        event.apply_preset_labels()
         if event.kind == TeamEvent.Kind.INFO:
             event.info_only = True
         event.full_clean(exclude=["series", "external_ref"])

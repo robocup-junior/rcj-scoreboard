@@ -1,14 +1,15 @@
 {% extends "tournament/_base_tournament.html" %}
 {% block tournament_content %}
-<h2 class="h4 mb-3">{% if counts.only_referees %}Email referees who haven't activated yet?{% else %}Switch on notifications?{% endif %}</h2>
-{% if counts.only_referees %}
+{% with only_referees=counts.only_referees %}
+<h2 class="h4 mb-3">{% if turning_on %}Switch on notifications?{% elif only_referees %}Email referees who haven't activated yet?{% else %}Save these notification settings?{% endif %}</h2>
+{% if only_referees %}
 <div class="alert alert-warning">
   <strong>{{ counts.unactivated }} referee{{ counts.unactivated|pluralize }} without an account yet</strong>
   {{ counts.unactivated|pluralize:"gets,get" }} a welcome email {% if counts.published %}now{% else %}when you first publish a match or event{% endif %}, with a one-click opt-out. From then on
   they get reminders and change notices. Referees who opted out, were disabled or whose volunteer request was denied are left out.
   Emails are tracked for sending and opening, and say so.
 </div>
-{% else %}
+{% elif turning_on %}
 <div class="alert alert-warning">
   <strong>{{ counts.addresses }} {{ counts.addresses|pluralize:"person has,people have" }} opted in</strong>
   ({{ counts.contacts }} team contact{{ counts.contacts|pluralize }} of {{ counts.teams }} team{{ counts.teams|pluralize }}, {{ counts.referees }} referee{{ counts.referees|pluralize }}).
@@ -18,13 +19,42 @@
   From then on they get reminders and change notices. Emails are tracked for sending and opening, and say so.
 </div>
 {% endif %}
+{% if ahead %}
+<div class="alert alert-danger" id="due-now">
+  <strong>{{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} will go out now</strong>
+  if you save, because of this change. Nothing is sent before you confirm.
+  <ul class="mb-0 mt-2">
+    {% for subject in ahead.subjects %}<li>{{ subject }}</li>{% endfor %}
+    {% if ahead.more %}<li>and {{ ahead.more }} more</li>{% endif %}
+  </ul>
+</div>
+{% endif %}
+{% if queued_after_save %}
+<div class="alert alert-secondary" id="queued-at-all">
+  {% if ahead.queued_count %}
+    <strong>{{ ahead.queued_count }} reminder{{ ahead.queued_count|pluralize }} will be queued;</strong>
+    the first leaves {{ ahead.first_label }}.
+  {% else %}
+    <strong>No reminder will be queued</strong> with these settings and the reminders of the calendar items.
+  {% endif %}
+</div>
+{% endif %}
+{% if base_url_missing %}
+<div class="alert alert-danger" id="base-url-missing">
+  <strong>This server has no <code>PUBLIC_BASE_URL</code>,</strong> so the links in the emails cannot be built.
+  You can save anyway: every mail then waits in the outbox, marked
+  &ldquo;PUBLIC_BASE_URL is not set&rdquo;, and goes out once whoever runs the server has set it.
+</div>
+{% endif %}
 <form method="post" novalidate>
   {% csrf_token %}
   {% for key, value in hidden_fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-  <input type="hidden" name="{{ confirm_field }}" value="{{ counts.token }}">
+  {% if counts %}<input type="hidden" name="{{ confirm_field }}" value="{{ counts.token }}">{% endif %}
+  {% if ahead %}<input type="hidden" name="{{ due_field }}" value="{{ ahead.due_now|length }}">{% endif %}
   <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-primary">{% if counts.only_referees %}Email these referees{% else %}Switch on and send welcome emails{% endif %}</button>
+    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}{% elif only_referees %}Email these referees{% if ahead %}, and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
     <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Cancel</a>
   </div>
 </form>
+{% endwith %}
 {% endblock %}

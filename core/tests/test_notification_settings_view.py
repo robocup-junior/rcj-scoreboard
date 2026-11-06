@@ -11,11 +11,9 @@ pytestmark = pytest.mark.django_db
 
 VALID = {
     "reminders_enabled": "on",
-    "reminder_lead_minutes": "30",
     "changes_enabled": "on",
     "batch_minutes": "10",
-    "quiet_start": "22:00",
-    "quiet_end": "07:00",
+    "urgent_minutes": "60",
 }
 
 
@@ -57,31 +55,32 @@ def test_enabling_records_who_and_is_audited(host_client):
 
 
 @override_settings(PUBLIC_BASE_URL="")
-def test_enabling_is_refused_without_a_base_url(host_client):
-    response = host_client.post(host_client.url, {**VALID, "enabled": "on"})
-    assert response.status_code == 400
-    assert b"PUBLIC_BASE_URL" in response.content
+def test_enabling_without_a_base_url_saves_after_a_red_confirmation(host_client):
+    first = host_client.post(host_client.url, {**VALID, "enabled": "on"})
+    assert first.status_code == 200  # never a form error: the confirmation says what happens
+    assert b"alert-danger" in first.content and b"PUBLIC_BASE_URL is not set" in first.content
     assert not NotificationSettings.objects.exists()
+    second = host_client.post(host_client.url, {**VALID, "enabled": "on", "confirm_enable": "0"})
+    assert second.status_code == 302
+    assert NotificationSettings.objects.get().enabled
+
+
+@override_settings(PUBLIC_BASE_URL="https://x.example.test")
+def test_the_confirmation_has_no_red_line_when_the_base_url_is_set(host_client):
+    first = host_client.post(host_client.url, {**VALID, "enabled": "on"})
+    assert b"base-url-missing" not in first.content
 
 
 @pytest.mark.parametrize(
     "bad",
     [
-        {"reminder_lead_minutes": "4"},
-        {"reminder_lead_minutes": "241"},
         {"batch_minutes": "61"},
-        {"quiet_end": ""},
+        {"urgent_minutes": "1441"},
     ],
 )
-def test_ranges_and_quiet_hours_are_validated(host_client, bad):
+def test_ranges_are_validated(host_client, bad):
     response = host_client.post(host_client.url, {**VALID, **bad})
     assert response.status_code == 400
-
-
-def test_both_quiet_times_empty_means_no_quiet_hours(host_client):
-    host_client.post(host_client.url, {**VALID, "quiet_start": "", "quiet_end": ""})
-    conf = NotificationSettings.objects.get()
-    assert conf.quiet_start is None and conf.quiet_end is None
 
 
 def test_a_non_host_is_refused(client):
@@ -99,3 +98,46 @@ def test_notifier_status_and_unset_plan_use_host_words(host_client):
 
 def test_batching_window_defaults_to_three_minutes():
     assert NotificationSettings._meta.get_field("batch_minutes").default == 3
+
+
+def test_the_urgent_window_saves(host_client):
+    assert host_client.post(host_client.url, {**VALID, "urgent_minutes": "90"}).status_code == 302
+    assert NotificationSettings.objects.get().urgent_minutes == 90
+
+
+def test_the_urgent_window_defaults_to_an_hour():
+    assert NotificationSettings().urgent_minutes == 60
+
+
+@pytest.mark.parametrize(("test_mode", "text"), [(True, b"Test mode"), (False, b"Production")])
+def test_the_settings_page_shows_the_mail_mode_read_only(host_client, test_mode, text):
+    with override_settings(MAIL_TEST_MODE=test_mode):
+        page = host_client.get(host_client.url)
+    assert text in page.content and b'name="mail_test_mode"' not in page.content
+
+
+def test_the_test_mode_strip_shows_on_any_page_for_every_signed_in_user(client):
+    tournament = TournamentFactory()
+    client.force_login(make_caller("referee", tournament))
+    with override_settings(MAIL_TEST_MODE=True):
+        page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+        assert b"Test mode: nothing is delivered" in page.content
+    with override_settings(MAIL_TEST_MODE=False):
+        page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+        assert b"test-mode-strip" not in page.content
+
+
+def test_the_test_mode_strip_is_not_shown_to_visitors(client):
+    with override_settings(MAIL_TEST_MODE=True):
+        assert b"test-mode-strip" not in client.get("/accounts/login/").content
+
+
+def test_the_context_processor_needs_a_signed_in_user(rf):
+    from django.contrib.auth.models import AnonymousUser
+
+    from core.context_processors import mail_test_mode
+
+    request = rf.get("/")
+    request.user = AnonymousUser()
+    with override_settings(MAIL_TEST_MODE=True):
+        assert mail_test_mode(request) == {"mail_test_mode": False}

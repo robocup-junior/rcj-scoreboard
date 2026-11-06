@@ -33,7 +33,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.http import FileResponse, Http404
@@ -41,6 +41,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
 from core.models import League, Team
+from core.roles import Cap
 from core.storage import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin, TeamResourcesRequiredMixin
 
@@ -50,17 +51,20 @@ def cabinet_file_path(instance, filename):
     .../team/<team_id>/<filename> -- mirrors ``soccer.robot_photo_path``."""
     if instance.league_id:
         return f"cabinet/{instance.tournament_id}/league/{instance.league_id}/{filename}"
-    return f"cabinet/{instance.tournament_id}/team/{instance.team_id}/{filename}"
+    if instance.team_id:
+        return f"cabinet/{instance.tournament_id}/team/{instance.team_id}/{filename}"
+    return f"cabinet/{instance.tournament_id}/{instance.sport or 'everyone'}/{filename}"
 
 
 class CabinetFile(models.Model):
     """One uploaded file in a league's or a team's Cabinet folder.
 
-    Exactly one of ``league``/``team`` is set: a league-scoped row is
-    "bulk distribution" (every team in that league can read it via the
-    team portal, and -- see ``TeamCabinetDownloadView`` -- so can any team
-    elsewhere in the same tournament, a kept source quirk); a team-scoped
-    row is "individual distribution" (only that team can read it).
+    A league-scoped row is "bulk distribution" (every team in that league can read it via
+    the team portal, and -- see ``TeamCabinetDownloadView`` -- so can any team elsewhere in
+    the same tournament, a kept source quirk); a team-scoped row is "individual
+    distribution" (only that team can read it). Two wider folders (P-M4): a **sport** folder
+    (``sport`` set, no league or team: every team of that sport) and the **Everyone** folder
+    (nothing set: every team of the tournament).
     """
 
     tournament = models.ForeignKey(
@@ -80,6 +84,8 @@ class CabinetFile(models.Model):
         blank=True,
         related_name="cabinet_files",
     )
+    #: A league type (``League.Type`` value) for a sport folder; blank otherwise.
+    sport = models.CharField(max_length=16, blank=True, default="")
     file = models.FileField(upload_to=cabinet_file_path)
     original_name = models.CharField(max_length=255)
     content_type = models.CharField(max_length=100, blank=True, default="")
@@ -103,10 +109,11 @@ class CabinetFile(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    models.Q(league__isnull=False, team__isnull=True)
-                    | models.Q(league__isnull=True, team__isnull=False)
+                    models.Q(league__isnull=False, team__isnull=True, sport="")
+                    | models.Q(league__isnull=True, team__isnull=False, sport="")
+                    | models.Q(league__isnull=True, team__isnull=True)
                 ),
-                name="cabinetfile_exactly_one_of_league_or_team",
+                name="cabinetfile_one_folder",
             ),
         ]
 
@@ -121,9 +128,22 @@ class CabinetFile(models.Model):
         self.clean()
         super().save(*args, **kwargs)
 
+    @property
+    def folder(self) -> str:
+        """``league``, ``team``, ``sport`` or ``everyone``."""
+        if self.league_id:
+            return "league"
+        if self.team_id:
+            return "team"
+        return "sport" if self.sport else "everyone"
+
     def clean(self):
-        if bool(self.league_id) == bool(self.team_id):
-            raise ValidationError("Set exactly one of league or team, never both or neither.")
+        if self.league_id and self.team_id:
+            raise ValidationError("A file is in a league folder or a team folder, never both.")
+        if self.sport and (self.league_id or self.team_id):
+            raise ValidationError("A sport folder file has no league or team.")
+        if self.sport and self.sport not in League.Type.values:
+            raise ValidationError({"sport": "Unknown sport."})
         if (
             self.league_id
             and self.tournament_id
@@ -181,17 +201,39 @@ class CabinetCapabilityMixin(TeamResourcesRequiredMixin):
                 f"You do not manage cabinet folders for {league.name} in {self.tournament.name}."
             )
 
+    def can_use_everyone(self):
+        """The Everyone folder is for hosts only (MAT-12 c)."""
+        return self.staff.everything
+
+    def can_use_sport(self, sport):
+        """A sport folder: hosts and that sport's committee (MAT-13 a)."""
+        return sport in League.Type.values and Cap.TEAM_RESOURCES in self.staff.caps(sport=sport)
+
+    def require_sport_access(self, sport):
+        if sport not in League.Type.values:
+            raise Http404
+        if not self.can_use_sport(sport):
+            raise PermissionDenied(f"You do not manage the {sport} cabinet folder.")
+
 
 class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
-    """Tournament-wide folder picker: one card per league, one card per
-    team -- mirrors the source's two-grid ``admin.pug`` cabinet page.
+    """Folder picker of one sport's page: the Everyone folder (hosts), the sport's own folder,
+    one card per league and one per team of that sport -- mirrors the source's two-grid
+    ``admin.pug`` cabinet page.
 
-    Tournament-scoped, not league-scoped: Cabinet spans every league in
-    the tournament at once, unlike most other Rescue admin pages. Callers who are
-    not hosts only get the folders of the leagues they hold the capability in.
+    The Rescue page lists the Rescue leagues and teams; the Soccer page
+    (``materials:cabinet_browse``) the Soccer ones (N125: each sport's page lists only its
+    own leagues). Callers who are not hosts only get the folders they hold the capability in.
     """
 
     template_name = "rescue/cabinet_browse.html"
+    #: ``None`` on the Rescue page: every league type except Soccer.
+    page_sport = None
+
+    def _on_page(self, league):
+        if self.page_sport:
+            return league.league_type == self.page_sport
+        return league.league_type != League.Type.SOCCER
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -206,11 +248,29 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
             .annotate(cabinet_file_count=Count("cabinet_files"))
             .order_by("league__order", "league__name", "name")
         )
-        leagues = [league for league in leagues if self.can_use_league(league)]
+        leagues = [lg for lg in leagues if self._on_page(lg) and self.can_use_league(lg)]
         allowed = {league.pk for league in leagues}
         teams = [team for team in teams if team.league_id in allowed]
-        ctx.update({"tournament": self.tournament, "leagues": leagues, "teams": teams})
+        sport = self.page_sport or League.Type.RESCUE
+        files = CabinetFile.objects.filter(tournament=self.tournament, league=None, team=None)
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "leagues": leagues,
+                "teams": teams,
+                "sport": sport,
+                "sport_label": League.Type(sport).label,
+                "everyone_folder": self.can_use_everyone(),
+                "everyone_count": files.filter(sport="").count(),
+                "sport_folder": self.can_use_sport(sport),
+                "sport_count": files.filter(sport=sport).count(),
+            }
+        )
         return ctx
+
+
+class SoccerCabinetBrowseView(CabinetBrowseView):
+    page_sport = League.Type.SOCCER
 
 
 class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
@@ -228,17 +288,26 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
     template_name = "rescue/cabinet_folder.html"
 
     def _resolve_folder(self):
+        self.league = self.team = None
+        self.sport = ""
+        self.everyone = False
         if "abbrev" in self.kwargs:
             self.league = get_object_or_404(
                 League, tournament=self.tournament, abbrev=self.kwargs["abbrev"].upper()
             )
-            self.team = None
-        else:
+            self.require_folder_access(self.league)
+        elif "team_pk" in self.kwargs:
             self.team = get_object_or_404(
                 Team, pk=self.kwargs["team_pk"], league__tournament=self.tournament
             )
-            self.league = None
-        self.require_folder_access(self.league or self.team.league)
+            self.require_folder_access(self.team.league)
+        elif "sport" in self.kwargs:
+            self.sport = self.kwargs["sport"]
+            self.require_sport_access(self.sport)
+        else:
+            self.everyone = True
+            if not self.can_use_everyone():
+                raise PermissionDenied("Only hosts manage the Everyone cabinet folder.")
 
     def get(self, request, *args, **kwargs):
         self._resolve_folder()
@@ -246,7 +315,11 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
 
     def _folder_files(self):
         qs = CabinetFile.objects.filter(tournament=self.tournament)
-        return qs.filter(league=self.league) if self.league else qs.filter(team=self.team)
+        if self.league:
+            return qs.filter(league=self.league)
+        if self.team:
+            return qs.filter(team=self.team)
+        return qs.filter(league=None, team=None, sport=self.sport)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -255,7 +328,12 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
                 "tournament": self.tournament,
                 "league": self.league,
                 "team": self.team,
-                "files": self._folder_files().select_related("uploaded_by"),
+                "sport": self.sport,
+                "sport_label": League.Type(self.sport).label if self.sport else "",
+                "everyone": self.everyone,
+                "files": self._folder_files()
+                .select_related("uploaded_by")
+                .prefetch_related("linked_by_items__league"),
                 "form": kwargs.get("form") or CabinetFileUploadForm(),
                 "folder_teams": self.league.teams.select_related("league__tournament")
                 if self.league
@@ -273,6 +351,20 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
 
     def _delete(self, request, delete_pk):
         cabinet_file = get_object_or_404(self._folder_files(), pk=delete_pk)
+        items = list(cabinet_file.linked_by_items.select_related("league"))
+        if items and not request.POST.get("confirm"):
+            # A file that item descriptions link to goes only after a red confirmation naming
+            # the items (their links would stop working).
+            return render(
+                request,
+                "rescue/cabinet_delete_confirm.html",
+                {
+                    "tournament": self.tournament,
+                    "file": cabinet_file,
+                    "items": items,
+                    "cancel_url": self.request.path,
+                },
+            )
         # Storage cleanup happens in CabinetFile's post_delete receiver,
         # which also covers admin deletes and FK cascades.
         cabinet_file.delete()
@@ -287,6 +379,7 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
                 tournament=self.tournament,
                 league=self.league,
                 team=self.team,
+                sport=self.sport,
                 file=upload,
                 original_name=upload.name,
                 content_type=upload.content_type or "",
@@ -298,11 +391,14 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
         return self.render_to_response(self.get_context_data(form=form), status=400)
 
     def _redirect_to_folder(self):
+        slug = self.tournament.slug
         if self.league:
-            return redirect(
-                "rescue:cabinet_league", slug=self.tournament.slug, abbrev=self.league.abbrev
-            )
-        return redirect("rescue:cabinet_team", slug=self.tournament.slug, team_pk=self.team.pk)
+            return redirect("rescue:cabinet_league", slug=slug, abbrev=self.league.abbrev)
+        if self.team:
+            return redirect("rescue:cabinet_team", slug=slug, team_pk=self.team.pk)
+        if self.sport:
+            return redirect("rescue:cabinet_sport", slug=slug, sport=self.sport)
+        return redirect("rescue:cabinet_everyone", slug=slug)
 
 
 def _file_response(cabinet_file):
@@ -333,13 +429,37 @@ class CabinetServeView(CabinetCapabilityMixin, View):
             pk=kwargs["file_pk"],
             tournament=self.tournament,
         )
-        self.require_folder_access(cabinet_file.league or cabinet_file.team.league)
+        if cabinet_file.league_id or cabinet_file.team_id:
+            self.require_folder_access(cabinet_file.league or cabinet_file.team.league)
+        elif cabinet_file.sport:
+            self.require_sport_access(cabinet_file.sport)
+        elif not self.can_use_everyone():
+            raise PermissionDenied("Only hosts manage the Everyone cabinet folder.")
         return _file_response(cabinet_file)
 
 
 # ---------------------------------------------------------------------------
 # Team portal (read-only)
 # ---------------------------------------------------------------------------
+
+
+def _items_on_for(team):
+    """The items of the team's league that are on: what a file is "Used by" for this team."""
+    from rescue.documents import DocumentConfig
+
+    return DocumentConfig.objects.filter(league=team.league, enabled=True).exclude(
+        requirement=DocumentConfig.Requirement.OFF
+    )
+
+
+def _wide_folders(team):
+    """The Everyone folder and the team's sport folder of the team's tournament."""
+    return Q(tournament_id=team.league.tournament_id, league=None, team=None, sport="") | Q(
+        tournament_id=team.league.tournament_id,
+        league=None,
+        team=None,
+        sport=team.league.league_type,
+    )
 
 
 class TeamCabinetView(TeamPortalMixin, View):
@@ -350,9 +470,19 @@ class TeamCabinetView(TeamPortalMixin, View):
     template_name = "rescue/cabinet_portal.html"
 
     def get(self, request, *args, **kwargs):
-        files = CabinetFile.objects.filter(
-            Q(league=self.team.league) | Q(team=self.team)
-        ).select_related("league", "team")
+        files = (
+            CabinetFile.objects.filter(
+                Q(league=self.team.league) | Q(team=self.team) | _wide_folders(self.team)
+            )
+            .select_related("league", "team")
+            .prefetch_related(
+                Prefetch(
+                    "linked_by_items",
+                    queryset=_items_on_for(self.team),
+                    to_attr="team_items",
+                )
+            )
+        )
         return render(
             request,
             self.template_name,
@@ -381,7 +511,9 @@ class TeamCabinetDownloadView(TeamPortalMixin, View):
 
     def get(self, request, *args, **kwargs):
         cabinet_file = get_object_or_404(
-            CabinetFile.objects.filter(Q(team=self.team) | Q(league__tournament=self.tournament)),
+            CabinetFile.objects.filter(
+                Q(team=self.team) | Q(league__tournament=self.tournament) | _wide_folders(self.team)
+            ),
             pk=kwargs["file_pk"],
         )
         return _file_response(cabinet_file)

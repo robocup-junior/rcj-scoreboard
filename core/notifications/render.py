@@ -24,10 +24,17 @@ class BaseUrlMissing(Exception):
     """``PUBLIC_BASE_URL`` is not set: links in mail cannot be built."""
 
 
+def base_url() -> str:
+    """The site's public address; in test mode a localhost fallback, never an error."""
+    if settings.PUBLIC_BASE_URL:
+        return settings.PUBLIC_BASE_URL
+    if settings.MAIL_TEST_MODE:
+        return settings.MAIL_TEST_BASE_URL
+    raise BaseUrlMissing("PUBLIC_BASE_URL is not set")
+
+
 def absolute_url(path: str) -> str:
-    if not settings.PUBLIC_BASE_URL:
-        raise BaseUrlMissing("PUBLIC_BASE_URL is not set")
-    return f"{settings.PUBLIC_BASE_URL}/{path.lstrip('/')}"
+    return f"{base_url()}/{path.lstrip('/')}"
 
 
 @dataclass

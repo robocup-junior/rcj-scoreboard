@@ -25,7 +25,7 @@ def league():
 
 
 def _set(league, kind, **fields):
-    config = DocumentConfig.objects.get(league=league, kind=kind)
+    config = DocumentConfig.objects.get(league=league, template_key=kind)
     for name, value in fields.items():
         setattr(config, name, value)
     config.save()
@@ -33,7 +33,9 @@ def _set(league, kind, **fields):
 
 
 def _keys(todo):
-    return {g["key"]: [(i["team"].name, i["config"].kind) for i in g["items"]] for g in todo}
+    return {
+        g["key"]: [(i["team"].name, i["config"].template_key) for i in g["items"]] for g in todo
+    }
 
 
 def test_only_required_missing_materials_are_listed_and_grouped_by_urgency(league):
@@ -48,7 +50,7 @@ def test_only_required_missing_materials_are_listed_and_grouped_by_urgency(leagu
         "under_24h": [("Alpha", "poster")],
     }
     # Handing in removes it.
-    config = DocumentConfig.objects.get(league=league, kind="tdp")
+    config = DocumentConfig.objects.get(league=league, template_key="tdp")
     TeamDocument.objects.create(
         profile=get_or_create_team_profile(team), config=config, submitted_at=now
     )
@@ -76,7 +78,7 @@ def test_a_team_deadline_and_an_off_material(league):
     _set(league, "poster", requirement="off", enabled=False)
     TeamDocument.objects.create(
         profile=get_or_create_team_profile(team),
-        config=DocumentConfig.objects.get(league=league, kind="tdp"),
+        config=DocumentConfig.objects.get(league=league, template_key="tdp"),
         deadline=now - timedelta(days=1),
     )
     assert _keys(materials_todo(league.tournament, now=now)) == {"overdue": [("Alpha", "tdp")]}
@@ -98,3 +100,30 @@ def test_the_list_is_on_the_hub_and_its_query_count_is_flat(client, league):
     few = count()
     TeamFactory.create_batch(25, league=league)
     assert count() == few
+
+
+def _rubric_todos(league):
+    from core.scopes import StaffSnapshot
+    from core.todo import TodoContext, league_todo
+
+    ctx = TodoContext.load(
+        league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]
+    )
+    return [i for i in league_todo(league, ctx=ctx) if i.step == "item_rubric"]
+
+
+def test_a_scored_item_without_a_rubric_is_a_todo_until_one_is_set(league):
+    """MAT-8 a: 'Poster (SOC) has no rubric yet'; unscored items never ask for one."""
+    from rescue.materials import rubric_payload
+    from rescue.review import sync_review_blocks
+    from soccer.materials import load_template
+
+    assert _rubric_todos(league) == []
+    poster = DocumentConfig.objects.get(league=league, template_key="poster")
+    journal = DocumentConfig.objects.get(league=league, template_key="journal")
+    poster.review_blocks.all().delete()
+    journal.review_blocks.all().delete()
+    titles = [i.title for i in _rubric_todos(league)]
+    assert titles == ["Poster (SOC) has no rubric yet"]
+    sync_review_blocks(league, rubric_payload(load_template("poster")), config=poster)
+    assert _rubric_todos(league) == []

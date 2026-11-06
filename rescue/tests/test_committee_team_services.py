@@ -94,7 +94,9 @@ def test_host_browses_every_cabinet_folder(client, world):
     html = client.get(reverse("rescue:cabinet_browse", kwargs=_kw(world))).content.decode()
 
     assert "RescueTeam" in html
-    assert "SoccerTeam" in html
+    assert "SoccerTeam" not in html  # the Soccer page lists the soccer teams (N125)
+    soccer = client.get(reverse("materials:cabinet_browse", kwargs=_kw(world))).content.decode()
+    assert "SoccerTeam" in soccer and "RescueTeam" not in soccer
 
 
 def test_committee_uses_rescue_folders(client, world, settings, tmp_path):
@@ -385,7 +387,7 @@ def test_landing_and_league_pages_link_the_three_areas_for_the_committee_only(cl
     # The soccer committee gets the Cabinet and surveys as soccer tools, not reservations.
     client.force_login(_staff(world["tournament"], "soccer.committee"))
     html = client.get(landing).content.decode()
-    assert links[0] in html and links[2] in html
+    assert reverse("materials:cabinet_browse", kwargs=_kw(world)) in html and links[2] in html
     assert links[1] not in html
 
     client.force_login(_staff(world["tournament"], "soccer.committee"))

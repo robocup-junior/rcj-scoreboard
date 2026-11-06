@@ -249,10 +249,6 @@ class SoccerCalendar:
             )
             for field in self._fields(ctx)
         ]
-        if ctx.paint is not None and all(lane.key != f"field:{ctx.paint.pk}" for lane in lanes):
-            lanes.append(
-                Lane(f"field:{ctx.paint.pk}", ctx.paint.name, "Soccer", always=True, windowed=True)
-            )
         if any(match.field_id is None for match in self._matches(ctx)):
             lanes.append(Lane(NO_TABLE, "No table", "Soccer"))
         return lanes
@@ -266,7 +262,7 @@ class SoccerCalendar:
         if ctx.view == "week":
             self.candidates(ctx)  # listed under the grid, not drawn in it
             return self._bands(ctx, matches)
-        return self._windows(ctx) + self._cards(ctx, matches) + self._slots(ctx) + self._cells(ctx)
+        return self._windows(ctx) + self._cards(ctx, matches) + self._slots(ctx)
 
     # --- items --------------------------------------------------------------------
 
@@ -278,37 +274,6 @@ class SoccerCalendar:
                 else []
             )
         return ctx.cache["soccer_candidates"]
-
-    def _cells(self, ctx) -> list[CalItem]:
-        """Painting: a 15-minute cell per quarter hour of the day on the painted table."""
-        table = ctx.paint
-        if table is None or ctx.view != "day":
-            return []
-        day = ctx.dates[0]
-        windows = [w for w in table.availability.all() if w.date == day]
-        first = min([datetime.time(7), *[w.starts_at.replace(minute=0) for w in windows]])
-        last = max([datetime.time(22), *[w.ends_at for w in windows]])
-        step = datetime.timedelta(minutes=15)
-        moment = ctx.at(day, first)
-        stop = ctx.at(day, last) if last > first else ctx.at(day, datetime.time(23, 45))
-        cells = []
-        while moment < stop:
-            local = moment.astimezone(ctx.tz).time().replace(tzinfo=None)
-            on = any(w.starts_at <= local < w.ends_at for w in windows)
-            cells.append(
-                CalItem(
-                    kind="cell",
-                    lane=f"field:{table.pk}",
-                    start=moment,
-                    end=moment + step,
-                    label=f"{local:%H:%M}",
-                    state="on" if on else "off",
-                    source=self.key,
-                    obj_id=len(cells),
-                )
-            )
-            moment += step
-        return cells
 
     def _slots(self, ctx) -> list[CalItem]:
         """Slot buttons for the picked match in the table columns (day view)."""

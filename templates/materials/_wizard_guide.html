@@ -18,9 +18,9 @@
         <strong>{{ row.league.abbrev }}</strong>
         {% for cell in row.cells %}
           {% if cell.config %}
-            <span class="d-inline-block me-3">{{ cell.label }}:
-              <a href="{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev kind=cell.kind %}">settings and rubric</a>
-              &middot; <a href="{% url 'materials:review_config' slug=tournament.slug abbrev=row.league.abbrev kind=cell.kind %}">reviewers</a>
+            <span class="d-inline-block me-3">{{ cell.config.name }}:
+              <a href="{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">settings and rubric</a>
+              &middot; <a href="{% url 'materials:review_config' slug=tournament.slug abbrev=row.league.abbrev item=cell.config.pk %}">reviewers</a>
               {% if not cell.config.default_deadline %}<span class="pill accent">no deadline</span>{% endif %}</span>
           {% endif %}
         {% endfor %}

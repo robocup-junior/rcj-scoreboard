@@ -46,6 +46,15 @@ KIND_VALUES = [
 VENUE_KINDS = frozenset({"blocked", "lunch", "soft", "info"})
 
 
+#: Labels any calendar item can carry (CONCEPT3-1 a). ``avoid``: auto-place puts nothing here.
+#: ``try_to_avoid``: placed here only with a warning. An item with both counts as ``avoid``.
+AVOID = "avoid"
+TRY_TO_AVOID = "try_to_avoid"
+LABEL_VALUES = (AVOID, TRY_TO_AVOID)
+#: The two old categories are presets: creating one sets its label (the user may untick it).
+KIND_PRESET_LABELS = {"blocked": AVOID, "soft": TRY_TO_AVOID}
+
+
 class TeamEvent(models.Model):
     # The shared two-level vocabulary (core.visibility): internal or published.
     Visibility = Visibility
@@ -60,9 +69,9 @@ class TeamEvent(models.Model):
         BRIEFING = "briefing", "Briefing"
         OTHER = "other", "Other"
         # The venue-level kinds (the old event blocks).
-        BLOCKED = "blocked", "Blocked period (nothing is placed)"
+        BLOCKED = "blocked", "Avoid"
         LUNCH = "lunch", "Lunch (soft window)"
-        SOFT = "soft", "Soft block (avoided, may be used with a warning)"
+        SOFT = "soft", "Try to avoid"
         INFO = "info", "Note (no effect)"
 
     class GridAfter(models.TextChoices):
@@ -119,6 +128,11 @@ class TeamEvent(models.Model):
         related_name="team_events",
         help_text="One team, or a group of teams, besides the scope above.",
     )
+    labels = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Avoid (nothing is placed here) and Try to avoid (placed only with a warning).",
+    )
     info_only = models.BooleanField(
         default=False,
         help_text="Info only: the event never warns and auto-place ignores it.",
@@ -128,7 +142,7 @@ class TeamEvent(models.Model):
         choices=GridAfter.choices,
         blank=True,
         default="",
-        help_text="Blocked periods only: where the slot grid continues once the block ends.",
+        help_text="Items labelled Avoid only: where the slot grid continues once the block ends.",
     )
     custom_start = models.DateTimeField(
         null=True,
@@ -167,6 +181,9 @@ class TeamEvent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    #: Set by the writer when the labels were chosen, so a preset category does not add its own.
+    labels_chosen = False
+
     class Meta:
         ordering = ["starts_at", "id"]
         indexes = [
@@ -183,11 +200,8 @@ class TeamEvent(models.Model):
                 name="core_teamevent_kind_valid",
             ),
             models.CheckConstraint(
-                condition=(
-                    models.Q(kind="blocked", grid_after__in=["restart", "keep", "custom"])
-                    | (~models.Q(kind="blocked") & models.Q(grid_after=""))
-                ),
-                name="core_teamevent_grid_after_only_when_blocked",
+                condition=models.Q(grid_after__in=["", "restart", "keep", "custom"]),
+                name="core_teamevent_grid_after_valid",
             ),
             models.CheckConstraint(
                 condition=(
@@ -212,6 +226,18 @@ class TeamEvent(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.starts_at:%Y-%m-%d %H:%M})"
+
+    def save(self, *args, **kwargs):
+        self.apply_preset_labels()
+        super().save(*args, **kwargs)
+
+    def apply_preset_labels(self):
+        """A new item of an old category (Avoid, Try to avoid) gets its label, unless the
+        labels were chosen."""
+        if self._state.adding and not self.labels and not self.labels_chosen:
+            preset = KIND_PRESET_LABELS.get(self.kind)
+            if preset:
+                self.labels = [preset]
 
     @property
     def is_cancelled(self) -> bool:
@@ -239,6 +265,15 @@ class TeamEvent(models.Model):
         return [d for d in self.disciplines.split(",") if d]
 
     @property
+    def is_avoid(self) -> bool:
+        return AVOID in (self.labels or ())
+
+    @property
+    def is_try_to_avoid(self) -> bool:
+        """Try to avoid, and not also Avoid (which is the stricter one)."""
+        return TRY_TO_AVOID in (self.labels or ()) and not self.is_avoid
+
+    @property
     def is_venue(self) -> bool:
         return self.kind in VENUE_KINDS
 
@@ -259,11 +294,13 @@ class TeamEvent(models.Model):
         known = {d.value for d in self.Discipline}
         if any(d not in known for d in self.discipline_list):
             errors["disciplines"] = "Unknown discipline."
-        if self.kind == self.Kind.BLOCKED:
+        if any(label not in LABEL_VALUES for label in self.labels):
+            errors["labels"] = "Unknown label."
+        if self.is_avoid:
             if not self.grid_after:
                 errors["grid_after"] = "Choose where the grid continues after this block."
         elif self.grid_after:
-            errors["grid_after"] = "Only blocked periods have a grid restart."
+            errors["grid_after"] = "Only items labelled Avoid have a grid restart."
         if self.grid_after == self.GridAfter.CUSTOM:
             if self.custom_start is None:
                 errors["custom_start"] = "Enter the time the grid restarts."

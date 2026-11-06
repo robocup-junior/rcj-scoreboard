@@ -1,6 +1,8 @@
 /* The tournament calendar (calendar/app.html, static/js/calendar_app.js). Tokens come from rcj-theme.css. */
 .cal2 { --rh: 1.5px; --hatch: rgba(120, 100, 90, .35); display: grid; gap: .7rem; }
 .cal2 [hidden] { display: none !important; }
+.cal2.sliced [data-slice-hide] { display: none !important; }
+.cal2-fulltoggle { margin-left: auto; }
 .cal2-bar, .cal2-filters, .cal2-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
 .cal2-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--bs-border-radius); overflow: hidden; background: var(--surface); }
 .cal2-seg button { border: 0; border-right: 1px solid var(--line); background: none; padding: .3rem .9rem; color: var(--ink-2); }
@@ -63,11 +65,16 @@
   background: hsl(var(--eh) var(--es) 50% / .2); border-top: 1px solid hsl(var(--eh) var(--es) 40% / .8); border-bottom: 1px solid hsl(var(--eh) var(--es) 40% / .8); color: hsl(var(--eh) var(--es) 30%); }
 .cal2-band.big { font-size: 1.3rem; letter-spacing: .08em; text-transform: uppercase; }
 .cal2-band.hatch { background: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 50% / .28) 0 6px, transparent 6px 12px); }
+.cal2-band.avoid { background: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 45% / .45) 0 4px, transparent 4px 8px); }
+.cal2-band.tta { background: radial-gradient(hsl(var(--eh) var(--es) 45% / .55) 1.2px, transparent 1.6px) 0 0 / 7px 7px; }
+.cal2-band.light { opacity: .5; }
 .cal2-band small { display: block; font-size: .62rem; letter-spacing: 0; text-transform: none; }
 .cal2-band.dim, .cal2-ev.dim, .cal2-m.dim, .cal2-gb.dim { opacity: .28; }
 .cal2-ev { position: absolute; z-index: 3; border-radius: 4px; overflow: hidden; cursor: grab; font-size: .66rem; line-height: 1.2; padding: 1px 3px;
   background: hsl(var(--eh) var(--es) 88%); border: 1px solid hsl(var(--eh) var(--es) 45%); color: var(--ink); }
 .cal2-ev.draft { border-style: dashed; }
+.cal2-ev.avoid { background-image: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 45% / .3) 0 4px, transparent 4px 8px); }
+.cal2-ev.tta { background-image: radial-gradient(hsl(var(--eh) var(--es) 45% / .5) 1.2px, transparent 1.6px); background-size: 7px 7px; }
 .cal2-ev.fixed { cursor: pointer; }
 .cal2-ev b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal2-sb { display: inline-block; font-size: .53rem; font-weight: 700; letter-spacing: .04em; border-radius: 3px; padding: 0 4px; background: var(--ink); color: #fff; white-space: nowrap; }
@@ -126,6 +133,10 @@
 .cal2-toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 99; padding: .55rem 1rem; border-radius: 8px; max-width: 90vw; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .cal2-toast.ok { background: var(--ok); }
 .cal2-toast.bad { background: #b3261e; }
+#cal2-confirm.cal2-semi { position: fixed; inset: 5rem 1.5rem auto auto; margin: 0; z-index: 100; max-width: 28rem; box-shadow: 0 8px 28px rgba(0,0,0,.3); }
+.cal2-ghost-group { background: none; border: 0; pointer-events: none; }
+.cal2-ghost-one { position: absolute; font-size: .62rem; pointer-events: none; }
+.cal2-undo { margin-left: .2rem; background: #fff; color: var(--ink); }
 .cal2-note { padding: .4rem .7rem; background: var(--warn-soft); border-left: 3px solid var(--warn); border-radius: 4px; }
 .cal2-bulk { display: inline-flex; gap: .3rem; }
 
@@ -141,5 +152,3 @@
 
 /* Painting playing times (W-11) */
 .cal2-host.paintmode { cursor: crosshair; }
-#cal2-paint .cal2-paintdays { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-#cal2-paint label { margin-right: 8px; }

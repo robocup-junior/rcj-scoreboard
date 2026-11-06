@@ -189,7 +189,8 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_create_next",
         "materials:hub",
         "materials:config",
-        "materials:league_setup",
+        "materials:delete",
+        "materials:item_files",
         "materials:team_portal_create",
         "materials:review_config",
         "materials:review_assignments",
@@ -235,6 +236,7 @@ CAPABILITIES = {
     "tournament:calendar_marks": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_swap": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_shift": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_unplace": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_publish": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_event_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
@@ -431,7 +433,9 @@ CAPABILITIES = {
     "soccer:award_ranking_gameplay_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:final_ranking_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:award_scores": CapabilityRule(Cap.DOCS_REVIEW, "league"),
-    "materials:league_setup": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:item_files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
@@ -450,6 +454,9 @@ CAPABILITIES = {
     "rescue:cabinet_browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:cabinet_league": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:cabinet_team": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:cabinet_everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:cabinet_sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "materials:cabinet_browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:team_portal_create": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:cabinet_file": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:document_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -532,6 +539,10 @@ EMPTY_POST_404 = frozenset(
 # the capability (a committee only reads mail sent to teams of its sport). The world's one email
 # goes to a soccer team.
 OBJECT_SPORT_404 = {"tournament:mail_detail": (Cap.MAIL_SEND, SOCCER)}
+
+# The sport folder is for that sport's committee and hosts (the route's own sport), the
+# Everyone folder for hosts only (P-M4).
+HOST_ONLY_403 = frozenset({"rescue:cabinet_everyone"})
 
 # The Cabinet and surveys are open to the committee of every sport (#402), but one folder or
 # survey belongs to a league: past the gate, a caller without the capability in the object's
@@ -987,6 +998,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/materials/<int:pk>/", "item"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
     ("/referees/requests/<int:pk>/", "volunteer_request"),
@@ -1016,6 +1028,15 @@ _STAGE_KIND = {
 }
 
 
+def _team_item_pk(world, sport, path):
+    """The item a team material URL names: the sport's league's own (Rescue's one document)."""
+    from rescue.documents import DocumentConfig
+
+    if sport == SOCCER or "/team/" not in path:
+        return world.material_file.document.config.pk
+    return DocumentConfig.objects.get(league=world.league[sport], kind="document").pk
+
+
 def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
     """The URL kwargs that reach every object the route names, in a league of ``sport``."""
     sport = sport or SOCCER
@@ -1043,6 +1064,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
+            "item": world.material_file.document.config,
         }[kind].pk
 
     def file_pk():
@@ -1056,8 +1078,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
 
     values = {
         "slug": world.tournament.slug,
-        # A team's material pages are the document form of a rescue team's league here.
-        "kind": "document" if "/materials/<slug:kind>/" in path and "/team/" in path else "tdp",
+        "sport": sport,
+        "item": _team_item_pk(world, sport, path),
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
         "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,
@@ -1170,6 +1192,14 @@ def expected_outcome(
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
             return Outcome.NOT_FOUND
+    if (
+        outcome is Outcome.ALLOW
+        and route.name == "rescue:cabinet_sport"
+        and Cap.TEAM_RESOURCES not in caller.caps(sport or SOCCER)
+    ):
+        return Outcome.FORBIDDEN
+    if outcome is Outcome.ALLOW and route.name in HOST_ONLY_403 and not caller.everything:
+        return Outcome.FORBIDDEN
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403:
         cap, object_sport = OBJECT_SPORT_403[route.name]
         # The file downloads take no POST: the gate lets it through to a 405.

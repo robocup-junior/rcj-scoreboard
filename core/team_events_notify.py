@@ -10,8 +10,9 @@ the whole competition, as of now):
 * a time or place change, a cancellation, a team added or removed and a newly published event
   all reach people as #184's "new / changed / no longer" lines, batched and revert-suppressed
   by the planner, so a first publish of 150 interview slots is one message per contact.
-* the reminder lead is the event's own ``reminder_lead_minutes`` when set, else the
-  tournament's; the wording reads "Interview in 15 minutes, Room B".
+* the reminders are the event's own ``reminder_lead_minutes`` when set, else the reminder
+  rules of its event category (``core.reminders``; an item rule ``event:<pk>`` adds fixed
+  times); the wording reads "Interview in 15 minutes, Room B".
 * the people running an event (its linked referees, and referees linked to its accounts) get
   the same items on their own referee seat: a reminder and the same change lines ("when
   assigned to referee, to interview etc."). They need their own #184 opt-in, like anyone, and
@@ -27,8 +28,7 @@ from __future__ import annotations
 
 from django.utils import timezone
 
-from core import reminders
-from core.models import NotificationSettings
+from core.models import Team
 from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
 from core.team_event_models import VENUE_KINDS, TeamEvent
@@ -111,7 +111,8 @@ def team_event_items(tournament) -> list[Item]:
     members = audiences(events)
     staff = staff_referee_ids(events)
     now = timezone.now()
-    conf = NotificationSettings.objects.filter(tournament=tournament).first()
+    team_ids = set().union(*members.values())
+    league_of = dict(Team.objects.filter(pk__in=team_ids).values_list("pk", "league_id"))
     items = []
     for event in events:
         fp = {
@@ -127,8 +128,8 @@ def team_event_items(tournament) -> list[Item]:
         scopes += [
             ("user", user.pk) for user in sorted(event.staff_users.all(), key=lambda u: u.pk)
         ]
-        once = tuple(reminders.once_times(conf, event.pk)) if conf is not None else ()
         for scope in scopes:
+            team_id = scope[1] if scope[0] == "team" else None
             items.append(
                 Item(
                     key=f"event:{event.pk}",
@@ -140,8 +141,11 @@ def team_event_items(tournament) -> list[Item]:
                     cancelled=event.is_cancelled,
                     extra={"kind_label": event.get_kind_display()},
                     lead_minutes=event.reminder_lead_minutes,
-                    kind=reminders.BRIEFING if briefing else "",
-                    absolute=once,
+                    public=event.visibility == TeamEvent.Visibility.PUBLIC,
+                    category=event.kind,
+                    league_id=league_of.get(team_id),
+                    team_id=team_id,
+                    rule_key=f"event:{event.pk}",
                 )
             )
     return items

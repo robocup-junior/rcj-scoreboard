@@ -328,7 +328,7 @@ def test_the_calendar_list_toggle_is_a_plain_view_switch(host_client, w):
 # --- the old URLs ---------------------------------------------------------------------------
 
 
-def test_the_classic_renderer_stays_for_painting_and_picking(host_client, w):
+def test_the_classic_renderer_stays_for_picking(host_client, w):
     html = host_client.get(
         page(w.t, classic=1, view="day", date=w.t.start_date.isoformat())
     ).content.decode()
@@ -337,8 +337,8 @@ def test_the_classic_renderer_stays_for_painting_and_picking(host_client, w):
         page(w.t, view="day", date=w.t.start_date.isoformat(), pick=w.m1.code)
     ).content.decode()
     assert "cal-page" in pick
-    paint = host_client.get(page(w.t, paint=f"field:{w.f1.pk}")).content.decode()
-    assert "cal-page" in paint
+    gone = host_client.get(page(w.t, paint=f"field:{w.f1.pk}")).content.decode()
+    assert "cal-app" in gone and "cal-paintform" not in gone  # the old ?paint= link opens the app
 
 
 def test_old_view_links_still_work(host_client, w):
@@ -499,3 +499,70 @@ def test_q6_internal_matches_are_hidden_from_viewers_on_the_fixtures_pages(
     assert w.m1.code in host_client.get(url).content.decode()
     assert w.m1.code in client_for("soccer.committee").get(url).content.decode()
     assert w.m1.code not in client_for("soccer.scorekeeper").get(url).content.decode()
+
+
+# --- bands (P-C4): an event is drawn across the tables of its scope ---------------------------
+
+
+def test_an_event_band_covers_the_tables_of_its_scope(host_client, w):
+    w.f1.leagues.set([w.ir])
+    w.f2.leagues.set([w.vis])
+    everyone = event(w.t, name="Lunch", kind="lunch", hour=12)
+    soccer = event(w.t, name="Soccer briefing", disciplines="soccer", hour=13)
+    one = event(w.t, name="IR meeting", leagues=[w.ir], hour=14)
+    teamish = event(w.t, name="Interview", teams=[w.gamma], hour=15)
+    rescue = event(w.t, name="Rescue talk", leagues=[w.rescue], hour=16)
+    tables = {e["name"]: e["tables"] for e in data_of(host_client.get(page(w.t)))["events"]}
+    assert set(tables["Lunch"]) == {w.f1.pk, w.f2.pk}  # the whole competition: every table
+    assert set(tables["Soccer briefing"]) == {w.f1.pk, w.f2.pk}
+    assert tables["IR meeting"] == [w.f1.pk]  # a league: its tables
+    assert tables["Interview"] == [w.f2.pk]  # a team: its league's tables
+    assert tables["Rescue talk"] == []  # no table serves it: the Events lane only
+    assert everyone and soccer and one and teamish and rescue
+
+
+def test_a_table_serving_no_league_is_under_every_leagues_band(host_client, w):
+    event(w.t, name="IR meeting", leagues=[w.ir], hour=14)
+    row = next(
+        e for e in data_of(host_client.get(page(w.t)))["events"] if e["name"] == "IR meeting"
+    )
+    assert set(row["tables"]) == {w.f1.pk, w.f2.pk}
+
+
+# --- Hours mode without a dialog (P-C5) --------------------------------------------------------
+
+
+def test_hours_mode_has_a_toolbar_and_no_dialog(host_client, w):
+    html = host_client.get(page(w.t)).content.decode()
+    assert 'data-hours-mode="available"' in html and 'data-hours-mode="unavailable"' in html
+    assert "data-hours-every" in html and "data-hours-zoom" in html
+    assert "never stop you" in html  # the Hours note under the toolbar
+    assert 'id="cal2-paint"' not in html and "On these days" not in html
+
+
+# --- the slice and the Full calendar toggle (P-C6) ---------------------------------------------
+
+
+def test_the_page_has_no_toggle_and_the_default_slice_changes_nothing(host_client, w):
+    html = host_client.get(page(w.t)).content.decode()
+    assert "data-slice-btn" not in html and "data-slice-tables" not in html
+    assert "data-slice-hide" not in html
+
+
+def test_a_slice_lists_its_tables_as_data_flags():
+    from core.calendar_component import Slice
+
+    one = Slice(tables=(7,), events_lane=False, paint=True, toggle=True)
+    assert one.tables_csv == "7" and Slice().tables_csv == "" and Slice().tables is None
+
+
+# --- selection polish (P-C10) ------------------------------------------------------------------
+
+CTRL_NOTE = "Hold Ctrl or Cmd and click to select or unselect events"
+
+
+def test_the_ctrl_click_note_and_the_select_buttons_are_on_every_calendar_view(host_client, w):
+    for query in ({}, {"view": "list"}, {"view": "day", "date": w.t.start_date.isoformat()}):
+        html = host_client.get(page(w.t, **query)).content.decode()
+        assert CTRL_NOTE in html and "data-select-all" in html and "data-sel-count" in html
+        assert "double click opens it" in html

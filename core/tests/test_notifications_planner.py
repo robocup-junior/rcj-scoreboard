@@ -1,7 +1,6 @@
 """Reminders and change notices (#184, PR 3). The planner takes ``now`` as an argument."""
 
 import datetime as dt
-from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import connection
@@ -48,6 +47,36 @@ def at(hour, minute=0, day=0):
     return dt.datetime(2030, 3, 14 + day, hour, minute, tzinfo=UTC)
 
 
+def set_rule(
+    tournament,
+    category="",
+    before=(),
+    minimum=(),
+    *,
+    discipline="",
+    league=None,
+    team=None,
+    item_key="",
+):
+    """Write the rule of one level (the same selectors replace it)."""
+    from core import reminders
+    from core.models import ReminderRule
+
+    rule, _ = ReminderRule.objects.update_or_create(
+        tournament=tournament,
+        category=category,
+        discipline=discipline,
+        league=league,
+        team=team,
+        item_key=item_key,
+        defaults={
+            "reminders": reminders.as_entries(list(before)),
+            "minimum": reminders.as_entries(list(minimum)),
+        },
+    )
+    return rule
+
+
 @pytest.fixture
 def world():
     tournament = TournamentFactory(
@@ -56,11 +85,11 @@ def world():
     conf = NotificationSettings.objects.create(
         tournament=tournament,
         enabled=True,
-        quiet_start=dt.time(22, 0),
-        quiet_end=dt.time(7, 0),
-        reminder_lead_minutes=30,
         batch_minutes=10,
     )
+    # One reminder 30 minutes before, so these tests need not count three.
+    for category in ("match", "shift"):
+        set_rule(tournament, category, [30])
     league = LeagueFactory(tournament=tournament, abbrev="SO")
     stage = StageFactory(league=league, status="open")
     home = TeamFactory(league=league, name="Home FC")
@@ -333,52 +362,57 @@ def test_team_messages_never_carry_referee_names_contacts_or_tokens(world):
         assert "token" not in blob.lower()
 
 
-# --- quiet hours -----------------------------------------------------------------------------------
+# --- late changes ------------------------------------------------------------------------------------
 
 
-def test_a_late_change_to_a_morning_match_waits_for_quiet_hours_to_end(world):
+def test_a_late_change_sends_at_the_end_of_the_batching_window(world):
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(10, 0, day=1))
     plan(world, at(20))
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(11, 0, day=1))
     plan(world, at(23, 0))
-    plan(world, at(23, 30))
     assert not deliveries("change")
-    plan(world, at(6, 59, day=1))
+    plan(world, at(23, 9))
     assert not deliveries("change")
-    plan(world, at(7, 0, day=1))
+    plan(world, at(23, 10))
     assert deliveries("change").count() == 1
 
 
-def test_an_urgent_late_change_goes_out_in_quiet_hours(world):
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(7, 15, day=1))
+def test_an_urgent_change_goes_out_before_the_batching_window_ends(world):
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 35))
     plan(world, at(20))
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(7, 30, day=1))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 40))
     plan(world, at(23, 0))
     assert deliveries("change").count() == 1
 
 
-def test_reminders_ignore_quiet_hours(world):
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(6, 30, day=1))
+def test_is_urgent_is_true_for_an_item_starting_within_the_window(world):
+    from core.notifications.items import Item
+    from core.notifications.planner import is_urgent
+
+    world.conf.urgent_minutes = 45
+    soon = Item(key="a", scope=("team", 1), title="", start=at(14, 44), fp={})
+    later = Item(key="b", scope=("team", 1), title="", start=at(14, 46), fp={})
+    assert is_urgent(soon, at(14, 0), world.conf)
+    assert not is_urgent(later, at(14, 0), world.conf)
+    assert not is_urgent(
+        Item(key="c", scope=("team", 1), title="", start=None, fp={}), at(14, 0), world.conf
+    )
+
+
+def test_the_urgent_window_is_the_settings_value(world):
+    world.conf.urgent_minutes = 15
+    world.conf.save()
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 35))
     plan(world, at(20))
-    plan(world, at(6, 0, day=1))
-    assert deliveries("reminder").count() == 1
-
-
-def test_quiet_hours_follow_the_tournament_time_zone_across_a_dst_change(world):
-    # Europe/Berlin leaves summer time on the last Sunday of October.
-    tournament = world.tournament
-    tournament.timezone = "Europe/Berlin"
-    tournament.save()
-    berlin = ZoneInfo("Europe/Berlin")
-    from core.notifications.planner import in_quiet_hours, next_quiet_end
-
-    before = dt.datetime(2030, 10, 26, 23, 0, tzinfo=berlin)  # CEST
-    after = dt.datetime(2030, 10, 27, 23, 0, tzinfo=berlin)  # CET
-    for moment in (before, after):
-        assert in_quiet_hours(world.conf, berlin, moment)
-        end = next_quiet_end(world.conf, berlin, moment)
-        assert end.astimezone(berlin).time() == dt.time(7, 0)
-    assert not in_quiet_hours(world.conf, berlin, dt.datetime(2030, 10, 27, 12, 0, tzinfo=berlin))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 40))
+    plan(world, at(23, 0))
+    assert not deliveries("change")  # 40 minutes ahead is not urgent now
+    plan(world, at(23, 5))
+    assert not deliveries("change")
+    world.conf.urgent_minutes = 45
+    world.conf.save()
+    plan(world, at(23, 6))
+    assert deliveries("change").count() == 1  # now within the window: urgent
 
 
 # --- the per-recipient cap ----------------------------------------------------------------------------
@@ -469,7 +503,7 @@ def test_the_number_of_queries_does_not_grow_with_the_number_of_teams():
         tournament = _bulk_world(teams)
         plan_tournament(tournament, at(8))
         with CaptureQueriesContext(connection) as ctx:
-            plan_tournament(tournament, at(13, 40))
+            plan_tournament(tournament, at(13, 50))
         counts.append(len(ctx))
         assert OutboundEmail.objects.filter(tournament=tournament).count() == teams
     assert counts[0] == counts[1], counts

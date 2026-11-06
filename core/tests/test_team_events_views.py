@@ -491,3 +491,23 @@ def test_v3_21_the_delete_page_says_notified_people_get_a_no_longer_on_your_sche
     page = host_client.get(url("team_event_delete", tournament, pk=mine.pk))
     assert b"No longer on your" in page.content
     assert b"are not told it is gone" not in page.content
+
+
+def test_the_form_has_two_label_boxes_and_any_event_can_carry_them(host_client, tournament, league):
+    html = host_client.get(url("team_event_create", tournament)).content.decode()
+    assert "Avoid: nothing is placed here" in html
+    assert "Try to avoid: placed only with a warning" in html
+    host_client.post(
+        url("team_event_create", tournament),
+        payload(tournament, name="Lunch", kind="lunch", labels=["avoid"], grid_after="restart"),
+    )
+    lunch = TeamEvent.objects.get(name="Lunch")
+    assert lunch.labels == ["avoid"] and lunch.grid_after == "restart"
+
+
+def test_a_new_avoid_category_ticks_its_label_for_you(host_client, tournament, league):
+    host_client.post(
+        url("team_event_create", tournament),
+        payload(tournament, name="Photo", kind="blocked", grid_after="restart"),
+    )
+    assert TeamEvent.objects.get(name="Photo").labels == ["avoid"]

@@ -45,6 +45,8 @@ class SoccerData:
     inspection_leagues: frozenset[int]
     #: ``{league_id: HandInLinks}`` for leagues with a soccer material that is on
     hand_in_links: dict[int, HandInLinks]
+    #: ``{league_id: [(item pk, item name)]}``: scored items that have no rubric yet (MAT-8 a)
+    no_rubric: dict[int, list] = field(default_factory=dict)
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
     #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
@@ -66,6 +68,10 @@ class HandInLinks:
 
 
 def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
+    """Leagues with an item that is on, and how many of their teams have no hand-in link mail
+    yet ("sent" is derived from the mails sent, ``OutboundEmail``, not from a stamp)."""
+    from core.mail_models import OutboundEmail
+    from core.models import Team
     from rescue.documents import DocumentConfig
 
     out: dict[int, HandInLinks] = {}
@@ -73,15 +79,51 @@ def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
         DocumentConfig.objects.filter(league_id__in=league_ids, enabled=True)
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .values_list("league_id", "requirement", "default_deadline", "links_sent_at")
+        .values_list("league_id", "requirement", "default_deadline")
     )
-    for league_id, requirement, deadline, sent_at in configs:
+    for league_id, requirement, deadline in configs:
         info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
         info.materials += 1
-        info.unsent += sent_at is None
         info.required |= requirement == DocumentConfig.Requirement.REQUIRED
         if deadline and (info.earliest_deadline is None or deadline < info.earliest_deadline):
             info.earliest_deadline = deadline
+    if out:
+        teams = dict(
+            Team.objects.filter(league_id__in=out)
+            .values_list("league_id")
+            .annotate(n=Count("pk"))
+            .order_by()
+        )
+        sent = dict(
+            OutboundEmail.objects.filter(
+                kind=OutboundEmail.Kind.HANDIN_LINK, team__league_id__in=out
+            )
+            .exclude(status=OutboundEmail.Status.ERROR)
+            .values_list("team__league_id")
+            .annotate(n=Count("team", distinct=True))
+            .order_by()
+        )
+        for league_id, info in out.items():
+            info.unsent = max(teams.get(league_id, 0) - sent.get(league_id, 0), 0)
+    return out
+
+
+def _items_without_rubric(league_ids) -> dict[int, list]:
+    from rescue.documents import DocumentConfig
+
+    out: dict[int, list] = {}
+    configs = (
+        DocumentConfig.objects.filter(
+            league_id__in=league_ids, enabled=True, counts_toward_ranking=True
+        )
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .filter(review_blocks__isnull=True)
+        .order_by("order", "id")
+    )
+    for config in configs:
+        if not config.is_unscored:
+            out.setdefault(config.league_id, []).append((config.pk, config.name))
     return out
 
 
@@ -214,6 +256,7 @@ def load(ctx: TodoContext) -> SoccerData:
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
         hand_in_links=_hand_in_links(league_ids),
+        no_rubric=_items_without_rubric(league_ids),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
@@ -324,8 +367,8 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             phase=PHASE_SETUP + 5,
             title="Send the hand-in links to teams",
             hint=(
-                "Each team has a private link to hand in its materials; send it with a team "
-                "mail, then mark the links as sent."
+                "Each team has a private link to hand in its materials; send it with the "
+                "hand-in link mail."
                 if links.unsent
                 else "The hand-in links were sent."
             ),
@@ -335,6 +378,24 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             due=links.earliest_deadline or ctx.event_start,
             done=links.unsent == 0,
             step="handin_links",
+        )
+
+    for item_pk, item_name in data.no_rubric.get(league.pk, []):
+        add(
+            key=f"league:{league.pk}:rubric:{item_pk}",
+            stage=None,
+            phase=PHASE_SETUP + 5,
+            title=f"{item_name} ({league.abbrev}) has no rubric yet",
+            hint="Reviewers need a rubric to score it. Set one on the item's rubric page.",
+            url=reverse(
+                "materials:review_config",
+                kwargs={**league_kw, "item": item_pk},
+            ),
+            cap=Cap.DOCS_CONFIGURE,
+            required=True,
+            due=ctx.event_start,
+            done=False,
+            step="item_rubric",
         )
 
     return out
