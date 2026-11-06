@@ -504,6 +504,11 @@ class JoinLink(models.Model):
     active = models.BooleanField(
         default=True, help_text="Off: the link and its QR code stop working."
     )
+    revoked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Set when the code was deactivated for good; the code is kept for the audit.",
+    )
     created_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -514,6 +519,10 @@ class JoinLink(models.Model):
 
     def __str__(self):
         return f"{self.label} ({self.tournament})"
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
 
     @property
     def approves_at_once(self) -> bool:
@@ -535,14 +544,22 @@ class JoinLink(models.Model):
                 continue
         raise IntegrityError("Could not draw an unused join code.")
 
-    def rotate(self) -> str:
-        """A fresh code; the old link and QR code stop working. Turns the link on."""
+    def deactivate(self) -> None:
+        """Stop the link and its QR code for good (the code is kept for the audit). Only
+        :meth:`recreate` makes a link of this label work again, under a fresh code."""
+        self.active = False
+        self.revoked_at = now()
+        self.save(update_fields=["active", "revoked_at"])
+
+    def recreate(self) -> str:
+        """A fresh code on a deactivated link; the link is on again."""
         for _ in range(_JOIN_CODE_ATTEMPTS):
             self.code = generate_join_code()
             self.active = True
+            self.revoked_at = None
             try:
                 with transaction.atomic():
-                    self.save(update_fields=["code", "active"])
+                    self.save(update_fields=["code", "active", "revoked_at"])
             except IntegrityError:
                 continue
             return self.code

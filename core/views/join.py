@@ -378,10 +378,11 @@ def notify_hosts(tournament, text, *, exclude) -> None:
 
 
 class JoinLinkActionView(CapabilityRequiredMixin, View):
-    """POST ``action=create|save|rotate|disable|enable``: hosts manage the tournament's join links.
+    """POST ``action=create|save|deactivate|recreate|disable|enable``: hosts manage the tournament's join links.
 
     ``create`` and ``save`` take a ``label``, the ticked ``roles`` and ``auto_approve``; the roles
-    are clamped like any role tick list (never host). ``rotate`` also turns a disabled link back on.
+    are clamped like any role tick list (never host). ``deactivate`` ends a link for good (the code is
+    kept); only ``recreate`` makes it work again, under a new code.
     """
 
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -434,19 +435,23 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
                     setattr(link, key, value)
                 link.save(update_fields=list(fields))
                 messages.success(request, f"Join link {link.label!r} saved.")
-        elif action == "rotate":
-            link.rotate()
+        elif action == "deactivate" and not link.is_revoked:
+            link.deactivate()
             messages.success(
                 request,
-                f"New code for {link.label!r}. The old link and QR code no longer work.",
+                f"The link and QR code of {link.label!r} stop working for good. People who "
+                "already joined keep their roles.",
             )
+        elif action == "recreate" and link.is_revoked:
+            link.recreate()
+            messages.success(request, f"{link.label!r} has a new code and is on again.")
         elif action == "disable" and link.active:
             link.active = False
             link.save(update_fields=["active"])
             messages.success(
                 request, f"Join link {link.label!r} turned off. Its link and QR code stop working."
             )
-        elif action == "enable" and not link.active:
+        elif action == "enable" and not link.active and not link.is_revoked:
             link.active = True
             link.save(update_fields=["active"])
             messages.success(request, f"Join link {link.label!r} turned on.")
