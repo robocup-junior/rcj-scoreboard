@@ -19,7 +19,7 @@ from soccer.published import CHANGED, FIELD_LABELS, changed_fields, snapshot_of
 
 
 def _what(match, tz) -> str:
-    """"was moved to Sat 14:20", "is new", "changed: table, referees"."""
+    """ "was moved to Sat 14:20", "is new", "changed: table, referees"."""
     if not match.is_published:
         return "is new"
     keys = changed_fields(match.published_snapshot, snapshot_of(match))
@@ -79,4 +79,3 @@ def publishing_notices():
     from core import publish_notice
 
     return publish_notice.NOTICES
-

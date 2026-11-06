@@ -230,3 +230,102 @@ def test_the_panel_and_its_button_are_on_the_calendar(host_client, tournament):
         reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
     ).json()
     assert data["urls"]["reminders"].endswith("/calendar/reminders/")
+
+
+# --- P-C13b: "Add at..." and the shared rows ---------------------------------------------------
+
+
+def test_the_panel_uses_the_shared_rows_and_no_swap_marker_is_left(host_client, tournament):
+    html = host_client.get(
+        reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert "data-reminder-rows" in html and "data-reminder-template" in html
+    assert 'name="rem__value"' in html
+    assert "data-once-add" in html and "Add at" in html
+    assert "js/reminder_rows.js" in html
+    import subprocess
+
+    out = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-n",
+            "SWAP: the integrator replaces these rows",
+            "--",
+            "templates",
+            "static",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.stdout.strip() == ""
+
+
+def test_an_at_row_saves_on_every_level_and_the_bullets_name_it(host_client, tournament, world):
+    sel = keys(world)[:2]
+    for level in ({"type": "items"}, {"type": "league", "league": world["league"].pk}):
+        preview = post(
+            host_client,
+            tournament,
+            items=sel,
+            level=level,
+            verb="replace",
+            rows=[15, {"at": f"{tournament.start_date.isoformat()}T07:30"}],
+            preview=True,
+        ).json()
+        assert any("a reminder at " in b and "07:30" in b for b in preview["bullets"])
+        saved = post(
+            host_client,
+            tournament,
+            items=sel,
+            level=level,
+            verb="replace",
+            rows=[15, {"at": f"{tournament.start_date.isoformat()}T07:30"}],
+        )
+        assert saved.status_code == 200 and saved.json()["ok"]
+    rule = ReminderRule.objects.get(
+        tournament=tournament, item_key=f"soccer.match:{world['matches'][0].pk}"
+    )
+    assert reminders._before(rule.reminders) == [15]
+    assert len(reminders._at(rule.reminders)) == 1
+    league_rule = ReminderRule.objects.get(
+        tournament=tournament, league=world["league"], category="match", item_key=""
+    )
+    assert len(reminders._at(league_rule.reminders)) == 1
+    # The panel reads them back as the rows' own datetime-local values.
+    got = get(host_client, tournament, sel)
+    assert got["levels"][0]["at"] == [f"{tournament.start_date.isoformat()}T07:30"]
+
+
+def test_add_keeps_the_fixed_times_and_remove_clears_them(host_client, tournament, world):
+    sel = keys(world)[:1]
+    at = f"{tournament.start_date.isoformat()}T08:00"
+    post(
+        host_client,
+        tournament,
+        items=sel,
+        level={"type": "items"},
+        verb="replace",
+        rows=[{"at": at}],
+    )
+    post(host_client, tournament, items=sel, level={"type": "items"}, verb="add", rows=[10])
+    rule = ReminderRule.objects.get(
+        tournament=tournament, item_key=f"soccer.match:{world['matches'][0].pk}"
+    )
+    assert 10 in reminders._before(rule.reminders) and len(reminders._at(rule.reminders)) == 1
+    post(host_client, tournament, items=sel, level={"type": "items"}, verb="remove", rows=[])
+    rule.refresh_from_db()
+    assert rule.reminders == []
+
+
+def test_a_bad_fixed_time_is_refused(host_client, tournament, world):
+    response = post(
+        host_client,
+        tournament,
+        items=keys(world)[:1],
+        level={"type": "items"},
+        verb="replace",
+        rows=[{"at": "tomorrow"}],
+    )
+    assert response.status_code == 400

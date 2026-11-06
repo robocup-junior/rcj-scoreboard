@@ -1,0 +1,20 @@
+{% comment %}
+  core.forms.audience.AudienceTree. The pick list in value mode (three levels), Members and Mentors
+  on each teams section (static/js/audience_tree.js moves them onto the section heading), the
+  "Additionally include these people" list and the live "This will notify" list.
+  Hidden inputs <name>__contacts carry the kinds: the script enables and disables them.
+{% endcomment %}
+<div class="audience-tree" data-audience-tree data-mode="{{ widget.mode }}" data-name="{{ widget.name }}"{% if widget.preview_url %} data-preview-url="{{ widget.preview_url }}"{% endif %}>
+  <div data-aud-main>{{ widget.tree }}</div>
+  {% if widget.mode == "full" %}
+    {% for c in widget.contacts %}<input type="hidden" name="{{ widget.name }}__contacts" value="{{ c.value }}" data-aud-contact data-for="s:teams:{{ c.discipline }}" data-label="{{ c.label }}" data-kind="{{ c.kind }}"{% if not c.on %} disabled{% endif %}>{% endfor %}
+    <div class="mt-3" data-aud-people>
+      <div class="fw-semibold mb-1">Additionally include these people</div>
+      <p class="text-muted small mb-1">Accounts: hosts, role holders, referees and volunteers who can sign in. Someone already reached by a ticked group shows <em>already included</em>.</p>
+      {{ widget.people }}
+    </div>
+    <div class="aud-live mt-3" data-aud-live role="status" aria-live="polite">
+      <strong>This will notify:</strong> <span data-aud-live-text class="text-muted">…</span>
+    </div>
+  {% endif %}
+</div>
