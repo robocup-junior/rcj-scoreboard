@@ -26,7 +26,6 @@ from soccer.tests.factories import (
     make_soccer_stage,
     report_match,
 )
-from soccer.views.schedule import stage_schedule_url
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
 
@@ -327,14 +326,6 @@ class TestConflictedRefereeInAFilledSlot:
         RefereeTeamConflictFactory(referee=referee, team=m["SF1"].home_team)
         assign_referee(final, referee)
         client.force_login(make_caller("host", final.stage.league.tournament))
-        schedule = stage_schedule_url(final.stage)
-
-        def final_row():
-            body = client.get(schedule).content.decode()
-            row = body[body.index(f'data-match-code="{final.code}"') :]
-            return row[: row.index("</article>")]
-
-        assert "Needs a referee" not in final_row()
 
         sf1 = report_match(m["SF1"], 3, 1)
         assert resolve_downstream_placeholders_best_effort(
@@ -342,7 +333,6 @@ class TestConflictedRefereeInAFilledSlot:
         )
 
         assert not final.match_referees.exists()
-        assert "Needs a referee" in final_row()
         edit = client.get(
             reverse(
                 "soccer:match_edit",

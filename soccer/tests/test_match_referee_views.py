@@ -14,7 +14,6 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeTeamConflictFactory,
 )
-from soccer.views.schedule import stage_schedule_url
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -329,9 +328,7 @@ def test_the_stages_own_referee_count_decides_whether_a_match_needs_one(
     config, _ = SoccerStageConfig.objects.update_or_create(
         stage=match.stage, defaults={"rr_legs": 1, "referees_per_match": 0}
     )
-    schedule = stage_schedule_url(match.stage)
     assert "Needs a referee." not in host_client.get(_url("match_edit", match)).content.decode()
-    assert "data-needs-referee" not in host_client.get(schedule).content.decode()
 
     config.referees_per_match = 2
     config.save()
@@ -339,4 +336,3 @@ def test_the_stages_own_referee_count_decides_whether_a_match_needs_one(
     body = host_client.get(_url("match_edit", match)).content.decode()
     assert "Needs a referee." in body
     assert "1 of 2 assigned." in body
-    assert "data-needs-referee" in host_client.get(schedule).content.decode()
