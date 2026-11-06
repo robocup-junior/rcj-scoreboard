@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
+from core.hours import TournamentHours, tournament_days
 from core.models import Field, Stage, TeamEvent, User
 from core.numbering import natural_name_key
 from core.team_event_models import AVOID, TRY_TO_AVOID
@@ -38,6 +39,7 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     FieldAvailability,
+    FieldHoursDay,
     Match,
     MatchReferee,
     Referee,
@@ -477,19 +479,24 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
     eligible_fields = []
-    pitches = (
-        Field.usable_by(stage.league).prefetch_related("availability")
+    pitches = list(
+        Field.usable_by(stage.league).prefetch_related("leagues")
         if not include_all_fields
-        else tournament.fields.prefetch_related("availability")
+        else tournament.fields.prefetch_related("leagues")
     )
+    # The hours of a table: its decided days' stored windows, else the leagues' live default
+    # (core.hours), and only inside this league's own hours on the day (the placement clip).
+    hours = TournamentHours(tournament, pitches)
+    days = tournament_days(tournament)
     # Table 2 is tried before Table 10; the name order in the database is text order.
     for pitch in sorted(pitches, key=natural_name_key):
         windows = [
             (
-                datetime.datetime.combine(va.date, va.starts_at, tzinfo=tz),
-                datetime.datetime.combine(va.date, va.ends_at, tzinfo=tz),
+                datetime.datetime.combine(day, start, tzinfo=tz),
+                datetime.datetime.combine(day, end, tzinfo=tz),
             )
-            for va in pitch.availability.all()
+            for day in days
+            for start, end in hours.placement(pitch, stage.league, day)
         ]
         eligible_fields.append((pitch, windows))
 
@@ -1108,6 +1115,7 @@ def _lock_tournament_rows(stage) -> None:
     for rows in (
         Match.objects.filter(stage__league__tournament=tournament),
         FieldAvailability.objects.filter(field__tournament=tournament),
+        FieldHoursDay.objects.filter(field__tournament=tournament),
         RefereeAvailability.objects.filter(referee__tournament=tournament),
     ):
         # Joined filters must not lock Stage/League ancestors: fixture writers

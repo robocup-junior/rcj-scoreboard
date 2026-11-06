@@ -1,7 +1,7 @@
 {% load static picklist_tags %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
   <div class="cal2-bar" role="toolbar" aria-label="Calendar controls">
     <div class="cal2-seg" role="group" aria-label="View">
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
@@ -98,6 +98,7 @@
     <form method="dialog">
       <h3 id="cal2-confirm-h">Place it anyway?</h3>
       <div class="cal2-banner" data-confirm-box><ul data-confirm-list></ul></div>
+      <label class="cal2-small" data-tick-row hidden><input type="checkbox" data-confirm-tick> <span data-tick-label></span></label>
       <label class="cal2-small" data-select-row hidden><span data-select-label></span> <select data-confirm-select></select></label>
       <label class="cal2-small" data-silence-row hidden><input type="checkbox" data-silence> Don't ask again for 5 minutes</label>
       <div class="cal2-actions">
@@ -130,9 +131,10 @@
         <div data-rem-levels></div>
         <div class="cal2-rem-editor">
           <div data-rem-now class="cal2-muted"></div>
-          {# SWAP: the integrator replaces these rows with templates/notifications/_reminder_rows.html + static/js/reminder_rows.js (same value/unit rows) #}
-          <div data-rem-rows></div>
-          <button type="button" class="btn btn-sm" data-rem-addrow>Add before&hellip;</button>
+          <div data-rem-rows>
+            {% include "notifications/_reminder_rows.html" with name="rem" rows=None units=rem_units label="Reminders" %}
+            {% include "notifications/_reminder_at_rows.html" with name="rem_at" times=None label="Reminders" %}
+          </div>
           <button type="button" class="btn btn-sm" data-rem-inherit>Back to inherited</button>
         </div>
       </div>
@@ -157,4 +159,5 @@
 {{ data|json_script:"cal-data" }}
 {{ page_state|json_script:"cal-state" }}
 <script src="{% static 'js/calendar_range.js' %}" defer></script>
+<script src="{% static 'js/reminder_rows.js' %}" defer></script>
 <script src="{% static 'js/calendar_app.js' %}" defer></script>

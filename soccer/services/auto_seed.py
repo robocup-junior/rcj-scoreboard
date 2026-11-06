@@ -16,7 +16,7 @@ from soccer import ranking, standings
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
-from soccer.intake import cut_place, places, take
+from soccer.intake import capacity, cut_place, places, take
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -226,15 +226,8 @@ def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
 
 
 def capacity_for(stage_type: str, se_bracket_size, config, candidates: list) -> int:
-    """How many teams a stage takes from its source: places ``first``-``last`` of ``config``
-    (the receiving stage's own setting). Without a last place a bracket takes its bracket
-    size and any other stage every candidate from the first place on; a bracket never takes
-    more than its size."""
-    first, last = places(config)
-    wanted = last - first + 1 if last is not None else None
-    if stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return min(se_bracket_size, wanted) if wanted else se_bracket_size
-    return wanted or max(len(candidates) - (first - 1), 0)
+    """How many teams a stage takes from its source (``soccer.intake.capacity``)."""
+    return capacity(stage_type, se_bracket_size, config, candidates)
 
 
 def seed_candidates(target: Stage, source: Stage, rows: list[standings.Row]):

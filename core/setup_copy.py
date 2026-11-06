@@ -29,6 +29,7 @@ from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from soccer.models import (
     FieldAvailability,
+    FieldHoursDay,
     InspectionCustomItem,
     LeagueInspectionProfile,
     LeagueScheduleOverrides,
@@ -195,7 +196,7 @@ def _copy_rescue(source, target, leagues, report) -> None:
 
 def _copy_tables(source, target, leagues, shift, report) -> None:
     dropped = 0
-    for table in source.fields.prefetch_related("leagues", "availability"):
+    for table in source.fields.prefetch_related("leagues", "availability", "hours_days"):
         values = _values(table, skip={"tournament"})
         values.pop("tournament_id", None)
         copy = Field.objects.create(tournament=target, **values)
@@ -210,6 +211,11 @@ def _copy_tables(source, target, leagues, shift, report) -> None:
                 field=copy, date=date, starts_at=window.starts_at, ends_at=window.ends_at
             )
             report.add("table windows")
+        # The days whose hours were decided (a decided day without windows is a closed day).
+        for mark in table.hours_days.all():
+            date = shift(mark.date)
+            if date is not None:
+                FieldHoursDay.objects.get_or_create(field=copy, date=date)
     if dropped:
         report.dropped.append(f"{dropped} table window(s) on days the new tournament does not have")
 

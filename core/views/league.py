@@ -21,6 +21,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
+from core.hours import TournamentHours, tournament_days
 from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
 from core.league_setup import create_catalog_leagues
 from core.mixins import (
@@ -29,7 +30,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     archived_response,
 )
-from core.models import League, StageEntry
+from core.models import Field, League, StageEntry
 from core.roles import Cap
 from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
@@ -39,7 +40,6 @@ from soccer import ranking, standings
 from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
-    FieldAvailability,
     Match,
     ScheduleTemplate,
 )
@@ -65,11 +65,13 @@ def format_suggestion_inputs(league) -> dict:
     minutes because auto-placement starts matches on the minute.
     """
     tournament = league.tournament
-    fields = tournament.fields.filter(Q(leagues__isnull=True) | Q(leagues=league))
-    windows = FieldAvailability.objects.filter(field__in=fields.values("pk"))
+    fields = list(Field.usable_by(league))
+    hours = TournamentHours(tournament, fields)
     minutes_by_field = Counter()
-    for field_id, starts_at, ends_at in windows.values_list("field_id", "starts_at", "ends_at"):
-        minutes_by_field[field_id] += _window_minutes(starts_at, ends_at)
+    for field in fields:
+        for day in tournament_days(tournament):
+            for starts_at, ends_at in hours.placement(field, league, day):
+                minutes_by_field[field.pk] += _window_minutes(starts_at, ends_at)
     total = sum(minutes_by_field.values())
     n_fields = len(minutes_by_field)
     template = ScheduleTemplate.objects.filter(tournament=tournament).first() or ScheduleTemplate()

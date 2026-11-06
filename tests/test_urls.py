@@ -61,6 +61,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
         "tournament:team_event_cancel",
+        "tournament:team_event_discard",
         "tournament:team_event_delete",
         "tournament:team_event_edit",
     },
@@ -130,21 +131,25 @@ EXPECTED_GATES = {
         "materials:mail_texts",
         "materials:reviewers",
         "materials:use_standard",
+        "materials:import_teams",
         "materials:submissions",
         "materials:team_portal_create",
+        "materials:config",
+        "materials:config_wide",
+        "materials:delete",
+        "materials:delete_wide",
+        "materials:item_files",
+        "materials:item_files_wide",
     },
     "CapabilityRequiredMixin(DOCS_REVIEW)": {
         "soccer:award_scores",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
-        "materials:delete",
         "materials:reset_item",
-        "materials:item_files",
         "materials:review_assignments",
         "soccer:award_ranking_settings",
         "materials:review_config",
         "materials:review_status",
-        "materials:config",
         "rescue:document_config",
         "rescue:document_review_assignments",
         "rescue:document_review_config",
@@ -229,6 +234,7 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:audience_preview",
         "tournament:calendar_referees",
         "tournament:calendar_move_column",
         "tournament:calendar",
@@ -262,6 +268,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(GET=SOCCER_INSPECT, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_modules",
+        "tournament:setup_modules",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
         "rescue:volunteers",
@@ -314,14 +321,6 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
         "tournament:calendar_paint",
-        "tournament:field_hours",
-        "tournament:availability_create",
-        "tournament:availability_delete",
-        "tournament:availability_edit",
-        "tournament:field_availability_create_all",
-        "tournament:field_fill_availability",
-        "tournament:field_availability_delete_all",
-        "tournament:field_availability_edit_all",
         "tournament:field_create",
         "tournament:field_create_all",
         "tournament:field_names_all",
@@ -347,6 +346,7 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "materials:results",
         "rescue:team_portal_regenerate",
         "tournament:archive",
         "tournament:delete",
@@ -373,6 +373,7 @@ EXPECTED_GATES = {
         "tournament:setup_breaks_add",
         "tournament:setup_inspection",
         "tournament:notification_reminders",
+        "tournament:setup_reminders",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",

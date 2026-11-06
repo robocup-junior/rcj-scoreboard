@@ -8,7 +8,6 @@ import pytest
 from django.urls import reverse
 
 from core import field_setup, setup_templates, wizard
-from core.models import Field
 from core.setup_apply import apply_template
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from tests.helpers import assert_access
@@ -63,121 +62,12 @@ def test_the_editor_is_the_same_component_inside_and_outside_the_wizard(host_cli
     assert editor(plain) == editor(inside)
 
 
-def test_bulk_add_only_drafts_rows_and_creates_nothing(host_client, started):
-    FieldFactory(tournament=started, name="Table 4", short_name="T4")
-    response = host_client.post(
-        _url("field_names_all", started),
-        {
-            f"existing_{Field.objects.get().pk}": "Table 4",
-            "add": "bulk",
-            "bulk_prefix": "Table",
-            "bulk_count": "3",
-        },
-    )
-    html = response.content.decode()
-    assert response.status_code == 200
-    for name in ("Table 5", "Table 6", "Table 7"):
-        assert f'value="{name}"' in html
-    assert Field.objects.count() == 1  # R35: nothing is created until Save
-
-
-def test_save_creates_the_drafts_and_renames(host_client, started):
-    old = FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    response = host_client.post(
-        _url("field_names_all", started),
-        {f"existing_{old.pk}": "Court 1", "new": ["Table 2", "", "Table 3"]},
-    )
-    assert response.status_code == 302
-    assert sorted(Field.objects.values_list("name", flat=True)) == ["Court 1", "Table 2", "Table 3"]
-    assert Field.objects.get(name="Table 3").short_name == "T3"
-    assert not Field.objects.get(name="Table 3").leagues.exists()  # any league
-
-
-def test_save_names_the_created_fields_and_lands_on_the_fields_heading(host_client, started):
-    response = host_client.post(_url("field_names_all", started), {"new": ["Table 2", "Table 3"]})
-    assert response["Location"].endswith("#fields-list")
-    page = host_client.get(response["Location"].split("#")[0]).content.decode()
-    assert "created 2 fields (Table 2, Table 3)" in page
-    assert 'id="fields-list"' in page
-
-
-def test_a_new_field_takes_its_table_type_and_league_from_the_league_it_is_made_for(
-    host_client, started
-):
-    league = LeagueFactory(tournament=started, abbrev="SIR", table_type="2v2")
-    host_client.post(
-        _url("field_names_all", started), {"new": ["Table 2"], "new_league": [str(league.pk)]}
-    )
-    field = Field.objects.get(name="Table 2")
-    assert field.table_type == "2v2"
-    assert list(field.leagues.all()) == [league]
-    host_client.post(_url("field_names_all", started), {"new": ["Table 3"], "new_league": [""]})
-    assert Field.objects.get(name="Table 3").table_type == "other"
-
-
 def test_the_fields_list_comes_before_the_editor(host_client, started):
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
     html = host_client.get(_url("field_list_all", started)).content.decode()
     assert html.index('id="fields-list"') < html.index("<table") < html.index("data-field-names")
-
-
-def test_save_twice_does_not_duplicate_and_refuses_repeats(host_client, started):
-    FieldFactory(tournament=started, name="Table 1", short_name="T1")
-    response = host_client.post(_url("field_names_all", started), {"new": ["Table 1"]})
-    assert response.status_code == 200 and "used twice" in response.content.decode()
-    assert Field.objects.count() == 1
-    host_client.post(_url("field_names_all", started), {"new": ["Table 2"]})
-    host_client.post(_url("field_names_all", started), {"new": []})
-    assert Field.objects.count() == 2
-
-
-def test_a_bad_name_saves_nothing(host_client, started):
-    response = host_client.post(_url("field_names_all", started), {"new": ["Table 2", "Pitch"]})
-    assert response.status_code == 200 and "must contain a number" in response.content.decode()
-    assert not Field.objects.exists()
-
-
-def test_each_draft_keeps_the_league_it_was_added_for(host_client, started):
-    """W-12: two bulk adds for different leagues, then one Save: nobody moves to the last pick."""
-    first = LeagueFactory(tournament=started, abbrev="AA")
-    second = LeagueFactory(tournament=started, abbrev="BB")
-    url = _url("field_names_all", started)
-    page = host_client.post(
-        url, {"add": "bulk", "bulk_prefix": "A", "bulk_count": "2", "league": first.pk}
-    )
-    assert "new for AA" in page.content.decode()
-    page = host_client.post(
-        url,
-        {
-            "add": "bulk",
-            "bulk_prefix": "B",
-            "bulk_count": "1",
-            "league": second.pk,
-            "new": ["A 1", "A 2"],
-            "new_league": [first.pk, first.pk],
-        },
-    )
-    html = page.content.decode()
-    assert html.count("new for AA") == 2 and html.count("new for BB") == 1
-    host_client.post(
-        url,
-        {
-            "new": ["A 1", "A 2", "B 1"],
-            "new_league": [first.pk, first.pk, second.pk],
-            "league": second.pk,
-        },
-    )
-    assert [list(f.leagues.all()) for f in Field.objects.order_by("name")] == [
-        [first],
-        [first],
-        [second],
-    ]
-
-
-def test_new_fields_can_belong_to_a_league(host_client, started):
-    league = LeagueFactory(tournament=started, abbrev="SV")
-    host_client.post(_url("field_names_all", started), {"new": ["Table 1"], "league": league.pk})
-    assert list(Field.objects.get().leagues.all()) == [league]
+    # The Add fields form sits below the list, and the Hours calendar under that (FIELDS-2).
+    assert html.index("data-field-names") < html.index("data-add-fields") < html.index("cal-app")
 
 
 def test_the_service_numbers_on_from_the_highest_in_use(started):
@@ -189,11 +79,6 @@ def test_the_service_numbers_on_from_the_highest_in_use(started):
     ]
     assert field_setup.existing_prefix(started) == "Table"
     assert field_setup.derive_short_name("Court 12") == "C12"
-
-
-def test_add_one_gives_an_empty_draft_row(host_client, started):
-    html = host_client.post(_url("field_names_all", started), {"add": "one"}).content.decode()
-    assert "data-draft" in html
 
 
 def test_names_editor_access(client_for, tournament):

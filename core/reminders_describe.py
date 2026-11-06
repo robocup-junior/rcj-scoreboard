@@ -5,11 +5,13 @@ The panel asks one question first: *which level am I changing?* Levels: the sele
 a league, a discipline, the whole tournament. A change writes ``ReminderRule`` rows
 (``core.reminders``): one per selected item (``item_key``) at the items level, one per category
 of the selection at the others. A reminder can only be a "before" in minutes here ("at" times
-stay on the reminder settings).
+stay on the reminder settings), or an "at" row: one fixed time ("a reminder at Sat 07:30").
 """
 
 from __future__ import annotations
 
+import datetime
+import zoneinfo
 from dataclasses import dataclass
 
 from core import reminders
@@ -121,12 +123,33 @@ def selection(tournament, keys) -> list[Sel]:
 # -- the effective reminders in words -------------------------------------------------------
 
 
-def _words(minutes: list[int]) -> str:
-    return ", ".join(reminders.describe(m) for m in minutes) + " before" if minutes else "none"
+def _words(minutes: list[int], at=(), tz=None) -> str:
+    parts = []
+    if minutes:
+        parts.append(", ".join(reminders.describe(m) for m in minutes) + " before")
+    parts += [_at_words(a, tz) for a in at]
+    return " and ".join(parts) if parts else "none"
+
+
+def _at_words(moment, tz=None) -> str:
+    if tz is not None:
+        moment = moment.astimezone(tz)
+    return f"a reminder at {moment:%a %H:%M}"
+
+
+def _tz(tournament):
+    return zoneinfo.ZoneInfo(tournament.timezone)
+
+
+def local_iso(moment, tz) -> str:
+    """A fixed time as the datetime-local value the rows edit (``2026-11-07T07:30``)."""
+    return moment.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
 
 
 def _level_name(level: dict, names: dict) -> str:
     kind = level["type"]
+    if kind == "team":
+        return names["teams"].get(level["team"], "this team")
     if kind == "league":
         return names["leagues"].get(level["league"], "this league")
     if kind == "discipline":
@@ -151,6 +174,10 @@ def level_target(level: dict, category: str, names: dict) -> reminders.Target:
     kind = level["type"]
     discipline = ""
     league_id = None
+    if kind == "team":
+        league_id = names["team_leagues"].get(level["team"])
+        discipline = names["league_types"].get(league_id, "")
+        return reminders.Target(category, discipline, league_id, level["team"], "")
     if kind == "league":
         league_id = level["league"]
         discipline = names["league_types"].get(league_id, "")
@@ -161,11 +188,15 @@ def level_target(level: dict, category: str, names: dict) -> reminders.Target:
 
 def _names(tournament) -> dict:
     leagues = list(tournament.leagues.all())
-    from core.models import TeamEvent
+    from core.models import Team, TeamEvent
 
     return {
         "leagues": {lg.pk: lg.name for lg in leagues},
         "league_types": {lg.pk: lg.league_type for lg in leagues},
+        "teams": dict(Team.objects.filter(league__tournament=tournament).values_list("pk", "name")),
+        "team_leagues": dict(
+            Team.objects.filter(league__tournament=tournament).values_list("pk", "league_id")
+        ),
         "disciplines": {d.value: d.label for d in TeamEvent.Discipline},
     }
 
@@ -199,46 +230,75 @@ def panel(tournament, keys) -> dict:
         for c in categories
     ]
     levels = [{"id": "items", "type": "items", "label": f"Selected items ({len(sel)}): only these"}]
-    levels[0]["now"] = _now_for_items(rules, sel, labels)
+    levels[0]["now"] = _now_for_items(rules, sel, labels, _tz(tournament))
     levels[0]["rows"] = reminders.effective_with_source(rules, sel[0].target).befores if sel else []
+    levels[0]["at"] = (
+        [
+            local_iso(m, _tz(tournament))
+            for m in reminders.effective_with_source(rules, sel[0].target).fixed_times
+        ]
+        if sel
+        else []
+    )
     leagues = sorted({s.league_id for s in sel if s.league_id is not None})
     disciplines = sorted({s.discipline for s in sel if s.discipline})
     for lid in leagues:
         level = {"type": "league", "league": lid}
         levels.append(
-            _level_row(f"league:{lid}", level, categories, rules, names, labels, all_items)
+            _level_row(
+                f"league:{lid}", level, categories, rules, names, labels, all_items, _tz(tournament)
+            )
         )
     for d in disciplines:
         level = {"type": "discipline", "discipline": d}
         levels.append(
-            _level_row(f"discipline:{d}", level, categories, rules, names, labels, all_items)
+            _level_row(
+                f"discipline:{d}",
+                level,
+                categories,
+                rules,
+                names,
+                labels,
+                all_items,
+                _tz(tournament),
+            )
         )
     levels.append(
         _level_row(
-            "tournament", {"type": "tournament"}, categories, rules, names, labels, all_items
+            "tournament",
+            {"type": "tournament"},
+            categories,
+            rules,
+            names,
+            labels,
+            all_items,
+            _tz(tournament),
         )
     )
     return {"selected": len(sel), "categories": by_cat, "levels": levels, "cannot": []}
 
 
-def _now_for_items(rules, sel, labels) -> str:
+def _now_for_items(rules, sel, labels, tz=None) -> str:
     seen = {}
     for s in sel:
         eff = reminders.effective_with_source(rules, s.target)
-        seen.setdefault(s.category, (eff.befores, _source(eff)))
+        seen.setdefault(s.category, (eff.befores, eff.fixed_times, _source(eff)))
     return " · ".join(
-        f"{labels.get(c, c)}: {_words(b)} (from {src})" for c, (b, src) in seen.items()
+        f"{labels.get(c, c)}: {_words(b, a, tz)} (from {src})" for c, (b, a, src) in seen.items()
     )
 
 
-def _level_row(ident, level, categories, rules, names, labels, all_items) -> dict:
+def _level_row(ident, level, categories, rules, names, labels, all_items, tz=None) -> dict:
     where = _level_name(level, names)
-    parts, count, rows = [], 0, None
+    parts, count, rows, at = [], 0, None, None
     for c in categories:
         target = level_target(level, c, names)
         eff = reminders.effective_with_source(rules, target)
         rows = eff.befores if rows is None else rows
-        parts.append(f"{labels.get(c, c)}: {_words(eff.befores)} (from {_source(eff)})")
+        at = eff.fixed_times if at is None else at
+        parts.append(
+            f"{labels.get(c, c)}: {_words(eff.befores, eff.fixed_times, tz)} (from {_source(eff)})"
+        )
         count += sum(
             1 for it in all_items.values() if it.category == c and _covers(level, it, names)
         )
@@ -250,11 +310,14 @@ def _level_row(ident, level, categories, rules, names, labels, all_items) -> dic
         "count": count,
         "now": " · ".join(parts),
         "rows": rows or [],
+        "at": [local_iso(m, tz) for m in at or ()] if tz else [],
     }
 
 
 def _covers(level, item, names) -> bool:
     kind = level["type"]
+    if kind == "team":
+        return item.team_id == level["team"]
     if kind == "league":
         return item.league_id == level["league"]
     if kind == "discipline":
@@ -266,12 +329,13 @@ def _covers(level, item, names) -> bool:
 
 
 def describe_change(
-    tournament, level: dict, sel: list[Sel], verb: str, minutes: list[int]
+    tournament, level: dict, sel: list[Sel], verb: str, minutes: list[int], at=()
 ) -> list[str]:
     """Bullets for what a change would do, from the effective reminders before and after."""
+    tz = _tz(tournament)
     names = _names(tournament)
     labels = category_labels(tournament)
-    rules = reminders.load_rules(tournament)
+    rules = step_rules(tournament) if level["type"] != "items" else reminders.load_rules(tournament)
     n = len(sel)
     lines = []
     if level["type"] == "items":
@@ -287,7 +351,7 @@ def describe_change(
         )
         if verb == REPLACE:
             lines.append(
-                f"replace the reminders of the {n} selected item{'s' if n != 1 else ''} with {_words(minutes)}"
+                f"replace the reminders of the {n} selected item{'s' if n != 1 else ''} with {_words(minutes, at, tz)}"
             )
             if set(minutes) == set(next(iter(now))) and len(now) == 1:
                 lines[-1] += " (no change yet)"
@@ -295,6 +359,10 @@ def describe_change(
             lines += [
                 f"add a reminder {reminders.describe(m)} before for the {n} selected item{'s' if n != 1 else ''} only"
                 for m in minutes
+            ]
+            lines += [
+                f"add {_at_words(a, tz)} for the {n} selected item{'s' if n != 1 else ''} only"
+                for a in at
             ]
             if len(now) == 1 and now != {()}:
                 lines.append(f"keep {_words(list(next(iter(now))))}")
@@ -310,7 +378,7 @@ def describe_change(
     if verb == REMOVE:
         lines.append(f"remove every reminder for {every}{scope}; they fall back to nothing")
     elif verb == REPLACE:
-        lines.append(f"set {_words(minutes)} for {every}{scope}")
+        lines.append(f"set {_words(minutes, at, tz)} for {every}{scope}")
         for c in categories:
             before = reminders.effective_with_source(rules, level_target(level, c, names)).befores
             for m in sorted(set(before) - set(minutes), reverse=True):
@@ -321,6 +389,7 @@ def describe_change(
         lines += [
             f"add a reminder {reminders.describe(m)} before for {every}{scope}" for m in minutes
         ]
+        lines += [f"add {_at_words(a, tz)} for {every}{scope}" for a in at]
     own = _lower_rules(rules, level, names)
     if own:
         lines.append(
@@ -334,6 +403,10 @@ def _lower_rules(rules, level, names):
     out = []
     for r in rules:
         lvl = reminders.level(r)
+        if level["type"] == "team":
+            if lvl == "item" and r.team_id in (None, level["team"]):
+                out.append(r)
+            continue
         if lvl not in ("team", "item"):
             continue
         if (
@@ -350,9 +423,12 @@ def _lower_rules(rules, level, names):
 
 
 def parse_minutes(rows) -> list[int]:
-    """Rows are minutes (ints) or ``{"before": minutes}``; a bad one raises ``PanelError``."""
+    """The "before" rows: minutes (ints) or ``{"before": minutes}``; ``{"at": ...}`` rows are
+    ``parse_at``'s. A bad one raises ``PanelError``."""
     out = []
     for row in rows or []:
+        if isinstance(row, dict) and "at" in row:
+            continue
         value = row.get("before") if isinstance(row, dict) else row
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise PanelError("A reminder is a whole number of minutes before the start.")
@@ -365,14 +441,39 @@ def parse_minutes(rows) -> list[int]:
     return out
 
 
-def apply(tournament, level: dict, sel: list[Sel], verb: str, minutes: list[int], user=None) -> int:
+def parse_at(rows, tz) -> list[datetime.datetime]:
+    """The "at" rows: ``{"at": "2026-11-07T07:30"}`` in the tournament's time (or with an
+    offset). Blank rows are ignored; a bad one raises ``PanelError``."""
+    out = set()
+    for row in rows or []:
+        if not (isinstance(row, dict) and "at" in row):
+            continue
+        raw = str(row["at"] or "").strip()
+        if not raw:
+            continue
+        try:
+            moment = datetime.datetime.fromisoformat(raw)
+        except ValueError as exc:
+            raise PanelError(
+                "A fixed reminder is a date and a time, like 2026-11-07T07:30."
+            ) from exc
+        out.add(moment if moment.tzinfo else moment.replace(tzinfo=tz))
+    found = sorted(out)
+    if len(found) > reminders.MAX_REMINDERS_PER_RULE:
+        raise PanelError(f"At most {reminders.MAX_REMINDERS_PER_RULE} reminders per rule.")
+    return found
+
+
+def apply(
+    tournament, level: dict, sel: list[Sel], verb: str, minutes: list[int], user=None, at=()
+) -> int:
     """Write the rules; returns how many rows were written. ``replace`` and ``add`` need at least
     one row."""
     if verb not in VERBS:
         raise PanelError("Choose Replace, Add or Remove.")
     if not sel:
         raise PanelError("Select something first.")
-    if verb != REMOVE and not minutes:
+    if verb != REMOVE and not (minutes or at):
         raise PanelError("Add at least one reminder, or use Remove all.")
     rules = reminders.load_rules(tournament)
     names = _names(tournament)
@@ -380,27 +481,44 @@ def apply(tournament, level: dict, sel: list[Sel], verb: str, minutes: list[int]
     if level["type"] == "items":
         for key in dict.fromkeys(s.rule_key for s in sel):
             item = next(s for s in sel if s.rule_key == key)
-            new = _new_list(rules, item.target, verb, minutes)
-            _write(tournament, {"item_key": key}, new, user)
+            eff = reminders.effective_with_source(rules, item.target)
+            new = _apply_verb(eff.befores, verb, minutes)
+            new_at = _apply_at(eff.fixed_times, verb, at)
+            _write(tournament, {"item_key": key}, new, user, new_at)
             written += 1
         return written
     for category in sorted({s.category for s in sel}):
         target = level_target(level, category, names)
         selectors = {"category": category}
-        if level["type"] == "league":
+        if level["type"] == "team":
+            selectors["team_id"] = level["team"]  # a team rule sets no league (core.views.team)
+        elif level["type"] == "league":
             selectors["league_id"] = level["league"]
         elif level["type"] == "discipline":
             selectors["discipline"] = level["discipline"]
         existing = _own_rule(rules, selectors)
-        base = (
-            _before_list(existing)
-            if existing is not None
-            else reminders.effective_with_source(rules, target).befores
+        if existing is not None:
+            base, base_at = _before_list(existing), reminders._at(existing.reminders)
+        else:
+            eff = reminders.effective_with_source(rules, target)
+            base, base_at = eff.befores, eff.fixed_times
+        _write(
+            tournament,
+            selectors,
+            _apply_verb(base, verb, minutes),
+            user,
+            _apply_at(base_at, verb, at),
         )
-        new = _apply_verb(base, verb, minutes)
-        _write(tournament, selectors, new, user)
         written += 1
     return written
+
+
+def _apply_at(base, verb, at) -> list:
+    if verb == REMOVE:
+        return []
+    if verb == REPLACE:
+        return list(at)
+    return sorted(set(base) | set(at))
 
 
 def _before_list(rule) -> list[int]:
@@ -413,7 +531,7 @@ def _own_rule(rules, selectors):
             r.category == selectors.get("category", "")
             and (r.league_id or None) == selectors.get("league_id")
             and r.discipline == selectors.get("discipline", "")
-            and r.team_id is None
+            and r.team_id == selectors.get("team_id")
             and not r.item_key
         ):
             return r
@@ -428,24 +546,105 @@ def _apply_verb(base, verb, minutes) -> list[int]:
     return sorted(set(base) | set(minutes), reverse=True)
 
 
-def _new_list(rules, target, verb, minutes) -> list[int]:
-    return _apply_verb(reminders.effective_with_source(rules, target).befores, verb, minutes)
-
-
-def _write(tournament, selectors: dict, minutes: list[int], user) -> None:
+def _write(tournament, selectors: dict, minutes: list[int], user, at=()) -> None:
     lookup = {
         "tournament": tournament,
         "category": selectors.get("category", ""),
         "discipline": selectors.get("discipline", ""),
         "league_id": selectors.get("league_id"),
-        "team": None,
+        "team_id": selectors.get("team_id"),
         "item_key": selectors.get("item_key", ""),
     }
     rule = ReminderRule.objects.filter(**lookup).first()
-    entries = reminders.as_entries(minutes)
+    entries = reminders.as_entries(minutes, list(at))
     if rule is None:
         ReminderRule.objects.create(**lookup, reminders=entries, set_by=user)
     else:
         rule.reminders = entries
         rule.set_by = user
         rule.save()
+
+
+# -- the setup step: one category and one level at a time ------------------------------------
+
+
+def category_sel(category: str) -> list[Sel]:
+    """The "selection" of the Reminders step: no items, only a category (``apply`` and
+    ``describe_change`` read the categories of the selection at every level but ``items``)."""
+    return [Sel(key="", rule_key="", category=category, discipline="", league_id=None, name="")]
+
+
+def level_of_value(tournament, value: str) -> dict:
+    """The level a value of the ``mode="where"`` tree stands for: ``everyone`` (the tournament),
+    ``d:<discipline>``, ``l:teams:<league>`` or ``t:<team>``."""
+    from core.models import TeamEvent
+
+    value = str(value or "")
+    if value in ("", "everyone"):
+        return {"type": "tournament"}
+    kind, _, rest = value.partition(":")
+    if kind == "d" and rest in TeamEvent.Discipline.values:
+        return {"type": "discipline", "discipline": rest}
+    if (
+        kind == "l"
+        and rest.startswith("teams:")
+        and rest[6:].isdigit()
+        and tournament.leagues.filter(pk=int(rest[6:])).exists()
+    ):
+        return {"type": "league", "league": int(rest[6:])}
+    if kind == "t" and rest.isdigit():
+        from core.models import Team
+
+        if Team.objects.filter(pk=int(rest), league__tournament=tournament).exists():
+            return {"type": "team", "team": int(rest)}
+    raise PanelError(
+        "Choose one place in the tree: the tournament, a discipline, a league or a team."
+    )
+
+
+def step_rules(tournament) -> list:
+    """The rules the step reads: the saved ones, or the suggested ones (unsaved rows of
+    ``reminders.SEED``) while the tournament has no tournament-level rule yet."""
+    rules = reminders.load_rules(tournament)
+    if any(reminders.level(r) == "tournament" for r in rules):
+        return rules
+    suggested = [
+        ReminderRule(
+            tournament=tournament,
+            category=category,
+            reminders=reminders.as_entries(list(befores)),
+            minimum=reminders.as_entries(list(floor)),
+        )
+        for category, (befores, floor) in reminders.SEED.items()
+    ]
+    return [*rules, *suggested]
+
+
+def step_panel(tournament, level: dict, category: str) -> dict:
+    """What the step shows for ``category`` at ``level``: the live line, what is in effect now
+    and from where, and the rows to start the editor from."""
+    tz = _tz(tournament)
+    names = _names(tournament)
+    labels = category_labels(tournament)
+    if category not in labels:
+        raise PanelError("Choose an event category.")
+    rules = step_rules(tournament)
+    eff = reminders.effective_with_source(rules, level_target(level, category, names))
+    all_items = {}
+    for it in item_providers.all_items(tournament):
+        all_items.setdefault(it.rule_key or it.key, it)
+    count = sum(
+        1 for it in all_items.values() if it.category == category and _covers(level, it, names)
+    )
+    where = _level_name(level, names)
+    scope = "" if level["type"] == "tournament" else f" of {where}"
+    return {
+        "level": level,
+        "category": category,
+        "label": labels[category],
+        "count": count,
+        "line": f"every {labels[category]}{scope} ({count})",
+        "now": f"{_words(eff.befores, eff.fixed_times, tz)} (from {_source(eff)})",
+        "rows": eff.befores,
+        "at": [local_iso(m, tz) for m in eff.fixed_times],
+    }

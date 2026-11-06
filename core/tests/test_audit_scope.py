@@ -49,7 +49,6 @@ def test_site_scope_is_only_the_allowlist():
 #: registered (``core.audit.audit_register``) or listed here. "Not yet decided" rows hold
 #: tournament data a host may want in the trail.
 UNAUDITED = {
-    "core.EventCategory": "seeded per tournament (bulk); edits are listed on its own page (to decide)",
     "core.PendingToast": "transient UI message",
     "core.UserPreference": "personal UI state",
     "core.OutboundEmail": "the send log (composed mail and notifications) is its own record",
@@ -151,6 +150,7 @@ STAMPED = [
     (soccer_factories.MatchRefereeFactory, lambda o: o.match.stage.league.tournament, None),
     (soccer_factories.SoccerStageConfigFactory, lambda o: o.stage.league.tournament, None),
     (soccer_factories.FieldAvailabilityFactory, lambda o: o.field.tournament, None),
+    (soccer_factories.FieldHoursDayFactory, lambda o: o.field.tournament, None),
     (rescue_factories.RescueRoundFactory, lambda o: o.tournament, "name"),
     (rescue_factories.RescueFieldFactory, lambda o: o.tournament, "name"),
     (rescue_factories.RescueMapFactory, lambda o: o.stage.league.tournament, "name"),

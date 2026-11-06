@@ -1,0 +1,74 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load nav_extras static %}
+{% comment %}
+  The wizard's last step (core.views.setup_modules). The blob is always shown; "Hide for this visit"
+  only hides it in this browser tab until the page is loaded again (INS-8 a).
+{% endcomment %}
+
+{% block tournament_heading %}Comms modules <span class="muted">· {{ modules|length }}</span>{% endblock %}
+
+{% block tournament_content %}
+<div class="alert alert-info d-flex justify-content-between gap-3" role="note" data-modules-blob>
+  <p class="mb-0">This is the comms module registry: which communication module (by MAC address) belongs to which robot and team. Nothing is needed here during setup; the soccer committee registers modules and inspectors assign them at the desk. The referee app uses it to match reported MACs to robots.</p>
+  <button type="button" class="btn btn-sm btn-outline-secondary align-self-start text-nowrap" data-modules-hide>Hide for this visit</button>
+</div>
+
+{% if not has_soccer %}
+  <p class="muted">No soccer league: nothing to register.</p>
+{% else %}
+  {% include "_error_summary.html" %}
+  {% if "soccer.modules.manage" in caps %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">Register a module</div></div>
+    <form method="post" novalidate class="panel-body">
+      {% csrf_token %}
+      <div class="form-grid">{{ form }}</div>
+      <button type="submit" class="btn btn-primary btn-sm">Register module</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="muted">The soccer committee registers modules.</p>
+  {% endif %}
+
+  <div class="panel" id="module-registry">
+    <div class="panel-head"><div class="panel-title">Modules</div></div>
+    <div class="table-wrap">
+    <table class="table table-sm align-middle mb-0">
+      <thead>
+        <tr><th scope="col">MAC</th><th scope="col">Team (optional)</th><th scope="col">Label / robot number</th>{% if "soccer.modules.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}</tr>
+      </thead>
+      <tbody>
+        {% for module in modules %}
+          <tr>
+            <td>{{ module.mac_address }}</td>
+            <td>{% if module.team %}{{ module.team.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+            <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+            {% if "soccer.modules.manage" in caps %}
+            <td class="text-end">
+              <span class="row-actions">
+                <a class="btn btn-outline-secondary btn-sm" href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
+                <form method="post" action="{% url 'soccer:inspection_module_delete' slug=tournament.slug pk=module.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+                </form>
+              </span>
+            </td>
+            {% endif %}
+          </tr>
+        {% empty %}
+          <tr><td colspan="4"><span class="muted">No modules registered yet.</span></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+  <script src="{% static 'js/mac_input.js' %}" defer></script>
+  <script src="{% static 'js/jsqr.min.js' %}" defer></script>
+  <script src="{% static 'js/mac_scanner.js' %}" defer></script>
+{% endif %}
+<script>
+  document.querySelector('[data-modules-hide]').addEventListener('click', function () {
+    document.querySelector('[data-modules-blob]').hidden = true;
+  });
+</script>
+{% endblock %}

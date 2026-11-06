@@ -55,6 +55,7 @@
   }
 
   const FILE_TYPES = new Set(["picture", "movie", "pdf", "zip", "file"]);
+  const importUrl = root.getAttribute("data-import-teams-url");
 
   function uid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -79,6 +80,9 @@
       max_length: q.max_length ?? null,
       scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
       options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
+      max_choices: Number.isInteger(q.max_choices) && q.max_choices >= 1 ? q.max_choices : 1,
+      exclude_own_team: q.exclude_own_team === undefined ? true : !!q.exclude_own_team,
+      import: q.import && typeof q.import === "object" ? { ...q.import } : null,
       teamvote_leagues: Array.isArray(q.teamvote_leagues) ? q.teamvote_leagues.slice() : [],
     };
   }
@@ -153,6 +157,307 @@
     });
   }
 
+  // ---- The choice question and its "Import teams..." dialog (P-M12) -------------------------
+  let teamsPromise = null;
+  function loadTeams() {
+    if (!importUrl) return Promise.reject(new Error("no import url"));
+    if (!teamsPromise) {
+      teamsPromise = fetch(importUrl, { headers: { Accept: "application/json" } })
+        .then((r) => {
+          if (!r.ok) throw new Error("The team list could not be loaded.");
+          return r.json();
+        })
+        .catch((e) => {
+          teamsPromise = null;
+          throw e;
+        });
+    }
+    return teamsPromise;
+  }
+
+  function el(tag, attrs, text) {
+    const node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach((k) => {
+      if (k === "class") node.className = attrs[k];
+      else node.setAttribute(k, attrs[k]);
+    });
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  /** A modal with a body and buttons; ``buttons`` are ``{label, cls, onClick(dialog)}``. */
+  function openDialog(titleText, buttons, danger) {
+    const dialog = el("dialog", { class: "team-import-dialog" + (danger ? " danger" : "") });
+    const form = el("div", { class: "p-3", style: "min-width:min(40rem,90vw)" });
+    form.appendChild(el("h2", { class: "h5" }, titleText));
+    const body = el("div", { "data-dialog-body": "" });
+    form.appendChild(body);
+    const actions = el("div", { class: "d-flex gap-2 justify-content-end mt-3" });
+    buttons.forEach((b) => {
+      const button = el("button", { type: "button", class: "btn " + (b.cls || "btn-outline-secondary") }, b.label);
+      button.addEventListener("click", () => {
+        if (b.onClick && b.onClick(dialog) === false) return;
+        dialog.close();
+      });
+      actions.appendChild(button);
+    });
+    form.appendChild(actions);
+    dialog.appendChild(form);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    return { dialog, body };
+  }
+
+  function openImport(question, refresh, start) {
+    const T = window.TeamImport;
+    const state = {
+      filter: start || { leagues: [], region: "", organization: "", name: "" },
+      off: {},
+      mode: "replace",
+      data: null,
+    };
+    const ui = openDialog('Import teams into "' + (question.title || "this question") + '"', [
+      { label: "Cancel" },
+      {
+        label: "Import teams",
+        cls: "btn-primary",
+        onClick: () => {
+          if (!state.data) return false;
+          const matched = T.matchTeams(state.data.teams, state.filter);
+          const picked = matched.filter((t) => !state.off[t.id]);
+          const result = T.applyImport(question.options || [], picked, state.mode);
+          question.options = result.options;
+          question.import = T.makeMeta(state.filter, matched, new Date(), result.added);
+          refresh();
+        },
+      },
+    ]);
+
+    function draw() {
+      const data = state.data;
+      const matched = T.matchTeams(data.teams, state.filter);
+      const on = matched.filter((t) => !state.off[t.id]);
+      const body = ui.body;
+      // Keep the typed text and focus while the list underneath changes.
+      const focused = document.activeElement && document.activeElement.getAttribute("data-im");
+      const pos = document.activeElement && document.activeElement.selectionStart;
+      body.innerHTML = "";
+      body.appendChild(el("div", { class: "muted" }, "Filter the tournament's teams, untick any you do not want, then import."));
+
+      const leagueRow = el("div", { class: "my-2" });
+      leagueRow.appendChild(el("b", {}, "League "));
+      data.leagues.forEach((league) => {
+        const on = state.filter.leagues.indexOf(league.abbrev) >= 0;
+        const chip = el("button", { type: "button", class: "pill " + (on ? "accent" : "mute"), "aria-pressed": String(on), "data-im": "league" }, league.abbrev);
+        chip.title = league.name;
+        chip.addEventListener("click", () => {
+          const set = new Set(state.filter.leagues);
+          if (set.has(league.abbrev)) set.delete(league.abbrev);
+          else set.add(league.abbrev);
+          state.filter.leagues = Array.from(set);
+          draw();
+        });
+        leagueRow.appendChild(chip);
+        leagueRow.appendChild(document.createTextNode(" "));
+      });
+      body.appendChild(leagueRow);
+
+      const filters = el("div", { class: "d-flex flex-wrap gap-2 align-items-end my-2" });
+      const region = el("select", { class: "form-select form-select-sm", "data-im": "region", style: "width:auto" });
+      region.appendChild(el("option", { value: "" }, "Any region"));
+      T.regionList(data.teams).forEach((r) => {
+        const o = el("option", { value: r }, r);
+        if (r === state.filter.region) o.selected = true;
+        region.appendChild(o);
+      });
+      region.addEventListener("change", () => {
+        state.filter.region = region.value;
+        draw();
+      });
+      const text = (key, label, width) => {
+        const wrap = el("label", { class: "small" }, label + " ");
+        const input = el("input", { type: "text", class: "form-control form-control-sm d-inline-block", "data-im": key, style: "width:" + width });
+        input.value = state.filter[key] || "";
+        input.addEventListener("input", () => {
+          state.filter[key] = input.value;
+          draw();
+        });
+        wrap.appendChild(input);
+        return wrap;
+      };
+      const regionWrap = el("label", { class: "small" }, "Region ");
+      regionWrap.appendChild(region);
+      filters.append(regionWrap, text("organization", "Organization contains", "9rem"), text("name", "Team name", "8rem"));
+      body.appendChild(filters);
+
+      const list = el("div", { class: "border rounded p-2", style: "max-height:16rem;overflow:auto" });
+      if (!matched.length) list.appendChild(el("div", { class: "muted" }, "No team matches these filters."));
+      matched.forEach((t) => {
+        const row = el("label", { class: "d-block" });
+        const box = el("input", { type: "checkbox", "data-im": "team" });
+        box.checked = !state.off[t.id];
+        box.addEventListener("change", () => {
+          state.off[t.id] = !box.checked;
+          draw();
+        });
+        row.append(box, document.createTextNode(" " + t.name + " "));
+        row.appendChild(el("span", { class: "muted" }, [t.league, (t.regions || [])[0], (t.organizations || [])[0]].filter(Boolean).join(" · ")));
+        list.appendChild(row);
+      });
+      body.appendChild(list);
+
+      const count = el("div", { class: "muted my-2" });
+      count.appendChild(el("b", {}, String(on.length)));
+      count.appendChild(document.createTextNode(" of " + matched.length + " matching teams will be imported."));
+      body.appendChild(count);
+
+      const current = (question.options || []).length;
+      [
+        ["replace", "Replace the current " + current + " option" + (current === 1 ? "" : "s") + " with these teams"],
+        ["add", "Add these teams to the current list (teams already in it are skipped)"],
+      ].forEach(([value, label]) => {
+        const row = el("label", { class: "d-block" });
+        const radio = el("input", { type: "radio", name: "import-mode", "data-im": "mode" });
+        radio.checked = state.mode === value;
+        radio.addEventListener("change", () => {
+          state.mode = value;
+        });
+        row.append(radio, document.createTextNode(" " + label));
+        body.appendChild(row);
+      });
+
+      if (focused) {
+        const again = body.querySelector('[data-im="' + focused + '"]');
+        if (again && again.matches("input[type=text]")) {
+          again.focus();
+          try {
+            again.setSelectionRange(pos, pos);
+          } catch (e) {
+            /* not a text field */
+          }
+        }
+      }
+    }
+
+    ui.body.appendChild(el("div", { class: "muted" }, "Loading the team list…"));
+    loadTeams().then(
+      (data) => {
+        state.data = data;
+        if (!start) state.filter.leagues = data.leagues.filter((l) => l.soccer).map((l) => l.abbrev);
+        draw();
+      },
+      (e) => {
+        ui.body.textContent = e.message;
+      }
+    );
+  }
+
+  function renderChoice(node, question) {
+    const T = window.TeamImport;
+    node.querySelector("[data-type-fields-choice]").style.display = "";
+    question.options = question.options || [];
+    const many = node.querySelector('[data-choice-n="many"]');
+    const one = node.querySelector('[data-choice-n="one"]');
+    const max = node.querySelector("[data-choice-max]");
+    const radioName = "choice-n-" + question.question_id;
+    one.name = many.name = radioName;
+    one.checked = question.max_choices <= 1;
+    many.checked = question.max_choices > 1;
+    max.value = question.max_choices > 1 ? question.max_choices : 3;
+    max.disabled = question.max_choices <= 1;
+    one.addEventListener("change", () => {
+      question.max_choices = 1;
+      max.disabled = true;
+    });
+    many.addEventListener("change", () => {
+      question.max_choices = Math.max(2, parseInt(max.value, 10) || 3);
+      max.disabled = false;
+    });
+    max.addEventListener("input", () => {
+      const v = parseInt(max.value, 10);
+      if (many.checked && Number.isFinite(v) && v >= 2) question.max_choices = v;
+    });
+
+    const own = node.querySelector("[data-choice-own]");
+    own.checked = !!question.exclude_own_team;
+    own.addEventListener("change", () => {
+      question.exclude_own_team = own.checked;
+    });
+
+    const info = node.querySelector("[data-choice-info]");
+    const optionsEl = node.querySelector("[data-choice-options]");
+    const reimport = node.querySelector("[data-choice-reimport]");
+
+    function drawOptions(since) {
+      optionsEl.innerHTML = "";
+      question.options.forEach((option, i) => {
+        const chip = el("span", { class: "pill mute d-inline-flex align-items-center gap-1" });
+        if (option.team_id !== undefined && option.team_id !== null) {
+          chip.appendChild(document.createTextNode(option.label + " "));
+          if (option.league) chip.appendChild(el("span", { class: "muted" }, option.league));
+        } else {
+          const input = el("input", { type: "text", class: "form-control form-control-sm", style: "width:10rem", "aria-label": "Option text" });
+          input.value = option.label || "";
+          input.addEventListener("input", () => {
+            option.label = input.value;
+          });
+          chip.appendChild(input);
+          chip.appendChild(el("span", { class: "muted" }, "by hand"));
+        }
+        const remove = el("button", { type: "button", class: "btn btn-sm p-0 px-1", "aria-label": "Remove " + option.label }, "✕");
+        remove.addEventListener("click", () => {
+          question.options.splice(i, 1);
+          refresh();
+        });
+        chip.appendChild(remove);
+        optionsEl.appendChild(chip);
+      });
+      const meta = question.import;
+      info.textContent = T.infoLine(question.options.length, question.import, since || 0);
+      reimport.style.display = meta && since ? "" : "none";
+    }
+
+    function refresh() {
+      drawOptions(0);
+      if (question.import && importUrl) {
+        loadTeams().then(
+          (data) => drawOptions(T.addedSince(data.teams, question.import)),
+          () => {}
+        );
+      }
+    }
+
+    node.querySelector("[data-choice-import]").addEventListener("click", () => openImport(question, refresh));
+    reimport.addEventListener("click", () => openImport(question, refresh, T.filterOfMeta(question.import)));
+    node.querySelector("[data-choice-add]").addEventListener("click", () => {
+      question.options.push({ key: "o" + uid().slice(0, 12), label: "New option " + (question.options.length + 1) });
+      refresh();
+    });
+    node.querySelector("[data-choice-clear]").addEventListener("click", () => {
+      const n = question.options.length;
+      if (!n) return;
+      const ui = openDialog(
+        "Remove all " + n + " options?",
+        [
+          { label: "Cancel" },
+          {
+            label: "Remove all " + n + " options",
+            cls: "btn-danger",
+            onClick: () => {
+              question.options = [];
+              question.import = null;
+              refresh();
+            },
+          },
+        ],
+        true
+      );
+      ui.body.appendChild(el("p", {}, "The list becomes empty. The team list itself is not touched; you can import again."));
+    });
+    refresh();
+  }
+
   function renderQuestion(block, question, qi, questionsListEl) {
     const node = questionTemplate.content.firstElementChild.cloneNode(true);
     linkLabels(node);
@@ -161,6 +466,7 @@
     typeSelect.value = question.type;
     typeSelect.addEventListener("change", () => {
       question.type = typeSelect.value;
+      if (question.type === "choice" && !Array.isArray(question.options)) question.options = [];
       render();
     });
 
@@ -240,6 +546,8 @@
         label.append(box, text);
         listEl.appendChild(label);
       });
+    } else if (question.type === "choice") {
+      renderChoice(node, question);
     } else if (question.type === "select") {
       const wrap = node.querySelector("[data-type-fields-select]");
       wrap.style.display = "";
@@ -331,6 +639,17 @@
         if (q.type === "input" && q.max_length) qOut.max_length = q.max_length;
         if (q.type === "scale") qOut.scale = { least: q.scale.least, most: q.scale.most };
         if (q.type === "select") qOut.options = (q.options || []).map((o) => ({ key: o.key, label: o.label }));
+        if (q.type === "choice") {
+          qOut.options = (q.options || []).map((o) => {
+            const out = { key: o.key, label: o.label };
+            if (o.team_id !== undefined && o.team_id !== null) out.team_id = o.team_id;
+            if (o.league) out.league = o.league;
+            return out;
+          });
+          qOut.max_choices = q.max_choices >= 1 ? q.max_choices : 1;
+          qOut.exclude_own_team = !!q.exclude_own_team;
+          if (q.import) qOut.import = q.import;
+        }
         if (q.type === "teamVote" && q.teamvote_leagues.length) qOut.teamvote_leagues = q.teamvote_leagues;
         return qOut;
       });

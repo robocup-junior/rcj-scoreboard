@@ -52,7 +52,12 @@ from soccer.models.referee import (
 )
 from soccer.models.referee_app import MatchCapabilityToken, ResultSubmission
 from soccer.models.refplan import RefereePlanDraft, RefereePlanSettings
-from soccer.models.schedule import FieldAvailability, LeagueScheduleOverrides, ScheduleTemplate
+from soccer.models.schedule import (
+    FieldAvailability,
+    FieldHoursDay,
+    LeagueScheduleOverrides,
+    ScheduleTemplate,
+)
 
 __all__ = [
     "FINAL_THIRD_SIZE",
@@ -72,6 +77,7 @@ __all__ = [
     "_SOCCER_TYPE_FIELD",
     "AwardScore",
     "FieldAvailability",
+    "FieldHoursDay",
     "Inspection",
     "InspectionChecklist",
     "InspectionChecklistItem",
@@ -142,6 +148,7 @@ for model, path in (
     (SoccerStageConfig, "stage__league__tournament"),
     (RefereePlanSettings, "tournament"),
     (FieldAvailability, "field__tournament"),
+    (FieldHoursDay, "field__tournament"),
     (AwardScore, "team__league__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))

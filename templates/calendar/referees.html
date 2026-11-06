@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static picklist_tags %}
 
 {% block title %}Referee calendar · {{ tournament.name }}{% endblock %}
 {% block tournament_heading %}Referee calendar{% endblock %}
@@ -18,11 +18,8 @@
     </div>
   </div>
   <div class="col-auto">
-    {# SWAP: the pick list in group mode (P-V5a), leagues only #}
-    <label class="form-label" for="ref-league">League</label>
-    <select id="ref-league" name="league" multiple class="form-select form-select-sm" size="3">
-      {% for league in league_choices %}<option value="{{ league.pk }}"{% if league.pk in params.league_ids %} selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>{% endfor %}
-    </select>
+    <span class="form-label d-block">League</span>
+    {% picklist "league" league_choices|league_choices selected=params.league_ids popover="Leagues" noun="leagues" id="ref-league" %}
   </div>
   <div class="col-auto">
     <label class="form-label" for="ref-exp">Experience</label>
@@ -31,9 +28,9 @@
     </select>
   </div>
   <div class="col-auto">
-    {# SWAP: a referee pick list grouped by league (P-V5a); until then a name search #}
-    <label class="form-label" for="ref-q">Name</label>
-    <input id="ref-q" name="q" value="{{ params.q }}" class="form-control form-control-sm" type="search" autocomplete="off">
+    <span class="form-label d-block">Name</span>
+    {% picklist "referee" referee_groups selected=referee_selected popover="Referees" noun="referees" id="ref-name" %}
+    {% if params.q %}<input type="hidden" name="q" value="{{ params.q }}">{% endif %}
   </div>
   <div class="col-auto"><button class="btn btn-primary btn-sm" type="submit">Show</button></div>
   <div class="col-auto text-muted small">

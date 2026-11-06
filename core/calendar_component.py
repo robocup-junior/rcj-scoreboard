@@ -100,9 +100,12 @@ def app_page_context(
                     row["state"] = "grey"
             row["selected_scope"] = scope_badge(row.get("data", {}).get("scope"), leagues, teams)
         day_rows["shown"] = sum(1 for r in day_rows["rows"] if r["state"] != "hide")
+    from core import reminders
+
     return {
         "data": data,
         "rows": rows,
+        "rem_units": [name for name, _ in reminders.UNITS],
         "filters": state,
         "view": view,
         "level": level,

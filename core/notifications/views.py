@@ -614,20 +614,23 @@ class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMix
         with transaction.atomic():
             if not NotificationSettings.objects.filter(tournament=tournament).exists():
                 NotificationSettings.objects.create(tournament=tournament)
-            for kind, _title, _hint in EDITOR_BLOCKS:
-                ReminderRule.objects.update_or_create(
-                    tournament=tournament,
-                    category=kind,
-                    discipline="",
-                    league=None,
-                    team=None,
-                    item_key="",
-                    defaults={
-                        "reminders": reminders.as_entries(plan["offsets"].get(kind, [])),
-                        "minimum": reminders.as_entries(plan["minimum"].get(kind, [])),
-                        "set_by": request.user,
-                    },
-                )
+            if request.POST.get("action") == "defaults":
+                reminders.restore_suggested(tournament)
+            else:
+                for kind, _title, _hint in EDITOR_BLOCKS:
+                    ReminderRule.objects.update_or_create(
+                        tournament=tournament,
+                        category=kind,
+                        discipline="",
+                        league=None,
+                        team=None,
+                        item_key="",
+                        defaults={
+                            "reminders": reminders.as_entries(plan["offsets"].get(kind, [])),
+                            "minimum": reminders.as_entries(plan["minimum"].get(kind, [])),
+                            "set_by": request.user,
+                        },
+                    )
             stored = _event_rules(tournament)
             # Defaults drop every fixed time; a save replaces only the events it listed.
             changed = stored.keys() if plan["once"] is None else plan["once"].keys()
@@ -738,50 +741,20 @@ def reminder_reset_text(tournament) -> dict:
 
 
 def reminder_context(tournament, conf=None) -> dict:
-    """What the reminders editor shows: a block per category, the one-off events, the
-    minimum. Before anything is saved it shows the suggested reminders."""
-    from core.models import tournament_tz
+    """What the Reminders panel shows (P-S13b'): the event categories (Match first), the
+    ``mode="where"`` tree of the levels, and whether anything is saved yet. Before anything is
+    saved the panel shows the suggested reminders."""
+    from core import reminders_describe
+    from core.forms.audience import AudienceField
 
-    saved = _tournament_rules(tournament)
-    unset = not saved
-    defaults = reminder_defaults()
-    tz = tournament_tz(tournament)
-    blocks = []
-    for kind, title, hint in EDITOR_BLOCKS:
-        rule = saved.get(kind)
-        if rule is not None:
-            offsets, floor = _befores(rule.reminders), _befores(rule.minimum)
-        elif unset:
-            offsets = defaults["offsets"].get(kind, [])
-            floor = defaults["minimum"].get(kind, [])
-        else:
-            offsets, floor = [], []
-        blocks.append(
-            {
-                "kind": kind,
-                "title": title,
-                "hint": hint,
-                "offsets": reminders.rows(offsets),
-                "minimum": reminders.rows(floor),
-                "teams_can_set": kind == reminders.MATCH,
-            }
-        )
-    stored = _event_rules(tournament)
-    events = [
-        {
-            "event": event,
-            "times": [
-                t.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
-                for t in (
-                    _fixed(stored[str(event.pk)].reminders) if str(event.pk) in stored else []
-                )
-            ],
-        }
-        for event in _listed_events(tournament)
-    ]
+    unset = not _tournament_rules(tournament)
+    field = AudienceField(mode="where", required=False)
+    field.bind(tournament)
+    labels = reminders_describe.category_labels(tournament)
+    ordered = [reminders.MATCH, *(k for k in labels if k != reminders.MATCH)]
     return {
-        "reminder_blocks": blocks,
-        "reminder_events": events,
+        "reminder_categories": [(k, labels[k]) for k in ordered if k in labels],
+        "reminder_tree": field.widget.render("level", [], {"id": "rem-level"}),
         "reminders_unset": unset,
         "reminder_reset": reminder_reset_text(tournament),
         "reminder_units": [unit for unit, _ in reminders.UNITS],

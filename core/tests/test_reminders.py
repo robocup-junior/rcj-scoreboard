@@ -276,32 +276,15 @@ def test_only_a_host_saves_reminders(client_for, tournament):
 def test_the_settings_page_shows_the_suggested_reminders_until_saved(host_client, tournament):
     response = host_client.get(_url("notification_settings", tournament))
     html = response.content.decode()
-    assert "Referee briefing" in html and "Team match" in html and "Referee shift" in html
-    assert "Nothing is saved yet" in html
-    blocks = {b["kind"]: b["offsets"] for b in response.context["reminder_blocks"]}
-    assert [r["value"] for r in blocks["match"]] == [15, 10, 5]
-    assert [(r["value"], r["unit"]) for r in blocks["briefing"]] == [
-        (1, "days"),
-        (6, "hours"),
-        (15, "minutes"),
-    ]
-    assert [(r["value"], r["unit"]) for r in blocks["shift"]] == [(12, "minutes")]
+    assert "Nothing is saved yet" in html and response.context["reminders_unset"]
+    # Match first, then the other categories; the panel reads the suggested rows until saved.
+    labels = [label for _key, label in response.context["reminder_categories"]]
+    assert labels[0] == "Match" and "Lunch" in labels
+    api = _url("setup_reminders", tournament)
+    data = host_client.get(api, {"category": "briefing", "level": "everyone"}).json()
+    assert data["rows"] == [1440, 360, 15]
+    assert host_client.get(api, {"category": "shift"}).json()["rows"] == [12]
     assert not NotificationSettings.objects.filter(tournament=tournament).exists()
-
-
-@pytest.mark.django_db
-def test_one_off_events_are_listed_for_fixed_times(host_client, tournament):
-    from core.models import TeamEvent
-
-    TeamEvent.objects.create(
-        tournament=tournament,
-        name="Closing ceremony",
-        kind="ceremony",
-        starts_at=dt.datetime(2030, 3, 15, 16, tzinfo=dt.UTC),
-        ends_at=dt.datetime(2030, 3, 15, 16, 30, tzinfo=dt.UTC),
-    )
-    response = host_client.get(_url("notification_settings", tournament))
-    assert [e["event"].name for e in response.context["reminder_events"]] == ["Closing ceremony"]
 
 
 def _team_url(tournament, team):
