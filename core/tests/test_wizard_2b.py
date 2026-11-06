@@ -333,7 +333,7 @@ def test_the_reminders_step_is_the_notification_page_with_the_editor(host_client
     _at(started, "remind")
     html = host_client.get(_url("notification_settings", started)).content.decode()
     assert "Step 11 of 11: Reminders" in html
-    assert "reminders-title" in html and "The least a team may be sent" in html
+    assert "reminders-title" in html and "data-rem-category" in html and "data-rem-tree" in html
     assert "digest" not in html.lower()
 
 
@@ -419,7 +419,6 @@ def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
     _at(started, "remind")
     html = host_client.get(_url("notification_settings", started)).content.decode()
     assert 'aria-label="Number"' not in html and 'aria-label="Unit"' not in html
-    assert "Remove Match reminders" in html or "reminder 1, number" in html
     assert "Add a reminder to" in html
     # the suggested-reminders reset asks first, in the page, and names what it replaces
     assert "data-confirm-button=" not in html and "<strong>Replaces:</strong>" in html

@@ -283,6 +283,7 @@ CAPABILITIES = {
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_inspection": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:referee_join_code": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:todo_dismiss": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
