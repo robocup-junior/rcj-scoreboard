@@ -125,7 +125,7 @@ def test_form_offers_only_this_tournaments_soccer_teams(host_client, tour, refer
     rescue = LeagueFactory(tournament=tour, league_type="rescue", name="Rescue Line")
     rescue_team = TeamFactory(league=rescue, name="Rescuers")
     foreign_team = TeamFactory(name="Elsewhere")
-    page = host_client.get(_url("referee_edit", tour, pk=referee.pk)).content.decode()
+    page = host_client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     assert "Alpha" in page and "Infrared" in page
     assert "Rescuers" not in page and "Elsewhere" not in page
 
@@ -173,7 +173,7 @@ def test_referee_form_marks_conflicts_with_a_reason_and_says_unticking_deletes_i
     client_for, tour, referee, conflict, beta
 ):
     RefereeTeamConflictFactory(referee=referee, team=beta, reason="")
-    page = client_for("soccer.committee").get(_url("referee_edit", tour, pk=referee.pk))
+    page = client_for("soccer.committee").get(_url("referee_detail", tour, pk=referee.pk))
     body = page.content.decode()
     assert "Alpha (reason recorded)" in body
     assert "Beta (reason recorded)" not in body
@@ -534,7 +534,7 @@ def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour,
 
 def test_referee_form_filters_teams_by_name_league_or_school(host_client, tour, referee, league):
     TeamFactory(league=league, name="Gamma", organizations=["Lindenschule"])
-    html = host_client.get(_url("referee_edit", tour, pk=referee.pk)).content.decode()
+    html = host_client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     assert 'id="referee-conflict-search"' in html
     assert "data-conflict-list" in html
     assert "Gamma (Lindenschule)" in html

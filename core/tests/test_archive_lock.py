@@ -89,7 +89,6 @@ READ_ONLY = frozenset(
         "tournament:field_list_all",
         "tournament:field_detail_all",
         "tournament:referee_list",
-        "tournament:referee_detail",
         "tournament:referee_matches",
         "tournament:my_matches",
         "tournament:mail_sent_log",
@@ -226,6 +225,7 @@ LOCKED = frozenset(
         "tournament:field_availability_delete_all",
         "tournament:referee_create",
         "tournament:referee_past_events",
+        "tournament:referee_detail",
         "tournament:referee_edit",
         "tournament:referee_delete",
         "tournament:calendar_referees_paint",
@@ -1056,6 +1056,8 @@ def test_a_portal_write_is_locked_for_every_credential(name, credential, setting
 # Writes open to every visitor on purpose: following a team is the feature. Their archived
 # answer (423, nothing written) is tested in test_notifications_follow.py.
 _OPEN_TO_VISITORS = {"tournament:team_follow"}
+# A page that is a form for its writer: an empty POST is a validation error, not a redirect.
+_FORM_PAGES = {"tournament:referee_detail"}
 
 _PUBLIC_WRITES = sorted(
     r.name
@@ -1083,4 +1085,5 @@ def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_
         snapshot = Snapshot(tmp_path)
         assert request(visitor, "post", url).status_code == 403
         assert snapshot.changes() == []
-        assert request(writer, "post", url).status_code == (423 if archived else 302)
+        expected = 400 if name in _FORM_PAGES else 302
+        assert request(writer, "post", url).status_code == (423 if archived else expected)

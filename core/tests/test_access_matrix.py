@@ -530,8 +530,13 @@ PUBLIC = frozenset(
 )
 
 # Public pages whose POST is gated inline on a capability in the page's league (they do not use
-# ``required_caps``). Anyone lacking it, a visitor included, gets a 403.
-PUBLIC_POST = {"rescue:stage_ranking": Cap.LEAGUE_CONFIGURE}
+# ``required_caps``). Anyone lacking it, a visitor included, gets a 403. A value may be
+# ``(cap, sport)`` when the cap is read in one sport.
+PUBLIC_POST = {
+    "rescue:stage_ranking": Cap.LEAGUE_CONFIGURE,
+    # The referee page is the edit form for whoever holds referees.manage (DET-1).
+    "tournament:referee_detail": (Cap.REFEREES_MANAGE, SOCCER),
+}
 
 # Views that, once the gate lets a caller in, look up an object named in the POST body and 404
 # when an empty POST names none. For them "allowed" is a 404 on POST; a denied caller still sees
@@ -1256,6 +1261,8 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if klass == "public":
         inline = PUBLIC_POST.get(route.name) if method == "POST" else None
+        if isinstance(inline, tuple):  # (cap, the sport it is read in)
+            inline, sport = inline
         if inline and inline not in caller.caps(sport):
             return Outcome.FORBIDDEN
         return Outcome.ALLOW

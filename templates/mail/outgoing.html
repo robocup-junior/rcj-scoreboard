@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load picklist_tags %}
 
 {% block tournament_heading %}Outgoing mails{% endblock %}
 
@@ -19,26 +20,16 @@
 
 <div class="panel mb-3">
   <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end" id="outgoing-filters">
-    <div><label class="form-label" for="f-team">Team</label>
-      <select id="f-team" name="team" class="form-select" multiple size="3">
-        {% for t in teams %}<option value="{{ t.pk }}" {% if t.pk|stringformat:"s" in selected.team %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
-      </select></div>
-    <div><label class="form-label" for="f-league">League</label>
-      <select id="f-league" name="league" class="form-select" multiple size="3">
-        {% for lg in leagues %}<option value="{{ lg.pk }}" {% if lg.pk|stringformat:"s" in selected.league %}selected{% endif %}>{{ lg.name }}</option>{% endfor %}
-      </select></div>
-    <div><label class="form-label" for="f-category">Event category</label>
-      <select id="f-category" name="category" class="form-select" multiple size="3">
-        {% for value, label in categories %}<option value="{{ value }}" {% if value in selected.category %}selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select></div>
-    <div><label class="form-label" for="f-type">Mail type</label>
-      <select id="f-type" name="type" class="form-select" multiple size="3">
-        {% for value, label in mail_types %}<option value="{{ value }}" {% if value in selected.type %}selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select></div>
-    <div><label class="form-label" for="f-status">Status</label>
-      <select id="f-status" name="status" class="form-select" multiple size="3">
-        {% for value, label in statuses %}<option value="{{ value }}" {% if value in selected.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select></div>
+    <div><label class="form-label">Team</label>
+      {% picklist "team" pick.teams selected=selected.team popover="Teams" noun="teams selected" id="f-team" %}</div>
+    <div><label class="form-label">League</label>
+      {% picklist "league" pick.leagues selected=selected.league popover="Leagues" noun="leagues selected" id="f-league" %}</div>
+    <div><label class="form-label">Event category</label>
+      {% picklist "category" pick.categories selected=selected.category popover="Event categories" noun="categories selected" id="f-category" %}</div>
+    <div><label class="form-label">Mail type</label>
+      {% picklist "type" pick.types selected=selected.type popover="Mail types" noun="types selected" id="f-type" %}</div>
+    <div><label class="form-label">Status</label>
+      {% picklist "status" pick.statuses selected=selected.status popover="Statuses" noun="statuses selected" id="f-status" %}</div>
     <div><label class="form-label" for="f-day">Day</label>
       <input id="f-day" type="date" name="day" class="form-control" {% for d in f.days %}{% if forloop.first %}value="{{ d|date:'Y-m-d' }}"{% endif %}{% endfor %}></div>
     <div class="flex-grow-1"><label class="form-label" for="f-q">Address or subject contains</label>

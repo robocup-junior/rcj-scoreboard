@@ -1,0 +1,23 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load nav_extras %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary btn-sm ms-2"
+     href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-1">
+  {{ referee.first_name }} {{ referee.last_name }}
+  {% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}
+</h2>
+<p class="text-muted">
+  Eligible leagues:
+  {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>none yet</span>{% endfor %}
+</p>
+{% if can_see_availability %}
+<p class="mt-4">Hours: on the referee calendar &rarr;
+  <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:calendar_referees' slug=tournament.slug %}?referee={{ referee.pk }}">Show on the referee calendar</a></p>
+{% endif %}
+{% endblock %}
