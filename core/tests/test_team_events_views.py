@@ -11,7 +11,7 @@ from django.utils import timezone
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import as_add_events
+from tests.helpers import as_add_events, as_edit_event, legacy_audience
 
 pytestmark = pytest.mark.django_db
 
@@ -30,17 +30,19 @@ def local(tournament, hour, minute=0):
 
 
 def payload(tournament, **extra):
-    return {
-        "name": "Interview",
-        "kind": "interview",
-        "starts_at": local(tournament, 10),
-        "ends_at": local(tournament, 10, 15),
-        "place": "Room B",
-        "field": "",
-        "staff": "",
-        "status": "scheduled",
-        **extra,
-    }
+    return legacy_audience(
+        {
+            "name": "Interview",
+            "kind": "interview",
+            "starts_at": local(tournament, 10),
+            "ends_at": local(tournament, 10, 15),
+            "place": "Room B",
+            "field": "",
+            "staff": "",
+            "status": "scheduled",
+            **extra,
+        }
+    )
 
 
 def event(tournament, *, teams=(), leagues=(), **fields):
@@ -86,7 +88,9 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
 
     edit = url("team_event_edit", tournament, pk=created.pk)
     assert host_client.get(edit).status_code == 200
-    response = host_client.post(edit, payload(tournament, name="Jury talk", leagues=[league.pk]))
+    response = host_client.post(
+        edit, as_edit_event(payload(tournament, name="Jury talk", leagues=[league.pk]))
+    )
     assert response.status_code == 302
     created.refresh_from_db()
     assert created.name == "Jury talk" and not created.teams.exists()
@@ -95,7 +99,9 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     host_client.post(url("team_event_cancel", tournament, pk=created.pk))
     created.refresh_from_db()
     assert created.status == "cancelled"
-    host_client.post(edit, payload(tournament, leagues=[league.pk], status="scheduled"))
+    host_client.post(
+        edit, as_edit_event(payload(tournament, leagues=[league.pk], status="scheduled"))
+    )
     created.refresh_from_db()
     assert created.status == "scheduled"
 
@@ -139,7 +145,7 @@ def test_the_form_saves_drafts_and_the_public_tick(host_client, tournament, team
     saved = TeamEvent.objects.get()
     assert ok.status_code == 302 and saved.is_draft and saved.public
     edit = url("team_event_edit", tournament, pk=saved.pk)
-    host_client.post(edit, payload(tournament, teams=[team.pk], public_present="1"))
+    host_client.post(edit, as_edit_event(payload(tournament, teams=[team.pk], public_present="1")))
     saved.refresh_from_db()
     assert saved.is_draft and not saved.public
 
@@ -347,14 +353,14 @@ def test_any_committee_involved_edits_a_mixed_sport_event_and_keeps_the_other_sp
     page = soccer.get(edit)
     assert page.status_code == 200
     # The rescue team stays offered, so saving does not drop it.
-    assert rescue_team in page.context["form"].fields["teams"].queryset
+    assert rescue_team.pk in page.context["form"].fields["audience"].directory.teams
     data = payload(tournament, leagues=[soccer_league.pk], teams=[rescue_team.pk], name="Renamed")
     # It touches a league the soccer committee cannot schedule: they confirm first (C-CAL-1).
-    asked = soccer.post(edit, data)
+    asked = soccer.post(edit, as_edit_event(data))
     assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
     mixed.refresh_from_db()
     assert mixed.name != "Renamed"
-    assert soccer.post(edit, {**data, "confirm_leagues": "1"}).status_code == 302
+    assert soccer.post(edit, as_edit_event({**data, "confirm_leagues": "1"})).status_code == 302
     mixed.refresh_from_db()
     assert mixed.name == "Renamed" and list(mixed.teams.all()) == [rescue_team]
     assert client_for("rescue.committee").get(edit).status_code == 200
@@ -369,8 +375,8 @@ def test_a_committee_edits_another_leagues_event_after_a_confirmation_but_not_a_
     committee = client_for("soccer.committee")
     assert committee.get(edit).status_code == 200
     data = payload(tournament, leagues=[rescue_league.pk], name="Moved")
-    assert committee.post(edit, data).status_code == 400
-    assert committee.post(edit, {**data, "confirm_leagues": "1"}).status_code == 302
+    assert committee.post(edit, as_edit_event(data)).status_code == 400
+    assert committee.post(edit, as_edit_event({**data, "confirm_leagues": "1"})).status_code == 302
     only_rescue.refresh_from_db()
     assert only_rescue.name == "Moved"
     everyone = event(tournament, name="Everyone")

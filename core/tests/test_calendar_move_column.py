@@ -163,3 +163,37 @@ def test_painting_a_table_closed_reports_where_the_stranded_matches_begin(
     data = response.json()
     assert data["ok"] and data["stranded"] == 1
     assert data["stranded_from"][str(broken.pk)] == {"count": 1, "since": f"{day}T11:00"}
+
+
+# --- P-C12b: one dialog, one tick -------------------------------------------------------------
+
+
+def test_move_hours_one_moves_the_matches_and_the_hours_in_one_post(
+    host_client, tournament, stage, tables
+):
+    broken, spare = tables
+    late = on(stage, broken, 11)
+    body = {"source": broken.pk, "target": spare.pk, "since": local(tournament, 10)}
+    done = move(host_client, tournament, move_hours=1, **body).json()
+    assert [r["id"] for r in done["moved"]] == [late.pk]
+    assert any("Playing times moved" in line for line in done["availability"])
+    assert FieldAvailability.objects.filter(field=spare).exists()
+
+
+def test_without_the_tick_only_the_matches_move(host_client, tournament, stage, tables):
+    broken, spare = tables
+    late = on(stage, broken, 11)
+    before = FieldAvailability.objects.filter(field=spare).count()
+    body = {"source": broken.pk, "target": spare.pk, "since": local(tournament, 10)}
+    done = move(host_client, tournament, move_hours=0, **body).json()
+    assert [r["id"] for r in done["moved"]] == [late.pk] and not done["availability"]
+    assert FieldAvailability.objects.filter(field=spare).count() == before
+    assert Match.objects.get(pk=late.pk).field == spare
+
+
+def test_the_dialog_has_one_tick_and_no_second_dialog():
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[2] / "static/js/calendar_app.js").read_text()
+    assert "Yes, move the hours" not in js and "title: 'Hours'" not in js
+    assert "move_hours" in js and "data-confirm-tick" in js

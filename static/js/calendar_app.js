@@ -78,6 +78,7 @@
       scope.disciplines.includes(LG[t.league].discipline));
   }
   function eventState(e) {
+    if (root.dataset.hideEvent && String(e.id) === root.dataset.hideEvent) return 'hide'; // the edit screen draws it as the proposed item
     const sc = e.scope;
     if (sc.kind === 'competition') return 'show';
     const teams = covered(sc);
@@ -134,9 +135,10 @@
       const yes = $('[data-confirm-yes]');
       yes.textContent = o.button; yes.className = 'btn ' + (o.strong ? 'btn-danger' : 'btn-primary');
       $('[data-silence-row]').hidden = !o.silence; $('[data-silence]').checked = false;
+      const tick = $('[data-confirm-tick]'); $('[data-tick-row]').hidden = !o.tick; tick.checked = false; if (o.tick) $('[data-tick-label]').textContent = o.tick.label;
       const sel = $('[data-confirm-select]'); $('[data-select-row]').hidden = !o.select;
       if (o.select) { $('[data-select-label]').textContent = o.select.label; sel.replaceChildren(...o.select.options.map(([v, t]) => h('option', { value: v }, t))); }
-      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; const value = o.select ? sel.value : null; dlg.close(); resolve({ ok, silence: ok && s, value }); };
+      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; const value = o.select ? sel.value : null; dlg.close(); resolve({ ok, silence: ok && s, value, tick: ok && !!o.tick && tick.checked }); };
       yes.onclick = () => done(true);
       $('[data-confirm-no]').onclick = () => done(false);
       dlg.oncancel = (e) => { e.preventDefault(); done(false); };
@@ -435,8 +437,14 @@
       for (const t of (e.held || [])) {
         const c = colOf(t);
         if (!c || c.col) continue;
-        body.append(h('div', { class: 'cal2-blk', title: TBL[c.id].name + ': ' + e.name,
-          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : ''));
+        const blk = h('div', { class: 'cal2-blk' + (e.kind === 'count' && e.url ? ' cal2-blk-link' : ''), title: e.kind === 'count' ? e.kindLabel : TBL[c.id].name + ': ' + e.name,
+          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : '');
+        if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
+          blk.setAttribute('role', 'link'); blk.tabIndex = 0;
+          blk.addEventListener('click', () => { location.href = e.url; });
+          blk.addEventListener('keydown', (x) => { if (x.key === 'Enter') location.href = e.url; });
+        }
+        body.append(blk);
       }
     }
     const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
@@ -445,10 +453,14 @@
       const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
         'aria-label': e.name + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
-        title: e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
+        title: e.kind === 'count' ? e.kindLabel : e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
       badge(e), h('b', {}, e.name), h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
       wireItem(el, 'event:' + e.id, e.url, e.edit);
+      if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
+        el.addEventListener('click', () => { location.href = e.url; });
+        el.style.cursor = 'pointer';
+      }
       if (ed) {
         el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, grab: x.offsetY, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
         el.addEventListener('dragend', endDrag);
@@ -460,10 +472,10 @@
     else {
       for (const m of items) {
         const c = colOf(m.table), st = matchState(m);
-        const el = h('div', { class: 'cal2-m' + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+        const el = h('div', { class: 'cal2-m' + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
           role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
           'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start),
-          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start),
+          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start) + (m.problem ? ' · ' + m.problem : ''),
           style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - (D.personMode ? 11 : 2)) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
         h('div', { class: 'm1' }, m.code), h('div', { class: 'm2' }, m.home + (m.away ? ' - ' + m.away : '')));
         wireItem(el, mkey(m), m.url, !!m.url);
@@ -533,17 +545,42 @@
     return [...S.sel].map((k) => { const [kind, id] = k.split(':'); return { key: k, kind, id: +id, item: kind === 'event' ? EVENT[id] : MATCH[k] }; }).filter((s) => s.item);
   }
   /* ---- the Reminders panel (P-C13, REM-B b): one question first, which level; see core/reminders_describe.py ---- */
-  const REM = { open: false, level: 'items', data: null, rows: [], timer: 0, seq: 0 };
+  const REM = { open: false, level: 'items', data: null, timer: 0, seq: 0 };
   const remUnits = [['minutes', 1], ['hours', 60], ['days', 1440]];
   const remSplit = (m) => { for (const [u, n] of remUnits.slice().reverse()) if (m % n === 0) return [m / n, u]; return [m, 'minutes']; };
-  const remMinutes = () => REM.rows.map((r) => Math.round(+r.value * remUnits.find((u) => u[0] === r.unit)[1])).filter((m) => m > 0);
+  /* The rows are the shared reminder rows (notifications/_reminder_rows.html + _reminder_at_rows.html, handled
+   * by reminder_rows.js): the DOM holds them, nothing is mirrored in a list. */
+  const remBox = () => $('[data-rem-rows]');
+  const remMinutes = () => $$('[data-reminder-row]', remBox()).filter((r) => !r.closest('template')).map((r) => {
+    const v = r.querySelector('input[type=number]'), u = r.querySelector('select');
+    return Math.round(+v.value * remUnits.find((x) => x[0] === u.value)[1]);
+  }).filter((m) => m > 0);
+  const remAt = () => $$('input[name="rem_at"]', remBox()).map((i) => i.value).filter(Boolean).map((v) => ({ at: v }));
+  const remRows = () => remMinutes().concat(remAt());
   const remLevel = () => {
     const l = REM.data && REM.data.levels.find((x) => x.id === REM.level);
     if (!l) return { type: 'items' };
     return l.type === 'league' ? { type: 'league', league: l.league } : l.type === 'discipline' ? { type: 'discipline', discipline: l.discipline } : { type: l.type };
   };
   const remKeys = () => [...S.sel].filter((k) => /^(match|event|run):/.test(k));
-  function remSetRows(minutes) { REM.rows = minutes.map((m) => { const [value, unit] = remSplit(m); return { value, unit }; }); }
+  function remSetRows(minutes, at) {
+    const box = remBox(), rowsBox = box.querySelector('[data-reminder-rows]'), list = rowsBox.querySelector('[data-reminder-list]');
+    list.replaceChildren();
+    for (const m of minutes || []) {
+      const [value, unit] = remSplit(m);
+      list.append(rowsBox.querySelector('[data-reminder-template]').content.cloneNode(true));
+      const row = list.lastElementChild;
+      row.querySelector('input[type=number]').value = value; row.querySelector('select').value = unit;
+    }
+    const atList = box.querySelector('[data-once-list]');
+    atList.replaceChildren();
+    for (const v of at || []) {
+      const li = h('li', { class: 'mb-1' }), input = h('input', { type: 'datetime-local', name: 'rem_at', class: 'form-control form-control-sm d-inline-block', style: 'width: 14rem' });
+      input.value = v;
+      li.append(input, ' ', h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-once-remove': '' }, 'Remove'));
+      atList.append(li);
+    }
+  }
   async function remLoad() {
     const seq = ++REM.seq, keys = remKeys();
     if (!keys.length) { REM.data = null; remRender(); return; }
@@ -551,7 +588,7 @@
     if (seq !== REM.seq) return;
     REM.data = await r.json();
     if (!REM.data.levels.some((l) => l.id === REM.level)) REM.level = 'items';
-    remSetRows((REM.data.levels.find((l) => l.id === REM.level) || { rows: [] }).rows);
+    { const l = REM.data.levels.find((x) => x.id === REM.level) || { rows: [], at: [] }; remSetRows(l.rows, l.at); }
     remRender();
   }
   function remRender() {
@@ -562,21 +599,11 @@
     const lv = $('[data-rem-levels]'); lv.replaceChildren();
     if (d) for (const l of d.levels) {
       const radio = h('input', { type: 'radio', name: 'rem-level', value: l.id }); radio.checked = l.id === REM.level;
-      radio.addEventListener('change', () => { REM.level = l.id; remSetRows(l.rows || []); remRender(); });
+      radio.addEventListener('change', () => { REM.level = l.id; remSetRows(l.rows || [], l.at || []); remRender(); });
       lv.append(h('label', { class: 'cal2-rem-level' }, radio, ' ', h('b', {}, l.label), h('small', { class: 'cal2-muted' }, ' now: ' + (l.now || 'none'))));
     }
     const cur = d && d.levels.find((l) => l.id === REM.level);
     $('[data-rem-now]').textContent = cur ? 'Now in effect: ' + (cur.now || 'none') : '';
-    const rows = $('[data-rem-rows]'); rows.replaceChildren();
-    REM.rows.forEach((r, i) => {
-      const v = h('input', { type: 'number', min: 1, value: r.value, 'aria-label': 'Reminder ' + (i + 1) + ' amount', class: 'cal2-rem-n' });
-      const u = h('select', { 'aria-label': 'Reminder ' + (i + 1) + ' unit' }, ...remUnits.map(([n]) => h('option', { value: n }, n)));
-      u.value = r.unit;
-      v.addEventListener('input', () => { r.value = v.value; remPreview(); }); u.addEventListener('change', () => { r.unit = u.value; remPreview(); });
-      const x = h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': 'Remove this row' }, '×');
-      x.addEventListener('click', () => { REM.rows.splice(i, 1); remRender(); });
-      rows.append(h('div', {}, v, ' ', u, ' before ', x));
-    });
     for (const b of $$('[data-rem-do]')) b.disabled = !d;
     const n = d ? d.selected : 0, lvl = cur ? cur.label.split(':')[0] : '';
     $('[data-rem-do="replace"]').title = cur ? 'Replaces the reminders of ' + (REM.level === 'items' ? n + ' selected items' : lvl.toLowerCase()) : '';
@@ -587,19 +614,19 @@
     REM.timer = setTimeout(async () => {
       const ul = $('[data-rem-summary] ul'); ul.replaceChildren();
       if (!REM.data) return;
-      const mins = remMinutes(), verb = 'replace';
-      const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb: mins.length ? verb : 'remove', rows: mins, preview: true });
+      const rows = remRows(), verb = 'replace';
+      const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb: rows.length ? verb : 'remove', rows, preview: true });
       if (r.json.bullets) { ul.append(h('li', {}, 'This will:')); for (const b of r.json.bullets) ul.append(h('li', {}, b)); }
     }, 150);
   }
   async function remDo(verb) {
     const err = $('[data-rem-error]'); err.hidden = true;
-    const mins = remMinutes();
+    const rows = remRows();
     if (verb === 'remove') {
       const a = await ask(['Removes every reminder of ' + REM.data.selected + ' selected items (or of the chosen level); they fall back to nothing, not to the default.'], { title: 'Remove all reminders?', strong: true, button: 'Remove all reminders' });
       if (!a.ok) return;
     }
-    const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows: mins });
+    const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows });
     if (r.status === 200 && r.json.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; }
     err.textContent = r.json.error || 'Could not save.'; err.hidden = false;
   }
@@ -963,7 +990,7 @@
   }
   /* ---- moving matches to another table is the regular gesture (P-C12): no special mode ---- */
   async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on
-    const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true, availability: 'none' }));
+    const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true }));
     if (pre.status !== 200 || !pre.json.ok) { toast((pre.json.errors && pre.json.errors.join(' ')) || pre.json.error || 'That did not work. Nothing was changed.', 'bad'); return; }
     const j = pre.json;
     const lines = [].concat(
@@ -971,15 +998,16 @@
       j.confirm.map((r) => r.code + ': needs your confirmation: ' + r.messages.join('; ')),
       j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; ')));
     if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
-    const a = await ask(lines, { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false });
-    if (!a.ok) return;
-    let availability = 'none';
+    // One confirmation: the hours go along only when the tick (off by default) says so.
+    const opts = { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false };
     if (hours) {
       const src = TBL[hours.source], at = hours.since.slice(11);
-      const h2 = await ask(["Also move " + src.name + "'s hours from " + at + ' to ' + j.target + '?'], { title: 'Hours', button: 'Yes, move the hours', strong: false });
-      if (h2.ok) availability = 'move';
+      opts.tick = { label: 'Also move ' + src.name + "'s hours from " + at + ' on to ' + j.target + ': ' + j.target + ' gets them from then on and ' + src.name + ' has none from then on.' };
     }
-    const r = await post(D.urls.moveColumn, Object.assign({}, base, { availability, confirm: j.confirm.map((x) => x.id) }));
+    const a = await ask(lines, opts);
+    if (!a.ok) return;
+    const moveHours = !!(hours && a.tick);
+    const r = await post(D.urls.moveColumn, Object.assign({}, base, { move_hours: moveHours ? 1 : 0, confirm: j.confirm.map((x) => x.id) }));
     if (r.status === 200 && r.json.ok) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
     else toast((r.json.errors && r.json.errors.join(' ')) || 'That did not work.', 'bad');
     await reload();
@@ -1248,8 +1276,9 @@
     if (remBtn) {
       remBtn.addEventListener('click', () => remToggle(!REM.open));
       $('[data-rem-close]').addEventListener('click', () => remToggle(false));
-      $('[data-rem-addrow]').addEventListener('click', () => { REM.rows.push({ value: 5, unit: 'minutes' }); remRender(); });
-      $('[data-rem-inherit]').addEventListener('click', () => { const l = REM.data && REM.data.levels.find((x) => x.id === REM.level); remSetRows(l ? l.rows || [] : []); remRender(); });
+      remBox().addEventListener('click', (e) => { if (e.target.closest('[data-reminder-add],[data-reminder-remove],[data-once-add],[data-once-remove]')) setTimeout(remPreview, 0); });
+      remBox().addEventListener('input', remPreview); remBox().addEventListener('change', remPreview);
+      $('[data-rem-inherit]').addEventListener('click', () => { const l = REM.data && REM.data.levels.find((x) => x.id === REM.level); remSetRows(l ? l.rows || [] : [], l ? l.at || [] : []); remRender(); });
       $$('[data-rem-do]').forEach((b) => b.addEventListener('click', () => remDo(b.dataset.remDo)));
     }
     root.addEventListener('change', (e) => {

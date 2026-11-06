@@ -623,6 +623,9 @@ class CalendarRemindersView(_Api):
         verb = body.get("verb", "replace")
         try:
             minutes = reminders_describe.parse_minutes(body.get("rows"))
+            at = reminders_describe.parse_at(
+                body.get("rows"), zoneinfo.ZoneInfo(self.tournament.timezone)
+            )
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
         if why := self.allowed(level, sel):
@@ -633,18 +636,18 @@ class CalendarRemindersView(_Api):
             return _json(
                 {
                     "bullets": reminders_describe.describe_change(
-                        self.tournament, level, sel, verb, minutes
+                        self.tournament, level, sel, verb, minutes, at
                     )
                 }
             )
         if self.tournament.is_archived:
             return archived_response(request, self.tournament)
-        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes)
+        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes, at)
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 written = reminders_describe.apply(
-                    self.tournament, level, sel, verb, minutes, user=request.user
+                    self.tournament, level, sel, verb, minutes, user=request.user, at=at
                 )
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
@@ -706,7 +709,11 @@ class EventProbeMarksView(_PlanBase):
         except event_plan.PlanError as exc:
             raise _BadRequest(str(exc)) from exc
         scope = event_plan.form_scope(params, self.tournament)
-        rows = event_plan.marks(self.tournament, items, scope) if items else []
+        rows = (
+            event_plan.marks(self.tournament, items, scope, exclude_pk=params.exclude_event)
+            if items
+            else []
+        )
         return _json({"items": event_plan.as_json(self.tournament, items, rows)})
 
 
@@ -715,7 +722,8 @@ class CalendarMoveColumnView(_Api):
 
     POST ``{target, matches: [ids]}`` (select them and drag them to another column) or
     ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves),
-    with ``availability`` (``move``, ``copy``, ``none``; only for ``source``), ``confirm`` (match
+    with ``move_hours`` (one tick in the one dialog: the table's hours from ``since`` on go to the
+    target too; off, only the matches move; the older ``availability`` still works), ``confirm`` (match
     ids whose warnings were accepted) and ``preview`` (judge and roll back). The answer lists
     every match as moved, needs your confirmation or refused, like the old plan table. Anyone who
     may change a league's schedule moves its matches; the fields capability grants the move for
@@ -772,7 +780,7 @@ class CalendarMoveColumnView(_Api):
                     source,
                     target,
                     since,
-                    mode=body.get("availability", "none"),
+                    mode="move" if body.get("move_hours") else body.get("availability", "none"),
                     confirm_pks=confirm,
                     actor=request.user,
                     apply=apply,
