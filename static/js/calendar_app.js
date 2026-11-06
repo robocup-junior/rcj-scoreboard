@@ -252,12 +252,14 @@
     if (sc.teams.length === 1) parts.push('TEAM'); else if (sc.teams.length) parts.push('GROUP ' + sc.teams.length);
     return h('span', { class: 'cal2-sb k-' + sc.kind + (big ? ' lg' : ''), title: scopeText(sc) }, parts.length ? parts.join('+') : 'ALL');
   }
+  const hasLabel = (e, l) => (e.labels || []).includes(l);
+  const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try_to_avoid') ? ' tta' : '');
   function eventStyle(e) {
     let hh = 260, ss = '25%';
     if (e.kind === 'lunch') { hh = 38; ss = '85%'; }
     else if (e.kind === 'ceremony' || e.kind === 'award') { hh = 330; ss = '45%'; }
     else if (e.kind === 'briefing' || e.kind === 'recap') { hh = 205; ss = '50%'; }
-    else if (e.kind === 'blocked') { hh = 0; ss = '0%'; }
+    else if (hasLabel(e, 'avoid')) { hh = 0; ss = '0%'; }
     else if (e.scope.teams.length) { const t = TEAM[e.scope.teams[0]]; hh = t ? LG[t.league].hue : 20; ss = '55%'; }
     else if (e.scope.leagues.length && LG[e.scope.leagues[0]]) { hh = LG[e.scope.leagues[0]].hue; ss = '50%'; }
     return '--eh:' + hh + ';--es:' + ss;
@@ -331,7 +333,7 @@
     for (const { e, seg } of events) { // a band across all tables for a wide scope
       if (!wide(e)) continue;
       const big = e.kind === 'lunch';
-      body.append(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (eventState(e) === 'grey' ? ' dim' : ''),
+      body.append(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : ''),
         style: eventStyle(e) + ';left:' + LW + 'px;width:' + (cols[cols.length - 1].x + cols[cols.length - 1].w - LW) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' },
       h('div', {}, e.name, h('small', {}, scopeText(e.scope)))));
     }
@@ -344,7 +346,7 @@
     const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
     for (const { e, seg } of events) {
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
-      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
+      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
         'aria-label': e.name + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
         title: e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),

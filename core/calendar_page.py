@@ -361,6 +361,7 @@ class CalendarData:
                     "name": event.name,
                     "kind": event.kind,
                     "kindLabel": event.get_kind_display(),
+                    "labels": list(event.labels or ()),
                     "venue": event.is_venue,
                     "info": event.info_only or event.kind == TeamEvent.Kind.INFO,
                     "draft": event.is_draft,

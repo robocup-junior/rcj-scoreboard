@@ -95,8 +95,6 @@ def world(tournament, soccer_league, rescue_league):
     "kwargs",
     [
         pytest.param({"kind": "bogus"}, id="unknown-kind"),
-        pytest.param({"kind": "blocked"}, id="blocked-needs-grid-after"),
-        pytest.param({"grid_after": "restart"}, id="only-blocked-has-grid-after"),
         pytest.param({"kind": "blocked", "grid_after": "custom"}, id="custom-needs-a-start"),
         pytest.param(
             {"kind": "blocked", "grid_after": "keep", "custom_start": 1}, id="start-only-custom"
@@ -108,6 +106,60 @@ def test_database_refuses_inconsistent_events(tournament, kwargs):
         kwargs["custom_start"] = stamp(tournament, 12)
     with pytest.raises(IntegrityError), transaction.atomic():
         make(tournament, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "kwargs, field",
+    [
+        pytest.param({"labels": ["avoid"]}, "grid_after", id="avoid-needs-grid-after"),
+        pytest.param({"grid_after": "restart"}, "grid_after", id="only-avoid-has-grid-after"),
+        pytest.param(
+            {"labels": ["try_to_avoid"], "grid_after": "keep"}, "grid_after", id="tta-has-none"
+        ),
+        pytest.param({"labels": ["bogus"]}, "labels", id="unknown-label"),
+    ],
+)
+def test_clean_refuses_a_grid_restart_without_the_avoid_label(tournament, kwargs, field):
+    event = TeamEvent(
+        tournament=tournament,
+        name="x",
+        kind="other",
+        starts_at=stamp(tournament, 9),
+        ends_at=stamp(tournament, 10),
+        **kwargs,
+    )
+    with pytest.raises(ValidationError) as error:
+        event.full_clean()
+    assert field in error.value.message_dict
+
+
+def test_any_event_can_carry_the_avoid_label_with_a_restart(tournament):
+    event = TeamEvent(
+        tournament=tournament,
+        name="Lunch",
+        kind="lunch",
+        labels=["avoid"],
+        grid_after="restart",
+        starts_at=stamp(tournament, 12),
+        ends_at=stamp(tournament, 13),
+    )
+    event.full_clean()
+    assert event.is_avoid and not event.is_try_to_avoid
+
+
+def test_a_new_old_category_sets_its_label_unless_labels_were_chosen(tournament):
+    plain = make(tournament, kind="blocked", grid_after="restart")
+    assert plain.labels == ["avoid"]
+    chosen = TeamEvent(
+        tournament=tournament,
+        name="x",
+        kind="soft",
+        starts_at=stamp(tournament, 9),
+        ends_at=stamp(tournament, 10),
+    )
+    chosen.labels_chosen = True
+    chosen.save()
+    assert chosen.labels == []
 
 
 def test_clean_refuses_an_unknown_discipline(tournament):

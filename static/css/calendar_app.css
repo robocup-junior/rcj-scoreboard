@@ -63,11 +63,15 @@
   background: hsl(var(--eh) var(--es) 50% / .2); border-top: 1px solid hsl(var(--eh) var(--es) 40% / .8); border-bottom: 1px solid hsl(var(--eh) var(--es) 40% / .8); color: hsl(var(--eh) var(--es) 30%); }
 .cal2-band.big { font-size: 1.3rem; letter-spacing: .08em; text-transform: uppercase; }
 .cal2-band.hatch { background: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 50% / .28) 0 6px, transparent 6px 12px); }
+.cal2-band.avoid { background: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 45% / .45) 0 4px, transparent 4px 8px); }
+.cal2-band.tta { background: radial-gradient(hsl(var(--eh) var(--es) 45% / .55) 1.2px, transparent 1.6px) 0 0 / 7px 7px; }
 .cal2-band small { display: block; font-size: .62rem; letter-spacing: 0; text-transform: none; }
 .cal2-band.dim, .cal2-ev.dim, .cal2-m.dim, .cal2-gb.dim { opacity: .28; }
 .cal2-ev { position: absolute; z-index: 3; border-radius: 4px; overflow: hidden; cursor: grab; font-size: .66rem; line-height: 1.2; padding: 1px 3px;
   background: hsl(var(--eh) var(--es) 88%); border: 1px solid hsl(var(--eh) var(--es) 45%); color: var(--ink); }
 .cal2-ev.draft { border-style: dashed; }
+.cal2-ev.avoid { background-image: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 45% / .3) 0 4px, transparent 4px 8px); }
+.cal2-ev.tta { background-image: radial-gradient(hsl(var(--eh) var(--es) 45% / .5) 1.2px, transparent 1.6px); background-size: 7px 7px; }
 .cal2-ev.fixed { cursor: pointer; }
 .cal2-ev b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal2-sb { display: inline-block; font-size: .53rem; font-weight: 700; letter-spacing: .04em; border-radius: 3px; padding: 0 4px; background: var(--ink); color: #fff; white-space: nowrap; }
