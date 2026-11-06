@@ -1,0 +1,86 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Outgoing mails{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_lookup' slug=tournament.slug %}">Why wasn't I notified?</a>
+  {% if "tournament.settings" in nav_caps %}<a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Notification settings</a>{% endif %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
+  <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Compose</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% if mail_test_mode %}
+  <div class="alert alert-warning" id="test-mode-banner">Test mode: nothing is delivered. Rows below that say &ldquo;would have been sent (test mode)&rdquo; were only recorded.</div>
+{% endif %}
+{% if notifications_off %}
+  <div class="alert alert-info">Notifications are switched off, so reminders and change notices are not listed as coming. Composed mail is.</div>
+{% endif %}
+
+<div class="panel mb-3">
+  <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end" id="outgoing-filters">
+    <div><label class="form-label" for="f-team">Team</label>
+      <select id="f-team" name="team" class="form-select" multiple size="3">
+        {% for t in teams %}<option value="{{ t.pk }}" {% if t.pk|stringformat:"s" in selected.team %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
+      </select></div>
+    <div><label class="form-label" for="f-league">League</label>
+      <select id="f-league" name="league" class="form-select" multiple size="3">
+        {% for lg in leagues %}<option value="{{ lg.pk }}" {% if lg.pk|stringformat:"s" in selected.league %}selected{% endif %}>{{ lg.name }}</option>{% endfor %}
+      </select></div>
+    <div><label class="form-label" for="f-category">Event category</label>
+      <select id="f-category" name="category" class="form-select" multiple size="3">
+        {% for value, label in categories %}<option value="{{ value }}" {% if value in selected.category %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <div><label class="form-label" for="f-type">Mail type</label>
+      <select id="f-type" name="type" class="form-select" multiple size="3">
+        {% for value, label in mail_types %}<option value="{{ value }}" {% if value in selected.type %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <div><label class="form-label" for="f-status">Status</label>
+      <select id="f-status" name="status" class="form-select" multiple size="3">
+        {% for value, label in statuses %}<option value="{{ value }}" {% if value in selected.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <div><label class="form-label" for="f-day">Day</label>
+      <input id="f-day" type="date" name="day" class="form-control" {% for d in f.days %}{% if forloop.first %}value="{{ d|date:'Y-m-d' }}"{% endif %}{% endfor %}></div>
+    <div class="flex-grow-1"><label class="form-label" for="f-q">Address or subject contains</label>
+      <input id="f-q" type="text" name="q" class="form-control" value="{{ f.q }}"></div>
+    <button type="submit" class="btn btn-outline-secondary">Filter</button>
+    {% if f.active %}<a class="btn btn-link" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Clear</a>{% endif %}
+  </form>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Outgoing mails
+      <span class="muted">&middot; {{ future|length }} to come &middot; {{ past|length }} gone{% if truncated %} (latest {{ limit }}, narrow the filter){% endif %} &middot; times in {{ tz_name }}</span></div>
+  </div>
+  {% if future or past %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Outgoing mails">
+      <thead><tr>
+        <th>Time</th><th>To</th><th>Team</th><th>About</th><th>Subject</th><th>Status</th><th style="text-align:right">Actions</th>
+      </tr></thead>
+      <tbody>
+      {% for r in future %}{% include "mail/_outgoing_row.html" %}{% endfor %}
+      <tr class="now-divider" id="now-divider"><td colspan="7"><strong>Now</strong> &middot; {{ now|date:"D d M H:i" }} UTC</td></tr>
+      {% for r in past %}{% include "mail/_outgoing_row.html" %}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="panel-empty">Nothing queued or sent{% if f.active %} for these filters{% endif %}.</div>
+  {% endif %}
+  <div class="panel-body">
+    {% if f.show_all %}
+      <a href="?{{ request.GET.urlencode }}">Coming mail is limited to the next 7 days by default</a>
+    {% else %}
+      <a id="show-all" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}horizon=all">Show all coming reminders</a>
+    {% endif %}
+    &middot;
+    {% if f.earlier or f.days %}
+      Showing mail gone before today as well.
+    {% else %}
+      <a id="show-earlier" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}earlier=1">Show mail from before today</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
