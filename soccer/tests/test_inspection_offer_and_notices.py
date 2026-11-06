@@ -78,7 +78,7 @@ class TestNotices:
         assert self.payload(client, match)["inspection_notices"] == []
         url = reverse(
             "soccer:match_edit",
-            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
         )
         assert 'id="inspection-notices"' not in scorer_client.get(url).content.decode()
 
@@ -97,7 +97,7 @@ class TestNotices:
         ]
         url = reverse(
             "soccer:match_edit",
-            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
         )
         body = scorer_client.get(url).content.decode()
         assert 'id="inspection-notices"' in body and "Remove the tape" in body

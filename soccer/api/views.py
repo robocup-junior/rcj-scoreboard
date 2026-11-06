@@ -232,7 +232,7 @@ def _match_payload(match):
     tournament = match.stage.league.tournament
     timing = effective_match_timing(match)
     clearances = match_clearances([match])
-    payload = {"match_code": match.code}
+    payload = {"match_code": match.code, "match_number": match.number}
     mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):

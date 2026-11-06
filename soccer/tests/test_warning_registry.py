@@ -24,7 +24,7 @@ MIN = datetime.timedelta(minutes=1)
 def _urls(stage, match):
     slug = stage.league.tournament.slug
     return (
-        reverse("soccer:match_schedule", kwargs={"slug": slug, "code": match.code}),
+        reverse("soccer:match_schedule", kwargs={"slug": slug, "number": match.number}),
         reverse(
             "soccer:stage_schedule",
             kwargs={"slug": slug, "abbrev": stage.league.abbrev, "pk": stage.pk},

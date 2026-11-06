@@ -32,7 +32,7 @@ def _latest(obj, action=None):
 
 
 def _game_marker(match):
-    return {"context": "gameplay", "context_match": {"id": match.pk, "code": match.code}}
+    return {"context": "gameplay", "context_match": {"id": match.pk, "number": match.number}}
 
 
 @pytest.fixture
@@ -109,7 +109,7 @@ def test_a_web_result_names_the_submitting_account(scorer_client, scorer, stage)
     match = sf.MatchFactory(stage=stage)
     url = reverse(
         "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
     )
     scorer_client.post(
         url,

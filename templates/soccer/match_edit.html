@@ -1,22 +1,22 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Edit {{ match.code }} — {{ tournament.name }}{% endblock %}
+{% block title %}Edit {{ match.label }} — {{ tournament.name }}{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "_crumbs.html" with current="Match "|add:match.code %}
+  {% include "_crumbs.html" with current="Match "|add:match.label %}
 {% endblock %}
 
 {% block content %}
 <div class="container py-3">
   {% include "soccer/_match_edit_meta.html" %}
   {% if "schedule.edit" in caps and match.status == "scheduled" %}
-  <p><a class="btn" href="{% url 'soccer:match_schedule' slug=tournament.slug code=match.code %}">Schedule time, field and referees</a></p>
+  <p><a class="btn" href="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">Schedule time, field and referees</a></p>
   {% endif %}
 
   {% if "results.correct" in caps and match.is_reopenable %}
     <div class="mb-3">
-      <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug code=match.code %}" class="btn btn-warning">Reopen match</a>
+      <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug number=match.number %}" class="btn btn-warning">Reopen match</a>
     </div>
   {% endif %}
 
@@ -33,14 +33,14 @@
   {% endif %}
 
   {% if match.status == "scheduled" %}
-    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app' slug=tournament.slug code=match.code %}">
+    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
       <button type="submit" class="btn btn-outline-primary">Open in referee app <span aria-hidden="true">↗</span></button>
     </form>
   {% endif %}
 
   {% if has_revocable_app_tokens %}
-    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app_revoke' slug=tournament.slug code=match.code %}">
+    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app_revoke' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
       {% include "_replace_confirm.html" with label="Revoke referee app links" replaces=revocable_app_tokens_text by="nothing: the links stop working at once, and the match gets new ones only if someone creates them again" confirm="Yes, revoke these links" %}
     </form>

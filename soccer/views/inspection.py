@@ -47,6 +47,7 @@ from soccer.inspection_forms import (
 )
 from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES
 from soccer.inspection_rules import pregame_matches_today, pregame_warning_text
+from soccer.match_numbers import find_match
 from soccer.models import (
     Inspection,
     InspectionCustomItem,
@@ -56,7 +57,6 @@ from soccer.models import (
     Robot,
     RobotPhoto,
 )
-from soccer.models.match import AmbiguousMatchCode, find_match
 
 
 def _requested_date(request, today):
@@ -545,11 +545,8 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
 
         if not code:
             return None, None
-        try:
-            match = find_match(self.tournament, code)
-        except AmbiguousMatchCode as exc:
-            return None, str(exc)
-        if match is None:
+        match = find_match(self.tournament, code)
+        if match is None or match.number is None:
             return None, f"No match {code} in this tournament."
         correcting = (
             self.holds(Cap.SOCCER_INSPECTION_OVERRIDE)

@@ -46,7 +46,7 @@ MIN = datetime.timedelta(minutes=1)
 def url(match):
     return reverse(
         "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
     )
 
 
@@ -384,7 +384,7 @@ def test_preview_never_writes_and_names_overlapping_matches(stage, host_client):
     assert response.status_code == 200
     body = response.json()
     assert not body["valid"]
-    assert body["overlaps"] == [{"code": blocker.code, "url": url(blocker)}]
+    assert body["overlaps"] == [{"number": blocker.number, "url": url(blocker)}]
     match.refresh_from_db()
     assert match.scheduled_start is None and match.version == 0
 
@@ -408,7 +408,9 @@ def test_result_staff_cannot_schedule(stage, scorer_client):
 
 def test_match_code_is_scoped_to_tournament(host_client, tournament):
     foreign = pending_match(StageFactory())
-    path = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": foreign.code})
+    path = reverse(
+        "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": foreign.number}
+    )
     assert host_client.get(path).status_code == 404
 
 

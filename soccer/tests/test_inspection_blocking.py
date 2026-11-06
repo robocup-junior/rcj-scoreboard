@@ -208,7 +208,7 @@ class TestPayloadAndApi:
 
 def edit_url(match, name="soccer:match_edit", **kw):
     return reverse(
-        name, kwargs={"slug": match.stage.league.tournament.slug, "code": match.code, **kw}
+        name, kwargs={"slug": match.stage.league.tournament.slug, "number": match.number, **kw}
     )
 
 
