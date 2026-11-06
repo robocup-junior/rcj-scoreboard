@@ -365,6 +365,7 @@ EXPECTED_GATES = {
         "tournament:setup_breaks_add",
         "tournament:setup_inspection",
         "tournament:notification_reminders",
+        "tournament:setup_reminders",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",
