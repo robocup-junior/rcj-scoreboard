@@ -19,6 +19,7 @@ settings). Retries wait 2, 10 and 30 minutes, then the row ends as ``error``.
 
 import datetime
 import logging
+import secrets
 from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
@@ -253,6 +254,23 @@ def _recipients_of(mailing: Mailing, now):
     )
 
 
+def _portal_link(team, tracking_token, *texts) -> tuple[str, dict]:
+    """``${portal_url}`` of an expanded row, the way compose makes it (P-N16): when any of the
+    raw ``texts`` uses the variable, a click-tracked redirect to the team's private portal link
+    (``(value, click_map)``), else ``("", {})`` and no portal profile is created for it."""
+    from django.urls import reverse
+
+    if not any("${portal_url}" in (text or "") for text in texts):
+        return "", {}
+    from core.notifications.render import absolute_url
+    from rescue.portal import get_or_create_team_profile, portal_home_path
+
+    raw_url = absolute_url(portal_home_path(team, get_or_create_team_profile(team).access_token))
+    link_key = secrets.token_urlsafe(8)
+    click_url = absolute_url(reverse("core:mail_click", args=[tracking_token, link_key]))
+    return click_url, {link_key: raw_url}
+
+
 def _expand(mailing: Mailing, now) -> int | None:
     """Turn one scheduled Mailing into queued rows. ``None``: left scheduled, not expanded."""
     from core.models import Team
@@ -284,8 +302,14 @@ def _expand(mailing: Mailing, now) -> int | None:
             seen.add(key)
             team = teams.get(recipient.get("team_id"))
             variables = {"tournament_name": mailing.tournament.name}
+            tracking_token = secrets.token_urlsafe(32)
+            click_map: dict = {}
             if team is not None:
                 variables = {**_build_variables(team, mailing.tournament), **variables}
+                portal_value, click_map = _portal_link(
+                    team, tracking_token, mailing.subject, mailing.html_body, mailing.plain_body
+                )
+                variables["portal_url"] = portal_value
             row, was_created = OutboundEmail.objects.get_or_create(
                 dedupe_key=f"mailing:{mailing.pk}:{key[0] or 0}:{email.lower()}",
                 defaults=dict(
@@ -293,6 +317,8 @@ def _expand(mailing: Mailing, now) -> int | None:
                     mailing=mailing,
                     kind=Kind.COMPOSE,
                     team=team,
+                    tracking_token=tracking_token,
+                    click_map=click_map,
                     to_email=email,
                     subject=render_template(mailing.subject, variables),
                     html_body=render_template(mailing.html_body, variables, html=True),

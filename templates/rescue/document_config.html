@@ -6,7 +6,7 @@
   <span class="cur">Document config</span>
 {% endblock %}
 
-{% block tournament_heading %}{% if material %}{{ material_label }}{% else %}Document submission{% endif %} &middot; {{ league.abbrev }}{% endblock %}
+{% block tournament_heading %}{% if material %}{{ material_label }}{% else %}Document submission{% endif %} &middot; {% if scope_label %}{{ scope_label }}{% else %}{{ league.abbrev }}{% endif %}{% endblock %}
 
 {% block tournament_actions %}
   {% if teams_url %}<a class="btn btn-outline-secondary" href="{{ teams_url }}">Per-team access &amp; links</a>{% endif %}
@@ -24,6 +24,7 @@
 <div class="panel mb-3">
   <div class="panel-body d-flex flex-wrap gap-2 align-items-center">
     {% for label, url in review_links %}<a class="btn btn-outline-secondary" href="{{ url }}">{{ label }}</a>{% endfor %}
+    {% if results_url %}<a class="btn btn-outline-secondary" href="{{ results_url }}">Results (hosts only)</a>{% endif %}
     {% if not read_only and has_template_rubric %}
       <button type="button" class="btn btn-outline-secondary" data-open-dialog="reload-rubric">Reload the 2026 rubric</button>
       <dialog id="reload-rubric" aria-labelledby="reload-rubric-title">
@@ -66,7 +67,7 @@
       {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
       {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
       <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
-      {% include "rescue/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" %}
+      {% include "rescue/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" import_teams_url=import_teams_url %}
 
       {% if not read_only %}<button type="submit" class="btn btn-primary mt-3">{% if not_set_up %}Set up{% else %}Save{% endif %}</button>{% endif %}
     </form>
@@ -77,5 +78,6 @@
 <script src="{% static 'js/quill.min.js' %}"></script>
 <script src="{% static 'js/cabinet_picker.js' %}"></script>
 <script src="{% static 'js/rich_text_editor.js' %}"></script>{% endif %}
+<script src="{% static 'js/team_import.js' %}"></script>
 <script src="{% static 'js/rescue_document_builder.js' %}"></script>
 {% endblock %}

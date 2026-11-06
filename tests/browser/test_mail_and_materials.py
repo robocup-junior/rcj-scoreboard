@@ -1,6 +1,5 @@
 """Browser checks for the two scripts a unit test cannot see: the compose tree and the deadline bar."""
 
-import json
 import os
 import re
 
@@ -34,17 +33,17 @@ def test_the_tree_fills_the_recipients_and_a_send_goes_out(host_page, smoke):
     expect(page.get_by_role("heading", name="Send a mail")).to_be_visible()
     page.get_by_label("Subject").fill("Hello")
     page.locator(".ql-editor").fill("Hi ${team_name}")
-    tree = page.locator("#audience-tree")
-    tree.get_by_label("Soccer teams").check()
+    tree = page.locator("[data-audience-tree]")
+    soccer = tree.locator('input[name="audience"][value="s:teams:soccer"]')
+    soccer.check()
     expect(page.locator("#recipients")).to_contain_text(f"{league.teams.count()} teams match")
-    page.locator("#audience-tree li[data-node=league] > label input").first.uncheck()
+    expect(tree.locator("[data-aud-live-text]")).to_contain_text("teams")
+    soccer.uncheck()
     expect(page.locator("#recipients")).to_contain_text("No teams match")
-    tree.get_by_label("Soccer teams").check()
+    soccer.check()
     page.locator("[data-team-tick]").first.uncheck()
     expect(page.locator("#recipients")).to_contain_text("1 unticked")
     _shot(page, "compose")
-    audience = json.loads(page.locator("#audience-json").input_value())
-    assert audience["sections"][0]["all"] is True
     page.get_by_role("button", name="Send now").click()
     page.get_by_role("button", name=re.compile("Send now")).click()
     page.wait_for_url("**/mail/outgoing/**")

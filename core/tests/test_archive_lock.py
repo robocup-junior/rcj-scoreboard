@@ -64,6 +64,8 @@ UNSAFE = ("post", "put", "patch", "delete")
 
 READ_ONLY = frozenset(
     {
+        "materials:import_teams",
+        "materials:results",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:dashboard",
@@ -283,13 +285,16 @@ LOCKED = frozenset(
         "materials:mail_texts",
         "materials:reviewers",
         "materials:config",
+        "materials:config_wide",
         "materials:team_portal_create",
         "soccer:award_ranking_settings",
         "soccer:award_scores",
         "materials:delete",
+        "materials:delete_wide",
         "materials:use_standard",
         "materials:reset_item",
         "materials:item_files",
+        "materials:item_files_wide",
         "materials:review_config",
         "materials:review_assignments",
         "materials:review_status",
