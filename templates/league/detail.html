@@ -254,7 +254,7 @@
       <div class="panel-title">
         Suggested formats
         <span class="muted">· {{ format_inputs.n_teams }} teams · {{ format_slot }} per match
-          {% if format_capacity %}· {{ format_capacity }} of pitch time on {{ format_inputs.n_fields }} field{{ format_inputs.n_fields|pluralize }}{% else %}· add field availability to check the fit{% endif %}</span>
+          {% if format_capacity %}· {{ format_capacity }} of pitch time on {{ format_inputs.n_fields }} field{{ format_inputs.n_fields|pluralize }}{% else %}· add field Hours to check the fit{% endif %}</span>
       </div>
     </div>
     <div class="table-wrap">
@@ -284,7 +284,7 @@
               {% if suggestion.fits %}
                 <span class="pill ok">fits</span>
               {% elif suggestion.fits is None %}
-                <span class="pill mute" title="No field availability for this league yet">unknown</span>
+                <span class="pill mute" title="No Hours for this league yet">unknown</span>
               {% else %}
                 <span class="pill warn" title="Needs more pitch time than the fields have">too long</span>
               {% endif %}
