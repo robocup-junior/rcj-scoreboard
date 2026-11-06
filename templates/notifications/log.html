@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block tournament_heading %}Notifications &middot; log{% endblock %}
+{% block tournament_heading %}Outgoing mails: reminders and notices{% endblock %}
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_lookup' slug=tournament.slug %}">Why wasn't I notified?</a>
   <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Settings</a>
@@ -10,7 +10,7 @@
     <div><label class="form-label" for="f-status">Status</label>
       <select id="f-status" name="status" class="form-select"><option value="">All</option>
         {% for v, l in statuses %}<option value="{{ v }}" {% if selected.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <div><label class="form-label" for="f-kind">Kind</label>
+    <div><label class="form-label" for="f-kind">Mail type</label>
       <select id="f-kind" name="kind" class="form-select"><option value="">All</option>
         {% for v, l in kinds %}<option value="{{ v }}" {% if selected.kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
     <div><label class="form-label" for="f-team">Team</label>
@@ -25,7 +25,7 @@
   <div class="panel-head"><div class="panel-title">Notifications <span class="muted">&middot; {% if truncated %}latest {{ limit }}, narrow the filter to see older ones{% else %}{{ deliveries|length }}{% endif %}</span></div></div>
   {% if deliveries %}
   <div class="table-wrap"><table class="table table-sm table-borderless stack" aria-label="Notifications">
-    <thead><tr><th>To</th><th>Kind</th><th>Subject</th><th>Status</th><th>Mail</th><th>Created</th><th>Why</th></tr></thead>
+    <thead><tr><th>To</th><th>Mail type</th><th>Subject</th><th>Status</th><th>Mail</th><th>Created</th><th>Why</th></tr></thead>
     <tbody>
     {% for d in deliveries %}
       <tr>

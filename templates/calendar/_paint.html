@@ -1,4 +1,4 @@
-<section class="cal-pick" aria-label="Painting playing times" data-paint>
+<section class="cal-pick" aria-label="Painting Hours" data-paint>
   <form method="post" action="{% url 'tournament:calendar_paint' slug=tournament.slug %}" class="cal-paintform" data-paint-form>
     {% csrf_token %}
     <input type="hidden" name="field" value="{{ paint.pk }}">
