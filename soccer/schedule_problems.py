@@ -14,8 +14,8 @@ import zoneinfo
 from dataclasses import dataclass
 from itertools import combinations
 
-from core.models import TeamEvent
-from core.team_events import field_event_spans, team_event_spans, venue_events
+from core.team_event_models import AVOID, TRY_TO_AVOID
+from core.team_events import field_event_spans, labelled_events, team_event_spans
 from soccer import warnings as registry
 from soccer.models import Match
 from soccer.scheduling import (
@@ -209,17 +209,20 @@ def _event_overlaps(tournament, matches) -> list[Problem]:
 
 
 def _blocked(tournament, matches) -> list[Problem]:
-    rows = venue_events(tournament, [TeamEvent.Kind.BLOCKED, TeamEvent.Kind.SOFT])
+    rows = [
+        *((e, lg, False) for e, lg in labelled_events(tournament, AVOID)),
+        *((e, lg, True) for e, lg in labelled_events(tournament, TRY_TO_AVOID)),
+    ]
     found = []
     for match in matches:
         start, end = _span(match)
-        for block, league_id in rows:
+        for block, league_id, soft in rows:
             if league_id is not None and league_id != match.stage.league_id:
                 continue
-            if block.info_only and block.kind == TeamEvent.Kind.SOFT:
-                continue  # an info-only soft block never warns (as auto-place reads it)
+            if block.info_only and soft:
+                continue  # an info-only Try to avoid never warns (as auto-place reads it)
             if start < block.ends_at and block.starts_at < end:
-                kind = SOFT_BLOCK if block.kind == TeamEvent.Kind.SOFT else BLOCKED_PERIOD
+                kind = SOFT_BLOCK if soft else BLOCKED_PERIOD
                 found.append(
                     Problem(
                         kind,

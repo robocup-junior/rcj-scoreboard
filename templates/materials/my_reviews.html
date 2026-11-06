@@ -9,7 +9,7 @@
     <div class="panel-head"><div class="panel-title">{{ group.league.abbrev }} &middot; {{ group.league.name }}</div></div>
     <div class="panel-body">
       {% for config in group.configs %}
-        <p><a class="btn btn-sm" href="{% review_url 'queue' group.league kind=config.kind %}">{{ config.get_kind_display }}</a> <span class="muted">{{ config.get_requirement_display }}</span></p>
+        <p><a class="btn btn-sm" href="{% review_url 'queue' group.league item=config.pk %}">{{ config.name }}</a> <span class="muted">{{ config.get_requirement_display }}</span></p>
       {% empty %}
         <p class="muted">No materials are on in this league.</p>
       {% endfor %}

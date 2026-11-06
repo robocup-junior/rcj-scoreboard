@@ -135,7 +135,7 @@ def _whole_minutes(duration):
     return None if duration is None else max(1, round(duration.total_seconds() / 60))
 
 
-class BatchShiftForm(forms.Form):
+class ShiftMinutesForm(forms.Form):
     minutes = forms.IntegerField(
         min_value=-1440,
         max_value=1440,

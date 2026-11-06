@@ -222,6 +222,28 @@
       wireImageUpload(quill, quill.getModule("toolbar"), uploadUrl, questionId);
     }
 
+    // "Attach file" (item descriptions): the page sets `data-cabinet-picker-url` on the form.
+    var pickerUrl = textarea.form && textarea.form.dataset.cabinetPickerUrl;
+    if (textarea.dataset.cabinetPicker && pickerUrl && window.RCJCabinetPicker) {
+      var group = document.createElement("span");
+      group.className = "ql-formats";
+      var attach = document.createElement("button");
+      attach.type = "button";
+      attach.textContent = "Attach file";
+      attach.className = "ql-attach-file";
+      attach.style.width = "auto";
+      group.appendChild(attach);
+      quill.getModule("toolbar").container.appendChild(group);
+      attach.addEventListener("click", function () {
+        var range = quill.getSelection(true);
+        window.RCJCabinetPicker.open(pickerUrl, function (file) {
+          // A relative placeholder: it survives the server's sanitizer and the team page
+          // swaps it for the download link under the team's token.
+          quill.insertText(range.index, file.name, "link", "/cabinet-file/" + file.id + "/", "user");
+        });
+      });
+    }
+
     quill.on("text-change", function () {
       textarea.value = quill.root.innerHTML === "<p><br></p>" ? "" : quill.root.innerHTML;
       textarea.dispatchEvent(new Event("change", { bubbles: true }));

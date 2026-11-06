@@ -37,6 +37,10 @@ def new_tracking_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+#: The reason of a row that test mode "sent" without delivering it (``MAIL_TEST_MODE``).
+TEST_MODE_REASON = "would have been sent (test mode)"
+
+
 class OutboundEmail(models.Model):
     """One row per (email send, recipient) — mirrors the source's
     per-recipient ``mail`` row exactly (a bulk compose to N teams creates
@@ -76,6 +80,8 @@ class OutboundEmail(models.Model):
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
+        HANDIN_LINK = "handin_link", "Hand-in link"
+        HANDIN_REMINDER = "handin_reminder", "Hand-in reminder"
 
     #: Kinds the notifier queues and sends (everything but composed mail).
     NOTIFICATION_KINDS = (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE, Kind.FOLLOW_CONFIRM)
@@ -120,6 +126,11 @@ class OutboundEmail(models.Model):
     reason = models.TextField(blank=True)
     send_after = models.DateTimeField(null=True, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
+    #: The calendar item a reminder is about: its category (``match``, ``shift``) and key
+    #: (``soccer.match:12:7``). Empty on mail that is not about one item (composed mail, a
+    #: welcome, a change notice that lists several).
+    item_kind = models.CharField(max_length=40, blank=True)
+    item_key = models.CharField(max_length=255, blank=True)
     dedupe_key = models.CharField(max_length=255, unique=True, null=True, blank=True)
     claimed_at = models.DateTimeField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
@@ -217,8 +228,23 @@ class MailTemplate(models.Model):
     html_body = models.TextField()
     is_system = models.BooleanField(default=False)
 
+    class Purpose(models.TextChoices):
+        HANDIN_LINK = "handin_link", "Hand-in link"
+        HANDIN_REMINDER = "handin_reminder", "Hand-in reminder"
+
+    #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
+    #: that purpose opens in the editor prefilled. Blank for an ordinary template.
+    purpose = models.CharField(max_length=24, blank=True, default="", choices=Purpose.choices)
+
     class Meta:
         ordering = ["-is_system", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "purpose"],
+                condition=~models.Q(purpose=""),
+                name="mailtemplate_one_text_per_purpose",
+            )
+        ]
 
     def __str__(self):
         return self.name

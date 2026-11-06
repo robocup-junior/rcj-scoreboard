@@ -12,7 +12,7 @@ from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
 from django.db.models import Count
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.generic import TemplateView, View
@@ -21,17 +21,21 @@ from core import wizard
 from core.archive import lock_tournament, locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League
+from core.richtext import sanitize_host_html
 from core.roles import Cap, Sport
 from rescue.conflicts import RULES
+from rescue.deadlines import AOE
 from rescue.documents import (
+    CABINET_LINK_RE,
     DocumentConfig,
+    MaterialsSeeded,
     RescueDocumentConfigView,
     TeamDocument,
-    document_config_for,
+    TeamDocumentVersion,
 )
 from rescue.forms import RescueDocumentConfigForm
-from rescue.review import ReviewAssignment, review_path, sync_review_blocks
-from soccer.materials import CATALOGUE, KINDS, blocks_for, load_template
+from rescue.review import ReviewAssignment, ReviewBlock, review_path, sync_review_blocks
+from soccer.materials import CATALOGUE, blocks_for, load_template
 
 
 def rubric_payload(template: dict) -> list[dict]:
@@ -67,117 +71,170 @@ def rubric_payload(template: dict) -> list[dict]:
     return blocks
 
 
+def _free_name(league, name):
+    """``name``, or ``name (2)``, ``name (3)`` ... when the league already has an item of that
+    name (a custom item called "Poster" must not block the Poster template)."""
+    taken = set(DocumentConfig.objects.filter(league=league).values_list("name", flat=True))
+    candidate, n = name, 1
+    while candidate in taken:
+        n += 1
+        candidate = f"{name} ({n})"
+    return candidate
+
+
 @transaction.atomic
-def ensure_material(league, kind, tournament=None, deadline=None):
-    """``(config, created)``: the league's ``kind`` config with the catalogue defaults and the
-    published rubric as a starting point, created when missing. Existing rows are untouched.
-    ``deadline`` is the hand-in deadline a newly created config starts with."""
-    spec = CATALOGUE[kind]
-    template = load_template(kind)
-    config, created = DocumentConfig.objects.get_or_create(
+def seed_item(league, template_key, tournament=None, deadline=None):
+    """``(config, created)``: the league's row filled from the template ``template_key``
+    (``soccer.materials.CATALOGUE``), created when the league has no row of that template.
+    Seeding twice therefore gives a second row only when the first was deleted. An existing row
+    is never touched. ``deadline`` is the hand-in deadline a new row starts with."""
+    spec = CATALOGUE[template_key]
+    template = load_template(template_key)
+    existing = DocumentConfig.objects.filter(league=league, template_key=template_key).first()
+    if existing is not None:
+        return existing, False
+    config = DocumentConfig.objects.create(
         league=league,
-        kind=kind,
-        defaults={
-            "tournament": tournament or league.tournament,
-            "enabled": spec.requirement != DocumentConfig.Requirement.OFF,
-            "requirement": spec.requirement,
-            "hand_in": spec.hand_in,
-            "file_formats": list(spec.file_formats),
-            "max_file_mb": spec.max_file_mb,
-            "default_deadline": deadline,
-            "late_policy": DocumentConfig.LatePolicy.ACCEPT_LATE,
-            "counts_toward_ranking": spec.counts_toward_ranking,
-            "ranking_points": spec.ranking_points,
-            "score_mode": DocumentConfig.ScoreMode.ABSOLUTE,
-            "scoring": {**template["scoring"], **({"unscored": True} if spec.unscored else {})},
-            "order": spec.order,
-            "blocks": blocks_for(kind, spec.hand_in),
-        },
+        tournament=tournament or league.tournament,
+        kind=DocumentConfig.Kind.ITEM,
+        name=_free_name(league, spec.label),
+        template_key=template_key,
+        enabled=spec.requirement != DocumentConfig.Requirement.OFF,
+        requirement=spec.requirement,
+        hand_in=spec.hand_in,
+        file_formats=list(spec.file_formats),
+        max_file_mb=spec.max_file_mb,
+        default_deadline=deadline,
+        late_policy=DocumentConfig.LatePolicy.ACCEPT_LATE,
+        counts_toward_ranking=spec.counts_toward_ranking,
+        ranking_points=spec.ranking_points,
+        score_mode=DocumentConfig.ScoreMode.ABSOLUTE,
+        scoring={**template["scoring"], **({"unscored": True} if spec.unscored else {})},
+        order=spec.order,
+        blocks=blocks_for(template_key, spec.hand_in),
     )
-    if created:
-        sync_review_blocks(league, rubric_payload(template), config=config)
-    return config, created
+    sync_review_blocks(league, rubric_payload(template), config=config)
+    return config, True
+
+
+#: Kept so callers that only want "make sure it exists" read naturally.
+ensure_material = seed_item
 
 
 def ensure_soccer_materials(league) -> int:
-    """Create every missing material of ``league``; returns how many were created."""
-    return sum(ensure_material(league, kind)[1] for kind in KINDS)
+    """Create every missing standard item of ``league``; returns how many were created."""
+    return sum(seed_item(league, key)[1] for key in CATALOGUE)
 
 
-def materials_offer(league) -> list[dict]:
-    """What "Set up the standard materials" would create for a soccer league: one entry per
-    catalogue material the league has no config for yet, with the defaults it would start with.
-
-    The seam for a to-do or setup-checklist step (#386, #339): a step is open while this list
-    is not empty, and its action is ``set_up_materials``. Nothing here creates anything."""
+def templates_not_yet_in(league) -> list[dict]:
+    """The templates "Add item" offers: one entry per catalogue template the league has no row
+    of yet, with the defaults it would start with. Nothing here creates anything."""
     if league.league_type != League.Type.SOCCER:
         return []
     existing = set(
         DocumentConfig.objects.filter(league=league)
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .values_list("kind", flat=True)
+        .values_list("template_key", flat=True)
     )
     requirements = dict(DocumentConfig.Requirement.choices)
     hand_ins = dict(DocumentConfig.HandIn.choices)
-    offer = []
-    for kind in KINDS:
-        if kind in existing:
-            continue
-        spec = CATALOGUE[kind]
-        offer.append(
-            {
-                "kind": kind,
-                "label": spec.label,
-                "requirement": requirements.get(spec.requirement, spec.requirement),
-                "hand_in": hand_ins.get(spec.hand_in, spec.hand_in),
-                "points": spec.ranking_points
-                if spec.counts_toward_ranking and not spec.unscored
-                else None,
-            }
-        )
-    return offer
+    return [
+        {
+            "key": key,
+            "label": spec.label,
+            "requirement": requirements.get(spec.requirement, spec.requirement),
+            "hand_in": hand_ins.get(spec.hand_in, spec.hand_in),
+            "points": spec.ranking_points
+            if spec.counts_toward_ranking and not spec.unscored
+            else None,
+        }
+        for key, spec in CATALOGUE.items()
+        if key not in existing
+    ]
 
 
-def set_up_materials(league, kinds=None, deadline=None) -> int:
-    """Create the missing standard materials of a soccer league (all, or only ``kinds``);
-    returns how many were created, each starting with ``deadline`` as its hand-in deadline
-    (none when ``None``). Only ever called from an explicit request: a league never
-    gets its materials by itself. The tournament row is locked first, so an archive that lands
-    meanwhile refuses the write (``TournamentArchived``)."""
+def seed_standard_items(league) -> int:
+    """Give a soccer league the standard items as rows, once: on league creation, and on the
+    first hub visit of a league that has not been seeded yet. A ``MaterialsSeeded`` row
+    remembers it, so an item the host deleted does not come back. Returns how many were
+    created. The tournament row is locked first, so an archive that lands meanwhile refuses."""
+    if league.league_type != League.Type.SOCCER:
+        return 0
+    if MaterialsSeeded.objects.filter(league=league).exists():
+        return 0
     with transaction.atomic():
         lock_tournament(league.tournament_id)
-        return sum(
-            ensure_material(league, kind, deadline=deadline)[1]
-            for kind in KINDS
-            if kinds is None or kind in set(kinds)
-        )
+        _, fresh = MaterialsSeeded.objects.get_or_create(league=league)
+        if not fresh:
+            return 0
+        return sum(seed_item(league, key)[1] for key in CATALOGUE)
 
 
-def handin_mail_default(league) -> tuple[str, str]:
-    """``(subject, html body)`` of the default mail that sends a league's hand-in links.
-    The body asks teams to submit by the earliest deadline of the league's active materials,
-    in the tournament's time zone, and leaves that sentence out when none has a deadline."""
-    from django.utils import timezone as dj_timezone
+def _name_taken(league, name, *, exclude_pk=None):
+    qs = DocumentConfig.objects.filter(league=league, name__iexact=name)
+    return qs.exclude(pk=exclude_pk).exists() if exclude_pk else qs.exists()
 
-    from core.models import tournament_tz
 
-    deadlines = [
-        c.default_deadline
-        for c in DocumentConfig.objects.filter(league=league, enabled=True)
+@transaction.atomic
+def create_blank_item(league, name, tournament=None):
+    """An item made from scratch: optional, an online form with one text question, not scored,
+    no rubric. The host shapes it on its settings page."""
+    return DocumentConfig.objects.create(
+        league=league,
+        tournament=tournament or league.tournament,
+        kind=DocumentConfig.Kind.ITEM,
+        name=name,
+        enabled=True,
+        requirement=DocumentConfig.Requirement.OPTIONAL,
+        hand_in=DocumentConfig.HandIn.FORM,
+        late_policy=DocumentConfig.LatePolicy.ACCEPT_LATE,
+        score_mode=DocumentConfig.ScoreMode.ABSOLUTE,
+        scoring={"unscored": True},
+        order=1000 + DocumentConfig.objects.filter(league=league).count(),
+        blocks=blocks_for("", DocumentConfig.HandIn.FORM, name),
+    )
+
+
+def team_deadline_text(team, tournament) -> str:
+    """``${deadline}`` of the hand-in mails: the earliest deadline of the team's league's items
+    that are on, in the zone it was set in; a plain sentence part when none has one."""
+    from rescue.deadlines import deadline_text
+
+    configs = [
+        c
+        for c in DocumentConfig.objects.filter(league=team.league, enabled=True)
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
         if c.default_deadline
     ]
-    body = (
-        "<p>Hi ${team_name},</p>"
-        "<p>Please hand in your materials for <strong>${tournament_name}</strong> "
-        "(${league_name}) through your private link.</p>"
-    )
-    if deadlines:
-        due = dj_timezone.localtime(min(deadlines), tournament_tz(league.tournament))
-        body += f"<p>Please submit by {due:%A %-d %B %Y, %H:%M} ({league.tournament.timezone}).</p>"
-    body += '<p><a href="${portal_url}">Hand in your materials</a></p>'
-    return "Hand in your materials - ${tournament_name}", body
+    if not configs:
+        return "the date the organizers gave you"
+    earliest = min(configs, key=lambda c: c.default_deadline)
+    return deadline_text(earliest.default_deadline, earliest.deadline_aoe, tournament)
+
+
+def handin_mail_status(league) -> dict:
+    """What the hub says about a league's hand-in link mail, derived from the mails sent
+    (``OutboundEmail`` of type hand-in link): when, to how many teams, and which teams were
+    added since (they have no such mail yet)."""
+    from core.mail_models import OutboundEmail
+
+    rows = OutboundEmail.objects.filter(
+        tournament_id=league.tournament_id,
+        kind=OutboundEmail.Kind.HANDIN_LINK,
+        team__league=league,
+    ).exclude(status=OutboundEmail.Status.ERROR)
+    sent_to = set(rows.values_list("team_id", flat=True))
+    last = rows.order_by("-created_at").first()
+    new = [
+        pk for pk in league.teams.order_by("name").values_list("pk", flat=True) if pk not in sent_to
+    ]
+    return {
+        "sent": bool(sent_to),
+        "sent_at": last.created_at if last else None,
+        "sent_count": len(sent_to),
+        "new_teams": new,
+    }
 
 
 def parse_deadline(tournament, raw):
@@ -198,27 +255,6 @@ def parse_deadline(tournament, raw):
     return None, False
 
 
-def mark_links_sent(league, *, at=None) -> int:
-    """Record that the teams of ``league`` were sent their hand-in links: stamps every soccer
-    material that is on and still unstamped; returns how many were stamped. The tournament row
-    is locked first, so an archive that lands meanwhile refuses the write."""
-    from django.utils import timezone
-
-    at = at or timezone.now()
-    with transaction.atomic():
-        lock_tournament(league.tournament_id)
-        configs = list(
-            DocumentConfig.objects.filter(league=league, links_sent_at=None, enabled=True)
-            .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-            .exclude(requirement=DocumentConfig.Requirement.OFF)
-        )
-        for config in configs:
-            # One save per row, so each stamp is audit-logged.
-            config.links_sent_at = at
-            config.save(update_fields=["links_sent_at"])
-        return len(configs)
-
-
 def _is_on(config) -> bool:
     return config.enabled and config.requirement != DocumentConfig.Requirement.OFF
 
@@ -230,8 +266,9 @@ def _require_soccer_league(league):
 
 
 class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
-    """League x material grid of a tournament: requirement, hand-in, deadline and points, with
-    a link into each material's config page and a button that sets up the defaults."""
+    """Every soccer league's hand-in items as rows: requirement, hand-in, deadline and points,
+    with a link into each item's settings page and an "Add item" form (a template that is not
+    a row yet, or an item made from scratch)."""
 
     required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.SOCCER
@@ -245,24 +282,27 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = self._leagues()
-        configs = {
-            (c.league_id, c.kind): c
-            for c in DocumentConfig.objects.filter(league__in=leagues).exclude(
-                kind=DocumentConfig.Kind.DOCUMENT
-            )
-        }
+        if not self.tournament.is_archived:
+            for league in leagues:
+                seed_standard_items(league)
+        configs_by_league = {}
+        for c in DocumentConfig.objects.filter(league__in=leagues).exclude(
+            kind=DocumentConfig.Kind.DOCUMENT
+        ):
+            configs_by_league.setdefault(c.league_id, []).append(c)
+        every = [c for configs in configs_by_league.values() for c in configs]
         handed_in = dict(
-            TeamDocument.objects.filter(config__in=configs.values(), submitted_at__isnull=False)
+            TeamDocument.objects.filter(config__in=every, submitted_at__isnull=False)
             .values_list("config")
             .annotate(n=Count("pk"))
         )
         late = dict(
-            TeamDocument.objects.filter(config__in=configs.values(), late=True)
+            TeamDocument.objects.filter(config__in=every, late=True)
             .values_list("config")
             .annotate(n=Count("pk"))
         )
         kept_on_time = dict(
-            TeamDocument.objects.filter(config__in=configs.values(), late=True)
+            TeamDocument.objects.filter(config__in=every, late=True)
             .filter(versions__late=False)
             .values_list("config")
             .annotate(n=Count("pk", distinct=True))
@@ -274,112 +314,111 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         )
         rows = []
         for league in leagues:
-            cells = []
-            for kind in KINDS:
-                config = configs.get((league.pk, kind))
-                cells.append(
-                    {
-                        "kind": kind,
-                        "label": CATALOGUE[kind].label,
-                        "config": config,
-                        "handed_in": handed_in.get(config.pk, 0) if config else 0,
-                        "late": late.get(config.pk, 0) if config else 0,
-                        "on_time_kept": kept_on_time.get(config.pk, 0) if config else 0,
-                    }
-                )
-            on = [c for c in (cell["config"] for cell in cells) if c is not None and _is_on(c)]
+            configs = configs_by_league.get(league.pk, [])
+            cells = [
+                {
+                    "config": config,
+                    "handed_in": handed_in.get(config.pk, 0),
+                    "late": late.get(config.pk, 0),
+                    "on_time_kept": kept_on_time.get(config.pk, 0),
+                }
+                for config in configs
+            ]
+            on = [c for c in configs if _is_on(c)]
             rows.append(
                 {
                     "league": league,
                     "cells": cells,
+                    "templates": templates_not_yet_in(league),
                     "team_count": teams.get(league.pk, 0),
-                    "links_pending": bool(on) and any(c.links_sent_at is None for c in on),
-                    "links_sent_at": max(
-                        (c.links_sent_at for c in on if c.links_sent_at), default=None
-                    ),
+                    "mail": handin_mail_status(league) if on else None,
                 }
             )
         ctx.update(
             {
                 "tournament": self.tournament,
                 "rows": rows,
-                "kinds": [(kind, CATALOGUE[kind].label) for kind in KINDS],
                 "conflict_rules": [
                     (key, text, key not in (self.tournament.materials_conflicts_off or []))
                     for key, text in RULES.items()
                 ],
                 "todo": materials_todo(self.tournament),
-                "links_rows": [row for row in rows if row["links_pending"] or row["links_sent_at"]],
-                "offers": [
-                    (row["league"], offer)
-                    for row in rows
-                    if (offer := materials_offer(row["league"]))
-                ],
-                "missing": any(cell["config"] is None for row in rows for cell in row["cells"]),
+                "mail_texts": self._mail_texts(),
             }
         )
         return ctx
 
     def post(self, request, *args, **kwargs):
-        if request.POST.get("action") == "conflict_rules":
+        action = request.POST.get("action")
+        if action == "conflict_rules":
             return self._save_conflict_rules(request)
-        if request.POST.get("action") == "links_sent":
-            return self._links_sent(request)
-        if request.POST.get("action") == "offers":
-            return self._set_up_offers(request)
-        deadline, ok = parse_deadline(self.tournament, request.POST.get("deadline"))
-        if not ok:
-            messages.error(
-                request, "The deadline is not a valid date and time; nothing was set up."
-            )
-            return redirect("materials:hub", slug=self.tournament.slug)
-        created = sum(set_up_materials(league, deadline=deadline) for league in self._leagues())
-        messages.success(
-            request,
-            f"Set up {created} material(s) with the defaults." if created else "Nothing to set up.",
-        )
+        if action == "save_text":
+            return self._save_text(request)
+        if action == "add_item":
+            return self._add_item(request)
         return redirect("materials:hub", slug=self.tournament.slug)
 
-    def _set_up_offers(self, request):
-        """One form for every league's offer: each league sets up what was ticked in its own
-        block, with its own deadline or else the shared one. Every league is read, so filling
-        in several leagues saves all of them."""
-        shared, ok = parse_deadline(self.tournament, request.POST.get("deadline"))
-        plans = []
-        for league in self._leagues():
-            wanted = set(request.POST.getlist(f"kinds_{league.pk}")) & {
-                item["kind"] for item in materials_offer(league)
-            }
-            if not wanted:
-                continue
-            own_raw = (request.POST.get(f"deadline_{league.pk}") or "").strip()
-            own, own_ok = parse_deadline(self.tournament, own_raw)
-            if not own_ok or (not own_raw and not ok):
-                messages.error(
-                    request, "A deadline is not a valid date and time; nothing was set up."
-                )
-                return redirect("materials:hub", slug=self.tournament.slug)
-            plans.append((league, wanted, own if own_raw else shared))
-        if not plans:
-            messages.info(request, "No material was selected, so nothing was set up.")
-            return redirect("materials:hub", slug=self.tournament.slug)
-        created = sum(set_up_materials(lg, wanted, deadline=dl) for lg, wanted, dl in plans)
-        messages.success(
-            request,
-            f"Set up {created} material(s) for {', '.join(lg.abbrev for lg, _w, _d in plans)}."
-            if created
-            else "Nothing to set up.",
-        )
-        return redirect("materials:hub", slug=self.tournament.slug)
-
-    def _links_sent(self, request):
+    @locks_tournament
+    def _add_item(self, request):
+        """ "Add item": from a template that is not a row yet, or a blank item with a name."""
         league = next(
             (lg for lg in self._leagues() if str(lg.pk) == request.POST.get("league")), None
         )
         if league is None:
             raise Http404
-        mark_links_sent(league)
-        messages.success(request, f"Marked the hand-in links of {league.abbrev} as sent.")
+        template = request.POST.get("template") or ""
+        name = (request.POST.get("name") or "").strip()
+        back = redirect("materials:hub", slug=self.tournament.slug)
+        if template:
+            if template not in {t["key"] for t in templates_not_yet_in(league)}:
+                messages.error(request, "That template is already an item of this league.")
+                return back
+            config, _ = seed_item(league, template)
+            if name and name != config.name and not _name_taken(league, name):
+                config.name = name
+                config.save(update_fields=["name"])
+        else:
+            if not name:
+                messages.error(request, "Give the new item a name.")
+                return back
+            if _name_taken(league, name):
+                messages.error(request, f"{league.abbrev} already has an item called {name}.")
+                return back
+            config = create_blank_item(league, name)
+        messages.success(request, f"Added {config.name} to {league.abbrev}.")
+        return redirect(
+            "materials:config", slug=self.tournament.slug, abbrev=league.abbrev, pk=config.pk
+        )
+
+    def _mail_texts(self):
+        """The two saved texts with a preview as the sample team would receive them."""
+        from core.mail_texts import ensure_mail_texts, render_preview
+
+        texts = ensure_mail_texts(self.tournament) if not self.tournament.is_archived else {}
+        return [
+            {
+                "purpose": purpose,
+                "text": text,
+                "preview": render_preview(self.tournament, text.subject, text.html_body),
+            }
+            for purpose, text in texts.items()
+        ]
+
+    @locks_tournament
+    def _save_text(self, request):
+        from core.mail_texts import ensure_mail_texts
+
+        text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
+        if text is None:
+            raise Http404
+        subject = (request.POST.get("subject") or "").strip()
+        if not subject:
+            messages.error(request, "The subject cannot be empty; nothing was saved.")
+            return redirect("materials:hub", slug=self.tournament.slug)
+        text.subject = subject
+        text.html_body = sanitize_host_html(request.POST.get("html_body") or "")
+        text.save(update_fields=["subject", "html_body"])
+        messages.success(request, f"Saved the {text.name.lower()} text.")
         return redirect("materials:hub", slug=self.tournament.slug)
 
     @locks_tournament
@@ -418,6 +457,28 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     """One material's settings; the rubric points are the tournament's own copy of the
     published numbers."""
 
+    deadline_zone = forms.ChoiceField(
+        label="Deadline zone",
+        required=False,
+        choices=[("aoe", "Anywhere on Earth (UTC-12)"), ("tournament", "Tournament zone")],
+        initial="aoe",
+        help_text=(
+            "The deadline is read in this zone. Anywhere on Earth is the last place where the "
+            "day ends: 23:59 there is met by every team while it is still that day somewhere."
+        ),
+    )
+    description = forms.CharField(
+        required=False,
+        label="Description",
+        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1", "data-cabinet-picker": "1"}),
+        help_text="What teams read above the upload box. Attach a file from the Cabinet.",
+    )
+    name = forms.CharField(
+        max_length=120,
+        required=False,
+        label="Name",
+        help_text="What teams and organizers see for this item. Unique within the league.",
+    )
     formats = forms.CharField(
         required=False,
         label="File formats",
@@ -456,10 +517,13 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         ]
 
     ORDER = (
+        "name",
+        "description",
         "requirement",
         "hand_in",
         "formats",
         "max_file_mb",
+        "deadline_zone",
         "default_deadline",
         "late_policy",
         "late_penalty_percent",
@@ -473,6 +537,26 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         instance = self.instance
+        self.fields["name"].initial = instance.name
+        from core.models import tournament_tz
+
+        tz_name = tournament_tz(tournament).key
+        self.fields["deadline_zone"].choices = [
+            ("aoe", "Anywhere on Earth (UTC-12)"),
+            ("tournament", f"Tournament zone ({tz_name})"),
+        ]
+        # An item with no deadline yet, or one set in AoE, starts on AoE; one saved in the
+        # tournament zone keeps it.
+        in_aoe = instance.deadline_aoe or not instance.default_deadline
+        zone = (self.data.get("deadline_zone") if self.is_bound else None) or (
+            "aoe" if in_aoe else "tournament"
+        )
+        self.fields["deadline_zone"].initial = zone
+        if zone == "aoe":
+            # Read and show the deadline field in AoE instead of the tournament zone.
+            self.fields["default_deadline"].tz = AOE
+            self.fields["default_deadline"].help_text = "Time zone: Anywhere on Earth (UTC-12)."
+        self.fields["description"].initial = instance.description
         self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
         scoring = instance.scoring or {}
         maximum = scoring.get("max_points")
@@ -482,6 +566,17 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         self.fields["unscored"].initial = instance.is_unscored
         self.fields["counts_toward_ranking"].help_text = "Ignored while the submission is unscored."
         self.fields["scoring_bonus_points"].initial = scoring.get("bonus_points")
+
+    def clean_name(self):
+        name = " ".join(self.cleaned_data["name"].split()) or self.instance.name
+        if not name:
+            raise forms.ValidationError("Give the item a name.")
+        if _name_taken(self.instance.league, name, exclude_pk=self.instance.pk):
+            raise forms.ValidationError(f"This league already has an item called {name}.")
+        return name
+
+    def clean_description(self):
+        return sanitize_host_html(self.cleaned_data.get("description") or "")
 
     def clean_formats(self):
         formats = [f.strip().lower().lstrip(".") for f in self.cleaned_data["formats"].split(",")]
@@ -521,6 +616,11 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         unchanged_blocks = _question_shape(self.cleaned_data["blocks_json"]) == _question_shape(
             instance.blocks
         )
+        instance.name = self.cleaned_data["name"]
+        instance.description = self.cleaned_data["description"]
+        zone = self.cleaned_data.get("deadline_zone")
+        if zone:
+            instance.deadline_aoe = zone == "aoe"
         instance.file_formats = self.cleaned_data["formats"]
         instance.enabled = self.cleaned_data["requirement"] != DocumentConfig.Requirement.OFF
         scoring = dict(instance.scoring or {})
@@ -541,10 +641,32 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             saved.counts_toward_ranking = False
         # A changed hand-in mode with the questions left alone swaps in that mode's questions.
         if previous_hand_in and previous_hand_in != instance.hand_in and unchanged_blocks:
-            instance.blocks = blocks_for(instance.kind, instance.hand_in)
+            instance.blocks = blocks_for(instance.template_key, instance.hand_in, instance.name)
         if commit:
             saved.save()
+            sync_linked_files(saved)
         return saved
+
+
+def scope_files(config):
+    """The Cabinet files an item can attach: its league's folder, the Everyone folder and its
+    sport's folder (the item's scope, P-M5)."""
+    from django.db.models import Q
+
+    from rescue.cabinet import CabinetFile
+
+    return CabinetFile.objects.filter(tournament_id=config.tournament_id).filter(
+        Q(league_id=config.league_id)
+        | Q(league=None, team=None, sport="")
+        | Q(league=None, team=None, sport=config.league.league_type)
+    )
+
+
+def sync_linked_files(config):
+    """Rebuild ``config.linked_files`` from the Cabinet links in its description. Only files of
+    the item's scope count; anything else in the text stays a dead link."""
+    wanted = {int(pk) for pk in CABINET_LINK_RE.findall(config.description or "")}
+    config.linked_files.set(scope_files(config).filter(pk__in=wanted))
 
 
 def forms_formats():
@@ -554,54 +676,43 @@ def forms_formats():
 
 
 class MaterialConfigView(RescueDocumentConfigView):
-    """One material of one soccer league: settings, team-facing questions and rubric
+    """One hand-in item of one soccer league: settings, team-facing questions and rubric
     points. Reuses the Rescue builder page."""
 
     template_name = "rescue/document_config.html"
     form_class = MaterialConfigForm
 
-    def _kind(self):
-        kind = self.kwargs["kind"]
-        if kind not in CATALOGUE:
+    def _config(self):
+        league = _require_soccer_league(self.league)
+        config = DocumentConfig.objects.filter(
+            league=league, pk=self.kwargs["pk"], kind=DocumentConfig.Kind.ITEM
+        ).first()
+        if config is None:
             raise Http404
-        return kind
+        return league, config
 
     def _get_or_create_config(self):
-        league = _require_soccer_league(self.league)
-        config, _ = ensure_material(league, self._kind(), self.tournament)
-        return league, config
+        return self._config()
 
     def _existing_config(self):
-        league = _require_soccer_league(self.league)
-        kind = self._kind()
-        config = document_config_for(league, kind)
-        if config is None:
-            spec = CATALOGUE[kind]
-            config = DocumentConfig(
-                league=league,
-                tournament=self.tournament,
-                kind=kind,
-                requirement=spec.requirement,
-                hand_in=spec.hand_in,
-                blocks=blocks_for(kind, spec.hand_in),
-            )
-        return league, config
+        return self._config()
 
     def get(self, request, *args, **kwargs):
-        # Opening a material that is not set up shows its defaults unsaved: nothing is
-        # created (and so nothing reaches the teams) until the host saves (V4-3).
-        league, config = self._existing_config()
+        league, config = self._config()
         form = self._form_class()(instance=config, tournament=self.tournament)
         return render(request, self.template_name, self._context(league, config, form))
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "load_template":
-            league, config = self._get_or_create_config()
+            league, config = self._config()
+            template_key = config.template_key if config.template_key in CATALOGUE else None
+            if template_key is None:
+                raise Http404
             with transaction.atomic():
                 dropped = ReviewAssignment.objects.filter(review_block__config=config).count()
                 sync_review_blocks(
-                    league, rubric_payload(load_template(config.kind)), config=config
+                    league, rubric_payload(load_template(template_key)), config=config
                 )
                 kept = ReviewAssignment.objects.filter(review_block__config=config).count()
             messages.success(
@@ -625,20 +736,30 @@ class MaterialConfigView(RescueDocumentConfigView):
             "materials:config",
             slug=self.tournament.slug,
             abbrev=league.abbrev,
-            kind=self._kind(),
+            pk=self.kwargs["pk"],
         )
 
     def _context(self, league, config, form):
         ctx = super()._context(league, config, form)
+        pk = config.pk
         ctx.update(
             {
                 "material": True,
-                "material_label": CATALOGUE[self._kind()].label,
+                "material_label": config.name,
+                "has_template_rubric": config.template_key in CATALOGUE,
+                "picker_url": reverse(
+                    "materials:item_files",
+                    kwargs={"slug": self.tournament.slug, "abbrev": league.abbrev, "pk": pk},
+                ),
+                "delete_url": reverse(
+                    "materials:delete",
+                    kwargs={"slug": self.tournament.slug, "abbrev": league.abbrev, "pk": pk},
+                ),
                 "hub_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
                 "teams_url": None,
-                "not_set_up": config.pk is None,
+                "not_set_up": False,
                 "review_links": [
-                    (label, review_path(page, self.tournament, league, kind=self._kind()))
+                    (label, review_path(page, self.tournament, league, item=pk))
                     for label, page in (
                         ("Rubric", "config"),
                         ("Reviewers", "assignments"),
@@ -650,6 +771,139 @@ class MaterialConfigView(RescueDocumentConfigView):
             }
         )
         return ctx
+
+
+class MaterialItemFilesView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """The Cabinet picker behind the description editor's "Attach file": GET lists the item's
+    scope (this league's folder, Everyone, the sport's folder) as JSON; POST uploads a file into
+    one of those folders and returns it, so a host never has to leave the item page."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+
+    def _config(self):
+        league = _require_soccer_league(self.league)
+        config = DocumentConfig.objects.filter(
+            league=league, pk=self.kwargs["pk"], kind=DocumentConfig.Kind.ITEM
+        ).first()
+        if config is None:
+            raise Http404
+        return config
+
+    def _folders(self, config):
+        league = config.league
+        caps = self.staff.caps(league)
+        can = Cap.TEAM_RESOURCES in caps
+        return [
+            ("league", f"{league.abbrev} folder", can),
+            ("sport", f"All {league.get_league_type_display()} teams", can),
+            ("everyone", "Everyone", self.staff.everything),
+        ]
+
+    @staticmethod
+    def _in_folder(file, key):
+        return {"league": bool(file.league_id), "sport": bool(file.sport)}.get(
+            key, not file.league_id and not file.sport
+        )
+
+    def get(self, request, *args, **kwargs):
+        config = self._config()
+        files = list(scope_files(config).order_by("original_name"))
+        return JsonResponse(
+            {
+                "folders": [
+                    {
+                        "key": key,
+                        "label": label,
+                        "can_upload": can and not self.tournament.is_archived,
+                        "files": [
+                            {"id": f.pk, "name": f.original_name, "size": f.size}
+                            for f in files
+                            if self._in_folder(f, key)
+                        ],
+                    }
+                    for key, label, can in self._folders(config)
+                ]
+            }
+        )
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        from rescue.cabinet import CabinetFile
+        from rescue.forms import CabinetFileUploadForm
+
+        config = self._config()
+        allowed = {key for key, _label, can in self._folders(config) if can}
+        folder = request.POST.get("folder")
+        if folder not in {key for key, _label, _can in self._folders(config)}:
+            return JsonResponse({"error": "Name the folder to upload to."}, status=400)
+        if folder not in allowed:
+            return JsonResponse({"error": "You cannot upload to that folder."}, status=403)
+        form = CabinetFileUploadForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return JsonResponse({"error": " ".join(form.errors["file"])}, status=400)
+        upload = form.cleaned_data["file"]
+        row = CabinetFile.objects.create(
+            tournament=self.tournament,
+            league=config.league if folder == "league" else None,
+            sport=config.league.league_type if folder == "sport" else "",
+            file=upload,
+            original_name=upload.name,
+            content_type=upload.content_type or "",
+            size=upload.size,
+            uploaded_by=request.user,
+        )
+        return JsonResponse({"id": row.pk, "name": row.original_name, "size": row.size})
+
+
+class MaterialDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+    """Delete an item from its settings page, after a red confirmation that names what goes
+    with it: the teams' hand-ins and their versions, and the rubric and its reviews. "Off"
+    keeps the row, so deleting is never the only way to hide an item."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    template_name = "materials/item_delete.html"
+
+    def _config(self):
+        league = _require_soccer_league(self.league)
+        config = DocumentConfig.objects.filter(
+            league=league, pk=self.kwargs["pk"], kind=DocumentConfig.Kind.ITEM
+        ).first()
+        if config is None:
+            raise Http404
+        return config
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        config = self._config()
+        documents = TeamDocument.objects.filter(config=config)
+        handed_in = documents.filter(submitted_at__isnull=False).count()
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "league": self.league,
+                "config": config,
+                "handed_in": handed_in,
+                "versions": TeamDocumentVersion.objects.filter(document__config=config).count(),
+                "review_blocks": ReviewBlock.objects.filter(config=config).count(),
+                "cancel_url": reverse(
+                    "materials:config",
+                    kwargs={
+                        "slug": self.tournament.slug,
+                        "abbrev": self.league.abbrev,
+                        "pk": config.pk,
+                    },
+                ),
+            }
+        )
+        return ctx
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        config = self._config()
+        name = config.name
+        config.delete()
+        messages.success(request, f"Deleted {name} from {self.league.abbrev}.")
+        return redirect("materials:hub", slug=self.tournament.slug)
 
 
 class MaterialsMyReviewsView(TournamentScopedMixin, TemplateView):
@@ -780,34 +1034,3 @@ def tournament_teams(configs):
     from core.models import Team
 
     return Team.objects.filter(league_id__in={c.league_id for c in configs}).order_by("name")
-
-
-class LeagueMaterialsSetupView(CapabilityRequiredMixin, LeagueScopedMixin, View):
-    """POST: the explicit "Set up the standard materials for this league" (#402). The offer
-    lists what would be created and lets the host untick any; nothing is created otherwise."""
-
-    required_caps = Cap.DOCS_CONFIGURE
-    http_method_names = ["post", "options"]
-
-    def post(self, request, *args, **kwargs):
-        league = _require_soccer_league(self.league)
-        offered = {item["kind"] for item in materials_offer(league)}
-        wanted = set(request.POST.getlist("kinds")) & offered
-        deadline, ok = parse_deadline(self.tournament, request.POST.get("deadline"))
-        if not ok:
-            messages.error(
-                request, "The deadline is not a valid date and time; nothing was set up."
-            )
-        elif not wanted:
-            messages.info(request, "No material was selected, so nothing was set up.")
-        else:
-            created = set_up_materials(league, wanted, deadline=deadline)
-            messages.success(
-                request,
-                f"Set up {created} material{'s' if created != 1 else ''} for {league.abbrev}."
-                if created
-                else "Nothing to set up.",
-            )
-        if request.POST.get("next") == "hub":
-            return redirect("materials:hub", slug=self.tournament.slug)
-        return redirect("tournament:league_detail", slug=self.tournament.slug, abbrev=league.abbrev)

@@ -26,7 +26,7 @@ def team():
 
 
 def _config(team, kind):
-    return DocumentConfig.objects.get(league=team.league, kind=kind)
+    return DocumentConfig.objects.get(league=team.league, template_key=kind)
 
 
 def _url(team, kind, token=None, name="team_material"):
@@ -34,7 +34,7 @@ def _url(team, kind, token=None, name="team_material"):
     return reverse(
         f"materials:{name}",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk, "token": token}
-        | ({"kind": kind} if kind else {}),
+        | ({"item": _config(team, kind).pk} if kind else {}),
     )
 
 
@@ -50,7 +50,7 @@ def test_home_lists_the_materials_that_are_on(client, team):
     page = client.get(_url(team, None, name="team_portal_home"))
     assert page.status_code == 200
     html = page.content.decode()
-    for label in ("Team description paper", "Poster", "Video"):
+    for label in ("Team description paper", "Poster", "Short-form video"):
         assert label in html
     assert "Engineering journal" not in html
     assert "Required" in html and "Optional" in html and "Missing" in html
@@ -113,7 +113,7 @@ def test_portal_card_shows_the_deadline_in_the_tournament_timezone(client, team)
     deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
     _set(team, "video", default_deadline=deadline)
     html = client.get(_url(team, None, name="team_portal_home")).content.decode()
-    assert "Due 20 Nov 18:00" in html
+    assert "Due" in html and "Sat 20 Nov 18:00 Europe/Berlin" in html
 
 
 def test_off_material_is_not_found_and_a_bad_link_is_refused(client, team):

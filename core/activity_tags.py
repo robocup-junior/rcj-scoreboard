@@ -199,6 +199,8 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id"}),
         links={"leagues": "league_ids"},
     ),
+    # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
+    "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),

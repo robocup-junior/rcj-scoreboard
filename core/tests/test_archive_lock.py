@@ -20,6 +20,7 @@ outbox changes. Then the same write on the unarchived tournament is not locked.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from io import BytesIO
 
@@ -125,6 +126,8 @@ READ_ONLY = frozenset(
         "materials:my_reviews",
         "rescue:document_answer_image",
         "rescue:cabinet_browse",
+        "materials:cabinet_browse",
+        "materials:submissions",
         "rescue:cabinet_file",
         "rescue:survey_answer_file",
         "rescue:reservation_bookings",
@@ -280,7 +283,8 @@ LOCKED = frozenset(
         "materials:team_portal_create",
         "soccer:award_ranking_settings",
         "soccer:award_scores",
-        "materials:league_setup",
+        "materials:delete",
+        "materials:item_files",
         "materials:review_config",
         "materials:review_assignments",
         "materials:review_status",
@@ -296,6 +300,8 @@ LOCKED = frozenset(
         "rescue:document_review_team",
         "rescue:cabinet_league",
         "rescue:cabinet_team",
+        "rescue:cabinet_everyone",
+        "rescue:cabinet_sport",
         "rescue:survey_list",
         "rescue:survey_edit",
         "rescue:survey_answers",
@@ -327,6 +333,7 @@ LOCKED = frozenset(
         "tournament:field_hours",
         "tournament:calendar_move",
         "tournament:calendar_swap",
+        "tournament:calendar_shift",
         "tournament:calendar_unplace",
         "tournament:calendar_event_move",
         "tournament:ical_link_create",
@@ -827,12 +834,12 @@ def _a_painted_range(world):
     from core.availability import digest
 
     return {
-        "field": world.field.pk,
+        "fields": [world.field.pk],
         "mode": "available",
         "dates": [world.tournament.start_date.isoformat()],
         "start": "20:00",
         "end": "21:00",
-        "digest": digest(world.field.availability.all()),
+        "digests": json.dumps({str(world.field.pk): digest(world.field.availability.all())}),
     }
 
 
@@ -849,7 +856,7 @@ VALID_WRITES = {
     "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
     "tournament:notification_settings": (
-        lambda w: {"reminders_enabled": "on", "reminder_lead_minutes": "30", "batch_minutes": "10"},
+        lambda w: {"reminders_enabled": "on", "batch_minutes": "10", "urgent_minutes": "60"},
         {},
     ),
     "soccer:match_result_json": (
@@ -911,12 +918,6 @@ def _drop_document_config(world):
     DocumentConfig.objects.filter(league=world.league["rescue"]).delete()
 
 
-def _drop_material_config(world):
-    from rescue.documents import DocumentConfig
-
-    DocumentConfig.objects.filter(league=world.league["soccer"], kind="tdp").delete()
-
-
 def _drop_team_document(world):
     from rescue.documents import TeamDocument
 
@@ -931,7 +932,6 @@ def _drop_survey_answer(world):
 
 LAZY_READS = {
     "rescue:document_config": _drop_document_config,
-    "materials:config": _drop_material_config,
     "rescue:team_document": _drop_team_document,
     "rescue:team_survey": _drop_survey_answer,
 }
@@ -970,12 +970,7 @@ def test_a_first_read_of_a_live_tournament_still_creates_the_row(name, settings,
     response, snapshot = _first_read(name, settings, tmp_path, archived=False)
     assert response.status_code == 200, response.status_code
     assert not _is_read_only(name, response)
-    if name == "materials:config":
-        # A material that is not set up shows its defaults and creates nothing until the
-        # host saves (V4-3).
-        assert snapshot.changes() == []
-    else:
-        assert snapshot.changes() != []
+    assert snapshot.changes() != []
 
 
 # ---------------------------------------------------------------------------

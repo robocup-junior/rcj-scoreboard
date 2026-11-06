@@ -256,3 +256,10 @@ class RescueReservationBookingFactory(factory.django.DjangoModelFactory):
 
     slot = factory.SubFactory(RescueReservationSlotFactory)
     team = factory.SubFactory("core.tests.factories.TeamFactory")
+
+
+def item_pk(league, template_key):
+    """The pk of the league's hand-in item made from ``template_key`` (the URLs are by pk)."""
+    from rescue.documents import DocumentConfig
+
+    return DocumentConfig.objects.get(league=league, template_key=template_key).pk

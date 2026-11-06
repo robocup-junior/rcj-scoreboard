@@ -5,21 +5,28 @@ engineering journal per league. Rescue keeps its own ``rescue:`` names."""
 
 from django.urls import path
 
-from rescue import documents, materials, portal, review
+from rescue import cabinet, documents, materials, portal, review, submissions
 
 app_name = "materials"
 
 urlpatterns = [
     path("materials/", materials.MaterialsHubView.as_view(), name="hub"),
+    path("materials/submissions/", submissions.SubmissionsView.as_view(), name="submissions"),
+    path("materials/cabinet/", cabinet.SoccerCabinetBrowseView.as_view(), name="cabinet_browse"),
     path(
-        "leagues/<str:abbrev>/materials/setup/",
-        materials.LeagueMaterialsSetupView.as_view(),
-        name="league_setup",
-    ),
-    path(
-        "leagues/<str:abbrev>/materials/<slug:kind>/",
+        "leagues/<str:abbrev>/materials/<int:pk>/",
         materials.MaterialConfigView.as_view(),
         name="config",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<int:pk>/files/",
+        materials.MaterialItemFilesView.as_view(),
+        name="item_files",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<int:pk>/delete/",
+        materials.MaterialDeleteView.as_view(),
+        name="delete",
     ),
     path(
         "materials/my-reviews/",
@@ -27,32 +34,32 @@ urlpatterns = [
         name="my_reviews",
     ),
     path(
-        "leagues/<str:abbrev>/materials/<slug:kind>/review-config/",
+        "leagues/<str:abbrev>/materials/<int:item>/review-config/",
         review.RescueReviewConfigView.as_view(),
         name="review_config",
     ),
     path(
-        "leagues/<str:abbrev>/materials/<slug:kind>/review-assignments/",
+        "leagues/<str:abbrev>/materials/<int:item>/review-assignments/",
         review.RescueReviewAssignmentView.as_view(),
         name="review_assignments",
     ),
     path(
-        "leagues/<str:abbrev>/materials/<slug:kind>/review-status/",
+        "leagues/<str:abbrev>/materials/<int:item>/review-status/",
         review.RescueReviewStatusView.as_view(),
         name="review_status",
     ),
     path(
-        "leagues/<str:abbrev>/materials/<slug:kind>/review/",
+        "leagues/<str:abbrev>/materials/<int:item>/review/",
         review.RescueDocumentReviewQueueView.as_view(),
         name="review_queue",
     ),
     path(
-        "leagues/<str:abbrev>/materials/<slug:kind>/review/<int:team_pk>/",
+        "leagues/<str:abbrev>/materials/<int:item>/review/<int:team_pk>/",
         review.RescueDocumentReviewFormView.as_view(),
         name="review_team",
     ),
     path(
-        "leagues/<str:abbrev>/materials/<slug:kind>/review/<int:team_pk>/files/<int:file_pk>/",
+        "leagues/<str:abbrev>/materials/<int:item>/review/<int:team_pk>/files/<int:file_pk>/",
         review.RescueDocumentFileServeView.as_view(),
         name="review_file",
     ),
@@ -73,12 +80,12 @@ urlpatterns = [
         name="team_portal_calendar",
     ),
     path(
-        "team/<int:team_pk>/<str:token>/materials/<slug:kind>/",
+        "team/<int:team_pk>/<str:token>/materials/<int:item>/",
         documents.RescueDocumentFormView.as_view(),
         name="team_material",
     ),
     path(
-        "team/<int:team_pk>/<str:token>/materials/<slug:kind>/upload-image/",
+        "team/<int:team_pk>/<str:token>/materials/<int:item>/upload-image/",
         documents.RescueDocumentAnswerImageUploadView.as_view(),
         name="team_material_upload_image",
     ),

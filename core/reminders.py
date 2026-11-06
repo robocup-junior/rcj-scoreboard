@@ -1,46 +1,99 @@
-"""Several reminders per kind of schedule item (S16, S26): the rules, with no database writes.
+"""Reminders as rules (C2 section 1.2): which reminders apply to a calendar item.
 
-``NotificationSettings.reminder_plan`` holds, per kind, the minutes before the start that a
-reminder goes out::
+``core.ReminderRule`` rows say what reminds whom, how long before. The selectors a rule
+sets are its *level*: ``item_key`` (one item), ``team``, ``league``, ``discipline`` or none
+(the tournament). ``category`` ("match", "shift", "briefing", ...; ``""`` for any) narrows a
+rule at any level. Selectors are a level, not an audience.
 
-    {"offsets": {"briefing": [1440, 360, 15], "shift": [12], "match": [15, 10, 5]},
-     "minimum": {"match": [5]},          # the least a team may be sent
-     "once": {"<event pk>": ["2027-11-08T18:00:00+01:00"]}}   # fixed times of one-off events
+* **Resolution** (``resolve``): of the rules that match an item on every selector they set,
+  the one with the highest ``specificity`` wins: item, then team, league, discipline, then
+  a set category over the wildcard.
+* **Minimum** (``minimum_above``): the ``minimum`` lists of the matching rules *above* the
+  winner (and its own) are always added; a lower level may not drop them.
+* No matching rule: no reminders.
 
-* ``offsets`` are the tournament's reminders for a *recurring* kind, always relative to the
-  start. A kind that is missing there uses the one old lead time (``reminder_lead_minutes``).
-* ``once`` reminds about a single event at fixed times, for events that happen once.
-* ``minimum`` is a floor: a team may set its own match reminders (``Team.reminder_minutes``),
-  but its list always includes every minimum reminder. The planner adds them on top of whatever
-  the team saved, so a minimum set after the team chose still holds.
-
-Kinds: ``briefing`` (a referee briefing event), ``shift`` (a referee's match), ``match`` (a
-team's match or Rescue run). Anything else is "other" and keeps the old single lead time.
+Nothing here writes to the database except ``seed``. Rules are loaded once per pass
+(``load_rules``) and matched in memory. A rule whose ``item_key`` belongs to no live item
+(a regenerated fixture) matches nothing and is ignored.
 """
 
 from __future__ import annotations
 
 import datetime
+from dataclasses import dataclass
 
 from django.utils.dateparse import parse_datetime
 
 BRIEFING, SHIFT, MATCH = "briefing", "shift", "match"
-KINDS = (BRIEFING, SHIFT, MATCH)
-LABELS = {
-    BRIEFING: ("Referee briefing", "before the briefing"),
-    SHIFT: ("Referee shift", "before a shift starts"),
-    MATCH: ("Team match", "before each match (a team can set its own)"),
+
+#: The rows a tournament starts with (category -> (reminders, minimum), minutes before).
+#: Lunch has no row: nobody needs a reminder for it by default.
+SEED = {
+    MATCH: ((15, 10, 5), (5,)),
+    SHIFT: ((12,), ()),
+    BRIEFING: ((1440, 360, 15), ()),
 }
-DEFAULTS = {BRIEFING: (1440, 360, 15), SHIFT: (12,), MATCH: (15, 10, 5)}
 #: A reminder reaches at most this far back from the start (14 days).
 MAX_MINUTES = 14 * 24 * 60
-MAX_PER_KIND = 8
+MAX_REMINDERS_PER_RULE = 8
 UNITS = (("minutes", 1), ("hours", 60), ("days", 1440))
 
+LEVELS = ("item", "team", "league", "discipline", "tournament")
 
-def plan_of(conf) -> dict:
-    plan = getattr(conf, "reminder_plan", None)
-    return plan if isinstance(plan, dict) else {}
+
+# -- rules ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Target:
+    """What a rule is matched against: an item, or the place a rule is being edited."""
+
+    category: str = ""
+    discipline: str = ""
+    league_id: int | None = None
+    team_id: int | None = None
+    item_key: str = ""
+
+
+def load_rules(tournament) -> list:
+    """Every rule of the tournament, in one query."""
+    from core.notification_models import ReminderRule
+
+    return list(ReminderRule.objects.filter(tournament=tournament))
+
+
+def specificity(rule) -> tuple[int, int, int, int, int]:
+    """Higher wins: ``(item_key set, team set, league set, discipline set, category set)``."""
+    return (
+        int(bool(rule.item_key)),
+        int(rule.team_id is not None),
+        int(rule.league_id is not None),
+        int(bool(rule.discipline)),
+        int(bool(rule.category)),
+    )
+
+
+def level(rule) -> str:
+    """``item``, ``team``, ``league``, ``discipline`` or ``tournament``."""
+    for name, flag in zip(LEVELS, specificity(rule)[:4], strict=False):
+        if flag:
+            return name
+    return "tournament"
+
+
+def matches(rule, target) -> bool:
+    """The rule applies to ``target``: every selector it sets equals the target's."""
+    return (
+        (not rule.item_key or rule.item_key == getattr(target, "item_key", ""))
+        and (rule.team_id is None or rule.team_id == getattr(target, "team_id", None))
+        and (rule.league_id is None or rule.league_id == getattr(target, "league_id", None))
+        and (not rule.discipline or rule.discipline == getattr(target, "discipline", ""))
+        and (not rule.category or rule.category == getattr(target, "category", ""))
+    )
+
+
+def _order(rule):
+    return (specificity(rule), -(rule.pk or 0))
 
 
 def _minutes(values) -> list[int]:
@@ -52,38 +105,103 @@ def _minutes(values) -> list[int]:
     return sorted(out, reverse=True)
 
 
-def host_offsets(conf, kind: str) -> list[int] | None:
-    """The tournament's reminders for ``kind``; ``None`` when it never set any."""
-    stored = plan_of(conf).get("offsets", {})
-    if not isinstance(stored, dict) or kind not in stored:
-        return None
-    return _minutes(stored[kind])
+def _before(entries) -> list[int]:
+    return _minutes(e.get("before") for e in entries or () if isinstance(e, dict) and "before" in e)
 
 
-def minimum(conf, kind: str) -> list[int]:
-    stored = plan_of(conf).get("minimum", {})
-    return _minutes(stored.get(kind)) if isinstance(stored, dict) else []
-
-
-def effective(conf, kind: str, own: list[int] | None = None) -> list[int] | None:
-    """The reminders to send for ``kind``: the team's own list (``match`` only) or the
-    tournament's, plus the minimum. ``None``: nothing configured, use the old lead time."""
-    base = _minutes(own) if own is not None and kind == MATCH else host_offsets(conf, kind)
-    floor = minimum(conf, kind)
-    if base is None and not floor:
-        return None
-    return sorted(set(base or []) | set(floor), reverse=True)
-
-
-def once_times(conf, event_pk: int) -> list[datetime.datetime]:
-    stored = plan_of(conf).get("once", {})
-    raw = stored.get(str(event_pk), []) if isinstance(stored, dict) else []
-    found = []
-    for value in raw:
-        parsed = parse_datetime(value) if isinstance(value, str) else None
+def _at(entries) -> list[datetime.datetime]:
+    found = set()
+    for e in entries or ():
+        raw = e.get("at") if isinstance(e, dict) else None
+        parsed = parse_datetime(raw) if isinstance(raw, str) else None
         if parsed is not None and parsed.tzinfo is not None:
-            found.append(parsed)
+            found.add(parsed)
     return sorted(found)
+
+
+def as_entries(before: list[int], at: list | None = None) -> list[dict]:
+    """The stored shape: ``[{"before": 15}, {"at": "2026-11-08T18:00:00+01:00"}]``."""
+    entries = [{"before": m} for m in _minutes(before)]
+    entries += [{"at": a.isoformat() if hasattr(a, "isoformat") else a} for a in at or ()]
+    return entries
+
+
+@dataclass(frozen=True)
+class Effective:
+    """The reminders in force for one item, and where they come from."""
+
+    reminders: list[dict]  # normalised entries: befores (latest first), then fixed times
+    rule: object | None  # the winning rule; ``None``: no rule applies
+    minimum: list[int]  # minutes added from the winner's level and above
+
+    @property
+    def level(self) -> str:
+        return level(self.rule) if self.rule is not None else ""
+
+    @property
+    def befores(self) -> list[int]:
+        return _before(self.reminders)
+
+    @property
+    def fixed_times(self) -> list[datetime.datetime]:
+        return _at(self.reminders)
+
+
+def minimum_above(
+    rules, target, below: tuple | None = None, *, inclusive: bool = False
+) -> list[int]:
+    """The minutes every rule above ``below`` (a ``specificity`` tuple; ``inclusive``: and at
+    it) that matches ``target`` insists on; with ``below=None``, every matching rule's."""
+    out: set[int] = set()
+    for rule in rules:
+        if not matches(rule, target):
+            continue
+        spec = specificity(rule)
+        if below is None or spec < below or (inclusive and spec == below):
+            out |= set(_minutes(_before(rule.minimum)))
+    return sorted(out, reverse=True)
+
+
+def effective_with_source(rules, target) -> Effective:
+    """The winning rule's reminders plus the minimum from its level and above."""
+    found = [r for r in rules if matches(r, target)]
+    if not found:
+        return Effective([], None, [])
+    winner = max(found, key=_order)
+    floor = minimum_above(found, target, below=specificity(winner), inclusive=True)
+    before = sorted(set(_before(winner.reminders)) | set(floor), reverse=True)
+    return Effective(as_entries(before, _at(winner.reminders)), winner, floor)
+
+
+def resolve(rules, target) -> list[dict]:
+    """The reminders of ``target``: ``[]`` when no rule applies."""
+    return effective_with_source(rules, target).reminders
+
+
+def points(reminders: list[dict], start: datetime.datetime) -> list[tuple[str, datetime.datetime]]:
+    """``[(key, when)]``: the moments those reminders fire for an item starting at ``start``.
+
+    Keys are stable (``m15``, ``a<epoch>``) so a point is only ever sent once.
+    """
+    out = [(f"m{m}", start - datetime.timedelta(minutes=m)) for m in _before(reminders)]
+    out += [(f"a{int(at.timestamp())}", at) for at in _at(reminders) if at < start]
+    return out
+
+
+def seed(tournament) -> None:
+    """Insert the tournament-level rows of ``SEED`` that are not there yet."""
+    from core.notification_models import ReminderRule
+
+    for category, (befores, floor) in SEED.items():
+        ReminderRule.objects.get_or_create(
+            tournament=tournament,
+            category=category,
+            discipline="",
+            league=None,
+            team=None,
+            item_key="",
+            defaults={"reminders": as_entries(list(befores)), "minimum": as_entries(list(floor))},
+        )
 
 
 # -- reading and writing the form's rows ----------------------------------------------------
@@ -129,33 +247,19 @@ def parse_rows(post, name: str) -> list[int]:
             raise ReminderError("A reminder can reach at most 14 days back.")
         out.append(minutes)
     out = _minutes(out)
-    if len(out) > MAX_PER_KIND:
-        raise ReminderError(f"At most {MAX_PER_KIND} reminders per kind.")
+    if len(out) > MAX_REMINDERS_PER_RULE:
+        raise ReminderError(f"At most {MAX_REMINDERS_PER_RULE} reminders per rule.")
     return out
 
 
-def parse_once(post, name: str, tz) -> list[str]:
-    """Fixed reminder times (``datetime-local`` inputs, tournament time) as ISO strings."""
-    out = []
-    for raw in post.getlist(name):
-        raw = raw.strip()
-        if not raw:
-            continue
-        try:
-            moment = datetime.datetime.fromisoformat(raw)
-        except ValueError:
-            raise ReminderError(f"{raw!r} is not a date and time.") from None
-        out.append(moment.replace(tzinfo=tz).isoformat())
-    return sorted(set(out))
-
-
-def check_team_list(conf, own: list[int]) -> list[int]:
-    """A team's own match reminders must keep the tournament's minimum: raise otherwise."""
-    missing = [m for m in minimum(conf, MATCH) if m not in own]
-    if missing:
+def check_lower_level(rules, target, own: list[int], below: tuple) -> list[int]:
+    """A rule below the host's must keep every ``minimum`` of the rules above it: raise
+    otherwise. ``below`` is the ``specificity`` of the rule being written."""
+    floor = minimum_above(rules, target, below=below)
+    if any(m not in own for m in floor):
         raise ReminderError(
             "The tournament requires at least these reminders: "
-            + ", ".join(describe(m) + " before" for m in minimum(conf, MATCH))
+            + ", ".join(describe(m) + " before" for m in floor)
             + "."
         )
     return own

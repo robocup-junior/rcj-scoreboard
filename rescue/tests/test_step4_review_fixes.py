@@ -9,9 +9,9 @@ from django.utils import timezone
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from rescue.documents import DocumentConfig, TeamDocument
-from rescue.materials import ensure_material, set_up_materials
+from rescue.materials import ensure_material
 from rescue.portal import get_or_create_team_profile
-from rescue.tests.factories import RescueDocumentFileFactory
+from rescue.tests.factories import RescueDocumentFileFactory, item_pk
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -36,9 +36,10 @@ def host(client, tournament):
 
 
 def _review_url(league, page, kind, **extra):
+    pk = kind if isinstance(kind, int) else item_pk(league, kind)
     return reverse(
         f"materials:review_{page}",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": kind, **extra},
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "item": pk, **extra},
     )
 
 
@@ -49,14 +50,14 @@ def test_review_pages_of_a_material_that_is_not_set_up_create_no_config(
     client, host, tournament, league
 ):
     team = TeamFactory(league=league)
-    form = _review_url(league, "team", "poster", team_pk=team.pk)
+    form = _review_url(league, "team", 999999, team_pk=team.pk)
     assert client.get(form).status_code == 404
-    config_url = _review_url(league, "config", "poster")
+    config_url = _review_url(league, "config", 999999)
     assert client.post(config_url, {"blocks_json": "[]"}).status_code == 404
     assert not DocumentConfig.objects.filter(league=league).exists()
     # So the standard set-up still creates the poster with its published rubric.
-    assert set_up_materials(league, kinds=["poster"]) == 1
-    poster = DocumentConfig.objects.get(league=league, kind="poster")
+    assert ensure_material(league, "poster")[1]
+    poster = DocumentConfig.objects.get(league=league, template_key="poster")
     assert poster.review_blocks.exists()
 
 
@@ -116,7 +117,11 @@ def test_switching_the_hand_in_swaps_the_questions_after_a_visual_save(client, h
     }
     url = reverse(
         "materials:config",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": "poster"},
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": item_pk(league, "poster"),
+        },
     )
     assert client.post(url, data).status_code == 302
     config.refresh_from_db()
@@ -136,7 +141,12 @@ def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, 
         submitted_at=timezone.now(),
     )
     page = client.get(reverse("materials:hub", kwargs={"slug": tournament.slug}))
-    cells = [c for row in page.context["rows"] for c in row["cells"] if c["kind"] == "poster"]
+    cells = [
+        c
+        for row in page.context["rows"]
+        for c in row["cells"]
+        if c["config"].template_key == "poster"
+    ]
     assert cells[0]["handed_in"] == 1
 
 
@@ -154,15 +164,16 @@ def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
 
     config, _ = ensure_material(league, "tdp")
     team = TeamFactory(league=league)
-    kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "kind": "tdp"}
+    kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "item": item_pk(league, "tdp")}
+    cfg_kwargs = {"slug": kwargs["slug"], "abbrev": kwargs["abbrev"], "pk": kwargs["item"]}
     posts = {
         "hub_rules": (
             reverse("materials:hub", kwargs={"slug": tournament.slug}),
             {"action": "conflict_rules"},
         ),
-        "config": (reverse("materials:config", kwargs=kwargs), {"requirement": "off"}),
+        "config": (reverse("materials:config", kwargs=cfg_kwargs), {"requirement": "off"}),
         "load_template": (
-            reverse("materials:config", kwargs=kwargs),
+            reverse("materials:config", kwargs=cfg_kwargs),
             {"action": "load_template"},
         ),
         "review_config": (_review_url(league, "config", "tdp"), {"blocks_json": "[]"}),
@@ -246,7 +257,11 @@ def test_saved_blocks_the_builder_cannot_load_open_in_the_raw_editor(client, hos
         )
     url = reverse(
         "materials:config",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": "tdp"},
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": item_pk(league, "tdp"),
+        },
     )
     response = client.get(url)
     assert response.context["raw_blocks_json"]
@@ -292,7 +307,11 @@ def test_reloading_the_rubric_says_which_assignments_went(client, host, league):
     ReviewAssignment.objects.create(review_block=custom, reviewer=reviewer)
     url = reverse(
         "materials:config",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": "tdp"},
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": item_pk(league, "tdp"),
+        },
     )
     response = client.post(url, {"action": "load_template"}, follow=True)
     text = " ".join(str(m) for m in response.context["messages"])
@@ -310,7 +329,7 @@ def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tou
     ensure_material(league, "video")
     team = TeamFactory(league=league)
     profile = get_or_create_team_profile(team)
-    config = DocumentConfig.objects.get(league=league, kind="video")
+    config = DocumentConfig.objects.get(league=league, template_key="video")
     TeamDocument.objects.create(
         profile=profile,
         config=config,
@@ -359,7 +378,11 @@ def test_a_file_hand_in_needs_a_named_format(client, host, league):
     config, _ = ensure_material(league, "poster")
     url = reverse(
         "materials:config",
-        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": "poster"},
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": item_pk(league, "poster"),
+        },
     )
     data = {
         "requirement": "required",
@@ -396,7 +419,7 @@ def test_the_hand_in_labels_are_tied_to_their_inputs(client, tournament, league)
                 "slug": tournament.slug,
                 "team_pk": team.pk,
                 "token": profile.access_token,
-                "kind": "video",
+                "item": item_pk(league, "video"),
             },
         )
     ).content.decode()
@@ -425,7 +448,7 @@ def _portal(league, team, kind, token=None):
             "slug": league.tournament.slug,
             "team_pk": team.pk,
             "token": token or profile.access_token,
-            "kind": kind,
+            "item": item_pk(league, kind),
         },
     )
 
@@ -443,7 +466,7 @@ def test_a_double_submit_of_a_link_keeps_one_version(client, league):
     first = client.post(url, {"link": "https://example.org/v"})
     second = client.post(url, {"link": "https://example.org/v"})
     assert first.status_code == second.status_code == 302
-    document = TeamDocument.objects.get(config__league=league, config__kind="video")
+    document = TeamDocument.objects.get(config__league=league, config__template_key="video")
     assert document.versions.count() == 1
     client.post(url, {"link": "https://example.org/other"})
     assert document.versions.count() == 2  # a real change is still a new version
@@ -455,7 +478,7 @@ def test_a_double_submit_of_an_upload_neither_errors_nor_duplicates(client, leag
     url = _portal(league, team, "poster")
     assert client.post(url, {"file": _pdf()}).status_code == 302
     assert client.post(url, {"file": _pdf()}).status_code == 302
-    document = TeamDocument.objects.get(config__league=league, config__kind="poster")
+    document = TeamDocument.objects.get(config__league=league, config__template_key="poster")
     assert document.versions.count() == 1 and document.files.count() == 1
     # A different file under the same name is a change: kept as a new version.
     assert client.post(url, {"file": _pdf(b"%PDF-1.4 two")}).status_code == 302
@@ -467,7 +490,7 @@ def test_a_double_submit_of_an_upload_neither_errors_nor_duplicates(client, leag
 def test_the_legacy_first_version_is_backfilled_once(client, league):
     ensure_material(league, "video")
     team = TeamFactory(league=league)
-    config = DocumentConfig.objects.get(league=league, kind="video")
+    config = DocumentConfig.objects.get(league=league, template_key="video")
     document = TeamDocument.objects.create(
         profile=get_or_create_team_profile(team),
         config=config,
