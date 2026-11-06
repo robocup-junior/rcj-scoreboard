@@ -89,7 +89,7 @@ def test_save_keeps_seeding_fields():
     assert (config.se_bracket_size, config.seed_source_stage, config.takes_to_place) == (
         8,
         source,
-        4,
+        8,  # the places follow the knockout size (derived)
     )
 
 

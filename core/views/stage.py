@@ -137,15 +137,12 @@ class _DefaultEntriesMixin:
             rows = standings.compute(previous)
             stage_type = form.cleaned_data["stage_type"]
             candidates = candidate_rows(stage_type, previous, rows)
-            first, last = (
-                form.cleaned_data.get("source_first_place"),
-                form.cleaned_data.get("source_top_n"),
-            )
-            wanted = SimpleNamespace(takes_from_place=first or 1, takes_to_place=last)
+            first, last = form.derived_places() or (1, None)
+            wanted = SimpleNamespace(takes_from_place=first, takes_to_place=last)
             capacity = capacity_for(
                 stage_type, form.cleaned_data.get("se_bracket_size"), wanted, candidates
             )
-            enough = len(candidates) >= (first or 1) - 1 + capacity
+            enough = len(candidates) >= first - 1 + capacity
             if capacity and enough and not form.check_entry_count(capacity):
                 return self.form_invalid(form)
         response = super().form_valid(form)

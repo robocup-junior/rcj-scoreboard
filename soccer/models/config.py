@@ -214,6 +214,13 @@ class SoccerStageConfig(models.Model):
         validators=[MinValueValidator(1)],
         help_text="Last place it takes; empty takes every team from the first place on.",
     )
+    takes_left_out = models.BooleanField(
+        default=False,
+        help_text=(
+            "Takes the teams the stage before left out: the next places of the same source, "
+            "after the places an earlier stage takes from it (a consolation stage)."
+        ),
+    )
     auto_seeded_at = models.DateTimeField(null=True, blank=True)
     referees_per_match = models.PositiveSmallIntegerField(
         null=True,
