@@ -105,8 +105,11 @@ class AudienceField(forms.Field):
 
     def prepare_value(self, value):
         if isinstance(value, dict):
-            return aud.to_values(value)
+            return aud.to_values(value, self._disciplines())
         return list(value or [])
+
+    def _disciplines(self):
+        return None if self.directory is None else set(self.directory.by_discipline)
 
     def to_python(self, value):
         if value in self.empty_values:
@@ -131,4 +134,5 @@ class AudienceField(forms.Field):
             raise forms.ValidationError(self.error_messages["required"], code="required")
 
     def has_changed(self, initial, data):
-        return aud.to_values(initial if isinstance(initial, dict) else {}) != sorted(data or [])
+        initial = initial if isinstance(initial, dict) else {}
+        return aud.to_values(initial, self._disciplines()) != sorted(data or [])

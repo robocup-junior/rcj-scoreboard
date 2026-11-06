@@ -393,8 +393,42 @@ def test_the_audience_of_the_scope_fields_reaches_the_same_teams(tournament, wor
         a = aud.from_scope(**case)
         assert aud.team_ids_in(a, rows) == old
         assert aud.resolve(tournament, a).teams == old
-        # And the tree's POST for it is the same audience.
-        assert aud.from_values(aud.to_values(a), tournament)["everyone"] == a["everyone"]
+        # And the tree's POST for it reaches the same people.
+        again = aud.resolve(tournament, aud.from_values(aud.to_values(a), tournament))
+        assert again.teams == old
+        assert not (again.referees or again.volunteers or again.users)
+
+
+def test_an_old_event_with_no_scope_still_reaches_only_the_teams(tournament, world):
+    """The old scope fields' Everyone was every team, never the referees and volunteers: an
+    audience carried over from them (0055, ``from_scope``, an old snapshot) keeps that."""
+    from core.team_events import _team_rows
+
+    rows = _team_rows([tournament.pk])
+    directory = aud.Directory(tournament)
+    for a in (
+        aud.from_scope(),
+        aud.from_scope(disciplines=["soccer"]),
+        aud.from_scope_ids(directory),
+    ):
+        assert a["teams_only"] is True
+        got = aud.resolve(tournament, a)
+        assert got.teams == aud.team_ids_in(a, rows) and got.teams
+        assert not (got.referees or got.volunteers or got.users)
+        assert aud.referee_ids(a, tournament=tournament) == set()
+        assert aud.user_ids(a, tournament=tournament) == set()
+        assert "everyone" not in aud.to_values(a)
+    # The tree shows the old Everyone as the teams headings, and a save from it keeps them.
+    shown = aud.to_values(aud.from_scope(), set(directory.by_discipline))
+    assert "s:teams:soccer" in shown
+    unknown: list = []
+    again = aud.from_values(shown, tournament, unknown=unknown)
+    assert not unknown and aud.resolve(tournament, again).teams == got.teams
+    # Named people still count, and an Everyone ticked in the tree means everyone.
+    named = aud.from_scope(referees=[world["anna"]])
+    assert aud.referee_ids(named, tournament=tournament) == {world["anna"].pk}
+    ticked = aud.resolve(tournament, aud.from_values(["everyone"], tournament))
+    assert world["anna"].pk in ticked.referees and ticked.volunteers
 
 
 def test_no_swap_markers_are_left_for_the_tree():
