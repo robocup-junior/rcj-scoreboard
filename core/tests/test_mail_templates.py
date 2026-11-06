@@ -33,12 +33,13 @@ def test_the_groups_are_saved_texts_own_and_system(tournament):
     groups = {g["key"]: g["templates"] for g in template_groups(tournament)}
     assert [t.purpose for t in groups["saved"]] == ["handin_link", "handin_reminder"]
     assert groups["own"] == [own]
-    assert groups["system"] == [system]
+    assert system in groups["system"] and all(t.is_system for t in groups["system"])
     assert other not in [t for g in groups.values() for t in g]
 
 
 def test_an_empty_group_is_left_out(tournament):
-    assert template_groups(tournament) == []
+    # a fresh tournament has no saved texts and no templates of its own; only the seeded system rows
+    assert [g["key"] for g in template_groups(tournament)] == ["system"]
 
 
 def test_the_list_page_shows_the_groups(client, tournament, host):
