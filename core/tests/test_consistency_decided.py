@@ -41,6 +41,10 @@ def test_event_form_offers_the_categories_as_a_pick_list(host_client, tournament
 
 
 def test_an_event_keeps_several_categories(host_client, tournament):
+    from core.tests.factories import LeagueFactory, TeamFactory
+
+    league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SE")
+    TeamFactory(league=league)
     tz = datetime.UTC
     start = datetime.datetime.combine(tournament.start_date, datetime.time(8, 0), tzinfo=tz)
     event = save_team_event(
@@ -51,7 +55,7 @@ def test_an_event_keeps_several_categories(host_client, tournament):
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
             "place": "Hall",
-            "audience": aud.from_values(["s:referees:soccer"], tournament),
+            "audience": aud.from_values([f"l:teams:{league.pk}", "s:referees:soccer"], tournament),
         },
         confirm=True,
     )
@@ -69,7 +73,7 @@ def test_an_event_keeps_several_categories(host_client, tournament):
         "ends_at": items[0]["end"],
     }
     response = host_client.post(url, as_edit_event(data))
-    assert response.status_code in (200, 302), response.content[:500]
+    assert response.status_code == 302, response.context["form"].errors
     event.refresh_from_db()
     if response.status_code == 302:
         assert event.categories == ["briefing", "ceremony"]
