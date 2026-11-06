@@ -416,7 +416,7 @@ CAPABILITIES = {
     "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_rest_clashes": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_ripple": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "soccer:table_swap": CapabilityRule(Cap.SCHEDULE_EDIT, SOCCER),
+    "tournament:calendar_move_column": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "soccer:inspection_modules": CapabilityRule(
         Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),

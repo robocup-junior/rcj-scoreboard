@@ -134,7 +134,9 @@
       const yes = $('[data-confirm-yes]');
       yes.textContent = o.button; yes.className = 'btn ' + (o.strong ? 'btn-danger' : 'btn-primary');
       $('[data-silence-row]').hidden = !o.silence; $('[data-silence]').checked = false;
-      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; dlg.close(); resolve({ ok, silence: ok && s }); };
+      const sel = $('[data-confirm-select]'); $('[data-select-row]').hidden = !o.select;
+      if (o.select) { $('[data-select-label]').textContent = o.select.label; sel.replaceChildren(...o.select.options.map(([v, t]) => h('option', { value: v }, t))); }
+      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; const value = o.select ? sel.value : null; dlg.close(); resolve({ ok, silence: ok && s, value }); };
       yes.onclick = () => done(true);
       $('[data-confirm-no]').onclick = () => done(false);
       dlg.oncancel = (e) => { e.preventDefault(); done(false); };
@@ -765,7 +767,8 @@
       const m = d.obj, g = gridFor(LG[m.league], day);
       const start = clamp(snap(D.from + (y - (d.grab || 0)) / PXM, g), D.from, D.to - m.dur);
       const days = D.days.map((x2) => x2.date), delta = (days.indexOf(day) - days.indexOf(m.day)) * 1440 + start - m.start;
-      return { day, start, end: start + m.dur, multi: true, delta };
+      const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
+      return { day, start, end: start + m.dur, multi: true, delta, col: col && !col.col ? col : null };
     }
     const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
     if (!col || col.col) return null;
@@ -842,7 +845,12 @@
     clearGhost();
     if (!t || !d) return;
     const when = t.day + 'T' + hhmm(t.start);
-    if (d.multi) { if (t.delta) await shiftSelection(d.multi, t.delta); return; }
+    if (d.multi) {
+      const anchor = d.obj.table; // dropped on another table's column: move them there, keeping their times
+      if (t.col && anchor != null && t.col.id !== anchor) { await moveMatches({ matches: d.multi.map((m) => m.id), target: t.col.id }, null); return; }
+      if (t.delta) await shiftSelection(d.multi, t.delta);
+      return;
+    }
     if (d.kind === 'event') {
       if (d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
       await write(D.urls.eventMove, { event: d.obj.id, start: when });
@@ -953,6 +961,39 @@
     await reload();
     return j;
   }
+  /* ---- moving matches to another table is the regular gesture (P-C12): no special mode ---- */
+  async function moveMatches(base, hours) { // hours: {source, since} when a table is out from a time on
+    const pre = await post(D.urls.moveColumn, Object.assign({}, base, { preview: true, availability: 'none' }));
+    if (pre.status !== 200 || !pre.json.ok) { toast((pre.json.errors && pre.json.errors.join(' ')) || pre.json.error || 'That did not work. Nothing was changed.', 'bad'); return; }
+    const j = pre.json;
+    const lines = [].concat(
+      j.moved.map((r) => r.code + ': moves to ' + j.target),
+      j.confirm.map((r) => r.code + ': needs your confirmation: ' + r.messages.join('; ')),
+      j.refused.map((r) => r.code + ': refused: ' + r.messages.join('; ')));
+    if (!j.moved.length && !j.confirm.length) { toast('Nothing can move to ' + j.target + ': ' + (lines.join(' · ') || 'no matches'), 'bad'); return; }
+    const a = await ask(lines, { title: 'Move to ' + j.target + '?', button: j.confirm.length ? 'Move them anyway' : 'Move them', strong: false });
+    if (!a.ok) return;
+    let availability = 'none';
+    if (hours) {
+      const src = TBL[hours.source], at = hours.since.slice(11);
+      const h2 = await ask(["Also move " + src.name + "'s hours from " + at + ' to ' + j.target + '?'], { title: 'Hours', button: 'Yes, move the hours', strong: false });
+      if (h2.ok) availability = 'move';
+    }
+    const r = await post(D.urls.moveColumn, Object.assign({}, base, { availability, confirm: j.confirm.map((x) => x.id) }));
+    if (r.status === 200 && r.json.ok) { toast('Moved ' + r.json.moved.length + ' match' + (r.json.moved.length === 1 ? '' : 'es') + ' to ' + r.json.target + (r.json.refused.length ? ' · ' + r.json.refused.length + ' stayed' : ''), 'ok'); }
+    else toast((r.json.errors && r.json.errors.join(' ')) || 'That did not work.', 'bad');
+    await reload();
+  }
+  async function offerMove(from) { // after closing hours: "Move the 6 matches from 14:00 on -> pick a table" or leave them (they show a warning)
+    for (const [id, info] of Object.entries(from || {})) {
+      const src = TBL[+id]; if (!src) continue;
+      const others = D.tables.filter((t) => t.id !== +id).map((t) => [t.id, t.name]);
+      if (!others.length) continue;
+      const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
+        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the table below', strong: false, select: { label: 'Table', options: others } });
+      if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
+    }
+  }
   async function paintHours(tables, date, s, z, skipped) {
     const fd = new URLSearchParams();
     tables.forEach((t) => fd.append('fields', t.id));
@@ -965,6 +1006,7 @@
     if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their table; they stay where they are';
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
+    if (j.stranded_from && Object.keys(j.stranded_from).length) await offerMove(j.stranded_from);
   }
   async function undoHours(undo) {
     const fd = new URLSearchParams();

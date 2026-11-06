@@ -4,10 +4,8 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 
-from core.models import StaffGrant
-from core.tests.factories import FieldFactory, UserFactory, make_event_block
+from core.tests.factories import FieldFactory, make_event_block
 from soccer.models import FieldAvailability, Match
 from soccer.table_swap import (
     MOVED,
@@ -243,93 +241,3 @@ def test_remaining_matches_skip_byes_and_cancelled(tournament, stage, tables):
     _on(stage, broken, 10, status=Match.Status.CANCELLED)
     keep = _on(stage, broken, 10, 25)
     assert [m.pk for m in remaining_matches(tournament, broken, at(tournament, 9))] == [keep.pk]
-
-
-# --- the page ------------------------------------------------------------------------------
-
-
-def _url(tournament):
-    return reverse("soccer:table_swap", kwargs={"slug": tournament.slug})
-
-
-def _post(tournament, broken, spare, **extra):
-    return {
-        "source": broken.pk,
-        "target": spare.pk,
-        "since": at(tournament, 10).strftime("%Y-%m-%dT%H:%M"),
-        "availability": "move",
-        **extra,
-    }
-
-
-def test_page_preview_then_apply(client, tournament, stage, tables, host):
-    broken, spare = tables
-    match = _on(stage, broken, 10)
-    client.force_login(host)
-    assert client.get(_url(tournament) + f"?source={broken.pk}").status_code == 200
-    preview = client.post(_url(tournament), _post(tournament, broken, spare, action="preview"))
-    html = preview.content.decode()
-    assert "Will move to Table 3" in html and match.code in html
-    match.refresh_from_db()
-    assert match.field == broken
-    response = client.post(_url(tournament), _post(tournament, broken, spare, action="apply"))
-    assert response.status_code == 302
-    match.refresh_from_db()
-    assert match.field == spare
-
-
-def test_page_asks_per_match_and_leaves_unconfirmed_ones(client, tournament, stage, tables, host):
-    broken, spare = tables
-    asked = _on(stage, broken, 10)
-    make_event_block(
-        tournament=tournament,
-        name="Avoid",
-        date=tournament.start_date,
-        starts_at=datetime.time(10),
-        ends_at=datetime.time(10, 25),
-        kind="soft",
-    )
-    client.force_login(host)
-    html = client.post(
-        _url(tournament), _post(tournament, broken, spare, action="preview")
-    ).content.decode()
-    assert "Needs your confirmation" in html and "Move anyway" in html
-    client.post(_url(tournament), _post(tournament, broken, spare, action="apply"))
-    asked.refresh_from_db()
-    assert asked.field == broken
-    client.post(
-        _url(tournament), _post(tournament, broken, spare, action="apply", confirm=asked.pk)
-    )
-    asked.refresh_from_db()
-    assert asked.field == spare
-
-
-def test_page_is_for_schedule_editors_only(client, tournament, stage, tables):
-    broken, spare = tables
-    _on(stage, broken, 10)
-    user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role="scorekeeper")
-    client.force_login(user)
-    assert client.get(_url(tournament)).status_code in (403, 404)
-    assert client.post(
-        _url(tournament), _post(tournament, broken, spare, action="apply")
-    ).status_code in (403, 404)
-
-
-def test_page_on_an_archived_tournament_is_locked(client, tournament, stage, tables, host):
-    broken, spare = tables
-    match = _on(stage, broken, 10)
-    tournament.is_archived = True
-    tournament.save()
-    client.force_login(host)
-    response = client.post(_url(tournament), _post(tournament, broken, spare, action="apply"))
-    assert response.status_code == 423
-    match.refresh_from_db()
-    assert match.field == broken
-
-
-def test_page_rejects_the_same_table_twice(client, tournament, tables, host):
-    broken, _ = tables
-    client.force_login(host)
-    response = client.post(_url(tournament), _post(tournament, broken, broken, action="preview"))
-    assert response.status_code == 400
