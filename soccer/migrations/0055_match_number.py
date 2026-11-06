@@ -1,8 +1,26 @@
 from django.db import migrations, models
+from django.db.models import Max
+
+from core.migration_audit import summary
 
 TOURNAMENT_NUMBERS_NOTE = (
     "Match numbers are now unique in the tournament (soccer.migrations.0055_match_number)."
 )
+
+
+def back_fill_counter(apps, schema_editor):
+    """``ScheduleTemplate.last_match_number`` starts at the tournament's highest number."""
+    Match = apps.get_model("soccer", "Match")
+    ScheduleTemplate = apps.get_model("soccer", "ScheduleTemplate")
+    tops = (
+        Match.objects.filter(number__isnull=False)
+        .values("stage__league__tournament_id")
+        .annotate(top=Max("number"))
+    )
+    for row in tops:
+        ScheduleTemplate.objects.filter(tournament_id=row["stage__league__tournament_id"]).update(
+            last_match_number=row["top"]
+        )
 
 
 def number_matches(apps, schema_editor):
@@ -15,8 +33,6 @@ def number_matches(apps, schema_editor):
     """
     Match = apps.get_model("soccer", "Match")
     Tournament = apps.get_model("core", "Tournament")
-    LogEntry = apps.get_model("auditlog", "LogEntry")
-    ContentType = apps.get_model("contenttypes", "ContentType")
     for tournament in Tournament.objects.all():
         rows = list(
             Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
@@ -31,17 +47,12 @@ def number_matches(apps, schema_editor):
             Match.objects.filter(pk=pk).update(number=sequence if keep else index)
         if keep:
             continue
-        content_type = ContentType.objects.filter(app_label="core", model="tournament").first()
-        if content_type is None:
-            continue
-        LogEntry.objects.create(
-            content_type=content_type,
-            object_pk=str(tournament.pk),
-            object_id=tournament.pk,
-            object_repr=str(tournament.pk),
-            action=1,
+        summary(
+            apps,
+            tournament_id=tournament.pk,
             changes={"match numbers": [f"{len(rows)} matches", f"numbered 1 to {len(rows)}"]},
-            additional_data={"tournament_id": tournament.pk, "note": TOURNAMENT_NUMBERS_NOTE},
+            note=TOURNAMENT_NUMBERS_NOTE,
+            migration="soccer.0055_match_number",
         )
 
 
@@ -69,4 +80,19 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.RunPython(number_matches, migrations.RunPython.noop),
+        migrations.AddField(
+            model_name="scheduletemplate",
+            name="last_match_number",
+            field=models.PositiveIntegerField(
+                default=0,
+                editable=False,
+                help_text=(
+                    "The highest match number ever given out in this tournament. Counts up "
+                    "only, so a deleted match's number is never handed out again "
+                    "(soccer.match_numbers). Not audited: like Match.version it changes on "
+                    "every new match."
+                ),
+            ),
+        ),
+        migrations.RunPython(back_fill_counter, migrations.RunPython.noop),
     ]

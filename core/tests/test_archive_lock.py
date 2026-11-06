@@ -71,6 +71,7 @@ READ_ONLY = frozenset(
         "tournament:dashboard",
         "tournament:calendar",
         "tournament:calendar_data",
+        "tournament:audience_preview",
         "tournament:calendar_referees",
         "tournament:calendar_marks",
         "tournament:league_list",

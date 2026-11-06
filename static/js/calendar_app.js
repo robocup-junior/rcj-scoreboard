@@ -531,17 +531,42 @@
     return [...S.sel].map((k) => { const [kind, id] = k.split(':'); return { key: k, kind, id: +id, item: kind === 'event' ? EVENT[id] : MATCH[k] }; }).filter((s) => s.item);
   }
   /* ---- the Reminders panel (P-C13, REM-B b): one question first, which level; see core/reminders_describe.py ---- */
-  const REM = { open: false, level: 'items', data: null, rows: [], timer: 0, seq: 0 };
+  const REM = { open: false, level: 'items', data: null, timer: 0, seq: 0 };
   const remUnits = [['minutes', 1], ['hours', 60], ['days', 1440]];
   const remSplit = (m) => { for (const [u, n] of remUnits.slice().reverse()) if (m % n === 0) return [m / n, u]; return [m, 'minutes']; };
-  const remMinutes = () => REM.rows.map((r) => Math.round(+r.value * remUnits.find((u) => u[0] === r.unit)[1])).filter((m) => m > 0);
+  /* The rows are the shared reminder rows (notifications/_reminder_rows.html + _reminder_at_rows.html, handled
+   * by reminder_rows.js): the DOM holds them, nothing is mirrored in a list. */
+  const remBox = () => $('[data-rem-rows]');
+  const remMinutes = () => $$('[data-reminder-row]', remBox()).filter((r) => !r.closest('template')).map((r) => {
+    const v = r.querySelector('input[type=number]'), u = r.querySelector('select');
+    return Math.round(+v.value * remUnits.find((x) => x[0] === u.value)[1]);
+  }).filter((m) => m > 0);
+  const remAt = () => $$('input[name="rem_at"]', remBox()).map((i) => i.value).filter(Boolean).map((v) => ({ at: v }));
+  const remRows = () => remMinutes().concat(remAt());
   const remLevel = () => {
     const l = REM.data && REM.data.levels.find((x) => x.id === REM.level);
     if (!l) return { type: 'items' };
     return l.type === 'league' ? { type: 'league', league: l.league } : l.type === 'discipline' ? { type: 'discipline', discipline: l.discipline } : { type: l.type };
   };
   const remKeys = () => [...S.sel].filter((k) => /^(match|event|run):/.test(k));
-  function remSetRows(minutes) { REM.rows = minutes.map((m) => { const [value, unit] = remSplit(m); return { value, unit }; }); }
+  function remSetRows(minutes, at) {
+    const box = remBox(), rowsBox = box.querySelector('[data-reminder-rows]'), list = rowsBox.querySelector('[data-reminder-list]');
+    list.replaceChildren();
+    for (const m of minutes || []) {
+      const [value, unit] = remSplit(m);
+      list.append(rowsBox.querySelector('[data-reminder-template]').content.cloneNode(true));
+      const row = list.lastElementChild;
+      row.querySelector('input[type=number]').value = value; row.querySelector('select').value = unit;
+    }
+    const atList = box.querySelector('[data-once-list]');
+    atList.replaceChildren();
+    for (const v of at || []) {
+      const li = h('li', { class: 'mb-1' }), input = h('input', { type: 'datetime-local', name: 'rem_at', class: 'form-control form-control-sm d-inline-block', style: 'width: 14rem' });
+      input.value = v;
+      li.append(input, ' ', h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-once-remove': '' }, 'Remove'));
+      atList.append(li);
+    }
+  }
   async function remLoad() {
     const seq = ++REM.seq, keys = remKeys();
     if (!keys.length) { REM.data = null; remRender(); return; }
@@ -549,7 +574,7 @@
     if (seq !== REM.seq) return;
     REM.data = await r.json();
     if (!REM.data.levels.some((l) => l.id === REM.level)) REM.level = 'items';
-    remSetRows((REM.data.levels.find((l) => l.id === REM.level) || { rows: [] }).rows);
+    { const l = REM.data.levels.find((x) => x.id === REM.level) || { rows: [], at: [] }; remSetRows(l.rows, l.at); }
     remRender();
   }
   function remRender() {
@@ -560,21 +585,11 @@
     const lv = $('[data-rem-levels]'); lv.replaceChildren();
     if (d) for (const l of d.levels) {
       const radio = h('input', { type: 'radio', name: 'rem-level', value: l.id }); radio.checked = l.id === REM.level;
-      radio.addEventListener('change', () => { REM.level = l.id; remSetRows(l.rows || []); remRender(); });
+      radio.addEventListener('change', () => { REM.level = l.id; remSetRows(l.rows || [], l.at || []); remRender(); });
       lv.append(h('label', { class: 'cal2-rem-level' }, radio, ' ', h('b', {}, l.label), h('small', { class: 'cal2-muted' }, ' now: ' + (l.now || 'none'))));
     }
     const cur = d && d.levels.find((l) => l.id === REM.level);
     $('[data-rem-now]').textContent = cur ? 'Now in effect: ' + (cur.now || 'none') : '';
-    const rows = $('[data-rem-rows]'); rows.replaceChildren();
-    REM.rows.forEach((r, i) => {
-      const v = h('input', { type: 'number', min: 1, value: r.value, 'aria-label': 'Reminder ' + (i + 1) + ' amount', class: 'cal2-rem-n' });
-      const u = h('select', { 'aria-label': 'Reminder ' + (i + 1) + ' unit' }, ...remUnits.map(([n]) => h('option', { value: n }, n)));
-      u.value = r.unit;
-      v.addEventListener('input', () => { r.value = v.value; remPreview(); }); u.addEventListener('change', () => { r.unit = u.value; remPreview(); });
-      const x = h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': 'Remove this row' }, '×');
-      x.addEventListener('click', () => { REM.rows.splice(i, 1); remRender(); });
-      rows.append(h('div', {}, v, ' ', u, ' before ', x));
-    });
     for (const b of $$('[data-rem-do]')) b.disabled = !d;
     const n = d ? d.selected : 0, lvl = cur ? cur.label.split(':')[0] : '';
     $('[data-rem-do="replace"]').title = cur ? 'Replaces the reminders of ' + (REM.level === 'items' ? n + ' selected items' : lvl.toLowerCase()) : '';
@@ -585,19 +600,19 @@
     REM.timer = setTimeout(async () => {
       const ul = $('[data-rem-summary] ul'); ul.replaceChildren();
       if (!REM.data) return;
-      const mins = remMinutes(), verb = 'replace';
-      const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb: mins.length ? verb : 'remove', rows: mins, preview: true });
+      const rows = remRows(), verb = 'replace';
+      const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb: rows.length ? verb : 'remove', rows, preview: true });
       if (r.json.bullets) { ul.append(h('li', {}, 'This will:')); for (const b of r.json.bullets) ul.append(h('li', {}, b)); }
     }, 150);
   }
   async function remDo(verb) {
     const err = $('[data-rem-error]'); err.hidden = true;
-    const mins = remMinutes();
+    const rows = remRows();
     if (verb === 'remove') {
       const a = await ask(['Removes every reminder of ' + REM.data.selected + ' selected items (or of the chosen level); they fall back to nothing, not to the default.'], { title: 'Remove all reminders?', strong: true, button: 'Remove all reminders' });
       if (!a.ok) return;
     }
-    const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows: mins });
+    const r = await post(D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows });
     if (r.status === 200 && r.json.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; }
     err.textContent = r.json.error || 'Could not save.'; err.hidden = false;
   }
@@ -1206,8 +1221,9 @@
     if (remBtn) {
       remBtn.addEventListener('click', () => remToggle(!REM.open));
       $('[data-rem-close]').addEventListener('click', () => remToggle(false));
-      $('[data-rem-addrow]').addEventListener('click', () => { REM.rows.push({ value: 5, unit: 'minutes' }); remRender(); });
-      $('[data-rem-inherit]').addEventListener('click', () => { const l = REM.data && REM.data.levels.find((x) => x.id === REM.level); remSetRows(l ? l.rows || [] : []); remRender(); });
+      remBox().addEventListener('click', (e) => { if (e.target.closest('[data-reminder-add],[data-reminder-remove],[data-once-add],[data-once-remove]')) setTimeout(remPreview, 0); });
+      remBox().addEventListener('input', remPreview); remBox().addEventListener('change', remPreview);
+      $('[data-rem-inherit]').addEventListener('click', () => { const l = REM.data && REM.data.levels.find((x) => x.id === REM.level); remSetRows(l ? l.rows || [] : [], l ? l.at || [] : []); remRender(); });
       $$('[data-rem-do]').forEach((b) => b.addEventListener('click', () => remDo(b.dataset.remDo)));
     }
     root.addEventListener('change', (e) => {

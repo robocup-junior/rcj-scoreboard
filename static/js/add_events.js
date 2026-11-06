@@ -14,10 +14,12 @@
 
   const vals = (n) => { const f = field(n); if (!f) return []; if (f.length && !f.tagName) return [...f].filter((x) => x.checked).map((x) => x.value); return [...f.options || []].filter((o) => o.selected).map((o) => o.value); };
   const checked = (n) => [...form.querySelectorAll('[name="' + n + '"]')].filter((x) => x.checked).map((x) => x.value);
+  const audienceValues = () => [...new Set([...form.querySelectorAll('[data-audience-tree] input[type="checkbox"][name="audience"]')].filter((x) => x.checked).map((x) => x.value)
+    .concat([...form.querySelectorAll('input[data-aud-contact]')].filter((x) => !x.disabled).map((x) => x.value)))];
   const mode = () => (checked('when')[0] || 'once');
   function body() {
     const b = { mode: mode(), name: field('name').value, kind: field('kind').value, length: field('length').value, instances: field('instances').value,
-      tables: vals('tables'), place: field('place').value, disciplines: checked('disciplines'), leagues: vals('leagues'), teams: vals('teams'),
+      tables: vals('tables'), place: field('place').value, audience: audienceValues(),
       skip: [...skip], scheduling: checked('scheduling')[0] || '' };
     if (useDrag) { b.day = day0; b.start = start0; }
     return b;
@@ -77,8 +79,10 @@
     $('[data-slot-teams]').hidden = m !== 'per_team';
   }
   for (const n of ['name', 'kind', 'length', 'instances', 'place']) field(n).addEventListener('input', () => { syncMode(); schedule(); });
-  for (const n of ['when', 'scheduling', 'disciplines']) $$('[name="' + n + '"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
-  for (const n of ['tables', 'leagues', 'teams']) field(n).addEventListener('change', () => { skip.clear(); schedule(); });
+  for (const n of ['when', 'scheduling']) $$('[name="' + n + '"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
+  field('tables').addEventListener('change', () => { skip.clear(); schedule(); });
+  const tree = $('[data-audience-tree]');
+  if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, () => { skip.clear(); schedule(); });
   $('[data-place]').addEventListener('click', () => { useDrag = false; place(); });
   window.addEventListener('rcj-proposed-change', reprobe);
   form.addEventListener('submit', (e) => {

@@ -36,11 +36,16 @@ UNPUBLISH = "unpublish"
 ACTIONS = (PUBLISH, REPUBLISH, UNPUBLISH)
 
 
+def _same(snapshot: dict, current: dict) -> bool:
+    """Equal, ignoring keys a snapshot written before they existed does not have."""
+    return snapshot == current or {k: v for k, v in current.items() if k in snapshot} == snapshot
+
+
 def state_from(*, published: bool, snapshot: dict | None, current: dict) -> str:
     """The state of an item from its published flag, snapshot and current snapshot."""
     if not published:
         return DRAFT
-    if snapshot is None or snapshot == current:
+    if snapshot is None or _same(snapshot, current):
         return PUBLISHED
     return CHANGED
 
@@ -62,7 +67,10 @@ def changed_keys(old: dict | None, new: dict | None, labels) -> list[str]:
     missing."""
     if old is None or new is None:
         return list(labels)
-    return [key for key in labels if old.get(key) != new.get(key)]
+    # A snapshot written before the audience existed has no "audience" to differ by.
+    return [
+        key for key in labels if (key != "audience" or key in old) and old.get(key) != new.get(key)
+    ]
 
 
 def differences(item) -> list[str]:
@@ -71,7 +79,7 @@ def differences(item) -> list[str]:
         return []
     labels = item.SNAPSHOT_LABELS
     keys = changed_keys(item.published_snapshot, item.publish_snapshot(), labels)
-    return [labels[key] for key in keys]
+    return list(dict.fromkeys(labels[key] for key in keys))
 
 
 def set_published(items, action: str, *, now=None) -> list:

@@ -17,6 +17,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
+from core import audience as audience_module
 from core import event_categories as cats
 from core.archive import TournamentArchived
 from core.forms.team_event import AddEventsForm, TeamEventForm
@@ -134,14 +135,10 @@ class _EventFormView(_EventAccessMixin, TemplateView):
             "ends_at": event.ends_at,
             "place": event.place,
             "tables": list(event.fields.all()),
-            "disciplines": event.discipline_list,
-            "leagues": list(event.leagues.all()),
-            "teams": list(event.teams.all()),
+            "audience": audience_module.effective(event),
             "scheduling": event.scheduling,
             "grid_after": event.grid_after,
             "custom_start": event.custom_start,
-            "staff_referees": list(event.staff_referees.all()),
-            "staff_users": list(event.staff_users.all()),
             "staff": event.staff,
             "public": event.public,
             "status": event.status,
@@ -231,7 +228,8 @@ class TeamEventCreateView(_EventAccessMixin, TemplateView):
         if get.get("instances", "").isdigit():
             initial["instances"] = int(get["instances"])
         if get.getlist("leagues"):
-            initial["leagues"] = [v for v in get.getlist("leagues") if v.isdigit()]
+            # A drag on the calendar names leagues: the teams of those leagues.
+            initial["audience"] = [f"l:teams:{v}" for v in get.getlist("leagues") if v.isdigit()]
         if get.getlist("tables"):
             initial["tables"] = [v for v in get.getlist("tables") if v.isdigit()]
         try:
@@ -294,9 +292,16 @@ class TeamEventCreateView(_EventAccessMixin, TemplateView):
         data = form.batch_data()
         touched = set()
         for item in form.items:
-            touched |= scope_league_ids_of_data(
-                self.tournament, {**data, **({"teams": [item["team"]]} if item["team"] else {})}
-            )
+            one = data
+            if item["team"]:
+                one = {
+                    **data,
+                    "teams": [item["team"]],
+                    "audience": audience_module.for_team(
+                        data["audience"], item["team"].pk, item["team"].league.league_type
+                    ),
+                }
+            touched |= scope_league_ids_of_data(self.tournament, one)
         foreign = unschedulable_leagues(
             self.staff, self.tournament, touched, editable=self.editable_leagues
         )
@@ -543,7 +548,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                 "count": counts.get(c.key, 0),
                 "reminders": _reminder_text(rules.get(c.key)),
                 "has_rule": c.key in rules,
-                "deletable": not c.built_in,
+                "deletable": not c.built_in and c.pk is not None,
             }
             for c in cats.categories_of(self.tournament)
         ]
@@ -564,6 +569,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
         if self.tournament.is_archived:
             return archived_response(request, self.tournament)
         post = request.POST
+        cats.ensure(self.tournament)  # a write: only this POST stores a missing seed
         try:
             with transaction.atomic():
                 for row in cats.categories_of(self.tournament):

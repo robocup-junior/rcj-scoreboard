@@ -27,7 +27,7 @@
           </td>
           <td>
             {% for w in who_values %}
-              <label class="me-2 small"><input type="checkbox" name="who_{{ c.pk }}" value="{{ w }}"{% if w in c.default_who %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> {{ w }}</label>
+              <label class="me-2 small"><input type="checkbox" name="who_{{ c.pk }}" value="{{ w }}"{% if w in c.who %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> {{ w }}</label>
             {% endfor %}
           </td>
           <td>

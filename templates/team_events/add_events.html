@@ -25,11 +25,9 @@
       </div>
       <fieldset class="mb-3">
         <legend class="h6">Who is it for?</legend>
-        <p class="text-muted small mb-2">Pick any combination. Nothing picked means the whole competition{% if not form.can_global %} (hosts only){% endif %}.</p>
-        {# SWAP: today's scope widgets; the audience tree (P-C20) and the pick list (P-V5a) replace them #}
-        {% include "tournament/_form_field.html" with field=form.disciplines %}
-        {% include "tournament/_form_field.html" with field=form.leagues %}
-        {% include "tournament/_form_field.html" with field=form.teams %}
+        <p class="text-muted small mb-2">Tick any mix of groups. Everyone in the tournament{% if not form.can_global %} is for hosts{% endif %} reaches all of them.</p>
+        {% if form.audience.errors %}<div class="text-danger small mb-1" role="alert">{{ form.audience.errors|join:" " }}</div>{% endif %}
+        {{ form.audience }}
       </fieldset>
       <fieldset class="mb-3" data-when>
         <legend class="h6">When</legend>
@@ -50,8 +48,6 @@
     <div class="col-12 col-lg-4">
       {% include "tournament/_form_field.html" with field=form.public %}
       {% include "tournament/_form_field.html" with field=form.grid_after %}
-      {% include "tournament/_form_field.html" with field=form.staff_referees %}
-      {% include "tournament/_form_field.html" with field=form.staff_users %}
       {% include "tournament/_form_field.html" with field=form.staff %}
     </div>
   </div>
@@ -65,5 +61,6 @@
 <div class="cal2-banner warn mt-3" data-proposed-warnings hidden><strong data-proposed-count></strong><ul class="mb-0"></ul></div>
 {% include "calendar/_component.html" %}
 <script src="{% static 'js/event_labels.js' %}" defer></script>
+<script src="{% static 'js/audience_tree.js' %}" defer></script>
 <script src="{% static 'js/add_events.js' %}" defer></script>
 {% endblock %}

@@ -220,6 +220,7 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:audience_preview",
         "tournament:calendar_referees",
         "tournament:calendar",
         "tournament:calendar_data",

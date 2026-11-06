@@ -42,6 +42,7 @@ class Params:
     disciplines: tuple = ()
     leagues: tuple = ()
     teams: tuple = ()
+    audience: dict | None = None
     skip: tuple = ()
     kind: str = "interview"
     scheduling: str = ""
@@ -76,6 +77,15 @@ def parse(tournament, body: dict) -> Params:
             start = datetime.time.fromisoformat(str(body["start"]))
         except ValueError as exc:
             raise PlanError("Send the start as 09:30.") from exc
+    audience = None
+    if "audience" in body:
+        from core import audience as audience_module
+
+        raw = body.get("audience")
+        audience = audience_module.from_values(
+            [v for v in raw if isinstance(v, str)] if isinstance(raw, list) else [],
+            tournament,
+        )
     return Params(
         mode=mode,
         name=(body.get("name") or "Event").strip()[:100] or "Event",
@@ -88,6 +98,7 @@ def parse(tournament, body: dict) -> Params:
         disciplines=tuple(d for d in body.get("disciplines", []) if isinstance(d, str)),
         leagues=ints("leagues"),
         teams=ints("teams"),
+        audience=audience,
         skip=ints("skip"),
         kind=str(body.get("kind") or "interview")[:40],
         scheduling=body.get("scheduling")
@@ -103,13 +114,18 @@ def _days(tournament):
 
 def scope_teams(tournament, params: Params) -> list[Team]:
     rows = _team_rows([tournament.pk])
-    ids = scope_team_ids(
-        rows,
-        disciplines=params.disciplines,
-        league_ids=params.leagues,
-        team_ids=params.teams,
-        tournament_id=tournament.pk,
-    )
+    if params.audience is not None:
+        from core.audience import team_ids_in
+
+        ids = team_ids_in(params.audience, rows, tournament.pk)
+    else:
+        ids = scope_team_ids(
+            rows,
+            disciplines=params.disciplines,
+            league_ids=params.leagues,
+            team_ids=params.teams,
+            tournament_id=tournament.pk,
+        )
     return list(
         Team.objects.filter(pk__in=ids)
         .select_related("league")
@@ -267,6 +283,12 @@ def form_scope(params: Params, tournament) -> dict:
     """The shared part of the batch (the scope lists as the service wants them)."""
     from core.models import League
 
+    if params.audience is not None:
+        return {
+            "audience": params.audience,
+            "kind": params.kind,
+            **({"scheduling": params.scheduling} if params.scheduling else {}),
+        }
     return {
         "disciplines": list(params.disciplines),
         "leagues": list(League.objects.filter(tournament=tournament, pk__in=params.leagues)),

@@ -623,6 +623,9 @@ class CalendarRemindersView(_Api):
         verb = body.get("verb", "replace")
         try:
             minutes = reminders_describe.parse_minutes(body.get("rows"))
+            at = reminders_describe.parse_at(
+                body.get("rows"), zoneinfo.ZoneInfo(self.tournament.timezone)
+            )
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
         if why := self.allowed(level, sel):
@@ -633,18 +636,18 @@ class CalendarRemindersView(_Api):
             return _json(
                 {
                     "bullets": reminders_describe.describe_change(
-                        self.tournament, level, sel, verb, minutes
+                        self.tournament, level, sel, verb, minutes, at
                     )
                 }
             )
         if self.tournament.is_archived:
             return archived_response(request, self.tournament)
-        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes)
+        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes, at)
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 written = reminders_describe.apply(
-                    self.tournament, level, sel, verb, minutes, user=request.user
+                    self.tournament, level, sel, verb, minutes, user=request.user, at=at
                 )
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
