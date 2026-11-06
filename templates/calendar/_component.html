@@ -73,7 +73,7 @@
     </div>
     <label class="cal2-small"><input type="checkbox" data-hours-every> Every day</label>
     <label class="cal2-small"><input type="checkbox" data-hours-zoom> Zoom (5-minute steps, otherwise 15)</label>
-    <span class="cal2-muted cal2-hint">Drag over one or more table columns. These hours guide automatic scheduling and give warnings when broken; they never stop you.</span>
+    <span class="cal2-muted cal2-hint">Drag over one or more table columns.{% if not breaks_lines %} These hours guide automatic scheduling and give warnings when broken; they never stop you.{% endif %}</span>
   </div>
 
   <div class="cal2-legend" aria-label="Legend">
