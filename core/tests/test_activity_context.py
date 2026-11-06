@@ -32,7 +32,7 @@ def _latest(obj, action=None):
 
 
 def _game_marker(match):
-    return {"context": "gameplay", "context_match": {"id": match.pk, "number": match.number}}
+    return {"context": "gameplay", "context_match": {"id": match.pk, "code": match.code}}
 
 
 @pytest.fixture

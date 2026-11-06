@@ -592,8 +592,8 @@ def test_jump_get_known_code_opens_match(scorer_client, tournament, match):
 @pytest.mark.parametrize(
     "code,message",
     [
-        ("NOPE#1:01", "No match with code 'NOPE#1:01' in this tournament."),
-        ("   ", "Enter a match code."),
+        ("NOPE#1:01", "There is no match NOPE#1:01 in this tournament."),
+        ("   ", "Enter a match number."),
     ],
 )
 def test_jump_get_miss_returns_to_next_with_message(scorer_client, tournament, code, message):
@@ -618,43 +618,30 @@ def test_jump_get_ignores_other_tournaments_matches(scorer_client, tournament):
     response = _jump(scorer_client, tournament, code=foreign.code)
 
     assert response["Location"] == _grid_url(tournament)
-    assert _message_texts(response) == [f"No match with code {foreign.code!r} in this tournament."]
+    assert _message_texts(response) == [f"There is no match {foreign.code} in this tournament."]
 
 
-def test_jump_plain_number_opens_the_match_of_the_league_it_is_typed_in(
-    scorer_client, tournament, stage
-):
-    """A bare sequence number is read in the league the grid is filtered to."""
-    ir_match = MatchFactory(stage=stage, sequence=12)
+def test_jump_number_opens_the_match_whatever_league_it_is_in(scorer_client, tournament, stage):
+    """Numbers are unique in the tournament (ID-1): no league is needed to read one."""
+    ir_match = MatchFactory(stage=stage)
     other = LeagueFactory(tournament=tournament, abbrev="OTHER")
-    MatchFactory(stage=StageFactory(league=other), sequence=12)
+    other_match = MatchFactory(stage=StageFactory(league=other))
+    assert ir_match.number != other_match.number
 
-    response = _jump(scorer_client, tournament, code="12", league="IR")
-
-    assert response["Location"] == _edit_url(ir_match)
-
-
-def test_jump_plain_number_is_refused_when_it_fits_several_matches(
-    scorer_client, tournament, stage
-):
-    """Without a league in context, the same number is in two leagues: ask for the full code."""
-    MatchFactory(stage=stage, sequence=12)
-    other = LeagueFactory(tournament=tournament, abbrev="OTHER")
-    MatchFactory(stage=StageFactory(league=other), sequence=12)
-
-    response = _jump(scorer_client, tournament, code="12")
-
-    assert response["Location"] == _grid_url(tournament)
-    [message] = _message_texts(response)
-    assert message.startswith("12 is the number of more than one match in this tournament.")
+    assert _jump(scorer_client, tournament, code=str(ir_match.number))["Location"] == _edit_url(
+        ir_match
+    )
+    assert _jump(scorer_client, tournament, code=f"#{other_match.number}")["Location"] == _edit_url(
+        other_match
+    )
 
 
-def test_jump_plain_number_with_no_match_says_so(scorer_client, tournament, stage):
-    MatchFactory(stage=stage, sequence=3)
+def test_jump_number_with_no_match_says_so(scorer_client, tournament, stage):
+    MatchFactory(stage=stage)
 
     response = _jump(scorer_client, tournament, code="99")
 
-    assert _message_texts(response) == ["No match with code '99' in this tournament."]
+    assert _message_texts(response) == ["There is no match 99 in this tournament."]
 
 
 def _topbar_of(response):
@@ -677,7 +664,7 @@ def test_topbar_jump_form_for_scorers_in_a_tournament(scorer_client, tournament)
     assert 'method="get"' in topbar
     assert 'name="code"' in topbar
     assert f'name="next" value="{dashboard}"' in topbar
-    assert 'aria-label="Match code"' in topbar
+    assert 'aria-label="Match number"' in topbar
     assert "coming soon" not in topbar
 
 
