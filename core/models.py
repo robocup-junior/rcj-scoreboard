@@ -830,6 +830,7 @@ audit_register(
     tournament="tournament",
     m2m_fields={"leagues", "teams", "staff_referees", "staff_users", "fields"},
 )
+audit_register(EventCategory, tournament="tournament")
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")

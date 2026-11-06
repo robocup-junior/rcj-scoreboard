@@ -81,10 +81,10 @@ class EventCategory(models.Model):
     order = models.PositiveSmallIntegerField(default=0)
     built_in = models.BooleanField(default=False)
     default_who = models.JSONField(
-        default=list,
+        default=dict,
         blank=True,
-        help_text="Who an item of this category is for by default (teams, mentors, referees, "
-        "volunteers).",
+        help_text="Who an item of this category is for by default, in the audience shape "
+        "without ids (core.audience): sections that cover everyone of a kind, and the contacts.",
     )
     default_scheduling = models.CharField(max_length=5, blank=True, default="")
     default_public = models.BooleanField(default=False)
@@ -103,6 +103,13 @@ class EventCategory(models.Model):
 
     def __str__(self):
         return self.label
+
+    @property
+    def who(self) -> list[str]:
+        """``default_who`` as the category page's ticks (``WHO_VALUES``)."""
+        from core.audience import to_who
+
+        return to_who(self.default_who)
 
 
 class TeamEvent(models.Model):

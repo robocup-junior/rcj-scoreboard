@@ -10,10 +10,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from auditlog.models import LogEntry
+
 from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
+from core import audience as audience_module
+from core.audit import created_changes, log_bulk, not_yet_logged, seed_context
 from core.models import Tournament
 from core.team_event_models import (
     SCHEDULING_CHOICES,
@@ -38,8 +42,8 @@ class Seed:
     built_in: bool = False
 
 
-_TEAMS = ("teams",)
-_ALL = ("teams", "referees", "volunteers")
+_TEAMS = ("teams", "mentors")
+_ALL = ("teams", "mentors", "referees", "volunteers")
 #: In display order. Avoid / Try to avoid / Info are presets: their scheduling is the point.
 SEED = (
     Seed("match", "Match", _TEAMS, public=True, built_in=True),
@@ -68,7 +72,7 @@ def seed_rows(tournament_id: int, model=EventCategory) -> list:
             label=s.label,
             order=i * 10,
             built_in=s.built_in,
-            default_who=list(s.who),
+            default_who=audience_module.from_who(s.who),
             default_scheduling=s.scheduling,
             default_public=s.public,
         )
@@ -77,16 +81,30 @@ def seed_rows(tournament_id: int, model=EventCategory) -> list:
 
 
 def ensure(tournament) -> None:
-    """Make sure the tournament has its seeded categories; never touches existing rows."""
+    """Make sure the tournament has its seeded categories; never touches existing rows.
+
+    A write: only a tournament's creation and the POST paths that change categories call it.
+    Each seeded row gets its own CREATE entry, marked as a seed (``source: system``)."""
     have = set(EventCategory.objects.filter(tournament=tournament).values_list("key", flat=True))
     if have:
         return
-    EventCategory.objects.bulk_create(seed_rows(tournament.pk), ignore_conflicts=True)
+    with transaction.atomic():
+        EventCategory.objects.bulk_create(seed_rows(tournament.pk), ignore_conflicts=True)
+        with seed_context("event_categories"):
+            log_bulk(
+                not_yet_logged(EventCategory.objects.filter(tournament=tournament)),
+                action=LogEntry.Action.CREATE,
+                actor=None,
+                changes_for=created_changes,
+            )
 
 
 def categories_of(tournament, *, for_events=False) -> list[EventCategory]:
-    ensure(tournament)
+    """The tournament's categories. Reading never writes: a tournament with no stored rows (one
+    made outside the app) is shown the seed as unsaved rows, which ``ensure`` stores."""
     rows = list(EventCategory.objects.filter(tournament=tournament))
+    if not rows:
+        rows = seed_rows(tournament.pk)
     if for_events:
         rows = [r for r in rows if r.key not in NON_EVENT_KEYS]
     return rows
@@ -149,8 +167,9 @@ def slugify_key(label: str, taken: set[str]) -> str:
     return key
 
 
-def clean_who(values) -> list[str]:
-    return [w for w in WHO_VALUES if w in set(values or ())]
+def clean_who(values) -> dict:
+    """The default audience of the category page's ticks (``core.audience.from_who``)."""
+    return audience_module.from_who([w for w in WHO_VALUES if w in set(values or ())])
 
 
 def clean_scheduling(value) -> str:
@@ -162,6 +181,7 @@ class CategoryError(Exception):
 
 
 def add_category(tournament, label, *, colour="", who=(), scheduling="", public=False):
+    ensure(tournament)
     label = (label or "").strip()
     if not label:
         raise CategoryError("Give the category a name.")

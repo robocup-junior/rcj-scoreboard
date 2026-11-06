@@ -1036,3 +1036,58 @@ def user_ids_of(recipients: Recipients, directory: Directory) -> set:
         ids |= {directory.volunteers[x]["user_id"] for x in recipients.volunteers}
     ids.discard(None)
     return ids
+
+
+# --- The category defaults: the audience without ids -----------------------------------------
+
+#: The ticks of the category page and what each one means: team members, team mentors, the
+#: soccer referees (referees are a soccer model) and the volunteers of every discipline.
+WHO_TICKS = ("teams", "mentors", "referees", "volunteers")
+
+
+def from_who(values) -> dict:
+    """The audience of the category page's ticks, without ids: every team of every discipline
+    for the contacts ticked, all referees, all volunteers (and the general ones)."""
+    values = set(values or ())
+    a = empty()
+    contacts = [k for k, tick in (("member", "teams"), ("mentor", "mentors")) if tick in values]
+    if contacts:
+        for discipline in DISCIPLINES:
+            a["sections"].append(
+                {
+                    "kind": "teams",
+                    "discipline": discipline,
+                    "all": True,
+                    "leagues": [],
+                    "teams": [],
+                    "contacts": contacts,
+                }
+            )
+    if "referees" in values:
+        a["sections"].append({"kind": "referees", "discipline": "soccer", "all": True})
+    if "volunteers" in values:
+        for discipline in DISCIPLINES:
+            a["sections"].append({"kind": "volunteers", "discipline": discipline, "all": True})
+        a["sections"].append({"kind": "volunteers", "discipline": None, "all": True})
+    return a
+
+
+def to_who(audience: dict | None) -> list[str]:
+    """The category page's ticks of a default audience (the inverse of ``from_who``)."""
+    ticks = []
+    contacts = {
+        k
+        for sec in (audience or {}).get("sections", ())
+        if sec.get("kind") == "teams" and sec.get("all")
+        for k in sec.get("contacts", DEFAULT_CONTACTS)
+    }
+    if "member" in contacts:
+        ticks.append("teams")
+    if "mentor" in contacts:
+        ticks.append("mentors")
+    kinds = {sec.get("kind") for sec in (audience or {}).get("sections", ()) if sec.get("all")}
+    if "referees" in kinds:
+        ticks.append("referees")
+    if "volunteers" in kinds:
+        ticks.append("volunteers")
+    return ticks

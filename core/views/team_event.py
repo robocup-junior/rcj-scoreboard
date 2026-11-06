@@ -548,7 +548,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                 "count": counts.get(c.key, 0),
                 "reminders": _reminder_text(rules.get(c.key)),
                 "has_rule": c.key in rules,
-                "deletable": not c.built_in,
+                "deletable": not c.built_in and c.pk is not None,
             }
             for c in cats.categories_of(self.tournament)
         ]
@@ -569,6 +569,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
         if self.tournament.is_archived:
             return archived_response(request, self.tournament)
         post = request.POST
+        cats.ensure(self.tournament)  # a write: only this POST stores a missing seed
         try:
             with transaction.atomic():
                 for row in cats.categories_of(self.tournament):
