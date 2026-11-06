@@ -354,6 +354,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             due=early_due,
             done=summary is not None,
             ready=bool(entries or summary),
+            waits_for=f"teams are added to {stage.name}",
         )
         add(
             "autoplace",
@@ -370,6 +371,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             due=early_due,
             done=summary is not None and not summary.unscheduled_count,
             ready=summary is not None,
+            waits_for=f"fixtures are generated for {stage.name}",
         )
         outstanding = summary.outstanding_count if summary else 0
         add(
@@ -387,6 +389,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             due=summary.oldest_unscored_start if summary else None,
             done=summary is not None and not outstanding,
             ready=summary is not None,
+            waits_for=f"fixtures are generated for {stage.name}",
             during_event=True,
         )
         if stage.stage_type == STAGE_TYPE_SWISS and summary and not summary.round_plan_unknown:
@@ -422,6 +425,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                     due=ctx.now if reported else None,
                     done=False,
                     ready=reported,
+                    waits_for=f"the results of round {summary.current_round} of {stage.name} are in",
                 )
             else:
                 add(
@@ -488,6 +492,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             due=ctx.now if complete and not ranked else None,
             done=ranked,
             ready=complete,
+            waits_for=f"{stage.name} is over",
         )
     return out
 
