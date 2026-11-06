@@ -4,22 +4,50 @@ import django.db.models.deletion
 from django.db import migrations, models
 
 
+def _who(*ticks):
+    """A default audience without ids (a frozen copy of ``core.audience.from_who``): ``ticks`` are
+    teams (members), mentors, referees and volunteers."""
+    sections = []
+    contacts = [k for k, tick in (("member", "teams"), ("mentor", "mentors")) if tick in ticks]
+    if contacts:
+        for discipline in ("soccer", "rescue", "onstage"):
+            sections.append(
+                {
+                    "kind": "teams",
+                    "discipline": discipline,
+                    "all": True,
+                    "leagues": [],
+                    "teams": [],
+                    "contacts": contacts,
+                }
+            )
+    if "referees" in ticks:
+        sections.append({"kind": "referees", "discipline": "soccer", "all": True})
+    if "volunteers" in ticks:
+        for discipline in ("soccer", "rescue", "onstage"):
+            sections.append({"kind": "volunteers", "discipline": discipline, "all": True})
+        sections.append({"kind": "volunteers", "discipline": None, "all": True})
+    return {"everyone": False, "disciplines": [], "sections": sections, "people": []}
+
+
+_TEAMS = ("teams", "mentors")
+_ALL = ("teams", "mentors", "referees", "volunteers")
 #: key, label, default_who, scheduling, public, built_in (a frozen copy of core.event_categories.SEED).
 _SEED = (
-    ("match", "Match", ["teams"], "", True, True),
-    ("shift", "Shift", ["referees"], "", False, True),
-    ("briefing", "Referee briefing", ["referees", "volunteers"], "", False, True),
-    ("lunch", "Lunch", ["teams", "referees", "volunteers"], "", True, True),
-    ("interview", "Interview", ["teams"], "", True, False),
-    ("technical_challenge", "Technical challenge", ["teams"], "", True, False),
-    ("presentation", "Presentation", ["teams"], "", True, False),
-    ("recap", "Recap", ["teams"], "", False, False),
-    ("ceremony", "Ceremony", ["teams", "referees", "volunteers"], "", True, False),
-    ("award", "Award ceremony", ["teams", "referees", "volunteers"], "", True, False),
-    ("other", "Other", ["teams"], "", False, False),
-    ("blocked", "Avoid", [], "avoid", False, True),
-    ("soft", "Try to avoid", [], "try", False, True),
-    ("info", "Info", [], "info", False, True),
+    ("match", "Match", _who(*_TEAMS), "", True, True),
+    ("shift", "Shift", _who("referees"), "", False, True),
+    ("briefing", "Referee briefing", _who("referees", "volunteers"), "", False, True),
+    ("lunch", "Lunch", _who(*_ALL), "", True, True),
+    ("interview", "Interview", _who(*_TEAMS), "", True, False),
+    ("technical_challenge", "Technical challenge", _who(*_TEAMS), "", True, False),
+    ("presentation", "Presentation", _who(*_TEAMS), "", True, False),
+    ("recap", "Recap", _who(*_TEAMS), "", False, False),
+    ("ceremony", "Ceremony", _who(*_ALL), "", True, False),
+    ("award", "Award ceremony", _who(*_ALL), "", True, False),
+    ("other", "Other", _who(*_TEAMS), "", False, False),
+    ("blocked", "Avoid", _who(), "avoid", False, True),
+    ("soft", "Try to avoid", _who(), "try", False, True),
+    ("info", "Info", _who(), "info", False, True),
 )
 
 
@@ -47,12 +75,25 @@ def seed_categories(apps, schema_editor):
     for event in TeamEvent.objects.all().iterator():
         event.categories = [event.kind]
         event.save(update_fields=["categories"])
+    # The seed and the kinds are written outside the audit layer: one entry per tournament.
+    from core import migration_audit
+
+    for tournament_id in Tournament.objects.values_list("pk", flat=True):
+        migration_audit.summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={"event_categories": ["", f"{len(_SEED)} event categories added"]},
+            note=f"{len(_SEED)} event categories added",
+            migration="core.0050_eventcategory",
+        )
 
 
 class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0049_teamevent_labels'),
+        ('auditlog', '0017_add_actor_email'),
+        ('contenttypes', '0002_remove_content_type_name'),
     ]
 
     operations = [
@@ -65,7 +106,7 @@ class Migration(migrations.Migration):
                 ('colour', models.CharField(blank=True, help_text='#rrggbb; empty: automatic.', max_length=7)),
                 ('order', models.PositiveSmallIntegerField(default=0)),
                 ('built_in', models.BooleanField(default=False)),
-                ('default_who', models.JSONField(blank=True, default=list, help_text='Who an item of this category is for by default (teams, mentors, referees, volunteers).')),
+                ('default_who', models.JSONField(blank=True, default=dict, help_text='Who an item of this category is for by default, in the audience shape without ids (core.audience): sections that cover everyone of a kind, and the contacts.')),
                 ('default_scheduling', models.CharField(blank=True, default='', max_length=5)),
                 ('default_public', models.BooleanField(default=False)),
             ],

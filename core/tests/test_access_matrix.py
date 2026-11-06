@@ -243,6 +243,7 @@ CAPABILITIES = {
     # The calendar page's JSON: its data, the drag marks and the writes. Each write also checks
     # the league (matches) or who may edit the event, tested in soccer/tests/test_calendar_moves.py.
     "tournament:calendar_data": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:audience_preview": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:calendar_marks": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_swap": CapabilityRule(Cap.SCHEDULE_EDIT, None),
@@ -272,6 +273,7 @@ CAPABILITIES = {
     # test_calendar_events.py.
     "tournament:team_event_edit": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_cancel": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_discard": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
