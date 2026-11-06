@@ -146,3 +146,14 @@ def effective_windows(field, day: datetime.date, *, hours: TournamentHours | Non
     """The hours of ``field`` on ``day`` (four queries; pass ``hours`` to reuse a reading)."""
     hours = hours or TournamentHours(field.tournament, [field])
     return hours.windows(field, day)
+
+
+def first_open(tournament, tables, day: datetime.date) -> datetime.time | None:
+    """The earliest opening of ``tables`` on ``day`` (their effective hours), or ``None`` when
+    no table is given or none is open that day: the place a new item starts from."""
+    tables = list(tables)
+    if not tables:
+        return None
+    hours = TournamentHours(tournament, tables)
+    starts = [start for table in tables for start, _end in hours.windows(table, day)]
+    return min(starts) if starts else None

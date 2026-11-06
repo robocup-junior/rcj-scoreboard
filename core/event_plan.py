@@ -10,6 +10,7 @@ import zoneinfo
 from dataclasses import dataclass
 
 from core import event_planner
+from core import hours as hours_module
 from core.models import Field, Team
 from core.team_events import (
     RED_KINDS,
@@ -42,6 +43,8 @@ class Params:
     disciplines: tuple = ()
     leagues: tuple = ()
     teams: tuple = ()
+    audience: dict | None = None
+    exclude_event: int | None = None
     skip: tuple = ()
     kind: str = "interview"
     scheduling: str = ""
@@ -76,6 +79,15 @@ def parse(tournament, body: dict) -> Params:
             start = datetime.time.fromisoformat(str(body["start"]))
         except ValueError as exc:
             raise PlanError("Send the start as 09:30.") from exc
+    audience = None
+    if "audience" in body:
+        from core import audience as audience_module
+
+        raw = body.get("audience")
+        audience = audience_module.from_values(
+            [v for v in raw if isinstance(v, str)] if isinstance(raw, list) else [],
+            tournament,
+        )
     return Params(
         mode=mode,
         name=(body.get("name") or "Event").strip()[:100] or "Event",
@@ -88,6 +100,10 @@ def parse(tournament, body: dict) -> Params:
         disciplines=tuple(d for d in body.get("disciplines", []) if isinstance(d, str)),
         leagues=ints("leagues"),
         teams=ints("teams"),
+        audience=audience,
+        exclude_event=int(body["exclude_event"])
+        if str(body.get("exclude_event", "")).isdigit()
+        else None,
         skip=ints("skip"),
         kind=str(body.get("kind") or "interview")[:40],
         scheduling=body.get("scheduling")
@@ -103,13 +119,18 @@ def _days(tournament):
 
 def scope_teams(tournament, params: Params) -> list[Team]:
     rows = _team_rows([tournament.pk])
-    ids = scope_team_ids(
-        rows,
-        disciplines=params.disciplines,
-        league_ids=params.leagues,
-        team_ids=params.teams,
-        tournament_id=tournament.pk,
-    )
+    if params.audience is not None:
+        from core.audience import team_ids_in
+
+        ids = team_ids_in(params.audience, rows, tournament.pk)
+    else:
+        ids = scope_team_ids(
+            rows,
+            disciplines=params.disciplines,
+            league_ids=params.leagues,
+            team_ids=params.teams,
+            tournament_id=tournament.pk,
+        )
     return list(
         Team.objects.filter(pk__in=ids)
         .select_related("league")
@@ -164,7 +185,10 @@ def place(tournament, params: Params) -> list[dict]:
     if len(tables) != len(set(params.tables)):
         raise PlanError("Choose tables of this tournament.")
     day = params.day if params.day in days else days[0]
-    first_open = datetime.datetime.combine(day, params.start or FIRST_OPEN_HOUR, tzinfo=tz)
+    # With no start given, an item starts when the chosen tables open that day (their hours),
+    # else at 09:00.
+    opens = params.start or hours_module.first_open(tournament, tables, day) or FIRST_OPEN_HOUR
+    first_open = datetime.datetime.combine(day, opens, tzinfo=tz)
     if params.mode == "once":
         slots = event_planner.place_once(
             first_open, length, drag_start=first_open if params.start else None
@@ -182,7 +206,7 @@ def place(tournament, params: Params) -> list[dict]:
         ]
     if params.mode == "multiple":
         slots = event_planner.place_instances(
-            days, params.instances, length, start_time=params.start or FIRST_OPEN_HOUR, tz=tz
+            days, params.instances, length, start_time=opens, tz=tz
         )
         total = len(slots)
         return [
@@ -267,6 +291,12 @@ def form_scope(params: Params, tournament) -> dict:
     """The shared part of the batch (the scope lists as the service wants them)."""
     from core.models import League
 
+    if params.audience is not None:
+        return {
+            "audience": params.audience,
+            "kind": params.kind,
+            **({"scheduling": params.scheduling} if params.scheduling else {}),
+        }
     return {
         "disciplines": list(params.disciplines),
         "leagues": list(League.objects.filter(tournament=tournament, pk__in=params.leagues)),
@@ -276,9 +306,10 @@ def form_scope(params: Params, tournament) -> dict:
     }
 
 
-def marks(tournament, items: list[dict], scope: dict) -> list[dict]:
-    """Per item: its warnings, ``level`` red or amber (``ok`` when none)."""
-    found = probe_items(tournament, {"name": "x", **scope}, items)
+def marks(tournament, items: list[dict], scope: dict, exclude_pk=None) -> list[dict]:
+    """Per item: its warnings, ``level`` red or amber (``ok`` when none). ``exclude_pk`` is an
+    event being edited: its saved time does not clash with itself."""
+    found = probe_items(tournament, {"name": "x", **scope}, items, exclude_pk=exclude_pk)
     out = []
     for i in range(len(items)):
         warnings = found.get(i, [])

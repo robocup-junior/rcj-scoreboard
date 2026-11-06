@@ -118,6 +118,8 @@ _REDACT = "core.audit.redact_for_audit"
 _AUDIT_OPTIONS = {
     # ``version`` is an optimistic-lock counter bumped on every save; logging it is noise.
     Match: {"exclude_fields": ["version"]},
+    # The match-number counter moves with every new match; the matches' own entries say it all.
+    ScheduleTemplate: {"exclude_fields": ["last_match_number"]},
     Referee: {"mask_fields": ["notes"], "mask_callable": _REDACT},
     RefereeTeamConflict: {"mask_fields": ["reason"], "mask_callable": _REDACT},
 }

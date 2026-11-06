@@ -80,7 +80,6 @@ def test_entry_list_bar_is_back_only_and_generate_is_in_the_fixtures_box(host_cl
     assert 'id="fx-generate-btn"' in response.content.decode()
 
 
-
 def test_progress_bar_back_only_when_nothing_to_do(host_client, swiss_stage):
     response = host_client.get(reverse("soccer:stage_progress", kwargs=_kw(swiss_stage)))
     _assert_flow_bar(response)

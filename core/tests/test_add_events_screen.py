@@ -154,7 +154,7 @@ def test_saving_adds_every_item_as_a_draft_in_one_series(host_client, tournament
             "kind": "interview",
             "when": "per_team",
             "length": 10,
-            "leagues": [league.pk],
+            "audience": [f"l:teams:{league.pk}"],
             "items_json": json.dumps(items),
         },
     )

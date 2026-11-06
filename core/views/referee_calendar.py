@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime
 import json
 import zoneinfo
+from urllib.parse import urlencode
 
 from django.http import Http404, JsonResponse
 from django.views import View
@@ -37,8 +38,9 @@ def _may_manage(staff) -> bool:
 
 class RefereeCalendarView(CapabilityRequiredMixin, TemplateView):
     """The calendar with referees as columns. ``?mode=count`` is the count view; filters:
-    ``league`` (several), ``experience`` (any, experienced, very), ``q`` (name); ``?referee=``
-    presets the name filter to that referee's column."""
+    ``league`` (several: a pick list of leagues), ``experience`` (any, experienced, very) and
+    ``referee`` (several: a pick list of referees grouped by league, so ``?referee=`` presets it to
+    that referee's column; ``q``, a name search, still works in a link)."""
 
     required_caps = Cap.SCHEDULE_VIEW
     template_name = "calendar/referees.html"
@@ -55,14 +57,24 @@ class RefereeCalendarView(CapabilityRequiredMixin, TemplateView):
             if get.get("experience") in ("experienced", "very")
             else "any",
             "q": get.get("q", "").strip(),
-            "only": [int(get["referee"])] if get.get("referee", "").isdigit() else None,
+            "only": [int(v) for v in get.getlist("referee") if v.isdigit()] or None,
         }
+
+    def per_url(self, params) -> str:
+        """The Per referee page with the filters of this page, for a count block's link."""
+        query = [("mode", rc.MODE_PER)]
+        query += [("league", pk) for pk in params["league_ids"]]
+        if params["experience"] != "any":
+            query.append(("experience", params["experience"]))
+        return self.url("tournament:calendar_referees") + "?" + urlencode(query)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         params = self.params()
         may = _may_manage(self.staff) and not self.tournament.is_archived
-        data = rc.build_data(self.tournament, self.staff, may_paint=may, **params)
+        data = rc.build_data(
+            self.tournament, self.staff, may_paint=may, per_url=self.per_url(params), **params
+        )
         data["urls"] = {**data["urls"], "paint": self.url("tournament:calendar_referees_paint")}
         get = self.request.GET.copy()
         if "day" not in get:
@@ -74,6 +86,8 @@ class RefereeCalendarView(CapabilityRequiredMixin, TemplateView):
         )
         ctx.update(
             params=params,
+            referee_groups=rc.referee_choices(self.tournament),
+            referee_selected=params["only"] or [],
             league_choices=list(self.tournament.leagues.order_by("order", "abbrev")),
             experience_choices=rc.EXPERIENCE_CHOICES,
             referee_count=len(data["tables"]) if params["mode"] == rc.MODE_PER else None,
