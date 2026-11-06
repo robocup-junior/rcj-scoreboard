@@ -26,10 +26,14 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from core import audience as audience_module
 from core.archive import lock_tournament
 from core.audit import log_change
 from core.models import Field, Team, TeamContact, Tournament
 from core.team_event_models import VENUE_KINDS, TeamEvent
+
+audience_of = audience_module.effective
+audience_team_ids_in = audience_module.team_ids_in
 
 Span = tuple[datetime.datetime, datetime.datetime]
 
@@ -130,8 +134,9 @@ def scope_team_ids(rows, *, disciplines=(), league_ids=(), team_ids=(), tourname
 def audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
     """``{event pk: team ids}``: the teams in the event's scope, as of now.
 
-    The scope is any combination of disciplines, leagues and single teams / groups of teams;
-    nothing selected is the whole competition. One query for the teams and the (prefetched)
+    The teams are those of the event's audience (``core.audience``: Everyone, disciplines, the
+    teams sections, their leagues and single teams); an event without an audience reads the
+    audience of its scope fields (nothing selected is the whole competition). One query for the teams and the (prefetched)
     link tables, whatever the number of events, so a late-added team is included and a
     ceremony for 150 teams costs the same.
     """
@@ -150,21 +155,33 @@ def audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
     rows = None
     found = {}
     for event in events:
-        own = {team.pk for team in event.teams.all()}
-        league_ids = {league.pk for league in event.leagues.all()}
-        disciplines = event.discipline_list
-        if not (league_ids or disciplines) and own:
-            found[event.pk] = own  # explicit teams only: no need to read every team
+        if not event.audience:  # written with scope fields only: the old reading, no audience built
+            own = {team.pk for team in event.teams.all()}
+            league_ids = {league.pk for league in event.leagues.all()}
+            disciplines = event.discipline_list
+            if not (league_ids or disciplines) and own:
+                found[event.pk] = own
+                continue
+            if rows is None:
+                rows = _team_rows({e.tournament_id for e in events})
+            found[event.pk] = scope_team_ids(
+                rows,
+                disciplines=disciplines,
+                league_ids=league_ids,
+                team_ids=own,
+                tournament_id=event.tournament_id,
+            )
+            continue
+        a = event.audience
+        covers = a.get("everyone") or a.get("disciplines")
+        sections = [sec for sec in a.get("sections", ()) if sec.get("kind") == "teams"]
+        if not covers and not any(sec.get("all") or sec.get("leagues") for sec in sections):
+            # explicit teams only (or none): no need to read every team
+            found[event.pk] = {t for sec in sections for t in sec.get("teams", ())}
             continue
         if rows is None:
             rows = _team_rows({e.tournament_id for e in events})
-        found[event.pk] = scope_team_ids(
-            rows,
-            disciplines=disciplines,
-            league_ids=league_ids,
-            team_ids=own,
-            tournament_id=event.tournament_id,
-        )
+        found[event.pk] = audience_team_ids_in(a, rows, event.tournament_id)
     return found
 
 
@@ -173,27 +190,38 @@ def audience_team_ids(event: TeamEvent) -> set[int]:
 
 
 def event_league_ids(event: TeamEvent) -> set[int]:
-    """Every league the event touches: its leagues, the leagues of its disciplines and the
-    leagues of its single teams. The whole competition touches every league."""
-    ids = {league.pk for league in event.leagues.all()}
-    ids |= set(event.teams.values_list("league_id", flat=True))
-    leagues = event.tournament.leagues.all()
-    if event.is_competition_wide:
+    """Every league the event touches: the leagues its audience names (its disciplines, teams,
+    referee and volunteer sections included) and the leagues of its single teams. Everyone
+    touches every league."""
+    leagues = list(event.tournament.leagues.all())
+    if not event.audience:  # the old reading of the scope fields
+        ids = {league.pk for league in event.leagues.all()}
+        ids |= set(event.teams.values_list("league_id", flat=True))
+        if event.is_competition_wide:
+            return {lg.pk for lg in leagues}
+        return ids | {lg.pk for lg in leagues if lg.league_type in set(event.discipline_list)}
+    ids = audience_module.league_ids_in(event.audience, leagues)
+    if ids is None:
         return {lg.pk for lg in leagues}
-    wanted = set(event.discipline_list)
-    ids |= {lg.pk for lg in leagues if lg.league_type in wanted}
-    return ids
+    return set(ids) | set(event.teams.values_list("league_id", flat=True))
 
 
 def scope_league_ids(event: TeamEvent, leagues) -> frozenset[int] | None:
-    """The leagues a venue-level event (blocked period, lunch, soft block, note) applies to:
-    ``None`` for the whole competition, else the set (its leagues and those of its
-    disciplines). ``leagues`` are the tournament's leagues."""
-    if event.is_competition_wide:
+    """The leagues an item applies to (a venue-level event: blocked period, lunch, soft block,
+    note; or any item's band on the calendar): ``None`` for everyone (and for an audience that
+    names no league at all, only people), else the set. ``leagues`` are the tournament's."""
+    if not event.audience:  # the old reading of the scope fields
+        if event.is_competition_wide:
+            return None
+        wanted = set(event.discipline_list)
+        ids = {lg.pk for lg in event.leagues.all()}
+        return frozenset(ids | {lg.pk for lg in leagues if lg.league_type in wanted})
+    a = event.audience
+    ids = audience_module.league_ids_in(a, leagues)
+    if ids is None:
         return None
-    wanted = set(event.discipline_list)
-    ids = {lg.pk for lg in event.leagues.all()}
-    ids |= {lg.pk for lg in leagues if lg.league_type in wanted}
+    if not ids and not any(sec.get("teams") for sec in a.get("sections", ())):
+        return None if (a.get("people") or a.get("sections")) else frozenset()
     return frozenset(ids)
 
 
@@ -290,9 +318,23 @@ def unschedulable_leagues(staff, tournament, league_ids: Iterable[int], *, edita
 
 
 def scope_league_ids_of_data(tournament, data: dict) -> set[int]:
-    """Every league a to-be-saved scope (``data``: disciplines, leagues, teams) touches. Nothing
-    selected touches every league."""
+    """Every league a to-be-saved audience (``data``: ``audience``, else disciplines, leagues,
+    teams) touches. Everyone touches every league; without an audience, nothing selected does."""
     leagues = list(tournament.leagues.all())
+    a = data.get("audience")
+    if a is not None:
+        ids = audience_module.league_ids_in(a, leagues)
+        if ids is None:
+            return {lg.pk for lg in leagues}
+        team_ids = {t for sec in a.get("sections", ()) for t in sec.get("teams", ())}
+        found = set(ids) | {t.league_id for t in data.get("teams", ())}
+        if team_ids:
+            found |= set(
+                Team.objects.filter(pk__in=team_ids, league__tournament=tournament).values_list(
+                    "league_id", flat=True
+                )
+            )
+        return found
     chosen = {lg.pk for lg in data.get("leagues", ())}
     chosen |= {t.league_id for t in data.get("teams", ())}
     wanted = set(data.get("disciplines", ()))
@@ -344,32 +386,22 @@ def team_event_spans(
 def staff_event_spans(
     tournament, referee_ids: Iterable[int] | None = None, *, start=None, end=None
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
-    """``{referee id: [(start, end, event name), ...]}``: scheduled events a referee runs.
+    """``{referee id: [(start, end, event name), ...]}``: scheduled events a referee is part of.
 
-    A referee runs an event when linked to it directly or through their account. Draft events
+    A referee is part of an event when its audience reaches them (a referees section, one named
+    referee) or the account they sign in with. Draft events
     count, cancelled ones do not. Auto-place keeps a referee off matches during these spans.
     """
-    from soccer.models import Referee
-
     wanted = None if referee_ids is None else set(referee_ids)
     events = list(
-        _blocking(tournament, start, end).prefetch_related("staff_referees", "staff_users")
-    )
-    user_ids = {user.pk for event in events for user in event.staff_users.all()}
-    by_user: dict[int, int] = (
-        dict(
-            Referee.objects.filter(tournament=tournament, user_id__in=user_ids).values_list(
-                "user_id", "pk"
-            )
+        _blocking(tournament, start, end).prefetch_related(
+            "teams", "leagues", "staff_referees", "staff_users"
         )
-        if user_ids
-        else {}
     )
+    directory = audience_module.Directory(tournament)
     spans: dict[int, list] = defaultdict(list)
     for event in events:
-        running = {ref.pk for ref in event.staff_referees.all()}
-        running |= {by_user[user.pk] for user in event.staff_users.all() if user.pk in by_user}
-        for referee_id in running:
+        for referee_id in audience_module.referee_ids(event, directory):
             if wanted is None or referee_id in wanted:
                 spans[referee_id].append((event.starts_at, event.ends_at, event.name))
     for referee_spans in spans.values():
@@ -516,7 +548,9 @@ def _probe_people(probe: Probe, people: dict) -> list[Person]:
     return sorted(chosen, key=lambda person: (person.name, person.key))
 
 
-def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[EventWarning]]:
+def overlap_warnings(
+    tournament, probes: list[Probe], directory=None
+) -> dict[object, list[EventWarning]]:
     """Warnings per probe key: games, Rescue runs and other events in the way.
 
     Everything is read in a handful of queries for all the probes together, so a series of
@@ -609,6 +643,7 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
         )
     )
     members = audiences(events)
+    directory = directory or audience_module.Directory(tournament)
 
     for probe in probes:
         out = result[probe.key]
@@ -685,8 +720,8 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
                 out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
             for shared in sorted(probe.field_ids & event.field_ids, key=field_names.get):
                 out.append(EventWarning(FIELD_EVENT, f"{field_names[shared]} is held by {label}"))
-            referee_ids = {r.pk for r in event.staff_referees.all()}
-            user_ids = {u.pk for u in event.staff_users.all()}
+            referee_ids = audience_module.referee_ids(event, directory)
+            user_ids = audience_module.user_ids(event, directory)
             for person in crew:
                 if person.referee_id in referee_ids or (
                     person.user_id is not None and person.user_id in user_ids
@@ -698,6 +733,7 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
 def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
     """``{event pk: number of overlap warnings}`` for the host list's conflicts column."""
     members = audiences(events)
+    directory = audience_module.Directory(tournament)
     probes = [
         Probe(
             key=event.pk,
@@ -706,13 +742,15 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
             team_ids=frozenset(members[event.pk] if event.warns else ()),
             field_ids=event.field_ids,
             exclude_pk=event.pk,
-            staff_referee_ids=frozenset(r.pk for r in event.staff_referees.all()),
-            staff_user_ids=frozenset(u.pk for u in event.staff_users.all()),
+            staff_referee_ids=frozenset(audience_module.referee_ids(event, directory)),
+            staff_user_ids=frozenset(audience_module.user_ids(event, directory)),
         )
         for event in events
         if not event.is_cancelled and not event.is_info and not event.is_venue
     ]
-    return {key: len(found) for key, found in overlap_warnings(tournament, probes).items()}
+    return {
+        key: len(found) for key, found in overlap_warnings(tournament, probes, directory).items()
+    }
 
 
 def summarise(warnings: list[EventWarning], limit: int = WARNING_LIMIT) -> list[str]:
@@ -725,6 +763,49 @@ def summarise(warnings: list[EventWarning], limit: int = WARNING_LIMIT) -> list[
     if len(lines) > limit:
         lines = [*lines[:limit], f"... and {len(lines) - limit} more"]
     return lines
+
+
+# --- The audience in a to-be-saved item ------------------------------------------------
+
+
+def with_audience(tournament, data: dict) -> dict:
+    """``data`` with the scope columns written from its ``audience`` (rows for ``disciplines``,
+    ``leagues``, ``teams``, ``staff_referees`` and ``staff_users``) and the shared directory
+    under ``_directory``. Data without an audience (an API call, a test) is returned as it is
+    and its audience is mirrored from its columns when it is written. Idempotent."""
+    a = data.get("audience")
+    if a is None or "_directory" in data:
+        return data
+    from core.models import User
+    from soccer.models import Referee
+
+    d = audience_module.Directory(tournament)
+    cols = audience_module.scope_columns(a, d)
+    out = dict(data)
+    out["_directory"] = d
+    out["disciplines"] = cols["disciplines"]
+    out["leagues"] = [d.leagues[i] for i in cols["league_ids"]]
+    out["teams"] = (
+        list(Team.objects.filter(pk__in=cols["team_ids"]).select_related("league"))
+        if cols["team_ids"]
+        else []
+    )
+    out["staff_referees"] = (
+        list(Referee.objects.filter(pk__in=cols["referee_ids"], tournament=tournament))
+        if cols["referee_ids"]
+        else []
+    )
+    out["staff_users"] = (
+        list(User.objects.filter(pk__in=cols["user_ids"])) if cols["user_ids"] else []
+    )
+    return out
+
+
+def _directory_of(tournament, data):
+    d = data.get("_directory")
+    if d is None:
+        d = data["_directory"] = audience_module.Directory(tournament)
+    return d
 
 
 # --- Validation ------------------------------------------------------------------------
@@ -773,9 +854,14 @@ def _lunch_clash(tournament, data, event) -> list[str]:
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     day = data["starts_at"].astimezone(tz).date()
     leagues = list(tournament.leagues.all())
-    chosen = {lg.pk for lg in data.get("leagues", ())}
-    chosen |= {lg.pk for lg in leagues if lg.league_type in set(data.get("disciplines", ()))}
-    wanted_all = not (chosen or data.get("disciplines") or data.get("teams"))
+    if data.get("audience") is not None:
+        found = audience_module.league_ids_in(data["audience"], leagues, teams_only=True)
+        wanted_all = found is None
+        chosen = set(found or ())
+    else:
+        chosen = {lg.pk for lg in data.get("leagues", ())}
+        chosen |= {lg.pk for lg in leagues if lg.league_type in set(data.get("disciplines", ()))}
+        wanted_all = not (chosen or data.get("disciplines") or data.get("teams"))
     others = TeamEvent.objects.filter(
         tournament=tournament, kind=TeamEvent.Kind.LUNCH, status=TeamEvent.Status.SCHEDULED
     ).prefetch_related("leagues")
@@ -821,13 +907,25 @@ def table_warnings(data) -> list[EventWarning]:
 
 def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
     ids = set()
-    if data.get("kind") not in VENUE_KINDS and data.get("scheduling") != "info":
-        ids = scope_team_ids(
-            _team_rows([tournament.pk]),
-            disciplines=data.get("disciplines", ()),
-            league_ids=[league.pk for league in data.get("leagues", ())],
-            team_ids=[team.pk for team in data.get("teams", ())],
-        )
+    referees, users = (), ()
+    counts = data.get("kind") not in VENUE_KINDS and data.get("scheduling") != "info"
+    a = data.get("audience")
+    if a is not None:
+        if counts:
+            d = _directory_of(tournament, data)
+            ids = audience_module.team_ids_in(a, _team_rows([tournament.pk]), tournament.pk)
+            referees = audience_module.referee_ids(a, d, tournament)
+            users = audience_module.user_ids(a, d, tournament)
+    else:
+        if counts:
+            ids = scope_team_ids(
+                _team_rows([tournament.pk]),
+                disciplines=data.get("disciplines", ()),
+                league_ids=[league.pk for league in data.get("leagues", ())],
+                team_ids=[team.pk for team in data.get("teams", ())],
+            )
+        referees = [r.pk for r in data.get("staff_referees", ())]
+        users = [u.pk for u in data.get("staff_users", ())]
     pitches = list(data.get("fields", ()))
     return Probe(
         key=key,
@@ -836,8 +934,8 @@ def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
         team_ids=frozenset(ids),
         field_ids=frozenset(p.pk for p in pitches),
         exclude_pk=exclude_pk,
-        staff_referee_ids=frozenset(r.pk for r in data.get("staff_referees", ())),
-        staff_user_ids=frozenset(u.pk for u in data.get("staff_users", ())),
+        staff_referee_ids=frozenset(referees),
+        staff_user_ids=frozenset(users),
     )
 
 
@@ -881,6 +979,7 @@ def save_team_event(
     """
     with transaction.atomic():
         lock_tournament(tournament.pk)
+        data = with_audience(tournament, data)
         if event is not None:
             event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
         if errors := _check(tournament, data, event=event):
@@ -908,10 +1007,13 @@ def _write_event(tournament, data, event, warnings) -> TeamEvent:
         event.disciplines = ",".join(data["disciplines"])
     event.scheduling_chosen = "scheduling" in data
     event.public_chosen = "public" in data
+    if data.get("audience") is not None:
+        event.audience = data["audience"]
     event.full_clean(exclude=["series", "external_ref"])
     event.save()
     _set_links(event, data, creating=creating)
-    _mirror_audience(event)
+    if data.get("audience") is None:
+        _mirror_audience(event)
     if warnings:
         log_change(
             event,
@@ -954,13 +1056,14 @@ def band_warnings(tournament, items: list[dict], league_ids_of) -> dict[object, 
     return found
 
 
-def probe_items(tournament, form_data: dict, items: list[dict]):
+def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None):
     """The warnings of a batch of proposed items, per item index: the overlap check (games, runs,
     events, tables, people) with the transition time, plus the Avoid and Try to avoid periods.
 
     ``form_data`` is the shared form (name, kind, scope lists ...); an item is
     ``{"start", "end", "tables": [Field], "place", "team": Team | None}``."""
     transition = transition_of(tournament)
+    form_data = with_audience(tournament, form_data)
     probes, band_items, scopes = [], [], {}
     for i, item in enumerate(items):
         data = {
@@ -972,7 +1075,11 @@ def probe_items(tournament, form_data: dict, items: list[dict]):
         if item.get("team") is not None:
             data["teams"] = [item["team"]]
             data["leagues"], data["disciplines"] = [], []
-        probe = _probe(tournament, data, key=i)
+            if data.get("audience") is not None:
+                data["audience"] = audience_module.for_team(
+                    data["audience"], item["team"].pk, item["team"].league.league_type
+                )
+        probe = _probe(tournament, data, key=i, exclude_pk=exclude_pk)
         probes.append(
             Probe(
                 key=i,
@@ -983,6 +1090,7 @@ def probe_items(tournament, form_data: dict, items: list[dict]):
                 staff_referee_ids=probe.staff_referee_ids,
                 staff_user_ids=probe.staff_user_ids,
                 transition=transition,
+                exclude_pk=exclude_pk,
             )
         )
         band_items.append({"key": i, "starts_at": item["start"], "ends_at": item["end"]})
@@ -1005,6 +1113,7 @@ def save_team_events(
         raise TeamEventError(["There is nothing to add."])
     with transaction.atomic():
         lock_tournament(tournament.pk)
+        form_data = with_audience(tournament, form_data)
         datas = []
         for item in items:
             data = {
@@ -1022,6 +1131,10 @@ def save_team_events(
             if item.get("team") is not None:
                 data["teams"] = [item["team"]]
                 data["leagues"], data["disciplines"] = [], []
+                if data.get("audience") is not None:
+                    data["audience"] = audience_module.for_team(
+                        data["audience"], item["team"].pk, item["team"].league.league_type
+                    )
             if errors := _check(tournament, data):
                 raise TeamEventError(errors)
             datas.append(data)
@@ -1048,7 +1161,7 @@ def save_team_events(
 
 
 def _mirror_audience(event) -> None:
-    """Keep ``TeamEvent.audience`` in step with the scope fields (P-C20, step 3)."""
+    """The audience of an event saved with scope fields only (an API call, a test)."""
     from core import audience
 
     mirrored = audience.from_scope(
@@ -1077,6 +1190,148 @@ def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent
         event.status = TeamEvent.Status.CANCELLED if cancelled else TeamEvent.Status.SCHEDULED
         event.save(update_fields=["status", "updated_at"])
         return event
+
+
+def change_lines(event: TeamEvent, tz) -> list[str]:
+    """What differs between the working values and the published snapshot, in words ("moved
+    08:15 -> 08:30"): the status line of the edit screen."""
+    snap = event.published_snapshot
+    if snap is None:
+        return []
+    from django.utils.dateparse import parse_datetime
+
+    def local(raw):
+        return parse_datetime(raw).astimezone(tz)
+
+    now = event.publish_snapshot()
+    lines = []
+    if snap.get("name") != now["name"]:
+        lines.append(f"renamed {snap.get('name')} -> {now['name']}")
+    if snap.get("start") != now["start"]:
+        old, new = local(snap["start"]), local(now["start"])
+        fmt = "%H:%M" if old.date() == new.date() else "%a %H:%M"
+        lines.append(f"moved {old:{fmt}} -> {new:{fmt}}")
+    if snap.get("end") != now["end"]:
+        lines.append(f"now ends {local(now['end']):%H:%M}")
+    if snap.get("place") != now["place"]:
+        lines.append(f"place {snap.get('place') or 'none'} -> {now['place'] or 'none'}")
+    if snap.get("tables") != now["tables"]:
+        lines.append("tables changed")
+    if snap.get("status") != now["status"]:
+        lines.append("cancelled" if now["status"] == TeamEvent.Status.CANCELLED else "reinstated")
+    if snap.get("public") != now["public"]:
+        lines.append("now public" if now["public"] else "no longer public")
+    if (snap.get("audience") is not None and snap.get("audience") != now["audience"]) or (
+        snap.get("audience") is None
+        and (snap.get("scope") != now["scope"] or snap.get("people") != now["people"])
+    ):
+        lines.append("who it is for changed")
+    return lines
+
+
+def still_seen_by(event: TeamEvent) -> str:
+    """Who still sees the published values: the kinds of people the published audience names."""
+    a = (event.published_snapshot or {}).get("audience") or {}
+    if a.get("everyone"):
+        return "Everyone"
+    words = []
+    kinds = {sec.get("kind") for sec in a.get("sections", ())} | (
+        {"teams"} if a.get("disciplines") else set()
+    )
+    for kind, word in (("teams", "Teams"), ("referees", "Referees"), ("volunteers", "Volunteers")):
+        if kind in kinds:
+            words.append(word)
+    if a.get("people"):
+        words.append("The people named")
+    return " and ".join(words) or "People"
+
+
+def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
+    """Write the published values back as the working values (the one write path: lock, audit,
+    scope columns). Called by ``publish_state.discard``."""
+    from django.utils.dateparse import parse_datetime
+
+    tournament = event.tournament
+    audience = snapshot.get("audience") or audience_module.seen(
+        event, audience_module.Directory(tournament)
+    )
+    table_ids = snapshot.get("tables", ())
+    data = {
+        "name": snapshot["name"],
+        "kind": event.kind,
+        "starts_at": parse_datetime(snapshot["start"]),
+        "ends_at": parse_datetime(snapshot["end"]),
+        "place": snapshot.get("place", ""),
+        "fields": list(Field.objects.filter(tournament=tournament, pk__in=table_ids)),
+        "staff": event.staff,
+        "public": snapshot.get("public", event.public),
+        "status": snapshot.get("status", event.status),
+        "scheduling": event.scheduling,
+        "grid_after": event.grid_after,
+        "custom_start": event.custom_start,
+        "audience": audience,
+    }
+    save_team_event(tournament, data, event=event, confirm=True)
+
+
+def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
+    """``(replaces, by)`` for the discard confirmation: each differing value as it is now and as
+    people see it."""
+    snap = event.published_snapshot
+    if snap is None:
+        return "", ""
+    from django.utils.dateparse import parse_datetime
+
+    now = event.publish_snapshot()
+    directory = audience_module.Directory(event.tournament)
+    table_names = dict(
+        Field.objects.filter(pk__in=set(snap.get("tables", ())) | set(now["tables"])).values_list(
+            "pk", "name"
+        )
+    )
+
+    def when(raw):
+        return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
+
+    def tables(ids):
+        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no table"
+
+    def people(audience_json):
+        if not audience_json:
+            return "nobody"
+        lines = audience_module.resolve(event.tournament, audience_json, directory).lines
+        return "; ".join(lines) or "nobody"
+
+    fields = [
+        ("name", "name", lambda v: f"“{v}”"),
+        ("start", "start", when),
+        ("end", "end", when),
+        ("place", "place", lambda v: v or "none"),
+        ("tables", "tables", tables),
+        ("status", "status", lambda v: v),
+        ("public", "public", lambda v: "yes" if v else "no"),
+    ]
+    replaces, by = [], []
+    for key, label, fmt in fields:
+        if snap.get(key) != now[key]:
+            replaces.append(f"{label} {fmt(now[key])}")
+            by.append(f"{label} {fmt(snap.get(key))}")
+    old = snap.get("audience") or audience_module.seen(event, directory)
+    if old != now["audience"]:
+        replaces.append(f"who it is for: {people(now['audience'])}")
+        by.append(f"who it is for: {people(old)}")
+    return "; ".join(replaces), "; ".join(by)
+
+
+def discard_changes(tournament, event: TeamEvent) -> list[str]:
+    """ "Discard the change": the working values go back to what people see. Returns what was
+    different, in words; an event with nothing to discard is left alone."""
+    from core import publish_state
+
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
+        return publish_state.discard(event)
 
 
 def delete_team_event(tournament, event: TeamEvent) -> None:
@@ -1242,11 +1497,19 @@ def create_series(
 # --- Reading for display ---------------------------------------------------------------
 
 
+#: Events for everyone: an audience that ticks Everyone, or none (an event written with scope
+#: fields only) and no scope. An event for referees only has empty scope fields too, so the
+#: audience tells the two apart.
+_EVERYONE_Q = Q(disciplines="", leagues__isnull=True, teams__isnull=True) & (
+    Q(audience={}) | Q(audience__everyone=True)
+)
+
+
 def scope_q(*, team=None, league=None, discipline=None) -> Q:
     """Events whose scope includes the given team, league or discipline: the whole competition,
     its discipline, its league, and (for a team) the team itself. A league also matches events
     for single teams of that league."""
-    q = Q(disciplines="", leagues__isnull=True, teams__isnull=True)
+    q = _EVERYONE_Q
     if team is not None:
         league = team.league
         q |= Q(teams=team)
@@ -1353,7 +1616,7 @@ def calendar_events(tournament, *, league=None, team=None, discipline=None, star
         rows = rows.filter(scope_q(league=league))
     elif discipline:
         rows = rows.filter(
-            Q(disciplines="", leagues__isnull=True, teams__isnull=True)
+            _EVERYONE_Q
             | Q(disciplines__contains=discipline)
             | Q(leagues__league_type=discipline)
             | Q(teams__league__league_type=discipline)
@@ -1370,18 +1633,28 @@ def calendar_events(tournament, *, league=None, team=None, discipline=None, star
 
 
 def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bool):
-    """Events a linked referee or account runs, for their own schedule.
+    """Events whose audience reaches a linked referee or account, for their own schedule: the
+    referees sections, Everyone, a named person, or the account they sign in with.
 
     ``include_draft`` is for the person's own page; a page others can open leaves drafts out.
     """
-    who = Q(staff_referees__in=list(referee_ids))
-    if user is not None and user.is_authenticated:
-        who |= Q(staff_users=user)
-    rows = TeamEvent.objects.filter(who, tournament=tournament).prefetch_related("fields")
+    wanted = set(referee_ids)
+    user_id = user.pk if user is not None and user.is_authenticated else None
+    rows = TeamEvent.objects.filter(tournament=tournament).exclude(kind__in=VENUE_KINDS)
     if not include_draft:
         rows = rows.filter(published_at__isnull=False)
-    rows = rows.prefetch_related("leagues", "teams").distinct().order_by("starts_at", "pk")
-    return rows if include_draft else published_view(rows)
+    rows = rows.prefetch_related("fields", "leagues", "teams", "staff_referees", "staff_users")
+    rows = rows.order_by("starts_at", "pk")
+    if not wanted and user_id is None:
+        return []
+    directory = audience_module.Directory(tournament)
+    mine = [
+        event
+        for event in rows
+        if wanted & audience_module.referee_ids(event, directory)
+        or (user_id is not None and user_id in audience_module.user_ids(event, directory))
+    ]
+    return mine if include_draft else published_view(mine)
 
 
 def public_events(tournament):

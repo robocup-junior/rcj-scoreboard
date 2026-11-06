@@ -306,10 +306,10 @@ def test_calendar_and_team_event_editors_use_the_shared_words():
     assert calendar._PROBLEM_TEXT[registry.SOFT_BLOCK] == registry.name(registry.SOFT_BLOCK)
     assert calendar._PROBLEM_TEXT[registry.TEAM_EVENT_OVERLAP] == "Overlaps a team event"
     root = Path(__file__).resolve().parents[2] / "templates"
-    for name in ("form.html", "add_events.html", "_warnings.html"):
+    for name in ("add_events.html", "_warnings.html"):
         text = (root / "team_events" / name).read_text()
         assert "soccer/_warning_confirm.html" in text
-    assert "anyway</button>" not in (root / "team_events" / "form.html").read_text()
+    assert "anyway</button>" not in (root / "team_events" / "add_events.html").read_text()
 
 
 def test_q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():

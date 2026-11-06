@@ -135,17 +135,16 @@ def test_rescue_team_lists_opt_in(tour):
     assert "Rescuers" in str(generator["teams"])
 
 
-def test_team_event_and_series_team_lists_opt_in(tour):
-    from core.forms.team_event import AddEventsForm, TeamEventForm
+def test_team_event_and_series_forms_offer_the_audience_tree(tour):
+    from core.forms.team_event import AddEventsForm, EditEventForm
 
     league = LeagueFactory(tournament=tour)
     TeamFactory(league=league, name="Alpha")
-    event = TeamEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
+    event = EditEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
     series = AddEventsForm(tournament=tour, leagues=[league], can_global=True)
     for form in (event, series):
-        assert isinstance(form.fields["teams"].widget, SelectListMultiple)
-        html = str(form["teams"])
-        assert _attr_count(html) == 1 and "Alpha" in html
+        html = str(form["audience"])
+        assert "data-audience-tree" in html and "Alpha" in html and "data-select-list" not in html
 
 
 def test_checkbox_widget_renders_like_the_project_checkbox_group(tour):

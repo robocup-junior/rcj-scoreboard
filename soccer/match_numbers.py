@@ -1,7 +1,7 @@
 """Match numbers: one per match, unique in the tournament (#37), never renumbered.
 
 ``Match.save()`` gives a match the tournament's next free number; the bulk writers
-(``assign_numbers``) do the same for rows they insert without ``save()``. Byes have no
+(``assign_numbers``) do the same, counting on ``ScheduleTemplate.last_match_number`` for rows they insert without ``save()``. Byes have no
 number. Deleting or regenerating a stage frees nothing, so holes are fine and printed
 sheets, QR codes and bookmarks stay valid.
 
@@ -15,31 +15,49 @@ from django.db.models import Max
 from soccer.models.match import Match
 
 
-def next_number(tournament_id) -> int:
-    """The tournament's highest number plus one.
+def reserve_numbers(tournament_id, count: int = 1) -> int:
+    """Hand out ``count`` consecutive numbers and return the first.
 
-    Inside a transaction the tournament row is locked first, so two writers cannot be
-    handed the same number (the callers that generate fixtures already hold that lock).
+    The counter lives on the tournament's schedule template (``last_match_number``) and only
+    goes up, so a deleted match's number is never given out again. The template row is locked
+    first, so two writers cannot be handed the same number; inside a caller's transaction the
+    lock is held until it ends (the callers that generate fixtures hold the tournament lock).
+    The highest number in use counts too, for rows that were numbered by hand.
     """
-    from core.models import Tournament
+    from soccer.models.schedule import ScheduleTemplate
 
-    if transaction.get_connection().in_atomic_block:
-        Tournament.objects.select_for_update().filter(pk=tournament_id).first()
-    top = Match._base_manager.filter(stage__league__tournament_id=tournament_id).aggregate(
-        top=Max("number")
-    )["top"]
-    return (top or 0) + 1
+    with transaction.atomic():
+        locked = ScheduleTemplate.objects.select_for_update().filter(tournament_id=tournament_id)
+        template = locked.first()
+        if template is None:  # a tournament that predates its template
+            ScheduleTemplate.objects.get_or_create(tournament_id=tournament_id)
+            template = locked.get()
+        top = Match._base_manager.filter(stage__league__tournament_id=tournament_id).aggregate(
+            top=Max("number")
+        )["top"]
+        first = max(template.last_match_number, top or 0) + 1
+        # Not ``save()``: the counter is not audited, and the lock is already held.
+        locked.update(last_match_number=first + count - 1)
+    return first
+
+
+def next_number(tournament_id) -> int:
+    """The next free number of the tournament (see ``reserve_numbers``)."""
+    return reserve_numbers(tournament_id, 1)
 
 
 def assign_numbers(matches, tournament_id) -> None:
-    """Number the unsaved ``matches`` that need one, in order, before a ``bulk_create``."""
-    following = None
+    """Number the unsaved ``matches`` that need one, in order, before a ``bulk_create``;
+    the counter advances by the whole batch."""
+    matches = list(matches)
+    needing = [m for m in matches if not m.is_bye and m.number is None]
     for match in matches:
         if match.is_bye:
             match.number = None
-        elif match.number is None:
-            following = next_number(tournament_id) if following is None else following + 1
-            match.number = following
+    if needing:
+        first = reserve_numbers(tournament_id, len(needing))
+        for offset, match in enumerate(needing):
+            match.number = first + offset
 
 
 def parse_number(text) -> int | None:
