@@ -358,13 +358,16 @@ def test_added_stage_rows_count_as_unsaved_and_enter_saves(host_client, started)
     assert _first_submit(form).group(1) == "Save"
 
 
-def test_names_editor_drafts_count_as_unsaved_and_enter_saves(host_client, started):
+def test_a_refused_rename_shows_the_editor_again_with_save_first(host_client, started):
+    from core.tests.factories import FieldFactory
+
     _at(started, "fields")
-    url = _url("field_names_all", started)
-    response = host_client.post(url, {"add": "one"})
+    table = FieldFactory(tournament=started, name="Table 1", short_name="T1")
+    response = host_client.post(_url("field_names_all", started), {f"existing_{table.pk}": "Pitch"})
     html = response.content.decode()
-    assert "data-field-names" in html and "data-wizard-unsaved" in html
-    assert _first_submit(html[html.index("data-field-names") :]).group(1) == "Save"
+    assert "data-field-names" in html and "must contain a number" in html
+    assert 'value="Pitch"' in html  # what was typed stays
+    assert html.index("Save names") < html.index("data-add-fields")
 
 
 def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started):

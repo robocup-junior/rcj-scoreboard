@@ -240,6 +240,7 @@ TAGS: dict[str, Tags] = {
     "soccer.LeagueInspectionProfile": Tags(SETUP, leagues=("league_id",)),
     "soccer.SoccerStageConfig": Tags(SETUP, leagues=("stage__league_id",)),
     "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
+    "soccer.FieldHoursDay": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
     "soccer.Referee": Tags(SETUP, referees=("pk",)),
     "soccer.RefereeAvailability": Tags(SETUP, referees=("referee_id",)),
     "soccer.RefereePlanSettings": _none(SETUP, "planner weights are tournament-wide"),

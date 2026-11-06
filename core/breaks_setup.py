@@ -230,4 +230,50 @@ def create(
                 external_ref={TAG: {"line": line.key, "day": starts.date().isoformat()}},
             )  # a draft (P-C19): published, with the rest, from the calendar; Public from its category
             created.append(event)
+        for line, starts, _ends in plan:
+            if line.key == "award" and starts.date() == tournament.end_date:
+                cut_hours(tournament, starts.date(), starts.timetz().replace(tzinfo=None))
     return created, []
+
+
+def cut_hours(tournament, day, at: datetime.time) -> int:
+    """The award ceremony's hours cut, written once (CAL-8 b): on ``day`` every table's hours end
+    at ``at``. The day becomes decided on every table that changes and stores its effective hours
+    clipped to ``at``, so later moves of the ceremony never touch the hours. Returns the tables
+    changed. One audit batch for the new rows; changed rows go through ``save``/``delete``."""
+    from auditlog.models import LogEntry
+
+    from core.audit import created_changes, log_bulk
+    from core.availability import diff, intersect_windows
+    from core.hours import TournamentHours
+    from soccer.models import FieldAvailability, FieldHoursDay
+
+    fields = list(tournament.fields.prefetch_related("leagues"))
+    hours = TournamentHours(tournament, fields)
+    new_rows, changed = [], 0
+    for field in fields:
+        current = hours.windows(field, day)
+        clipped = intersect_windows(current, [(datetime.time.min, at)])
+        if clipped == current:
+            continue
+        changed += 1
+        if hours.decided(field, day):
+            rows = list(FieldAvailability.objects.filter(field=field, date=day))
+            change = diff(rows, clipped)
+            for row, (starts_at, ends_at) in change.update:
+                row.starts_at, row.ends_at = starts_at, ends_at
+                row.save()
+            new_rows += [
+                FieldAvailability(field=field, date=day, starts_at=a, ends_at=b)
+                for a, b in change.create
+            ]
+            for row in change.delete:
+                row.delete()
+        else:
+            FieldHoursDay.objects.get_or_create(field=field, date=day)
+            new_rows += [
+                FieldAvailability(field=field, date=day, starts_at=a, ends_at=b) for a, b in clipped
+            ]
+    created = FieldAvailability.objects.bulk_create(new_rows)
+    log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
+    return changed

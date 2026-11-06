@@ -2656,3 +2656,13 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .select-list-tools { margin-bottom: 0.5rem; }
 .select-list-search { max-width: 22rem; }
 .select-list-count { margin-top: 0.25rem; }
+
+/* Fields page: the league chips of the "Add fields" form (static/js/field_rows.js). */
+.field-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.field-chip {
+  display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .7rem;
+  border: 1px solid var(--line-2, #bbb); border-radius: 99px; font-size: .85rem; cursor: pointer;
+}
+.field-chip.is-suggested { border: 1px dashed #198754; color: #198754; }
+.field-chip.is-ticked { border-style: solid; border-color: currentColor; font-weight: 600; }
+.field-will { font-size: .9rem; min-height: 1.3em; }

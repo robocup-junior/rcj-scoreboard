@@ -11,7 +11,7 @@ from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Field, League, Stage, StageEntry
+from core.models import League, Stage, StageEntry
 from core.roles import Cap
 from core.stage_summary import FixtureSummary, fixture_summaries
 from core.todo import (
@@ -25,7 +25,6 @@ from core.todo import (
 from soccer.models import (
     KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
-    FieldAvailability,
     LeagueInspectionProfile,
     Referee,
     RefereeAvailability,
@@ -40,8 +39,6 @@ from soccer.withdrawals import open_matches_of
 class SoccerData:
     summaries: dict[int, FixtureSummary]
     entry_counts: dict[int, int]
-    #: ``{league_id: (usable fields, of which have availability)}``
-    field_counts: dict[int, tuple[int, int]]
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
@@ -168,26 +165,6 @@ def load(ctx: TodoContext) -> SoccerData:
         .order_by()
     )
     setup = ctx.setup
-    fields = (
-        []
-        if not setup
-        else list(
-            Field.objects.filter(tournament=ctx.tournament)
-            .annotate(
-                has_availability=Exists(FieldAvailability.objects.filter(field=OuterRef("pk")))
-            )
-            .prefetch_related("leagues")
-        )
-    )
-    field_counts = {}
-    for league_id in league_ids:
-        usable = [
-            f
-            for f in fields
-            if not f.is_test  # auto-place never uses a test table
-            and (not f.leagues.all() or league_id in {x.pk for x in f.leagues.all()})
-        ]
-        field_counts[league_id] = (len(usable), sum(f.has_availability for f in usable))
     referee_flags = (
         []
         if not setup
@@ -211,7 +188,6 @@ def load(ctx: TodoContext) -> SoccerData:
         withdrawn_open=_withdrawn_with_open_matches(stages),
         summaries=fixture_summaries(stages),
         entry_counts=entry_counts,
-        field_counts=field_counts,
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
         hand_in_links=_hand_in_links(league_ids),
@@ -242,23 +218,6 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
     def add(**kwargs):
         out.append(ctx.item(league=kwargs.pop("league", league), **kwargs))
 
-    usable, with_availability = data.field_counts.get(league.pk, (0, 0))
-    add(
-        key=f"league:{league.pk}:fields",
-        stage=None,
-        phase=PHASE_SETUP,
-        title="Fields with availability",
-        hint=(
-            f"{usable} field{'s' if usable != 1 else ''} for this league, "
-            f"{with_availability} with availability."
-        ),
-        url=reverse("tournament:field_list", kwargs=league_kw),
-        cap=Cap.TOURNAMENT_FIELDS_MANAGE,
-        required=True,
-        due=ctx.event_start,
-        done=with_availability > 0,
-        step="fields",
-    )
     referees_done = data.referees_per_match == 0 or data.referees_ready
     add(
         key="tournament:referees",

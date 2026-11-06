@@ -84,6 +84,14 @@ class RefereeFactory(factory.django.DjangoModelFactory):
     last_name = factory.Sequence(lambda n: f"Surname{n}")
 
 
+class FieldHoursDayFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.FieldHoursDay"
+
+    field = factory.SubFactory(FieldFactory)
+    date = factory.LazyAttribute(lambda o: o.field.tournament.start_date)
+
+
 class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
     """09:00-12:00 on the tournament's start date, in the tournament's timezone."""
 

@@ -7,7 +7,7 @@ import pytest
 from django.conf import settings
 from django.urls import reverse
 
-from core.tests.factories import FieldFactory, StageFactory, TeamFactory
+from core.tests.factories import StageFactory, TeamFactory
 from soccer.tests.factories import SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
@@ -79,14 +79,6 @@ def test_entry_list_bar_is_back_only_and_generate_is_in_the_fixtures_box(host_cl
     assert len(actions) == 1
     assert 'id="fx-generate-btn"' in response.content.decode()
 
-
-def test_field_detail_bar(host_client, tournament, league):
-    field = FieldFactory(tournament=tournament)
-    response = host_client.get(
-        reverse("tournament:field_detail_all", kwargs={"slug": tournament.slug, "pk": field.pk})
-    )
-    actions = _assert_flow_bar(response)
-    assert "btn-primary" in actions[-1]
 
 
 def test_progress_bar_back_only_when_nothing_to_do(host_client, swiss_stage):

@@ -150,6 +150,7 @@ STAMPED = [
     (soccer_factories.MatchRefereeFactory, lambda o: o.match.stage.league.tournament, None),
     (soccer_factories.SoccerStageConfigFactory, lambda o: o.stage.league.tournament, None),
     (soccer_factories.FieldAvailabilityFactory, lambda o: o.field.tournament, None),
+    (soccer_factories.FieldHoursDayFactory, lambda o: o.field.tournament, None),
     (rescue_factories.RescueRoundFactory, lambda o: o.tournament, "name"),
     (rescue_factories.RescueFieldFactory, lambda o: o.tournament, "name"),
     (rescue_factories.RescueMapFactory, lambda o: o.stage.league.tournament, "name"),
