@@ -53,6 +53,7 @@ EXPECTED_GATES = {
         "rescue:stage_runs",
         "rescue:stage_schedule",
         "tournament:team_event_list",
+        "tournament:calendar_reminders",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
         "tournament:team_event_cancel",

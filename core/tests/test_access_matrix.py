@@ -225,6 +225,9 @@ CAPABILITIES = {
     "tournament:calendar_shift": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_unplace": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_event_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_reminders": CapabilityRule(
+        Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT
+    ),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).

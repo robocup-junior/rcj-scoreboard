@@ -286,6 +286,7 @@ LOCKED = frozenset(
         "tournament:calendar_shift",
         "tournament:calendar_unplace",
         "tournament:calendar_event_move",
+        "tournament:calendar_reminders",
         "tournament:ical_link_create",
         "tournament:ical_link_rotate",
         "tournament:ical_link_revoke",

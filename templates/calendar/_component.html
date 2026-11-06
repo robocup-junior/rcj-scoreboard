@@ -54,6 +54,7 @@
     <button type="button" class="btn btn-sm" data-select-all>Select all</button>
     {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
+    {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
     <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
     <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events. Shift-click selects everything between two items.</span>
@@ -125,6 +126,36 @@
       </div>
     </form>
   </dialog>
+
+  <section class="cal2-rem" data-rem hidden aria-labelledby="cal2-rem-h">
+    <h3 id="cal2-rem-h">Reminders</h3>
+    <div class="cal2-rem-cols">
+      <div class="cal2-rem-form">
+        <p class="cal2-muted">Which level are you changing?</p>
+        <div data-rem-levels></div>
+        <div class="cal2-rem-editor">
+          <div data-rem-now class="cal2-muted"></div>
+          {# SWAP: the integrator replaces these rows with templates/notifications/_reminder_rows.html + static/js/reminder_rows.js (same value/unit rows) #}
+          <div data-rem-rows></div>
+          <button type="button" class="btn btn-sm" data-rem-addrow>Add before&hellip;</button>
+          <button type="button" class="btn btn-sm" data-rem-inherit>Back to inherited</button>
+        </div>
+      </div>
+      <div class="cal2-rem-sel">
+        <strong data-rem-count></strong>
+        <ul data-rem-selected></ul>
+        <p class="cal2-muted" data-rem-hint>Click an item, then Ctrl- or Cmd-click or Shift-click to add more; this panel follows the selection.</p>
+      </div>
+    </div>
+    <div class="cal2-banner" data-rem-summary aria-live="polite"><ul></ul></div>
+    <div class="cal2-actions">
+      <button type="button" class="btn btn-primary" data-rem-do="replace">Replace reminders with these</button>
+      <button type="button" class="btn" data-rem-do="add">Add these to the existing reminders</button>
+      <button type="button" class="btn btn-danger" data-rem-do="remove">Remove all reminders</button>
+      <button type="button" class="btn" data-rem-close>Close</button>
+    </div>
+    <p class="cal2-error" data-rem-error role="alert" hidden></p>
+  </section>
 
   <div class="cal2-toast" data-toast role="status" aria-live="polite" hidden></div>
 </div>

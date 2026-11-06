@@ -22,13 +22,15 @@ import datetime
 import json
 import zoneinfo
 
+from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.views import View
 
-from core.archive import TournamentArchived
+from core import reminders_describe
+from core.archive import TournamentArchived, lock_tournament
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Field
 from core.roles import Cap
 from core.team_event_models import TeamEvent
@@ -564,3 +566,86 @@ def _ask_shift(result, matches, minutes, tz_name):
         },
         409,
     )
+
+
+class CalendarRemindersView(_Api):
+    """The Reminders panel (P-C13, REM-B b). GET ``?items=match:1,event:2`` returns the levels the
+    selection touches with what is in effect now; POST ``{items, level, verb, rows}`` writes the
+    rules (``replace``, ``add`` or ``remove``) and ``{..., "preview": true}`` only describes the
+    change. Items and leagues need ``schedule.edit`` for the leagues they belong to; the
+    discipline and tournament levels are for hosts."""
+
+    required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_EDIT}
+
+    def keys(self, raw) -> list[str]:
+        if isinstance(raw, str):
+            raw = raw.split(",")
+        return [k for k in dict.fromkeys(str(x).strip() for x in raw or []) if k][:500]
+
+    def get(self, request, *args, **kwargs):
+        keys = self.keys(request.GET.get("items", ""))
+        return _json(reminders_describe.panel(self.tournament, keys))
+
+    def level(self, raw) -> dict:
+        raw = raw if isinstance(raw, dict) else {}
+        kind = raw.get("type")
+        if kind == "league":
+            league = self.tournament.leagues.filter(pk=raw.get("league")).first()
+            if league is None:
+                raise _BadRequest("Choose a league of this tournament.")
+            return {"type": "league", "league": league.pk}
+        if kind == "discipline":
+            if raw.get("discipline") not in TeamEvent.Discipline.values:
+                raise _BadRequest("Choose a discipline.")
+            return {"type": "discipline", "discipline": raw["discipline"]}
+        if kind in ("items", "tournament"):
+            return {"type": kind}
+        raise _BadRequest("Choose which level to change.")
+
+    def allowed(self, level, sel) -> str:
+        """An empty string, or why the caller may not write there."""
+        host = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
+        if host:
+            return ""
+        if level["type"] in ("discipline", "tournament"):
+            return "Only hosts can set reminders for a discipline or the whole tournament."
+        leagues = {s.league_id for s in sel} if level["type"] == "items" else {level["league"]}
+        by_id = {lg.pk: lg for lg in self.tournament.leagues.all()}
+        for league_id in leagues:
+            if league_id is None or Cap.SCHEDULE_EDIT not in self.staff.caps(by_id[league_id]):
+                return "You may not set reminders for items outside the leagues you schedule."
+        return ""
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        level = self.level(body.get("level"))
+        sel = reminders_describe.selection(self.tournament, self.keys(body.get("items")))
+        verb = body.get("verb", "replace")
+        try:
+            minutes = reminders_describe.parse_minutes(body.get("rows"))
+        except reminders_describe.PanelError as exc:
+            raise _BadRequest(str(exc)) from exc
+        if why := self.allowed(level, sel):
+            return _json({"error": why, "errors": [why]}, 403)
+        if body.get("preview"):
+            if verb not in reminders_describe.VERBS:
+                raise _BadRequest("Choose Replace, Add or Remove.")
+            return _json(
+                {
+                    "bullets": reminders_describe.describe_change(
+                        self.tournament, level, sel, verb, minutes
+                    )
+                }
+            )
+        if self.tournament.is_archived:
+            return archived_response(request, self.tournament)
+        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes)
+        try:
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                written = reminders_describe.apply(
+                    self.tournament, level, sel, verb, minutes, user=request.user
+                )
+        except reminders_describe.PanelError as exc:
+            raise _BadRequest(str(exc)) from exc
+        return _json({"ok": True, "written": written, "bullets": bullets})

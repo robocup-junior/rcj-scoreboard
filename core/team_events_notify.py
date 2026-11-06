@@ -34,6 +34,7 @@ from core.event_categories import attach_labels
 from core.models import Team
 from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
+from core.reminders_describe import scope_target
 from core.team_event_models import VENUE_KINDS, TeamEvent
 from core.team_events import audiences, published_view, seen_audiences
 
@@ -127,7 +128,7 @@ def team_event_items(tournament) -> list[Item]:
         TeamEvent.objects.filter(tournament=tournament, published_at__isnull=False)
         # Venue-level events (lunch, blocked periods, soft blocks, notes) were never announced.
         .exclude(kind__in=VENUE_KINDS)
-        .prefetch_related("teams", "leagues", "staff_referees", "staff_users", "fields")
+        .prefetch_related("teams__league", "leagues", "staff_referees", "staff_users", "fields")
     )
     if not events:
         return []
@@ -154,6 +155,7 @@ def team_event_items(tournament) -> list[Item]:
             ("user", user.pk)
             for user in sorted(people[event.pk].staff_users.all(), key=lambda u: u.pk)
         ]
+        discipline, scope_league = scope_target(event)
         for scope in scopes:
             team_id = scope[1] if scope[0] == "team" else None
             items.append(
@@ -169,7 +171,8 @@ def team_event_items(tournament) -> list[Item]:
                     lead_minutes=event.reminder_lead_minutes,
                     public=event.public,
                     category=event.kind,
-                    league_id=league_of.get(team_id),
+                    discipline=discipline,
+                    league_id=league_of.get(team_id) or scope_league,
                     team_id=team_id,
                     rule_key=f"event:{event.pk}",
                 )

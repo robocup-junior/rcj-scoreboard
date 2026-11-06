@@ -305,6 +305,11 @@ urlpatterns = [
         calendar_api.CalendarEventMoveView.as_view(),
         name="calendar_event_move",
     ),
+    path(
+        "calendar/reminders/",
+        calendar_api.CalendarRemindersView.as_view(),
+        name="calendar_reminders",
+    ),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
     path(

@@ -148,3 +148,14 @@
 
 /* Painting playing times (W-11) */
 .cal2-host.paintmode { cursor: crosshair; }
+
+/* The Reminders panel (P-C13): form left, selection right */
+.cal2-rem { border: 1px solid var(--bs-border-color, #ccd); border-radius: 8px; padding: .8rem 1rem; margin-top: .8rem; }
+.cal2-rem[hidden] { display: none; }
+.cal2-rem-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 1.2rem; }
+@media (max-width: 800px) { .cal2-rem-cols { grid-template-columns: 1fr; } }
+.cal2-rem-level { display: block; margin: .3rem 0; }
+.cal2-rem-editor { margin-top: .6rem; padding: .5rem; background: var(--bs-light, #f6f6f8); border-radius: 6px; }
+.cal2-rem-n { width: 5rem; }
+.cal2-rem-sel ul { margin: .3rem 0; padding-left: 1.1rem; font-size: .9rem; }
+.cal2-error { color: var(--bs-danger, #b00020); }
