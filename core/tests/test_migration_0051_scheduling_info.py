@@ -21,8 +21,18 @@ def _migrate(targets):
     return executor.loader.project_state(targets).apps
 
 
+def _has_other_branches() -> bool:
+    """Migrations that neither lead to nor follow 0051 (a later step's own): reversing to 0050
+    would leave them applied against an older state, so the test only runs on the step-3 graph."""
+    graph = MigrationExecutor(connection).loader.graph
+    related = set(graph.forwards_plan(AFTER[0])) | set(graph.backwards_plan(AFTER[0]))
+    return any(n[0] == "core" and n not in related for n in graph.nodes)
+
+
 @pytest.fixture
 def old_apps():
+    if _has_other_branches():
+        pytest.skip("later steps' core migrations are applied; run on the step-3 branch")
     apps = _migrate(BEFORE)
     yield apps
     executor = MigrationExecutor(connection)
