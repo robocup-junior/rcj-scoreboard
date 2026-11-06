@@ -290,6 +290,8 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: a host must be able to unarchive",
+    "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
+    "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
 }
 

@@ -211,7 +211,7 @@ def _match_payload(match):
     tournament = match.stage.league.tournament
     timing = effective_match_timing(match)
     today = tournament_today(tournament)
-    payload = {"match_code": match.code}
+    payload = {"match_code": match.code, "match_number": match.number}
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):
         team = side_team(match, side)

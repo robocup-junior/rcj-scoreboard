@@ -188,7 +188,9 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
     assert cell(html, "Time") == "Fri 1 May 10:30"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
-    edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": "RR-A"})
+    edit_url = reverse(
+        "soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number}
+    )
     assert f'href="{edit_url}"' in html
     assert 'aria-label="Open RR-A: Red Giants vs Blue Sharks"' in html
     assert f'href="{progress_url(stage)}"' in html

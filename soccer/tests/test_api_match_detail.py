@@ -81,6 +81,7 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
     assert body == {
         "ok": True,
         "match_code": match.code,
+        "match_number": match.number,
         "home_team": "Alpha",
         "home_module_macs": [],
         "home_inspection_status": "missing",
