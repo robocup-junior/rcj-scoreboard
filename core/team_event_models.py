@@ -15,6 +15,7 @@ Hosts and committees write events through ``core.team_events``, which takes the 
 lock; the model only holds the rules that hold for every row.
 """
 
+import datetime
 import threading
 
 from django.conf import settings
@@ -45,13 +46,62 @@ KIND_VALUES = [
 VENUE_KINDS = frozenset({"blocked", "lunch", "soft", "info"})
 
 
-#: Labels any calendar item can carry (CONCEPT3-1 a). ``avoid``: auto-place puts nothing here.
-#: ``try_to_avoid``: placed here only with a warning. An item with both counts as ``avoid``.
+#: Scheduling values (see ``SCHEDULING_VALUES``): ``avoid``: auto-place puts nothing here;
+#: ``try``: placed here only with a warning; ``info``: never warns, auto-place ignores it.
 AVOID = "avoid"
-TRY_TO_AVOID = "try_to_avoid"
-LABEL_VALUES = (AVOID, TRY_TO_AVOID)
-#: The two old categories are presets: creating one sets its label (the user may untick it).
-KIND_PRESET_LABELS = {"blocked": AVOID, "soft": TRY_TO_AVOID}
+TRY_TO_AVOID = "try"
+INFO = "info"
+#: The old Avoid / Try to avoid / Info categories are presets: a new item of one gets its value
+#: from its category's ``default_scheduling`` (these seeds when the category row is missing).
+KIND_PRESET_SCHEDULING = {"blocked": AVOID, "soft": TRY_TO_AVOID, "info": INFO}
+
+SCHEDULING_VALUES = ("info", "", "try", "avoid")
+SCHEDULING_CHOICES = [
+    ("info", "Info only"),
+    ("", "Normal"),
+    ("try", "Try to avoid"),
+    ("avoid", "Avoid"),
+]
+WHO_VALUES = ("teams", "mentors", "referees", "volunteers")
+
+
+class EventCategory(models.Model):
+    """What sort of calendar item it is (P-C2; AUD-1 a, AUD-2 a, VIS-2 a). Tournament-local rows
+    seeded from the old kinds (``core.event_categories.ensure``). The ``key`` is what
+    ``TeamEvent.kind`` / ``categories`` hold and what reminder rules narrow by; the rest are the
+    defaults an item starts from. ``match`` and ``shift`` are built in and not offered on events."""
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="event_categories"
+    )
+    key = models.SlugField(max_length=40)
+    label = models.CharField(max_length=60)
+    colour = models.CharField(max_length=7, blank=True, help_text="#rrggbb; empty: automatic.")
+    order = models.PositiveSmallIntegerField(default=0)
+    built_in = models.BooleanField(default=False)
+    default_who = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Who an item of this category is for by default (teams, mentors, referees, "
+        "volunteers).",
+    )
+    default_scheduling = models.CharField(max_length=5, blank=True, default="")
+    default_public = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["order", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "key"], name="core_eventcategory_tourn_key"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(default_scheduling__in=list(SCHEDULING_VALUES)),
+                name="core_eventcategory_scheduling_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.label
 
 
 class TeamEvent(models.Model):
@@ -81,18 +131,19 @@ class TeamEvent(models.Model):
         ONSTAGE = "onstage", "OnStage"
         SOCCER = "soccer", "Soccer"
 
-    class Visibility(models.TextChoices):
-        DRAFT = "draft", "Draft (staff only)"
-        TEAMS = "teams", "Teams (on the team's schedule, teams are told)"
-        PUBLIC = "public", "Public (also on the public schedule)"
-
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
         CANCELLED = "cancelled", "Cancelled"
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="team_events")
     name = models.CharField(max_length=120)
-    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.INTERVIEW)
+    #: The key of the first (primary) event category; ``categories`` holds all of them.
+    kind = models.CharField(max_length=40, default=Kind.INTERVIEW)
+    categories = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Event category keys, the first decides colour and defaults.",
+    )
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     place = models.CharField(
@@ -100,14 +151,12 @@ class TeamEvent(models.Model):
         blank=True,
         help_text="Free text, e.g. 'Room B'. Leave empty when the event uses a table.",
     )
-    field = models.ForeignKey(
+    fields = models.ManyToManyField(
         Field,
-        null=True,
         blank=True,
-        on_delete=models.SET_NULL,
         related_name="team_events",
-        help_text="Only for an event that uses a table games are played on: that table is "
-        "then busy for the event's time.",
+        help_text="Tables the event holds: each is busy for the event's time. Events rarely "
+        "span tables.",
     )
     # The scope. Any combination; all three empty means the whole competition.
     disciplines = models.CharField(
@@ -129,21 +178,20 @@ class TeamEvent(models.Model):
         related_name="team_events",
         help_text="One team, or a group of teams, besides the scope above.",
     )
-    labels = models.JSONField(
-        default=list,
+    scheduling = models.CharField(
+        max_length=5,
+        choices=SCHEDULING_CHOICES,
         blank=True,
-        help_text="Avoid (nothing is placed here) and Try to avoid (placed only with a warning).",
-    )
-    info_only = models.BooleanField(
-        default=False,
-        help_text="Info only: the event never warns and auto-place ignores it.",
+        default="",
+        help_text="Normal, Try to avoid (placed over only with a warning), Avoid (nothing is "
+        "placed here) or Info only (never warns). The category gives the default.",
     )
     grid_after = models.CharField(
         max_length=10,
         choices=GridAfter.choices,
         blank=True,
         default="",
-        help_text="Items labelled Avoid only: where the slot grid continues once the block ends.",
+        help_text="Items set to Avoid only: where the slot grid continues once the block ends.",
     )
     custom_start = models.DateTimeField(
         null=True,
@@ -168,22 +216,38 @@ class TeamEvent(models.Model):
         blank=True,
         help_text="An extra label for staff only, e.g. 'Jury 2'. Never shown to teams or the public.",
     )
-    visibility = models.CharField(
-        max_length=10, choices=Visibility.choices, default=Visibility.DRAFT
+    #: Publish state (core.publish_state): draft while ``published_at`` is empty.
+    published_at = models.DateTimeField(null=True, blank=True)
+    #: What teams and the public see until the next Publish (see ``publish_snapshot``).
+    published_snapshot = models.JSONField(null=True, blank=True)
+    public = models.BooleanField(
+        default=False,
+        help_text="Also shown on the public calendar and the tournament home page. The first "
+        "category gives the default.",
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SCHEDULED)
-    reminder_lead_minutes = models.PositiveSmallIntegerField(
-        null=True,
-        blank=True,
-        help_text="Minutes before the start that teams are reminded. Empty: the tournament's default.",
-    )
     series = models.CharField(max_length=36, blank=True, db_index=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    #: Set by the writer when the labels were chosen, so a preset category does not add its own.
-    labels_chosen = False
+    #: Set by the writer when the scheduling was chosen, so the category's default is not applied.
+    scheduling_chosen = False
+    #: Likewise for ``public``.
+    public_chosen = False
+
+    #: Snapshot key -> words, for the "changed since" text.
+    SNAPSHOT_LABELS = {
+        "name": "name",
+        "start": "start",
+        "end": "end",
+        "place": "place",
+        "tables": "tables",
+        "status": "status",
+        "scope": "who it is for",
+        "people": "people running it",
+        "public": "public",
+    }
 
     class Meta:
         ordering = ["starts_at", "id"]
@@ -195,10 +259,6 @@ class TeamEvent(models.Model):
             models.CheckConstraint(
                 condition=models.Q(ends_at__gt=models.F("starts_at")),
                 name="core_teamevent_ends_after_start",
-            ),
-            models.CheckConstraint(
-                condition=models.Q(kind__in=KIND_VALUES),
-                name="core_teamevent_kind_valid",
             ),
             models.CheckConstraint(
                 condition=models.Q(grid_after__in=["", "restart", "keep", "custom"]),
@@ -216,29 +276,81 @@ class TeamEvent(models.Model):
                 name="core_teamevent_custom_start_when_custom",
             ),
             models.CheckConstraint(
-                condition=models.Q(visibility__in=["draft", "teams", "public"]),
-                name="core_teamevent_visibility_valid",
-            ),
-            models.CheckConstraint(
                 condition=models.Q(status__in=["scheduled", "cancelled"]),
                 name="core_teamevent_status_valid",
             ),
         ]
 
+    def __init__(self, *args, **kwargs):
+        # Naming ``public`` or ``scheduling`` when building a row (even as False / Normal)
+        # means it was chosen: the category's default does not replace it.
+        chosen_public = "public" in kwargs
+        chosen_scheduling = "scheduling" in kwargs
+        super().__init__(*args, **kwargs)
+        if chosen_public:
+            self.public_chosen = True
+        if chosen_scheduling:
+            self.scheduling_chosen = True
+        self._loaded_kind = self.kind
+
     def __str__(self):
         return f"{self.name} ({self.starts_at:%Y-%m-%d %H:%M})"
 
     def save(self, *args, **kwargs):
-        self.apply_preset_labels()
+        self.apply_default_scheduling()
+        self.apply_default_public()
+        self.sync_categories()
         super().save(*args, **kwargs)
 
-    def apply_preset_labels(self):
-        """A new item of an old category (Avoid, Try to avoid) gets its label, unless the
-        labels were chosen."""
-        if self._state.adding and not self.labels and not self.labels_chosen:
-            preset = KIND_PRESET_LABELS.get(self.kind)
-            if preset:
-                self.labels = [preset]
+    def sync_categories(self):
+        """``kind`` is the first category. If code changed ``kind`` since the row was loaded the
+        category list follows it; otherwise the list decides and ``kind`` follows."""
+        keys = [k for k in dict.fromkeys(self.categories or []) if k]
+        if not keys:
+            keys = [self.kind]
+        elif keys[0] != self.kind:
+            if self.kind != self._loaded_kind:
+                keys = [self.kind, *[k for k in keys if k != self.kind]]
+            else:
+                self.kind = keys[0]
+        self.categories = keys
+        self._loaded_kind = self.kind
+
+    def apply_default_scheduling(self):
+        """A new item whose scheduling was not chosen gets its first category's default."""
+        if self._state.adding and not self.scheduling and not self.scheduling_chosen:
+            keys = self.categories or [self.kind]
+            row = (
+                EventCategory.objects.filter(tournament_id=self.tournament_id, key=keys[0])
+                .values_list("default_scheduling", flat=True)
+                .first()
+            )
+            if row is None:
+                row = KIND_PRESET_SCHEDULING.get(keys[0], "")
+            self.scheduling = row
+
+    def apply_default_public(self):
+        """A new event whose Public tick was not chosen takes its first category's default."""
+        if self._state.adding and not self.public and not self.public_chosen:
+            keys = self.categories or [self.kind]
+            default = (
+                EventCategory.objects.filter(tournament_id=self.tournament_id, key=keys[0])
+                .values_list("default_public", flat=True)
+                .first()
+            )
+            self.public = bool(default)
+
+    def get_kind_display(self) -> str:
+        """The label of the first event category. Loops attach the tournament's labels once
+        (``core.event_categories.attach_labels``); a lone event asks the database."""
+        labels = getattr(self, "_category_labels", None)
+        if labels is None:
+            labels = dict(
+                EventCategory.objects.filter(tournament_id=self.tournament_id).values_list(
+                    "key", "label"
+                )
+            )
+        return labels.get(self.kind) or self.kind.replace("_", " ").capitalize()
 
     @property
     def is_cancelled(self) -> bool:
@@ -246,14 +358,62 @@ class TeamEvent(models.Model):
 
     @property
     def is_draft(self) -> bool:
-        return self.visibility == self.Visibility.DRAFT
+        return self.published_at is None
+
+    @property
+    def is_published(self) -> bool:
+        return self.published_at is not None
+
+    @property
+    def publish_state(self) -> str:
+        from core import publish_state
+
+        return publish_state.state(self)
+
+    def publish_snapshot(self) -> dict:
+        """The working values as a snapshot: what people would see if it were published now."""
+        scope = {
+            "disciplines": self.discipline_list,
+            "leagues": sorted(lg.pk for lg in self.leagues.all()) if self.pk else [],
+            "teams": sorted(t.pk for t in self.teams.all()) if self.pk else [],
+        }
+        return {
+            "name": self.name,
+            "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
+            "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
+            "place": self.place,
+            "tables": sorted(self.field_ids),
+            "status": self.status,
+            "scope": scope,
+            "people": {
+                "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
+                "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
+            },
+            "public": self.public,
+        }
+
+    @property
+    def held_fields(self) -> list:
+        """The tables it holds, by name (reads the prefetch cache when there is one)."""
+        from core.numbering import natural_name_key
+
+        seen = getattr(self, "_seen_fields", None)
+        if seen is not None:
+            return seen
+        if not self.pk:
+            return []
+        return sorted(self.fields.all(), key=natural_name_key)
+
+    @property
+    def field_ids(self) -> frozenset:
+        return frozenset(f.pk for f in self.held_fields)
 
     @property
     def place_label(self) -> str:
-        """Where it is: the free-text place, else the table's name."""
+        """Where it is: the free-text place, else the names of its tables."""
         if self.place:
             return self.place
-        return self.field.name if self.field_id else ""
+        return ", ".join(f.name for f in self.held_fields)
 
     # --- Scope -------------------------------------------------------------------------
 
@@ -263,12 +423,15 @@ class TeamEvent(models.Model):
 
     @property
     def is_avoid(self) -> bool:
-        return AVOID in (self.labels or ())
+        return self.scheduling == AVOID
 
     @property
     def is_try_to_avoid(self) -> bool:
-        """Try to avoid, and not also Avoid (which is the stricter one)."""
-        return TRY_TO_AVOID in (self.labels or ()) and not self.is_avoid
+        return self.scheduling == TRY_TO_AVOID
+
+    @property
+    def is_info(self) -> bool:
+        return self.scheduling == INFO
 
     @property
     def is_venue(self) -> bool:
@@ -278,7 +441,7 @@ class TeamEvent(models.Model):
     def warns(self) -> bool:
         """Does the event warn (and does auto-place avoid it) for its teams' matches? Venue
         kinds have their own league-wide handling; "info only" never warns."""
-        return not self.info_only and not self.is_venue
+        return not self.is_info and not self.is_venue
 
     @property
     def is_competition_wide(self) -> bool:
@@ -291,13 +454,13 @@ class TeamEvent(models.Model):
         known = {d.value for d in self.Discipline}
         if any(d not in known for d in self.discipline_list):
             errors["disciplines"] = "Unknown discipline."
-        if any(label not in LABEL_VALUES for label in self.labels):
-            errors["labels"] = "Unknown label."
+        if self.scheduling not in SCHEDULING_VALUES:
+            errors["scheduling"] = "Unknown scheduling."
         if self.is_avoid:
             if not self.grid_after:
                 errors["grid_after"] = "Choose where the grid continues after this block."
         elif self.grid_after:
-            errors["grid_after"] = "Only items labelled Avoid have a grid restart."
+            errors["grid_after"] = "Only items set to Avoid have a grid restart."
         if self.grid_after == self.GridAfter.CUSTOM:
             if self.custom_start is None:
                 errors["custom_start"] = "Enter the time the grid restarts."

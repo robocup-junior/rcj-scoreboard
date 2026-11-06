@@ -45,10 +45,17 @@ GATES = (
 )
 
 EXPECTED_GATES = {
+    "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=TOURNAMENT_SETTINGS)": {
+        "tournament:event_categories",
+    },
+    "CapabilityRequiredMixin(GET=TOURNAMENT_SETTINGS, POST=TOURNAMENT_SETTINGS)": {
+        "tournament:event_category_delete",
+    },
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=SCHEDULE_EDIT)": {
         "rescue:stage_runs",
         "rescue:stage_schedule",
         "tournament:team_event_list",
+        "tournament:calendar_reminders",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
         "tournament:team_event_cancel",
@@ -101,9 +108,7 @@ EXPECTED_GATES = {
         "rescue:rounds",
     },
     "CapabilityRequiredMixin(REFEREES_MANAGE; sport=soccer)": {
-        "tournament:referee_availability_create",
-        "tournament:referee_availability_delete",
-        "tournament:referee_availability_edit",
+        "tournament:calendar_referees_paint",
         "tournament:referee_conflict_create",
         "tournament:referee_conflict_delete",
         "tournament:referee_create",
@@ -200,7 +205,8 @@ EXPECTED_GATES = {
         "tournament:calendar_event_move",
         "tournament:team_event_create",
         "tournament:team_event_publish",
-        "tournament:team_event_series",
+        "tournament:event_plan",
+        "tournament:event_probe",
         "soccer:advance_confirm",
         "soccer:advance_preview",
         "soccer:advance_report",
@@ -220,6 +226,7 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:calendar_referees",
         "tournament:calendar",
         "tournament:calendar_data",
         "tournament:ical_link_create",

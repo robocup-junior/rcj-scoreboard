@@ -43,7 +43,7 @@ def world(monkeypatch):
                 title="Interview",
                 start=at(14),
                 fp={"start": at(14).isoformat(), "field": "Room B", "status": "scheduled"},
-                lead_minutes=made.get("lead"),
+                rule_key="slot:1",
                 extra={"kind_label": "Interview"} if made.get("kind") else {},
                 public=made.get("public", True),
             )
@@ -57,9 +57,11 @@ def reminders():
     return OutboundEmail.objects.filter(kind="reminder")
 
 
-def test_the_item_lead_overrides_the_tournament_lead(world):
-    tournament, _team, made = world
-    made["lead"] = 15
+def test_an_items_own_reminders_override_the_tournament_rule(world):
+    tournament, _team, _made = world
+    ReminderRule.objects.create(
+        tournament=tournament, item_key="slot:1", reminders=[{"before": 15}]
+    )  # the item's own reminders: an item rule
     plan_tournament(tournament, at(8))
     plan_tournament(tournament, at(13, 30))
     assert not reminders()

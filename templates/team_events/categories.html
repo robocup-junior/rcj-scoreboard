@@ -1,0 +1,61 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block tournament_heading %}Event categories{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">What sort of calendar item something is. The first category of an item decides its colour and what it starts from: who it is for, how the scheduler treats it, and whether it is also public. Reminders are set per category in <a href="{% url 'tournament:notification_settings' slug=tournament.slug %}">the reminder settings</a>.{% if not can_edit %} Only hosts can change them.{% endif %}</p>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+<form method="post">
+  {% csrf_token %}
+  <div class="table-responsive">
+  <table class="table table-sm align-middle" aria-label="Event categories">
+    <thead>
+      <tr><th>Label</th><th>Colour</th><th>Default audience</th><th>Scheduling</th><th>Public</th><th class="text-end">Items</th><th>Reminders</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        {% with c=row.c %}
+        <tr id="category-{{ c.key }}">
+          <td>
+            {% if can_edit %}<input class="form-control form-control-sm" name="label_{{ c.pk }}" value="{{ c.label }}" maxlength="60" aria-label="Label of {{ c.label }}">{% else %}{{ c.label }}{% endif %}
+            {% if c.built_in %}<span class="pill mute">built in</span>{% endif %}
+          </td>
+          <td>
+            {% if can_edit %}
+              <input type="color" name="colour_{{ c.pk }}" value="{{ c.colour|default:'#808080' }}" aria-label="Colour of {{ c.label }}">
+              <label class="small"><input type="checkbox" name="auto_{{ c.pk }}" value="1"{% if not c.colour %} checked{% endif %}> automatic</label>
+            {% else %}{% if c.colour %}<span style="display:inline-block;width:1em;height:1em;background:{{ c.colour }}"></span>{% else %}automatic{% endif %}{% endif %}
+          </td>
+          <td>
+            {% for w in who_values %}
+              <label class="me-2 small"><input type="checkbox" name="who_{{ c.pk }}" value="{{ w }}"{% if w in c.default_who %} checked{% endif %}{% if not can_edit %} disabled{% endif %}> {{ w }}</label>
+            {% endfor %}
+          </td>
+          <td>
+            <select class="form-select form-select-sm" name="scheduling_{{ c.pk }}" aria-label="Scheduling of {{ c.label }}"{% if not can_edit %} disabled{% endif %}>
+              {% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == c.default_scheduling %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </td>
+          <td><input type="checkbox" name="public_{{ c.pk }}" value="1" aria-label="{{ c.label }} is public"{% if c.default_public %} checked{% endif %}{% if not can_edit %} disabled{% endif %}></td>
+          <td class="text-end">{{ row.count }}</td>
+          <td>{% if row.reminders %}{{ row.reminders }}{% else %}<span class="text-muted">no reminders set</span>{% endif %}</td>
+          <td>{% if can_edit and row.deletable %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:event_category_delete' slug=tournament.slug pk=c.pk %}">Delete</a>{% endif %}</td>
+        </tr>
+        {% endwith %}
+      {% endfor %}
+      {% if can_edit %}
+        <tr class="table-light">
+          <td><input class="form-control form-control-sm" name="new_label" value="{{ new.new_label|default:'' }}" maxlength="60" placeholder="Add a category" aria-label="New category"></td>
+          <td><input type="color" name="new_colour" value="#808080" aria-label="Colour of the new category"> <label class="small"><input type="checkbox" name="new_auto" value="1" checked> automatic</label></td>
+          <td>{% for w in who_values %}<label class="me-2 small"><input type="checkbox" name="new_who" value="{{ w }}"> {{ w }}</label>{% endfor %}</td>
+          <td><select class="form-select form-select-sm" name="new_scheduling" aria-label="Scheduling of the new category">{% for value, label in scheduling_choices %}<option value="{{ value }}"{% if value == "" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
+          <td><input type="checkbox" name="new_public" value="1" aria-label="The new category is public"></td>
+          <td></td><td></td><td></td>
+        </tr>
+      {% endif %}
+    </tbody>
+  </table>
+  </div>
+  {% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:calendar' slug=tournament.slug %}">Back to the calendar</a>
+</form>
+{% endblock %}

@@ -1,18 +1,16 @@
 {% load static %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
   <div class="cal2-bar" role="toolbar" aria-label="Calendar controls">
     <div class="cal2-seg" role="group" aria-label="View">
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
       <button type="button" data-view-btn="list" aria-pressed="{% if view == 'list' %}true{% else %}false{% endif %}">List</button>
     </div>
-    <label class="cal2-field">Days
-      <select data-day-select>
-        <option value="tour"{% if day == "tour" %} selected{% endif %}>Tournament (all {{ data.days|length }} day{{ data.days|length|pluralize }})</option>
-        {% for d in data.days %}<option value="{{ d.date }}"{% if day == d.date %} selected{% endif %}>{{ d.full }}</option>{% endfor %}
-      </select>
-    </label>
+    <div class="cal2-seg" role="group" aria-label="Day" data-day-tabs>
+      {% for d in data.days %}<button type="button" data-day-btn="{{ d.date }}" aria-pressed="{% if day == d.date %}true{% else %}false{% endif %}" title="{{ d.full }}">{{ d.short }}</button>{% endfor %}
+      <button type="button" data-day-btn="tour" aria-pressed="{% if day == "tour" %}true{% else %}false{% endif %}" title="Every day of the event, side by side">Whole event</button>
+    </div>
     <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only>
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
@@ -56,9 +54,10 @@
     <button type="button" class="btn btn-sm" data-select-all>Select all</button>
     {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
+    {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
     <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
-    <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events.</span>
+    <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events. Shift-click selects everything between two items.</span>
     <span class="cal2-muted cal2-hint">A click selects one; Enter or a double click opens it.</span>
     <span class="cal2-bulk" data-bulk-actions>
       {# Step 8 hook: publishing actions register here (window.RCJCalendar.addBulkAction) #}
@@ -128,8 +127,39 @@
     </form>
   </dialog>
 
+  <section class="cal2-rem" data-rem hidden aria-labelledby="cal2-rem-h">
+    <h3 id="cal2-rem-h">Reminders</h3>
+    <div class="cal2-rem-cols">
+      <div class="cal2-rem-form">
+        <p class="cal2-muted">Which level are you changing?</p>
+        <div data-rem-levels></div>
+        <div class="cal2-rem-editor">
+          <div data-rem-now class="cal2-muted"></div>
+          {# SWAP: the integrator replaces these rows with templates/notifications/_reminder_rows.html + static/js/reminder_rows.js (same value/unit rows) #}
+          <div data-rem-rows></div>
+          <button type="button" class="btn btn-sm" data-rem-addrow>Add before&hellip;</button>
+          <button type="button" class="btn btn-sm" data-rem-inherit>Back to inherited</button>
+        </div>
+      </div>
+      <div class="cal2-rem-sel">
+        <strong data-rem-count></strong>
+        <ul data-rem-selected></ul>
+        <p class="cal2-muted" data-rem-hint>Click an item, then Ctrl- or Cmd-click or Shift-click to add more; this panel follows the selection.</p>
+      </div>
+    </div>
+    <div class="cal2-banner" data-rem-summary aria-live="polite"><ul></ul></div>
+    <div class="cal2-actions">
+      <button type="button" class="btn btn-primary" data-rem-do="replace">Replace reminders with these</button>
+      <button type="button" class="btn" data-rem-do="add">Add these to the existing reminders</button>
+      <button type="button" class="btn btn-danger" data-rem-do="remove">Remove all reminders</button>
+      <button type="button" class="btn" data-rem-close>Close</button>
+    </div>
+    <p class="cal2-error" data-rem-error role="alert" hidden></p>
+  </section>
+
   <div class="cal2-toast" data-toast role="status" aria-live="polite" hidden></div>
 </div>
 {{ data|json_script:"cal-data" }}
 {{ page_state|json_script:"cal-state" }}
+<script src="{% static 'js/calendar_range.js' %}" defer></script>
 <script src="{% static 'js/calendar_app.js' %}" defer></script>

@@ -1,0 +1,92 @@
+/* The Add events screen (P-C16): the form places events, the one calendar below draws them as a
+ * proposed layer, the user drags and resizes them, and "Add events" sends them back as
+ * items_json. Placing is done by the server (core/event_plan.py): one request per change. */
+(function () {
+  const form = document.getElementById('add-events-form');
+  if (!form) return;
+  const $ = (s, r) => (r || form).querySelector(s), $$ = (s, r) => [...(r || form).querySelectorAll(s)];
+  const field = (n) => form.elements[n];
+  const out = field('items_json');
+  const CSRF = form.querySelector('[name=csrfmiddlewaretoken]').value;
+  let timer = 0, seq = 0, skip = new Set();
+  const day0 = form.dataset.prefillDay || '', start0 = form.dataset.prefillStart || '';
+  let useDrag = !!(day0 && start0); // a drag on a table: the first placement is exactly there
+
+  const vals = (n) => { const f = field(n); if (!f) return []; if (f.length && !f.tagName) return [...f].filter((x) => x.checked).map((x) => x.value); return [...f.options || []].filter((o) => o.selected).map((o) => o.value); };
+  const checked = (n) => [...form.querySelectorAll('[name="' + n + '"]')].filter((x) => x.checked).map((x) => x.value);
+  const mode = () => (checked('when')[0] || 'once');
+  function body() {
+    const b = { mode: mode(), name: field('name').value, kind: field('kind').value, length: field('length').value, instances: field('instances').value,
+      tables: vals('tables'), place: field('place').value, disciplines: checked('disciplines'), leagues: vals('leagues'), teams: vals('teams'),
+      skip: [...skip], scheduling: checked('scheduling')[0] || '' };
+    if (useDrag) { b.day = day0; b.start = start0; }
+    return b;
+  }
+  async function post(url, payload) {
+    const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: JSON.stringify(payload) });
+    let j = {}; try { j = await r.json(); } catch (e) { j = { error: 'The server answered ' + r.status + '.' }; }
+    return { status: r.status, json: j };
+  }
+  const cal = () => window.RCJCalendar;
+  function show(items) {
+    const proposed = items.map((i, n) => ({ id: -(n + 1), name: i.name, day: i.day, start: i.s, end: i.e, tables: i.tables, level: i.level, reasons: i.reasons, place: i.place, team: i.team }));
+    cal().setProposed(proposed);
+    out.value = JSON.stringify(items.map((i) => ({ start: i.start, end: i.end, tables: i.tables, place: i.place, team: i.team, name: i.name })));
+    const w = $('[data-proposed-warnings]', document), ul = $('ul', w), bad = items.filter((i) => i.level !== 'ok');
+    ul.replaceChildren();
+    for (const i of bad) for (const r of i.reasons) { const li = document.createElement('li'); li.textContent = i.name + ': ' + r; ul.append(li); }
+    const n = bad.reduce((a, i) => a + i.reasons.length, 0);
+    w.hidden = !n; $('[data-proposed-count]', w).textContent = n + ' warning' + (n === 1 ? '' : 's') + ' ';
+    $('[data-place-status]').textContent = items.length ? items.length + ' event' + (items.length === 1 ? '' : 's') + ' placed' : '';
+    if (items[0]) cal().showDay(items[0].day);
+  }
+  function fromCalendar() { // the user dragged or resized something
+    return cal().proposed().map((p) => ({ name: p.name, start: p.day + 'T' + hh(p.start), end: p.day + 'T' + hh(p.end), tables: p.tables, place: p.place || '', team: p.team || null }));
+  }
+  const hh = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  async function place() {
+    const my = ++seq, status = $('[data-place-status]'); status.textContent = 'Placing…';
+    const r = await post(form.dataset.planUrl, body());
+    if (my !== seq) return;
+    if (r.status !== 200) { status.textContent = r.json.error || 'Could not place the events.'; return; }
+    renderTeams(r.json.teams); show(r.json.items); useDrag = false;
+  }
+  async function reprobe() {
+    const items = fromCalendar(), my = ++seq;
+    const r = await post(form.dataset.probeUrl, Object.assign(body(), { items }));
+    if (my !== seq || r.status !== 200) return;
+    show(r.json.items);
+  }
+  function renderTeams(teams) {
+    const box = $('[data-slot-teams]'), list = $('[data-slot-list]');
+    box.hidden = mode() !== 'per_team';
+    list.replaceChildren();
+    if (!teams || !teams.length) { $('[data-slot-count]').textContent = ''; return; }
+    for (const t of teams) {
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !skip.has(t.id); cb.dataset.slotTeam = t.id;
+      cb.addEventListener('change', () => { cb.checked ? skip.delete(t.id) : skip.add(t.id); field('skip_teams').value = [...skip].join(','); schedule(); });
+      const l = document.createElement('label'); l.className = 'small'; l.append(cb, ' ' + t.league + ' · ' + t.name); list.append(l);
+    }
+    const n = teams.length - skip.size;
+    $('[data-slot-count]').textContent = n + ' team' + (n === 1 ? '' : 's') + ' → ' + n + ' slot' + (n === 1 ? '' : 's') + '.';
+  }
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(place, 400); };
+  function syncMode() {
+    const m = mode();
+    for (const el of $$('[data-when-field="instances"]')) el.hidden = m !== 'multiple';
+    $('[data-slot-teams]').hidden = m !== 'per_team';
+  }
+  for (const n of ['name', 'kind', 'length', 'instances', 'place']) field(n).addEventListener('input', () => { syncMode(); schedule(); });
+  for (const n of ['when', 'scheduling', 'disciplines']) $$('[name="' + n + '"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
+  for (const n of ['tables', 'leagues', 'teams']) field(n).addEventListener('change', () => { skip.clear(); schedule(); });
+  $('[data-place]').addEventListener('click', () => { useDrag = false; place(); });
+  window.addEventListener('rcj-proposed-change', reprobe);
+  form.addEventListener('submit', (e) => {
+    if (!out.value || out.value === '[]') { e.preventDefault(); $('[data-place-status]').textContent = 'Place the events first.'; }
+  });
+  syncMode();
+  // First paint: a server-side retry keeps its items, otherwise place from what the form says.
+  if (out.value && out.value !== '[]') {
+    try { const items = JSON.parse(out.value).map((i) => ({ ...i, day: i.start.slice(0, 10), s: +i.start.slice(11, 13) * 60 + +i.start.slice(14, 16), e: +i.end.slice(11, 13) * 60 + +i.end.slice(14, 16), level: 'ok', reasons: [] })); show(items); reprobe(); } catch (e) { place(); }
+  } else place();
+})();

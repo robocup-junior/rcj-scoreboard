@@ -1,0 +1,320 @@
+"""The referee calendar (P-C9, REF-1 b): the calendar page with a column per referee, and a
+"how many are available" view. Storage is unchanged: a ``RefereeAvailability`` row means the
+referee is available then, no row means never. Everything here works on minutes of a day in
+the tournament's time zone and on aware windows; the calendar component draws it as it draws
+tables (a referee is a column; their shifts are items in it).
+
+* ``filter_referees``: league (eligible for any ticked league), experience (the two thresholds the
+  planner uses) and name;
+* ``day_windows`` / ``availability_blocks``: the windows of a day, and one block wherever the
+  count of available referees is constant;
+* ``paint_day`` / ``write_day``: painting available joins, painting not available cuts out, and
+  rows that cross midnight keep their other days;
+* ``build_data``: the calendar's JSON with referees as columns.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import itertools
+import zoneinfo
+from decimal import Decimal
+
+from core.availability import AVAILABLE, UNAVAILABLE
+
+EXPERIENCE_CHOICES = [
+    ("any", "Any"),
+    ("experienced", "Experienced"),
+    ("very", "Very experienced"),
+]
+MODE_PER, MODE_COUNT = "per", "count"
+DAY_MINUTES = 1440
+Window = tuple[int, int]
+
+
+def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=None):
+    """Active referees of the tournament that pass the filters, by name."""
+    from soccer.models import Referee
+    from soccer.models.referee import VERY_EXPERIENCED_LEVEL
+
+    rows = Referee.objects.filter(tournament=tournament, active=True).prefetch_related(
+        "league_eligibilities", "availability"
+    )
+    if only:
+        rows = rows.filter(pk__in=list(only))
+    rows = list(rows.order_by("last_name", "first_name", "pk"))
+    league_ids = set(league_ids)
+    out = []
+    needle = (q or "").strip().casefold()
+    for referee in rows:
+        if league_ids and not (
+            league_ids & {e.league_id for e in referee.league_eligibilities.all()}
+        ):
+            continue
+        if experience == "experienced" and not referee.is_experienced:
+            continue
+        if (
+            experience == "very"
+            and (referee.experience_level or Decimal(0)) < VERY_EXPERIENCED_LEVEL
+        ):
+            continue
+        if needle and needle not in f"{referee.first_name} {referee.last_name}".casefold():
+            continue
+        out.append(referee)
+    return out
+
+
+def rname(referee) -> str:
+    return f"{referee.first_name} {referee.last_name}".strip()
+
+
+def _tz(tournament):
+    return zoneinfo.ZoneInfo(tournament.timezone)
+
+
+def clip(row, day: datetime.date, tz) -> Window | None:
+    """The part of an availability row on ``day``, in minutes, or ``None``."""
+    start = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
+    end = start + datetime.timedelta(days=1)
+    a, b = max(row.starts_at.astimezone(tz), start), min(row.ends_at.astimezone(tz), end)
+    if b <= a:
+        return None
+    return (int((a - start).total_seconds() // 60), int((b - start).total_seconds() // 60))
+
+
+def merge(windows) -> list[Window]:
+    out: list[Window] = []
+    for s, e in sorted(windows):
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], e))
+        else:
+            out.append((s, e))
+    return out
+
+
+def day_windows(rows, day, tz) -> list[Window]:
+    return merge(w for w in (clip(r, day, tz) for r in rows) if w)
+
+
+def paint_day(windows, start: int, end: int, mode: str) -> list[Window]:
+    """``windows`` after painting ``[start, end)`` available (join) or not available (cut)."""
+    if mode not in (AVAILABLE, UNAVAILABLE):
+        raise ValueError(mode)
+    if end <= start:
+        raise ValueError("end must be after start")
+    if mode == AVAILABLE:
+        return merge([*windows, (start, end)])
+    out: list[Window] = []
+    for s, e in merge(windows):
+        if e <= start or s >= end:
+            out.append((s, e))
+            continue
+        if s < start:
+            out.append((s, start))
+        if e > end:
+            out.append((end, e))
+    return out
+
+
+def write_day(referee, day, new: list[Window], tz) -> None:
+    """Make the referee's windows on ``day`` exactly ``new``. A row that touches the day is
+    replaced by what it had outside the day plus ``new``."""
+    from soccer.models import RefereeAvailability
+
+    start = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
+    end = start + datetime.timedelta(days=1)
+    touching = [r for r in referee.availability.all() if clip(r, day, tz)]
+    unchanged = {(a, b) for a, b in day_windows(touching, day, tz)} == set(new)
+    if unchanged and all(
+        r.starts_at.astimezone(tz) >= start and r.ends_at.astimezone(tz) <= end for r in touching
+    ):
+        return
+    for row in touching:
+        before, after = row.starts_at.astimezone(tz), row.ends_at.astimezone(tz)
+        row.delete()
+        if before < start:
+            RefereeAvailability.objects.create(referee=referee, starts_at=before, ends_at=start)
+        if after > end:
+            RefereeAvailability.objects.create(referee=referee, starts_at=end, ends_at=after)
+    for s, e in new:
+        RefereeAvailability.objects.create(
+            referee=referee,
+            starts_at=start + datetime.timedelta(minutes=s),
+            ends_at=start + datetime.timedelta(minutes=e),
+        )
+
+
+def digest(referee) -> str:
+    """A stable hash of the referee's windows, whatever order they come in."""
+    parts = sorted(
+        f"{r.starts_at.isoformat()}|{r.ends_at.isoformat()}" for r in referee.availability.all()
+    )
+    return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:16]
+
+
+def availability_blocks(referees, day, tz, *, on_shift=None) -> list[dict]:
+    """One block wherever the count of available referees is constant, from every window edge:
+    ``{"start", "end", "count", "names", "on_shift"}`` in minutes. ``on_shift``: a mapping
+    referee id -> list of ``(start, end)`` minutes of the day (they still count)."""
+    per = {r.pk: day_windows(r.availability.all(), day, tz) for r in referees}
+    edges = sorted({0, DAY_MINUTES} | {m for wins in per.values() for w in wins for m in w})
+    blocks: list[dict] = []
+    for a, b in itertools.pairwise(edges):
+        here = [r for r in referees if any(s <= a and b <= e for s, e in per[r.pk])]
+        busy = [r for r in here if any(s < b and a < e for s, e in (on_shift or {}).get(r.pk, ()))]
+        key = [r.pk for r in here]
+        if blocks and blocks[-1]["_key"] == key and blocks[-1]["end"] == a:
+            blocks[-1]["end"] = b
+            blocks[-1]["on_shift"] = sorted(set(blocks[-1]["on_shift"]) | {rname(r) for r in busy})
+            continue
+        blocks.append(
+            {
+                "_key": key,
+                "start": a,
+                "end": b,
+                "count": len(here),
+                "names": [rname(r) for r in here],
+                "on_shift": sorted(rname(r) for r in busy),
+            }
+        )
+    for block in blocks:
+        block.pop("_key")
+    return blocks
+
+
+def assignments(tournament, referees):
+    """``[(match, referee_id)]`` of the shifts of ``referees``."""
+    from soccer.models import MatchReferee
+
+    return list(
+        MatchReferee.objects.filter(
+            match__stage__league__tournament=tournament, referee__in=referees
+        ).values_list("match_id", "referee_id")
+    )
+
+
+def build_data(
+    tournament,
+    staff,
+    *,
+    mode=MODE_PER,
+    league_ids=(),
+    experience="any",
+    q="",
+    only=None,
+    may_paint=False,
+):
+    """The calendar page's data with referees as the columns (``tables``) and their shifts as
+    items in them, or, for ``count``, one pseudo column and a block per constant count."""
+    from core.calendar_page import build_calendar_data
+
+    data = build_calendar_data(tournament, staff)
+    tz = _tz(tournament)
+    referees = filter_referees(
+        tournament, league_ids=league_ids, experience=experience, q=q, only=only
+    )
+    days = [datetime.date.fromisoformat(d["date"]) for d in data["days"]]
+    pairs = assignments(tournament, referees)
+    by_match: dict[int, list[int]] = {}
+    for match_id, referee_id in pairs:
+        by_match.setdefault(match_id, []).append(referee_id)
+    base_matches = {m["id"]: m for m in data["matches"] if m["kind"] == "match"}
+    shifts_by_ref: dict[int, list[Window]] = {r.pk: [] for r in referees}
+    shifts = []
+    for match_id, referee_ids in by_match.items():
+        m = base_matches.get(match_id)
+        if m is None or m["day"] is None:
+            continue
+        for rid in referee_ids:
+            shifts_by_ref[rid].append((m["start"], m["start"] + m["dur"]))
+            shifts.append(
+                {
+                    **m,
+                    "id": -(match_id * 100000 + rid),
+                    "table": rid,
+                    "edit": False,
+                    "url": None,
+                    "pending": False,
+                }
+            )
+    out = {**data, "unplaced": [], "personMode": True, "mode": mode}
+    if mode == MODE_COUNT:
+        out["tables"] = [
+            {
+                "id": -1,
+                "name": "Available",
+                "short": "Available",
+                "badge": "",
+                "test": False,
+                "leagues": [],
+                "windows": {},
+                "paintable": False,
+                "digest": "",
+            }
+        ]
+        out["matches"] = []
+        events = []
+        for day in days:
+            for block in availability_blocks(referees, day, tz, on_shift=shifts_by_ref):
+                events.append(_block_event(day, block, len(events)))
+        out["events"] = events
+        out["canPaint"] = False
+    else:
+        out["tables"] = [
+            {
+                "id": r.pk,
+                "name": rname(r),
+                "short": rname(r),
+                "badge": "",
+                "test": False,
+                "leagues": [e.league_id for e in r.league_eligibilities.all()],
+                "windows": {
+                    d.isoformat(): [list(w) for w in day_windows(r.availability.all(), d, tz)]
+                    for d in days
+                },
+                "paintable": bool(may_paint),
+                "digest": digest(r),
+            }
+            for r in referees
+        ]
+        out["matches"] = shifts
+        out["events"] = []
+        out["canPaint"] = bool(may_paint and referees)
+    out["canAdd"] = False
+    return out
+
+
+def _block_event(day, block, index) -> dict:
+    """A count block as a calendar item holding the one column of its day."""
+    title = f"{block['count']} available"
+    if block["on_shift"]:
+        title += f" · {len(block['on_shift'])} on a shift"
+    return {
+        "id": -(index + 1),
+        "name": str(block["count"]),
+        "kind": "count",
+        "kindLabel": title,
+        "categories": [],
+        "colour": "",
+        "scheduling": "",
+        "venue": False,
+        "info": False,
+        "draft": False,
+        "pub": "published",
+        "public": False,
+        "scope": {"kind": "competition", "disciplines": [], "leagues": [], "teams": []},
+        "start": "",
+        "end": "",
+        "startLocal": "",
+        "endLocal": "",
+        "segments": [{"day": day.isoformat(), "start": block["start"], "end": block["end"]}],
+        "held": [-1],
+        "table": -1,
+        "tables": [],
+        "place": ", ".join(block["names"][:12]),
+        "teamCount": 0,
+        "conflicts": 0,
+        "edit": False,
+        "url": None,
+    }
