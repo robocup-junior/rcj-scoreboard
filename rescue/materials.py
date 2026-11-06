@@ -1617,12 +1617,14 @@ class MaterialConfigView(ItemScopeMixin, RescueDocumentConfigView):
 
 
 def choice_questions(config) -> list[dict]:
-    """The ``choice`` questions of ``config``'s form, in order."""
+    """The ``choice`` questions of ``config``'s form, in order. Blocks the builder cannot read
+    (a ``null`` entry an older save left) are skipped."""
     return [
         q
         for block in config.blocks or []
-        for q in block.get("questions") or []
-        if q.get("type") == "choice"
+        if isinstance(block, dict) and isinstance(block.get("questions"), list)
+        for q in block["questions"]
+        if isinstance(q, dict) and q.get("type") == "choice"
     ]
 
 

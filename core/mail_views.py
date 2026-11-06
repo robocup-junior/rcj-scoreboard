@@ -509,8 +509,11 @@ class MailComposeView(_MailScopeMixin, View):
         form = MailComposeForm(
             teams=self.mail_teams(),
             tournament=self.tournament,
+            scope=self._scope(),
             initial={
-                k: v for k, v in initial.items() if k in ("subject", "html_body", "purpose", "audience")
+                k: v
+                for k, v in initial.items()
+                if k in ("subject", "html_body", "purpose", "audience")
             },
         )
         return render(
@@ -631,7 +634,12 @@ class MailComposeView(_MailScopeMixin, View):
         )
 
     def post(self, request, *args, **kwargs):
-        form = MailComposeForm(request.POST, teams=self.mail_teams(), tournament=self.tournament)
+        form = MailComposeForm(
+            request.POST,
+            teams=self.mail_teams(),
+            tournament=self.tournament,
+            scope=self._scope(),
+        )
         if not form.is_valid():
             return self._rerender(request, form)
         action = request.POST.get("action") or "send_now"

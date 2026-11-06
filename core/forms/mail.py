@@ -1,13 +1,65 @@
 """Mail compose form and the tournament-scoped template CRUD form."""
 
+from functools import cached_property
+
 from django import forms
 from django.urls import reverse
 
+from core import audience as aud
 from core.forms.audience import AudienceField
 from core.mail_models import MailTemplate
 from core.models import Team
 from core.richtext import sanitize_host_html
 from core.widgets import SelectListCheckboxes
+
+
+class MailDirectory(aud.Directory):
+    """The people and groups a caller may mail: only the leagues of ``scope["leagues"]``, and
+    referees, volunteers and accounts only when ``scope`` allows them (what ``_scope`` of the
+    compose view stores in the rule). The tree then offers nothing the caller could not send to."""
+
+    def __init__(self, tournament, scope):
+        super().__init__(tournament)
+        self.allowed = set(scope.get("leagues") or [])
+        self.see_referees = bool(scope.get("referees"))
+        self.see_people = bool(scope.get("people"))
+
+    @cached_property
+    def by_discipline(self):
+        narrowed = {
+            discipline: [lg for lg in leagues if lg.pk in self.allowed]
+            for discipline, leagues in super().by_discipline.items()
+        }
+        return {d: leagues for d, leagues in narrowed.items() if leagues}
+
+    @cached_property
+    def teams(self):
+        return {pk: v for pk, v in super().teams.items() if v[0] in self.allowed}
+
+    @cached_property
+    def referees(self):
+        return super().referees if self.see_referees else {}
+
+    @cached_property
+    def referee_leagues(self):
+        if not self.see_referees:
+            return {}
+        out = {r: ls & self.allowed for r, ls in super().referee_leagues.items()}
+        return {r: ls for r, ls in out.items() if ls}
+
+    @cached_property
+    def volunteers(self):
+        return super().volunteers if self.see_people else {}
+
+    @cached_property
+    def volunteer_leagues(self):
+        if not self.see_people:
+            return {}
+        return {v: ls for v, ls in super().volunteer_leagues.items() if v in self.volunteers}
+
+    @cached_property
+    def accounts(self):
+        return super().accounts if self.see_people else set()
 
 
 class MailComposeForm(forms.Form):
@@ -68,12 +120,15 @@ class MailComposeForm(forms.Form):
             self.add_error("teams", "Pick at least one team.")
         return cleaned
 
-    def __init__(self, *args, teams, tournament=None, **kwargs):
+    def __init__(self, *args, teams, tournament=None, scope=None, **kwargs):
         super().__init__(*args, **kwargs)
         if tournament is not None:
-            self.fields["audience"].bind(
+            field = self.fields["audience"]
+            field.bind(
                 tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
             )
+            if scope is not None:
+                field.directory = field.widget.directory = MailDirectory(tournament, scope)
         else:
             del self.fields["audience"]
         self.fields["teams"].queryset = (
@@ -83,7 +138,7 @@ class MailComposeForm(forms.Form):
         )
         # The older team-list form starts with every team ticked; the compose screen starts
         # from its tree instead.
-        if not self.is_bound and "teams" not in self.initial and "audience" not in self.initial:
+        if not self.is_bound and "teams" not in self.initial:
             self.initial["teams"] = list(self.fields["teams"].queryset.values_list("pk", flat=True))
 
 

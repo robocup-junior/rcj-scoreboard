@@ -383,3 +383,18 @@ def test_the_hand_in_filter_only_narrows_teams(world):
         },
     ).content.decode()
     assert "1 team matches" in html and "Referees (1)" in html
+
+
+def test_the_tree_offers_a_committee_only_what_it_may_mail(world):
+    from core.forms.mail import MailDirectory
+
+    narrowed = MailDirectory(
+        world.t, {"leagues": [world.rl.pk], "referees": False, "people": False}
+    )
+    assert list(narrowed.by_discipline) == ["rescue"]
+    assert set(narrowed.teams) == {world.rescuers.pk}
+    assert narrowed.referees == {} and narrowed.accounts == set()
+    host = MailDirectory(
+        world.t, {"leagues": [world.se.pk, world.rl.pk], "referees": True, "people": True}
+    )
+    assert set(host.by_discipline) == {"soccer", "rescue"} and host.referees
