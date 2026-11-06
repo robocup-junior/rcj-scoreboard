@@ -63,6 +63,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
 from rescue.documents import DocumentAnswerImage
+from rescue.materials import seed_wide_item
 from rescue.models import RescueRankingConfig
 from rescue.tests.factories import (
     CabinetFileFactory,
@@ -189,10 +190,15 @@ SOCCER_ONLY = frozenset(
         "materials:mail_texts",
         "materials:reviewers",
         "materials:config",
+        "materials:config_wide",
         "materials:delete",
+        "materials:delete_wide",
         "materials:use_standard",
+        "materials:import_teams",
+        "materials:results",
         "materials:reset_item",
         "materials:item_files",
+        "materials:item_files_wide",
         "materials:team_portal_create",
         "materials:review_config",
         "materials:review_assignments",
@@ -412,12 +418,17 @@ CAPABILITIES = {
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_scores": CapabilityRule(Cap.DOCS_REVIEW, "league"),
     "materials:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:delete_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:reset_item": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:use_standard": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "materials:import_teams": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "materials:results": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "materials:item_files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:item_files_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:config_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
     "rescue:document_config_teams": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
     "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
@@ -798,6 +809,7 @@ class World:
     profile: object
     document_file: object
     material_file: object  # an uploaded file of a soccer team's TDP
+    wide_item: object  # an item for all soccer teams (no league)
     answer_image: object
     cabinet_file: object
     survey: object
@@ -921,6 +933,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         profile=profile,
         document_file=RescueDocumentFileFactory(document=document),
         material_file=_material_file(so, so_team),
+        wide_item=seed_wide_item(tournament, "community_award")[0],
         answer_image=DocumentAnswerImage.objects.create(
             document=document, question_id="q", file=ContentFile(_PNG, name="answer.png")
         ),
@@ -949,6 +962,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/materials/items/<int:pk>/", "wide_item"),
     ("/materials/<int:pk>/", "item"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
@@ -1013,6 +1027,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
             "item": world.material_file.document.config,
+            "wide_item": world.wide_item,
             "event_category": world.event_category,
         }[kind].pk
 

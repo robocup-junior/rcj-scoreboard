@@ -5,11 +5,11 @@
   <span class="cur">Delete {{ config.name }}</span>
 {% endblock %}
 
-{% block tournament_heading %}Delete {{ config.name }} &middot; {{ league.abbrev }}{% endblock %}
+{% block tournament_heading %}Delete {{ config.name }} &middot; {% if scope_label %}{{ scope_label }}{% else %}{{ league.abbrev }}{% endif %}{% endblock %}
 
 {% block tournament_content %}
 <div class="alert alert-danger" role="alert">
-  <p class="mb-1"><strong>You are about to delete the item {{ config.name }} from {{ league.abbrev }}.</strong> This cannot be undone.</p>
+  <p class="mb-1"><strong>You are about to delete the item {{ config.name }} from {% if scope_label %}{{ scope_label }}{% else %}{{ league.abbrev }}{% endif %}.</strong> This cannot be undone.</p>
   <ul class="mb-1">
     <li>{{ handed_in }} hand-in{{ handed_in|pluralize }} from teams {% if handed_in %}and their files {% endif %}go with it, including {{ versions }} saved version{{ versions|pluralize }}.</li>
     <li>{{ review_blocks }} rubric block{{ review_blocks|pluralize }}, with every score and review given for them, go with it.</li>

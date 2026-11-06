@@ -18,7 +18,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from core.models import League, StaffGrant, Team, TeamContact, Tournament
+from django.db.models import Q
+
+from core.models import League, Team, TeamContact, Tournament
 
 HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE = "any", "missing", "complete"
 CONTACT_KINDS = (TeamContact.Kind.MEMBER.value, TeamContact.Kind.MENTOR.value)
@@ -92,125 +94,43 @@ class Recipients:
         }
 
 
-def _contact_kinds(section) -> set[str]:
-    wanted = section.get("contacts")
-    return {k for k in (wanted if wanted is not None else CONTACT_KINDS) if k in CONTACT_KINDS}
-
-
 def _resolve_audience(tournament, audience: dict) -> dict:
-    """The local resolver: ``{"teams": {team pk: kinds}, "referees": {pk: Referee},
-    "volunteers": {pk: Volunteer}, "users": {pk: User}}``. Replaced by ``core.audience.resolve``
-    when P-C20 merges."""
+    """The audience's people as rows: ``{"teams": {team pk: contact kinds}, "referees": {pk:
+    Referee}, "volunteers": {pk: Volunteer}, "users": {pk: User}}``. The reading is
+    ``core.audience.resolve``, the one resolver every "who is it for" uses (P-M15b)."""
+    from core import audience as aud
     from core.models import User
     from core.models_volunteer import Volunteer
     from soccer.models import Referee
 
-    audience = audience or {}
-    leagues = list(League.objects.filter(tournament=tournament))
-    by_type: dict[str, list[int]] = {}
-    for league in leagues:
-        by_type.setdefault(league.league_type, []).append(league.pk)
-    league_ids = {lg.pk for lg in leagues}
-    disciplines = (
-        set(by_type) if audience.get("everyone") else set(audience.get("disciplines") or [])
-    )
-
-    teams: dict[int, set[str]] = {}
-    referee_pks: set[int] = set()
-    referee_leagues: set[int] = set()
-    volunteer_pks: set[int] = set()
-    role_leagues: set[int] = set()
-    grant_sports: set[str] = set()
-    general_volunteers = False
-    wanted_team_leagues: list[tuple[set[int], set[str]]] = []
-    wanted_team_ids: list[tuple[set[int], set[str]]] = []
-
-    for discipline in disciplines:
-        wanted_team_leagues.append((set(by_type.get(discipline, [])), set(CONTACT_KINDS)))
-        role_leagues |= set(by_type.get(discipline, []))
-        grant_sports.add(discipline)
-        if discipline == League.Type.SOCCER:
-            referee_leagues |= set(by_type.get(discipline, []))
-    if audience.get("everyone"):
-        general_volunteers = True
-
-    for section in audience.get("sections") or []:
-        kind = section.get("kind")
-        discipline = section.get("discipline")
-        own = set(by_type.get(discipline, [])) if discipline else set()
-        chosen = {int(i) for i in section.get("leagues") or []} & league_ids
-        if kind == "teams":
-            kinds = _contact_kinds(section)
-            if section.get("all"):
-                chosen |= own
-            wanted_team_leagues.append((chosen, kinds))
-            wanted_team_ids.append(({int(i) for i in section.get("teams") or []}, kinds))
-        elif kind == "referees":
-            if section.get("all"):
-                chosen |= own
-            referee_leagues |= chosen
-            referee_pks |= {int(i) for i in section.get("people") or []}
-        elif kind == "volunteers":
-            if discipline is None:
-                general_volunteers = general_volunteers or bool(section.get("all", True))
-            else:
-                if section.get("all"):
-                    chosen |= own
-                    grant_sports.add(discipline)
-                role_leagues |= chosen
-            volunteer_pks |= {int(i) for i in section.get("people") or []}
-
-    for ids, kinds in wanted_team_leagues:
-        if ids:
-            for pk in Team.objects.filter(
-                league_id__in=ids, league__tournament=tournament
-            ).values_list("pk", flat=True):
-                teams.setdefault(pk, set()).update(kinds)
-    for ids, kinds in wanted_team_ids:
-        if ids:
-            for pk in Team.objects.filter(pk__in=ids, league__tournament=tournament).values_list(
-                "pk", flat=True
-            ):
-                teams.setdefault(pk, set()).update(kinds)
-
-    referees = {}
-    if referee_leagues or referee_pks:
-        from django.db.models import Q
-
-        referees = {
+    found = aud.resolve(tournament, audience or {})
+    referees = (
+        {
             r.pk: r
-            for r in Referee.objects.filter(tournament=tournament, active=True)
-            .filter(Q(league_eligibilities__league_id__in=referee_leagues) | Q(pk__in=referee_pks))
-            .select_related("user")
-            .distinct()
+            for r in Referee.objects.filter(
+                tournament=tournament, active=True, pk__in=found.referees
+            ).select_related("user")
         }
-
-    volunteers: dict[int, Volunteer] = {}
-    volunteer_qs = Volunteer.objects.filter(tournament=tournament).select_related("user")
-    if role_leagues:
-        for v in volunteer_qs.filter(assignments__role__league_id__in=role_leagues).distinct():
-            volunteers[v.pk] = v
-    if general_volunteers:
-        league_bound = volunteer_qs.filter(assignments__role__league__isnull=False)
-        for v in (
-            volunteer_qs.filter(assignments__role__league__isnull=True)
-            .exclude(pk__in=league_bound.values("pk"))
-            .distinct()
-        ):
-            volunteers[v.pk] = v
-    if volunteer_pks:
-        for v in volunteer_qs.filter(pk__in=volunteer_pks):
-            volunteers[v.pk] = v
-
-    user_ids = {int(i) for i in audience.get("people") or []}
-    if grant_sports:
-        for role_user in StaffGrant.objects.filter(tournament=tournament).values_list(
-            "user_id", "role"
-        ):
-            if role_user[1].split(".")[0] in grant_sports:
-                user_ids.add(role_user[0])
-    users = {u.pk: u for u in User.objects.filter(pk__in=user_ids)}
-    return {"teams": teams, "referees": referees, "volunteers": volunteers, "users": users}
+        if found.referees
+        else {}
+    )
+    volunteers = (
+        {
+            v.pk: v
+            for v in Volunteer.objects.filter(
+                tournament=tournament, pk__in=found.volunteers
+            ).select_related("user")
+        }
+        if found.volunteers
+        else {}
+    )
+    users = {u.pk: u for u in User.objects.filter(pk__in=found.users)} if found.users else {}
+    return {
+        "teams": {pk: set(found.team_kinds.get(pk) or ()) for pk in found.teams},
+        "referees": referees,
+        "volunteers": volunteers,
+        "users": users,
+    }
 
 
 def _person(name, email):
@@ -290,17 +210,27 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
 # --- The compose screen's helpers -----------------------------------------------------------------
 
 
-def rule_from_post(post) -> dict:
-    """The recipient rule a posted compose form describes: the tree's ``audience`` JSON, the
-    hand-in filter and the item names, and no exclusions (the caller adds those)."""
+def rule_from_post(post, tournament=None) -> dict:
+    """The recipient rule a posted compose form describes: the audience tree's ticked values
+    (``audience`` and ``audience__contacts``, the encoding of ``core.audience``), the hand-in
+    filter and the item names, and no exclusions (the caller adds those). The rule keeps the
+    audience dict of ``core.audience`` (F section 1), so a draft saved before the shared tree
+    still opens. A single JSON object in ``audience`` is read as that dict."""
     import json
 
-    try:
-        audience = json.loads(post.get("audience") or "{}")
-    except ValueError:
-        audience = {}
-    if not isinstance(audience, dict):
-        audience = {}
+    from core import audience as aud
+
+    values = [*post.getlist("audience"), *post.getlist("audience__contacts")]
+    audience = None
+    if len(values) == 1 and values[0].lstrip().startswith("{"):
+        try:
+            audience = json.loads(values[0])
+        except ValueError:
+            audience = None
+        if not isinstance(audience, dict):
+            audience = None
+    if audience is None:
+        audience = aud.from_values(values, tournament) if values and tournament else aud.empty()
     handin = post.get("handin")
     return {
         "audience": audience,
@@ -316,7 +246,10 @@ def handin_item_names(tournament) -> list[str]:
 
     names = (
         DocumentConfig.objects.filter(
-            tournament=tournament, enabled=True, league__league_type=League.Type.SOCCER
+            Q(league__league_type=League.Type.SOCCER)
+            | Q(league__isnull=True, sport__in=["", League.Type.SOCCER]),
+            tournament=tournament,
+            enabled=True,
         )
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
@@ -377,109 +310,3 @@ def describe(rule, tournament) -> str:
         shown = names[:3]
         parts.append(", ".join(shown) + (f" and {len(names) - 3} more" if len(names) > 3 else ""))
     return " · ".join(p for p in parts if p) or "nobody"
-
-
-def audience_tree(tournament, *, league_ids=None, sports=None, everything=True) -> dict:
-    """The options of the compose tree (F §1, the part compose needs): per discipline a teams
-    section (leagues, then teams), a referees section (soccer; leagues, then people) and a
-    volunteers section (leagues), then general volunteers and the accounts "Additionally include"
-    lists. ``league_ids`` / ``sports`` narrow it to what the caller may mail. P-C20 replaces this
-    with ``core.audience.tree``."""
-    from core.forms.team_event import staff_users_for
-    from core.models_volunteer import VolunteerRole
-    from soccer.models import RefereeLeagueEligibility
-
-    leagues = League.objects.filter(tournament=tournament).order_by("order", "name")
-    if league_ids is not None:
-        leagues = leagues.filter(pk__in=league_ids)
-    leagues = list(leagues)
-    teams_by_league: dict[int, list] = {}
-    for team in Team.objects.filter(league__in=leagues).order_by("name"):
-        teams_by_league.setdefault(team.league_id, []).append(team)
-    referees_by_league: dict[int, list] = {}
-    for row in RefereeLeagueEligibility.objects.filter(
-        referee__tournament=tournament, referee__active=True, league__in=leagues
-    ).select_related("referee"):
-        referees_by_league.setdefault(row.league_id, []).append(row.referee)
-    volunteer_leagues = set(
-        VolunteerRole.objects.filter(tournament=tournament, league__isnull=False).values_list(
-            "league_id", flat=True
-        )
-    )
-    disciplines = []
-    for discipline in League.Type.ordered_choices():
-        key = discipline[0]
-        of = [lg for lg in leagues if lg.league_type == key]
-        if not of:
-            continue
-        label = League.Type(key).label
-        sections = [
-            {
-                "kind": "teams",
-                "label": f"{label} teams",
-                "contacts": True,
-                "leagues": [
-                    {
-                        "pk": lg.pk,
-                        "label": f"{lg.name} ({lg.abbrev})",
-                        "count": len(teams_by_league.get(lg.pk, [])),
-                        "leaves": [
-                            {"kind": "team", "pk": t.pk, "label": t.name}
-                            for t in teams_by_league.get(lg.pk, [])
-                        ],
-                    }
-                    for lg in of
-                ],
-            }
-        ]
-        if key == League.Type.SOCCER and (everything or "soccer" in (sports or [])):
-            sections.append(
-                {
-                    "kind": "referees",
-                    "label": f"{label} referees",
-                    "leagues": [
-                        {
-                            "pk": lg.pk,
-                            "label": f"{lg.name} ({lg.abbrev})",
-                            "count": len(referees_by_league.get(lg.pk, [])),
-                            "leaves": [
-                                {
-                                    "kind": "referee",
-                                    "pk": r.pk,
-                                    "label": f"{r.first_name} {r.last_name}",
-                                }
-                                for r in sorted(
-                                    referees_by_league.get(lg.pk, []),
-                                    key=lambda r: (r.last_name, r.first_name),
-                                )
-                            ],
-                        }
-                        for lg in of
-                    ],
-                }
-            )
-        if everything:
-            sections.append(
-                {
-                    "kind": "volunteers",
-                    "label": f"{label} volunteers",
-                    "leagues": [
-                        {
-                            "pk": lg.pk,
-                            "label": f"{lg.name} ({lg.abbrev})",
-                            "count": None,
-                            "leaves": [],
-                        }
-                        for lg in of
-                        if lg.pk in volunteer_leagues
-                    ],
-                }
-            )
-        disciplines.append({"key": key, "label": label, "sections": sections})
-    people = []
-    if everything:
-        people = [
-            {"pk": u.pk, "label": u.get_full_name() or u.email, "email": u.email}
-            for u in staff_users_for(tournament)
-        ]
-    return {"disciplines": disciplines, "general_volunteers": everything, "people": people}
