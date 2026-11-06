@@ -64,6 +64,8 @@ UNSAFE = ("post", "put", "patch", "delete")
 
 READ_ONLY = frozenset(
     {
+        "materials:import_teams",
+        "materials:results",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:dashboard",

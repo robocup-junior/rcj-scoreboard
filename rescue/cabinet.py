@@ -270,7 +270,18 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
 
 
 class SoccerCabinetBrowseView(CabinetBrowseView):
+    """The Soccer page is also the "Shared files" tab of the materials area (MAT-C), so it carries
+    that area's tab bar for anyone who can open the other tabs."""
+
     page_sport = League.Type.SOCCER
+
+    def get_context_data(self, **kwargs):
+        from rescue.materials import materials_tabs
+
+        ctx = super().get_context_data(**kwargs)
+        if Cap.DOCS_CONFIGURE in self.staff.caps(None, League.Type.SOCCER):
+            ctx["tabs"] = materials_tabs(self.tournament, "files")
+        return ctx
 
 
 class CabinetFolderView(CabinetCapabilityMixin, TemplateView):

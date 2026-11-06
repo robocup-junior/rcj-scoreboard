@@ -30,6 +30,7 @@ from rescue.conflicts import RULES
 from rescue.deadlines import AOE_VALUE, deadline_text, zone_choices, zone_tz
 from rescue.documents import (
     CABINET_LINK_RE,
+    DOCUMENT_FILE_QUESTION_TYPES,
     DocumentConfig,
     DocumentReviewer,
     MaterialsSeeded,
@@ -40,8 +41,8 @@ from rescue.documents import (
 )
 from rescue.forms import RescueDocumentConfigForm
 from rescue.review import ReviewAssignment, ReviewBlock, review_path, sync_review_blocks
-from rescue.submissions import teams_of_item
-from soccer.materials import CATALOGUE, blocks_for, deadline_shortcuts, load_template
+from rescue.submissions import submission_rows, teams_of_item
+from soccer.materials import CATALOGUE, STANDARD, blocks_for, deadline_shortcuts, load_template
 
 
 def rubric_payload(template: dict) -> list[dict]:
@@ -129,7 +130,28 @@ ensure_material = seed_item
 
 def ensure_soccer_materials(league) -> int:
     """Create every missing standard item of ``league``; returns how many were created."""
-    return sum(seed_item(league, key)[1] for key in CATALOGUE)
+    return sum(seed_item(league, key)[1] for key in STANDARD)
+
+
+def standard_items_text() -> list[str]:
+    """What "Use the standard items" adds, one phrase per item with its numbers (MAT-C): ``Poster
+    (required, file pdf/png/jpg 20 MB, 5 pts)``."""
+    out = []
+    for spec in STANDARD.values():
+        hand_in = spec.hand_in
+        if spec.hand_in == DocumentConfig.HandIn.FILE:
+            if spec.file_formats:
+                hand_in += " " + "/".join(spec.file_formats)
+            if spec.max_file_mb:
+                hand_in += f" {spec.max_file_mb} MB"
+        if spec.unscored:
+            points = "unscored"
+        elif spec.counts_toward_ranking:
+            points = f"{spec.ranking_points} pt" + ("" if spec.ranking_points == 1 else "s")
+        else:
+            points = "review only"
+        out.append(f"{spec.label} ({spec.requirement}, {hand_in}, {points})")
+    return out
 
 
 def templates_not_yet_in(league) -> list[dict]:
@@ -154,7 +176,7 @@ def templates_not_yet_in(league) -> list[dict]:
             if spec.counts_toward_ranking and not spec.unscored
             else None,
         }
-        for key, spec in CATALOGUE.items()
+        for key, spec in STANDARD.items()
         if key not in existing
     ]
 
@@ -172,7 +194,7 @@ def use_standard_items(league) -> int:
         lock_tournament(league.tournament_id)
         MaterialsSeeded.objects.get_or_create(league=league)
         created = 0
-        for key in CATALOGUE:
+        for key in STANDARD:
             config, fresh = seed_item(league, key)
             if fresh:
                 created += 1
@@ -191,6 +213,7 @@ def link_shared(config):
             tournament_id=config.tournament_id,
             template_key=config.template_key,
             kind=DocumentConfig.Kind.ITEM,
+            league__isnull=False,
         ).exclude(pk=config.pk)
     )
     if not others:
@@ -220,7 +243,7 @@ TEMPLATE_FIELDS = {
 
 def _template_values(config) -> dict:
     """What ``seed_item`` would give a row of ``config``'s template, per ``TEMPLATE_FIELDS``."""
-    spec = CATALOGUE[config.template_key]
+    spec = STANDARD[config.template_key]
     template = load_template(config.template_key)
     return {
         "requirement": spec.requirement,
@@ -299,7 +322,7 @@ def _row_values(config) -> dict:
 def template_diff(config) -> list[str]:
     """The keys of ``TEMPLATE_FIELDS`` in which ``config`` differs from its template; empty for
     a custom row (no template) and for a row right after seeding."""
-    if config.template_key not in CATALOGUE:
+    if config.template_key not in STANDARD:
         return []
     want, have = _template_values(config), _row_values(config)
     return [key for key in TEMPLATE_FIELDS if want[key] != have[key]]
@@ -313,7 +336,7 @@ def reset_to_template(config) -> list[str]:
     changed = template_diff(config)
     if not changed:
         return []
-    spec = CATALOGUE[config.template_key]
+    spec = STANDARD[config.template_key]
     template = load_template(config.template_key)
     want = _template_values(config)
     for key in changed:
@@ -357,6 +380,82 @@ WIDE_GROUPS = (
     ),
 )
 WIDE_SPORTS = {key: sport for key, sport, _title, _sub in WIDE_GROUPS}
+
+
+def award_vote_blocks() -> list[dict]:
+    """The questions of the community award vote: a choice question (one team, no options yet:
+    the host imports them) and an optional "Why?" (MAT-21 b, MAT-26 a)."""
+    return [
+        {
+            "block_id": "vote",
+            "title": "Community award vote",
+            "questions": [
+                {
+                    "question_id": "team",
+                    "type": "choice",
+                    "title": "Which team deserves the community award?",
+                    "required": True,
+                    "options": [],
+                    "max_choices": 1,
+                    "exclude_own_team": True,
+                },
+                {"question_id": "why", "type": "input", "title": "Why?", "required": False},
+            ],
+        }
+    ]
+
+
+#: Templates the Everyone group offers ("Add item"): ``{key: (blocks function, description)}``.
+WIDE_TEMPLATES = {
+    "community_award": (
+        award_vote_blocks,
+        "<p>Vote for the team that helped others most this weekend.</p>",
+    ),
+}
+
+
+def wide_templates_not_yet_in(tournament) -> list[dict]:
+    """The templates the Everyone group's "Add item" offers: those of ``WIDE_TEMPLATES`` the
+    tournament has no row of yet."""
+    have = set(
+        DocumentConfig.objects.filter(tournament=tournament, league__isnull=True).values_list(
+            "template_key", flat=True
+        )
+    )
+    return [
+        {"key": key, "label": CATALOGUE[key].label} for key in WIDE_TEMPLATES if key not in have
+    ]
+
+
+@transaction.atomic
+def seed_wide_item(tournament, template_key, name=None):
+    """The item of the template ``template_key`` for everyone (an unscored item with no
+    rubric), as ``(config, created)``; an existing row of that template is returned as is."""
+    spec = CATALOGUE[template_key]
+    existing = DocumentConfig.objects.filter(
+        tournament=tournament, league__isnull=True, template_key=template_key
+    ).first()
+    if existing is not None:
+        return existing, False
+    blocks_for_template, description = WIDE_TEMPLATES[template_key]
+    config = DocumentConfig.objects.create(
+        league=None,
+        sport="",
+        tournament=tournament,
+        kind=DocumentConfig.Kind.ITEM,
+        name=name or spec.label,
+        description=description,
+        template_key=template_key,
+        enabled=spec.requirement != DocumentConfig.Requirement.OFF,
+        requirement=spec.requirement,
+        hand_in=spec.hand_in,
+        late_policy=DocumentConfig.LatePolicy.ACCEPT_LATE,
+        score_mode=DocumentConfig.ScoreMode.ABSOLUTE,
+        scoring={"unscored": True},
+        order=spec.order,
+        blocks=blocks_for_template(),
+    )
+    return config, True
 
 
 def create_wide_item(tournament, name, sport=""):
@@ -646,7 +745,9 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
                     "wide": key,
                     "league": SimpleNamespace(pk=key, abbrev=title, name=sub),
                     "cells": cells,
-                    "templates": [],
+                    "templates": wide_templates_not_yet_in(self.tournament)
+                    if key == "everyone"
+                    else [],
                     "team_count": None,
                     "mail": None,
                     "prompts": (
@@ -658,7 +759,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
                     "item_count": len(on),
                     "reviewer_count": 0,
                     "deadlines": [],
-                    "standard_labels": [],
+                    "standard_items": [],
                 }
             )
         for league in leagues:
@@ -702,7 +803,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
                             if cell["config"].default_deadline
                         }
                     ),
-                    "standard_labels": [CATALOGUE[key].label for key in CATALOGUE],
+                    "standard_items": standard_items_text(),
                 }
             )
         shortcuts = deadline_shortcuts(self.tournament)
@@ -895,7 +996,21 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
         """ "Add item" of the Everyone / All soccer teams group: an empty, unscored item."""
         sport = WIDE_SPORTS[key]
         name = (request.POST.get("name") or "").strip()
+        template = request.POST.get("template") or ""
         back = redirect("materials:hub", slug=self.tournament.slug)
+        if template:
+            if key != "everyone" or template not in {
+                t["key"] for t in wide_templates_not_yet_in(self.tournament)
+            }:
+                messages.error(request, "That template is already an item for everyone.")
+                return back
+            chosen = name or CATALOGUE[template].label
+            if _name_taken(None, chosen, tournament=self.tournament):
+                messages.error(request, f"There is already an item for everyone called {chosen}.")
+                return back
+            config, _ = seed_wide_item(self.tournament, template, name or None)
+            messages.success(request, f"Added {config.name}.")
+            return redirect("materials:config_wide", slug=self.tournament.slug, pk=config.pk)
         if not name:
             messages.error(request, "Give the new item a name.")
             return back
@@ -1160,7 +1275,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             field.help_text = ""
         elif instance.league_id:
             choices = [(self._scope_value(), f"This league only ({instance.league.abbrev})")]
-            if instance.template_key in CATALOGUE:
+            if instance.template_key in STANDARD:
                 choices.append(("together", "These leagues (created together)"))
             field.help_text = (
                 "Scored or reviewed items belong to one league, or to several leagues that "
@@ -1435,7 +1550,7 @@ class MaterialConfigView(ItemScopeMixin, RescueDocumentConfigView):
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "load_template":
             league, config = self._config()
-            template_key = config.template_key if config.template_key in CATALOGUE else None
+            template_key = config.template_key if config.template_key in STANDARD else None
             if template_key is None:
                 raise Http404
             with transaction.atomic():
@@ -1468,13 +1583,21 @@ class MaterialConfigView(ItemScopeMixin, RescueDocumentConfigView):
             {
                 "material": True,
                 "material_label": config.name,
-                "has_template_rubric": config.template_key in CATALOGUE,
+                "has_template_rubric": config.template_key in STANDARD,
                 "picker_url": self.item_url("item_files", config),
                 "delete_url": self.item_url("delete", config),
                 "hub_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
                 "teams_url": None,
                 "not_set_up": False,
                 "scope_label": config.scope_label,
+                "import_teams_url": reverse(
+                    "materials:import_teams", kwargs={"slug": self.tournament.slug}
+                ),
+                "results_url": (
+                    reverse("materials:results", kwargs={"slug": self.tournament.slug, "pk": pk})
+                    if self.staff.everything and choice_questions(config)
+                    else None
+                ),
                 # Review pages belong to a league's rubric; an item for several leagues has none.
                 "review_links": [
                     (label, review_path(page, self.tournament, league, item=pk))
@@ -1488,6 +1611,166 @@ class MaterialConfigView(ItemScopeMixin, RescueDocumentConfigView):
                 if league is not None
                 else [],
                 "material_fields": [form[name] for name in MaterialConfigForm.ORDER],
+            }
+        )
+        return ctx
+
+
+def choice_questions(config) -> list[dict]:
+    """The ``choice`` questions of ``config``'s form, in order."""
+    return [
+        q
+        for block in config.blocks or []
+        for q in block.get("questions") or []
+        if q.get("type") == "choice"
+    ]
+
+
+class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
+    """GET: the tournament's teams as JSON for the "Import teams..." dialog of a choice question
+    (P-M12): every team with its league, regions and organizations. The dialog filters them in
+    the page."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    capability_sport = Sport.SOCCER
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        from core.models import Team
+
+        leagues = list(self.tournament.leagues.order_by("order", "name"))
+        teams = Team.objects.filter(league__tournament=self.tournament).select_related("league")
+        return JsonResponse(
+            {
+                "leagues": [
+                    {
+                        "abbrev": lg.abbrev,
+                        "name": lg.name,
+                        "soccer": lg.league_type == League.Type.SOCCER,
+                    }
+                    for lg in leagues
+                ],
+                "teams": [
+                    {
+                        "id": t.pk,
+                        "name": t.name,
+                        "league": t.league.abbrev,
+                        "regions": list(t.regions or []),
+                        "organizations": list(t.organizations or []),
+                    }
+                    for t in sorted(teams, key=lambda t: (t.league.order, t.league.name, t.name))
+                ],
+            }
+        )
+
+
+class MaterialResultsView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateView):
+    """The Results tab of an item with a choice question (P-M12), for hosts only: the votes per
+    option, and under them each team's vote with its other answers (the "Why?")."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    template_name = "materials/vote_results.html"
+
+    def _config(self):
+        config = (
+            DocumentConfig.objects.filter(
+                Q(league__league_type=League.Type.SOCCER)
+                | Q(league__isnull=True, sport__in=["", League.Type.SOCCER]),
+                tournament=self.tournament,
+                pk=self.kwargs["pk"],
+                kind=DocumentConfig.Kind.ITEM,
+            )
+            .select_related("league")
+            .first()
+        )
+        if config is None or not choice_questions(config):
+            raise Http404
+        return config
+
+    def get_context_data(self, **kwargs):
+        from rescue.documents import choice_keys, choice_labels
+
+        ctx = super().get_context_data(**kwargs)
+        config = self._config()
+        reached = {
+            row.team.pk for row in submission_rows(self.tournament) if row.config.pk == config.pk
+        }
+        documents = list(
+            TeamDocument.objects.filter(config=config, submitted_at__isnull=False)
+            .select_related("profile__team__league")
+            .order_by("profile__team__name")
+        )
+        questions = [
+            q
+            for block in config.blocks or []
+            for q in block.get("questions") or []
+            if q.get("type") not in ("explanationOnly",)
+        ]
+        tables = []
+        for question in choice_questions(config):
+            tally = {}
+            for document in documents:
+                for key in choice_keys(document.answers.get(question["question_id"])):
+                    tally[key] = tally.get(key, 0) + 1
+            labels = {o["key"]: o["label"] for o in question.get("options") or []}
+            order = {o["key"]: i for i, o in enumerate(question.get("options") or [])}
+            rows = sorted(
+                (
+                    {
+                        "key": key,
+                        "label": labels.get(key, "(an option that was removed)"),
+                        "votes": n,
+                    }
+                    for key, n in tally.items()
+                ),
+                key=lambda r: (-r["votes"], order.get(r["key"], len(order)), r["label"]),
+            )
+            top = max((r["votes"] for r in rows), default=0)
+            for row in rows:
+                row["percent"] = round(100 * row["votes"] / top) if top else 0
+            tables.append({"question": question, "rows": rows})
+        votes = []
+        for document in documents:
+            answers = []
+            for question in questions:
+                value = document.answers.get(question["question_id"])
+                if question["type"] == "choice":
+                    value = ", ".join(choice_labels(question, value))
+                elif question["type"] in DOCUMENT_FILE_QUESTION_TYPES:
+                    continue
+                if value in (None, "", []):
+                    continue
+                answers.append(
+                    {
+                        "title": question["title"],
+                        "value": value,
+                        "html": question["type"] == "input",
+                    }
+                )
+            votes.append({"team": document.profile.team, "answers": answers})
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "config": config,
+                "tables": tables,
+                "votes": votes,
+                "voted": len(documents),
+                "reached": len(reached),
+                "back_url": (
+                    reverse(
+                        "materials:config",
+                        kwargs={
+                            "slug": self.tournament.slug,
+                            "abbrev": config.league.abbrev,
+                            "pk": config.pk,
+                        },
+                    )
+                    if config.league_id
+                    else reverse(
+                        "materials:config_wide",
+                        kwargs={"slug": self.tournament.slug, "pk": config.pk},
+                    )
+                ),
             }
         )
         return ctx
@@ -1651,7 +1934,7 @@ class MaterialResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
         config = DocumentConfig.objects.filter(
             league=league, pk=self.kwargs["pk"], kind=DocumentConfig.Kind.ITEM
         ).first()
-        if config is None or config.template_key not in CATALOGUE:
+        if config is None or config.template_key not in STANDARD:
             raise Http404
         return config
 
@@ -1664,7 +1947,7 @@ class MaterialResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
                 "league": self.league,
                 "config": config,
                 "fields": [TEMPLATE_FIELDS[k] for k in template_diff(config)],
-                "template_label": CATALOGUE[config.template_key].label,
+                "template_label": STANDARD[config.template_key].label,
                 "cancel_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
             }
         )

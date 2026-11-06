@@ -117,6 +117,7 @@ EXPECTED_GATES = {
         "materials:mail_texts",
         "materials:reviewers",
         "materials:use_standard",
+        "materials:import_teams",
         "materials:submissions",
         "materials:team_portal_create",
         "materials:config",
@@ -329,6 +330,7 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "materials:results",
         "rescue:team_portal_regenerate",
         "tournament:archive",
         "tournament:delete",

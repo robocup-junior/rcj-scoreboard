@@ -44,6 +44,16 @@ urlpatterns = [
         materials.MaterialDeleteView.as_view(),
         name="delete_wide",
     ),
+    path(
+        "materials/items/<int:pk>/results/",
+        materials.MaterialResultsView.as_view(),
+        name="results",
+    ),
+    path(
+        "materials/import-teams/",
+        materials.ImportTeamsView.as_view(),
+        name="import_teams",
+    ),
     path("materials/mail-texts/", materials.MaterialsMailTextsView.as_view(), name="mail_texts"),
     path("materials/reviewers/", materials.MaterialsReviewersView.as_view(), name="reviewers"),
     path(

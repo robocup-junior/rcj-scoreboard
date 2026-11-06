@@ -75,7 +75,19 @@ from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_port
 #: JSON declaring a ``run`` question is rejected by ``validate_blocks_shape``
 #: just like any other unknown type.
 DOCUMENT_QUESTION_TYPES = frozenset(
-    {"explanationOnly", "input", "select", "scale", "picture", "movie", "pdf", "zip", "file", "url"}
+    {
+        "explanationOnly",
+        "input",
+        "select",
+        "choice",
+        "scale",
+        "picture",
+        "movie",
+        "pdf",
+        "zip",
+        "file",
+        "url",
+    }
 )
 #: ``file`` takes the formats and size the material's config allows (soccer materials);
 #: the others keep their fixed per-type rules (Rescue).
@@ -115,6 +127,56 @@ def _require_rescue_league(league):
     if league.league_type != League.Type.RESCUE:
         raise Http404
     return league
+
+
+def _choice_shape_errors(qprefix, question):
+    """The shape errors of a ``choice`` question: a pick-one or pick-several question over a list
+    of options ``{key, label}`` (an imported team option also has ``team_id``). The list may be
+    empty while the host has not imported or typed the options yet."""
+    errors = []
+    options = question.get("options", [])
+    if not isinstance(options, list):
+        return [f"{qprefix}: 'options' must be an array."]
+    seen = set()
+    for k, option in enumerate(options):
+        if not isinstance(option, dict) or not option.get("key") or not option.get("label"):
+            errors.append(f"{qprefix}, option {k + 1}: requires non-empty 'key' and 'label'.")
+            continue
+        if option["key"] in seen:
+            errors.append(f"{qprefix}, option {k + 1}: duplicate key '{option['key']}'.")
+        seen.add(option["key"])
+        team_id = option.get("team_id")
+        if team_id is not None and (isinstance(team_id, bool) or not isinstance(team_id, int)):
+            errors.append(f"{qprefix}, option {k + 1}: 'team_id' must be a whole number.")
+    if "import" in question and not isinstance(question["import"], dict):
+        errors.append(f"{qprefix}: 'import' must be an object.")
+    max_choices = question.get("max_choices", 1)
+    if isinstance(max_choices, bool) or not isinstance(max_choices, int) or max_choices < 1:
+        errors.append(f"{qprefix}: 'max_choices' must be a whole number of at least 1.")
+    return errors
+
+
+def choice_options(question, team=None):
+    """The options of a ``choice`` question as ``team`` sees them: an option imported from the
+    team list (it has a ``team_id``) is left out for that team itself when the question says a
+    team cannot choose its own team. Options typed by hand are never left out."""
+    options = question.get("options") or []
+    if team is not None and question.get("exclude_own_team"):
+        return [o for o in options if o.get("team_id") != team.pk]
+    return list(options)
+
+
+def choice_keys(answer):
+    """The option keys a stored ``choice`` answer holds (always a list; blank gives ``[]``)."""
+    if isinstance(answer, list):
+        return [k for k in answer if k]
+    return [answer] if answer else []
+
+
+def choice_labels(question, answer):
+    """The labels of the options a stored ``choice`` answer picked, in the answer's order."""
+    labels = {o.get("key"): o.get("label") for o in question.get("options") or []}
+    return [labels.get(k, k) for k in choice_keys(answer)]
 
 
 def validate_blocks_shape(blocks):
@@ -232,6 +294,9 @@ def validate_blocks_shape(blocks):
                             errors.append(
                                 f"{qprefix}, option {k + 1}: requires non-empty 'key' and 'label'."
                             )
+
+            if qtype == "choice":
+                errors += _choice_shape_errors(qprefix, question)
 
             max_length = question.get("max_length")
             if max_length is not None and (not isinstance(max_length, int) or max_length <= 0):
@@ -1169,14 +1234,19 @@ def _render_blocks(config, document, errors=None, answers=None):
         questions = []
         for question in block.get("questions", []):
             qid = question["question_id"]
-            questions.append(
-                {
-                    **question,
-                    "answer": answers.get(qid, ""),
-                    "file": files_by_qid.get(qid),
-                    "errors": errors.get(qid) or [],
-                }
-            )
+            entry = {
+                **question,
+                "answer": answers.get(qid, ""),
+                "file": files_by_qid.get(qid),
+                "errors": errors.get(qid) or [],
+            }
+            if question.get("type") == "choice":
+                team = document.profile.team if document.profile_id else None
+                entry["options"] = choice_options(question, team)
+                entry["picked"] = choice_keys(entry["answer"])
+                entry["picked_labels"] = choice_labels(question, entry["answer"])
+                entry["pick_many"] = (question.get("max_choices") or 1) > 1
+            questions.append(entry)
         rendered.append({**block, "questions": questions})
     return rendered
 
@@ -1192,18 +1262,19 @@ def render_version_blocks(config, document, version):
         for question in block.get("questions", []):
             qid = question["question_id"]
             entry = version.file_for(qid)
-            questions.append(
-                {
-                    **question,
-                    "answer": version.answers.get(qid, ""),
-                    "file": (
-                        {"pk": live[qid].pk, "original_name": entry["original_name"]}
-                        if entry and qid in live
-                        else None
-                    ),
-                    "errors": [],
-                }
-            )
+            rendered = {
+                **question,
+                "answer": version.answers.get(qid, ""),
+                "file": (
+                    {"pk": live[qid].pk, "original_name": entry["original_name"]}
+                    if entry and qid in live
+                    else None
+                ),
+                "errors": [],
+            }
+            if question.get("type") == "choice":
+                rendered["picked_labels"] = choice_labels(question, rendered["answer"])
+            questions.append(rendered)
         blocks.append({**block, "questions": questions})
     return blocks
 
@@ -1272,6 +1343,28 @@ def _validate_answers(config, document, request):
                         errors[qid] = list(file_form.errors.get("file", ["Invalid file."]))
                 elif required and qid not in existing_file_qids:
                     errors[qid] = ["This file is required."]
+                continue
+
+            if qtype == "choice":
+                team = document.profile.team
+                valid = {o["key"] for o in choice_options(question, team)}
+                picked = list(dict.fromkeys(k for k in request.POST.getlist(qid) if k))
+                if not picked:
+                    answers.pop(qid, None)
+                    # With no option to choose from there is nothing to require.
+                    if required and valid:
+                        errors[qid] = ["This field is required."]
+                    continue
+                answers[qid] = picked
+                limit = question.get("max_choices") or 1
+                if any(k not in valid for k in picked):
+                    errors[qid] = ["Select a valid option."]
+                elif len(picked) > limit:
+                    errors[qid] = [
+                        "Pick one."
+                        if limit == 1
+                        else f"Pick at most {limit} (you picked {len(picked)})."
+                    ]
                 continue
 
             raw = (request.POST.get(qid) or "").strip()

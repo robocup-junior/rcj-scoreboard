@@ -114,7 +114,7 @@
       <form method="post" action="{% url 'materials:use_standard' slug=tournament.slug %}" class="mat-prompt mb-2">{% csrf_token %}
         <input type="hidden" name="league" value="{{ row.league.pk }}">
         <button type="submit" class="btn btn-primary">Use the standard items</button>
-        <span class="muted">Adds {{ row.standard_labels|join:", " }}, each with its template's settings and rubric.</span>
+        <span class="muted">Adds {{ row.standard_items|join:", " }}, each with its template's rubric.</span>
       </form>
       {% endif %}
       {% if row.mail and not tournament.is_archived %}

@@ -63,7 +63,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
 from rescue.documents import DocumentAnswerImage
-from rescue.materials import create_wide_item
+from rescue.materials import seed_wide_item
 from rescue.models import RescueRankingConfig
 from rescue.tests.factories import (
     CabinetFileFactory,
@@ -194,6 +194,8 @@ SOCCER_ONLY = frozenset(
         "materials:delete",
         "materials:delete_wide",
         "materials:use_standard",
+        "materials:import_teams",
+        "materials:results",
         "materials:reset_item",
         "materials:item_files",
         "materials:item_files_wide",
@@ -417,6 +419,8 @@ CAPABILITIES = {
     "materials:delete_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:reset_item": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:use_standard": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "materials:import_teams": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "materials:results": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "materials:item_files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:item_files_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
@@ -927,7 +931,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         profile=profile,
         document_file=RescueDocumentFileFactory(document=document),
         material_file=_material_file(so, so_team),
-        wide_item=create_wide_item(tournament, "Everyone note", League.Type.SOCCER),
+        wide_item=seed_wide_item(tournament, "community_award")[0],
         answer_image=DocumentAnswerImage.objects.create(
             document=document, question_id="q", file=ContentFile(_PNG, name="answer.png")
         ),
