@@ -14,6 +14,7 @@ what the page says is what the next passes would do.
 import datetime
 from dataclasses import dataclass, field
 
+from django.conf import settings
 from django.utils import timezone
 
 from core.mail_models import Mailing, OutboundEmail
@@ -56,6 +57,8 @@ class MailRow:
     pk: int | None = None
     can_open: bool = False
     actions: bool = False  # Send now / Don't send
+    #: A waiting row whose body links to the test-mode address (Rewrite links to this server).
+    rewritable: bool = False
 
 
 def category_label(category: str) -> str:
@@ -81,6 +84,7 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
     """``emails``: scoped, filtered ``OutboundEmail`` rows (with ``team`` and ``teams__league``
     already loaded)."""
     rows = []
+    old_base = settings.MAIL_TEST_BASE_URL
     for mail in emails:
         future = mail.status in (OutboundEmail.Status.QUEUED, OutboundEmail.Status.SENDING)
         when = (mail.send_after or mail.created_at) if future else (mail.sent_at or mail.created_at)
@@ -115,6 +119,10 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
                 for_referee=mail.for_referee,
                 pk=mail.pk,
                 actions=future and mail.status == OutboundEmail.Status.QUEUED,
+                rewritable=future
+                and mail.status == OutboundEmail.Status.QUEUED
+                and bool(old_base)
+                and old_base in (mail.html_body + mail.plain_body),
             )
         )
     return rows

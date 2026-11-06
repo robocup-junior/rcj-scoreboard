@@ -20,6 +20,7 @@
   <td style="text-align:right">
     {% if r.actions %}
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_outgoing_action' slug=tournament.slug %}?row={{ r.key|urlencode }}&amp;do=send_now">Send now</a>
+      {% if r.rewritable %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_outgoing_action' slug=tournament.slug %}?row={{ r.key|urlencode }}&amp;do=rewrite_links">Rewrite links to this server</a>{% endif %}
       <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:mail_outgoing_action' slug=tournament.slug %}?row={{ r.key|urlencode }}&amp;do=dont_send">Don't send</a>
     {% elif r.can_open %}
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_detail' slug=tournament.slug pk=r.pk %}">View</a>

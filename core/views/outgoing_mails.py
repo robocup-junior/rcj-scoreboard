@@ -12,6 +12,7 @@ from functools import reduce
 from operator import or_
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Q
@@ -223,12 +224,21 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
 
     template_name = "mail/outgoing_confirm.html"
 
-    ACTIONS = ("send_now", "dont_send")
+    ACTIONS = ("send_now", "dont_send", "rewrite_links")
 
     def resolve(self, request):
         """``(kind, obj_or_email, text)`` for the row, or ``None`` when it is not the caller's
         or not waiting any more."""
         key = request.GET.get("row") or request.POST.get("row") or ""
+        if (request.GET.get("do") or request.POST.get("do")) == "rewrite_links":
+            waiting = self.scoped_emails().filter(status=Status.QUEUED)
+            if key.startswith("mail-") and key[5:].isdigit():
+                waiting = waiting.filter(pk=int(key[5:]))
+            elif key != "all":
+                return None
+            old = settings.MAIL_TEST_BASE_URL
+            rows = [m for m in waiting if old in (m.html_body + m.plain_body)]
+            return ("links", rows)
         if key.startswith("mail-") and key[5:].isdigit():
             mail = self.scoped_emails().filter(pk=int(key[5:]), status=Status.QUEUED).first()
             return ("mail", mail) if mail else None
@@ -257,9 +267,27 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             return ("held", (email, list(states))) if states else None
         return None
 
-    def describe(self, kind, obj, action) -> dict:
+    def new_base(self, request) -> str:
+        return settings.PUBLIC_BASE_URL or request.build_absolute_uri("/").rstrip("/")
+
+    def describe(self, kind, obj, action, request=None) -> dict:
         now = timezone.now()
         tz = tournament_tz(self.tournament)
+        if kind == "links":
+            count = len(obj)
+            replace = (
+                f"The links in {count} waiting mail{'s' if count != 1 else ''} change from "
+                f"{settings.MAIL_TEST_BASE_URL} to {self.new_base(request)}. Nothing is sent; "
+                "mail that already went out is not touched."
+            )
+            return {
+                "subject": f"{count} waiting mail{'s' if count != 1 else ''}",
+                "replace": replace,
+                "action": action,
+                "title": "Rewrite links to this server",
+                "button": "Rewrite links",
+                "now": now,
+            }
         if kind == "mail":
             who, subject = obj.to_email, obj.subject
             when = obj.send_after or obj.created_at
@@ -307,7 +335,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         if action is None or found is None:
             messages.error(request, "That mail is not waiting any more.")
             return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
-        ctx = self.describe(*found, action)
+        ctx = self.describe(*found, action, request)
         ctx.update(tournament=self.tournament, row=request.GET.get("row"))
         return render(request, self.template_name, ctx)
 
@@ -322,6 +350,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             "mail": self._mail,
             "mailing": self._mailing,
             "held": self._held,
+            "links": self._links,
         }[kind](request, obj, action)
         if done:
             messages.success(request, done)
@@ -348,6 +377,24 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         if action == "send_now":
             return "Queued to go out on the next pass (within a minute)."
         return "Dropped: it will not be sent."
+
+    def _links(self, request, rows, action):
+        old, new = settings.MAIL_TEST_BASE_URL, self.new_base(request)
+        count = 0
+        for mail in rows:
+            with transaction.atomic():
+                fields = {
+                    "html_body": mail.html_body.replace(old, new),
+                    "plain_body": mail.plain_body.replace(old, new),
+                    "click_map": {
+                        k: v.replace(old, new) if isinstance(v, str) else v
+                        for k, v in (mail.click_map or {}).items()
+                    },
+                }
+                if OutboundEmail.objects.filter(pk=mail.pk, status=Status.QUEUED).update(**fields):
+                    count += 1
+                    log_change(mail, action=1, actor=request.user, changes={"links": [old, new]})
+        return f"Links rewritten to {new} in {count} waiting mail{'s' if count != 1 else ''}."
 
     def _mailing(self, request, mailing, action):
         if action == "dont_send":

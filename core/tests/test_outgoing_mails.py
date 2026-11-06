@@ -294,3 +294,38 @@ def test_a_reminder_that_also_tells_about_a_change_has_both_types(world):
     plan_tournament(world.tournament, world.now + dt.timedelta(minutes=56))
     row = OutboundEmail.objects.filter(kind="reminder", to_email="h1@example.test").first()
     assert row is not None and row.types == ["reminder", "change"]
+
+
+def test_rewrite_links_to_this_server_on_waiting_rows_after_the_confirmation(world):
+    from django.conf import settings
+
+    old = settings.MAIL_TEST_BASE_URL
+    row = stored(
+        world,
+        kind="compose",
+        html_body=f'<a href="{old}/t/x/">open</a>',
+        plain_body=f"{old}/t/x/",
+        click_map={"k": f"{old}/t/x/"},
+    )
+    sent = stored(world, status="sent", html_body=f'<a href="{old}/y/">y</a>')
+    page = html(world)
+    assert "Rewrite links to this server" in page
+    confirm = world.client.get(world.act, {"row": "all", "do": "rewrite_links"}).content.decode()
+    assert "1 waiting mail" in confirm and old in confirm
+    row.refresh_from_db()
+    assert old in row.html_body  # asking changes nothing
+    world.client.post(world.act, {"row": "all", "do": "rewrite_links"})
+    row.refresh_from_db()
+    sent.refresh_from_db()
+    assert old not in row.html_body and "http://testserver/t/x/" in row.html_body
+    assert row.click_map["k"] == "http://testserver/t/x/"
+    assert old in sent.html_body  # mail that went out is history
+    assert LogEntry.objects.filter(object_pk=str(row.pk), actor=world.host).exists()
+
+
+@override_settings(MAIL_TEST_MODE=True)
+def test_the_test_mode_strip_has_the_rewrite_button_for_those_who_may_send_mail(world):
+    page = world.client.get(
+        reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
+    ).content.decode()
+    assert "rewrite-links-strip" in page
