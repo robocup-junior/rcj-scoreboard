@@ -3,10 +3,16 @@
 import pytest
 
 from core import reminders
-from core.models import NotificationSettings
+from core.models import ReminderRule
 from core.notifications.planner import plan_tournament
-from core.notifications.views import reminder_defaults
-from core.tests.test_notifications_planner import at, deliveries, raw, world  # noqa: F401
+from core.tests.factories import TournamentFactory
+from core.tests.test_notifications_planner import (  # noqa: F401
+    at,
+    deliveries,
+    raw,
+    set_rule,
+    world,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -15,23 +21,25 @@ def plan(w, now):
     return plan_tournament(w.tournament, now)
 
 
-def set_plan(w, **plan_):
-    raw(NotificationSettings.objects.filter(pk=w.conf.pk)).update(reminder_plan=plan_)
-    w.conf.refresh_from_db()
+def match_rule(w, before, minimum=(), **selectors):
+    return set_rule(w.tournament, "match", before, minimum, **selectors)
 
 
-def test_the_defaults_are_the_decided_ones():
-    assert reminders.DEFAULTS == {
-        "briefing": (1440, 360, 15),
-        "shift": (12,),
-        "match": (15, 10, 5),
-    }
-    plan_ = reminder_defaults()
-    assert plan_["offsets"] == {"briefing": [1440, 360, 15], "shift": [12], "match": [15, 10, 5]}
-    assert plan_["minimum"] == {} and plan_["once"] == {}
+def test_the_seed_rows_are_the_decided_ones(world):  # noqa: F811
+    fresh = TournamentFactory()
+    reminders.seed(fresh)
+    reminders.seed(fresh)  # idempotent
+    rows = {r.category: r for r in ReminderRule.objects.filter(tournament=fresh)}
+    assert set(rows) == {"match", "shift", "briefing"}  # no lunch row
+    assert [e["before"] for e in rows["match"].reminders] == [15, 10, 5]
+    assert [e["before"] for e in rows["match"].minimum] == [5]
+    assert [e["before"] for e in rows["shift"].reminders] == [12]
+    assert [e["before"] for e in rows["briefing"].reminders] == [1440, 360, 15]
+    # Creating the settings seeds the same rows.
+    assert ReminderRule.objects.filter(tournament=world.tournament).count() == 3
 
 
-def test_without_a_plan_the_old_single_lead_time_still_applies(world):  # noqa: F811
+def test_a_single_rule_reminds_once(world):  # noqa: F811
     plan(world, at(8))
     plan(world, at(13, 29))
     assert not deliveries("reminder")
@@ -40,7 +48,7 @@ def test_without_a_plan_the_old_single_lead_time_still_applies(world):  # noqa: 
 
 
 def test_a_match_gets_three_reminders_at_15_10_and_5_minutes(world):  # noqa: F811
-    set_plan(world, offsets=reminder_defaults()["offsets"])
+    match_rule(world, [15, 10, 5])
     plan(world, at(8))
     plan(world, at(13, 44))
     assert not deliveries("reminder")
@@ -58,8 +66,19 @@ def test_a_match_gets_three_reminders_at_15_10_and_5_minutes(world):  # noqa: F8
     assert len(set(keys)) == 3
 
 
+def test_a_reminder_already_past_due_when_the_pass_runs_is_still_sent_once(world):  # noqa: F811
+    # A reminder 4 hours before the match, and the first pass that sees it runs 3 hours before.
+    match_rule(world, [240])
+    plan(world, at(8))
+    plan(world, at(11, 0))
+    assert deliveries("reminder").count() == 1
+    plan(world, at(11, 5))
+    plan(world, at(13, 0))
+    assert deliveries("reminder").count() == 1
+
+
 def test_reminders_that_fall_due_together_go_out_once(world):  # noqa: F811
-    set_plan(world, offsets=reminder_defaults()["offsets"])
+    match_rule(world, [15, 10, 5])
     plan(world, at(8))
     plan(world, at(13, 56))  # all three are overdue
     assert deliveries("reminder").count() == 1
@@ -67,10 +86,9 @@ def test_reminders_that_fall_due_together_go_out_once(world):  # noqa: F811
     assert deliveries("reminder").count() == 1
 
 
-def test_a_team_can_set_its_own_reminders(world):  # noqa: F811
-    set_plan(world, offsets=reminder_defaults()["offsets"])
-    world.home.reminder_minutes = [60]
-    world.home.save(update_fields=["reminder_minutes"])
+def test_a_team_rule_replaces_the_tournaments_for_that_team(world):  # noqa: F811
+    match_rule(world, [15, 10, 5])
+    match_rule(world, [60], team=world.home)
     plan(world, at(8))
     plan(world, at(13, 0))
     assert deliveries("reminder").count() == 1
@@ -79,9 +97,8 @@ def test_a_team_can_set_its_own_reminders(world):  # noqa: F811
 
 
 def test_the_minimum_is_added_to_a_teams_own_list(world):  # noqa: F811
-    set_plan(world, offsets={"match": [15]}, minimum={"match": [5]})
-    world.home.reminder_minutes = [60]
-    world.home.save(update_fields=["reminder_minutes"])
+    match_rule(world, [15], [5])
+    match_rule(world, [60], team=world.home)
     plan(world, at(8))
     plan(world, at(13, 0))
     assert deliveries("reminder").count() == 1
@@ -89,23 +106,28 @@ def test_the_minimum_is_added_to_a_teams_own_list(world):  # noqa: F811
     assert deliveries("reminder").count() == 2  # the 5-minute minimum, though the team dropped it
 
 
-def test_effective_unions_the_minimum_and_ignores_a_team_list_for_other_kinds():
-    class Conf:
-        reminder_plan = {
-            "offsets": {"match": [15, 10], "shift": [12]},
-            "minimum": {"match": [5], "shift": [3]},
-        }
+def test_a_shift_rule_changes_only_that_matchs_referees(world):  # noqa: F811
+    from core.notifications.items import all_items
 
-    assert reminders.effective(Conf, "match") == [15, 10, 5]
-    assert reminders.effective(Conf, "match", [30]) == [30, 5]
-    assert reminders.effective(Conf, "shift", [30]) == [12, 3]  # only matches have own lists
-    assert reminders.effective(Conf, "briefing") is None
-
-    class Empty:
-        reminder_plan = {}
-
-    assert reminders.effective(Empty, "match", [30]) == [30]
-    assert reminders.effective(Empty, "shift") is None
+    items = {i.key: i for i in all_items(world.tournament)}
+    match_item = next(i for i in items.values() if i.category == "match")
+    assert match_item.rule_key == f"soccer.match:{world.match.pk}"
+    set_rule(world.tournament, "shift", [90], item_key=f"shift:{world.match.pk}")
+    shift = type(match_item)(
+        key="x",
+        scope=("referee", 1),
+        title="",
+        start=None,
+        fp={},
+        category="shift",
+        discipline="soccer",
+        league_id=world.league.pk,
+        rule_key=f"shift:{world.match.pk}",
+    )
+    other = type(shift)(**{**shift.__dict__, "rule_key": f"shift:{world.match.pk + 1}"})
+    rules = reminders.load_rules(world.tournament)
+    assert reminders.resolve(rules, shift.target) == [{"before": 90}]
+    assert reminders.resolve(rules, other.target) == [{"before": 30}]
 
 
 def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
@@ -119,7 +141,12 @@ def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
         ends_at=at(9, 30, day=1),
         visibility="public",
     )
-    set_plan(world, once={str(event.pk): [at(18, 0).isoformat()]})
+    # A fixed time is an item rule of the event (``event:<pk>``), not a time before its start.
+    ReminderRule.objects.create(
+        tournament=world.tournament,
+        item_key=f"event:{event.pk}",
+        reminders=[{"at": at(18, 0).isoformat()}],
+    )
     plan(world, at(8))
     plan(world, at(17, 59))
     assert not deliveries("reminder").filter(dedupe_key__contains=f"event:{event.pk}")
@@ -127,13 +154,39 @@ def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
     assert deliveries("reminder").filter(dedupe_key__contains=f"event:{event.pk}").count() == 1
 
 
-def test_parse_rows_reads_numbers_and_units_and_refuses_nonsense():
-    from django.http import QueryDict
+def test_a_reminder_row_names_its_item(world):  # noqa: F811
+    plan(world, at(8))
+    plan(world, at(13, 30))
+    row = deliveries("reminder").get()
+    assert row.item_kind == "match"
+    assert row.item_key == f"soccer.match:{world.match.pk}:{world.home.pk}"
 
-    post = QueryDict("x__value=1&x__unit=days&x__value=6&x__unit=hours&x__value=&x__unit=minutes")
-    assert reminders.parse_rows(post, "x") == [1440, 360]
-    with pytest.raises(reminders.ReminderError):
-        reminders.parse_rows(QueryDict("x__value=abc&x__unit=minutes"), "x")
-    with pytest.raises(reminders.ReminderError):
-        reminders.parse_rows(QueryDict("x__value=99&x__unit=days"), "x")
-    assert reminders.describe(1440) == "1 day" and reminders.describe(90) == "90 minutes"
+
+def test_the_dry_run_lists_one_upcoming_entry_per_future_point(world):  # noqa: F811
+    match_rule(world, [15, 10, 5])
+    plan(world, at(8))
+    (recipient,) = plan_tournament(world.tournament, at(9), dry_run=True)
+    assert [u.point for u in sorted(recipient.upcoming, key=lambda u: u.when)] == [
+        "m15",
+        "m10",
+        "m5",
+    ]
+    first = min(recipient.upcoming, key=lambda u: u.when)
+    assert first.item_kind == "match" and first.when == at(13, 45) and first.start == at(14, 0)
+    assert first.item_key == f"soccer.match:{world.match.pk}:{world.home.pk}"
+    # A real pass lists nothing and writes nothing extra; a dry run changes nothing.
+    assert not deliveries()
+    (later,) = plan_tournament(world.tournament, at(13, 46), dry_run=True)
+    assert [u.point for u in later.upcoming] == ["m10", "m5"]
+
+
+def test_a_held_change_says_until_when(world):  # noqa: F811
+    from soccer.models import Match
+
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(18, 0))
+    plan(world, at(8))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(19, 0))
+    plan(world, at(9))
+    (recipient,) = plan_tournament(world.tournament, at(9, 5), dry_run=True)
+    assert recipient.held_until == at(9, 10)
+    assert "collecting changes until" in recipient.held

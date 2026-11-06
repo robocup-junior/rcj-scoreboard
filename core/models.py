@@ -223,7 +223,6 @@ class Tournament(models.Model):
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
-    has_third_place_match = models.BooleanField(default=True)
     # Roles NOT given by default to people added to the tournament (#413). Stored as
     # exclusions so a role added to the code later is a default automatically. Host is a
     # membership, never a role, so it is never a default. Unknown keys are ignored.
@@ -882,9 +881,6 @@ class Team(models.Model):
             "shown publicly."
         ),
     )
-    # The team's own match reminders, minutes before each match (S16, S26). ``None``: the
-    # tournament's. The tournament's minimum set is added on top (``core.reminders``).
-    reminder_minutes = models.JSONField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1334,12 +1330,14 @@ from core.notification_models import (  # noqa: E402, F401
     NotificationSettings,
     NotifiedItemState,
     NotifierStatus,
+    ReminderRule,
     TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
 from core.team_event_models import TeamEvent  # noqa: E402
 
 audit_register(NotificationSettings, tournament="tournament")
+audit_register(ReminderRule, tournament="tournament")
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
 audit_register(

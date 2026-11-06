@@ -41,8 +41,6 @@ def wizard_bar(context) -> str:
     kwargs = getattr(match, "kwargs", {}) or {}
     here = wizard.normalized(tournament, wizard.position(tournament), codes)
     page_step = wizard.step_for_page(view_name)
-    if view_name == "tournament:setup_step":
-        page_step = kwargs.get("key")
     on_step = page_step == here.step and (
         here.step != wizard.WALK or kwargs.get("abbrev", "") == here.league
     )

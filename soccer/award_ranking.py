@@ -87,9 +87,9 @@ class AwardRow:
     team: Team
     place: int | None
     gameplay: Decimal
-    materials: dict = field(default_factory=dict)  # kind -> Decimal
-    review_only: dict = field(default_factory=dict)  # kind -> Decimal, not in the total
-    unscored: dict = field(default_factory=dict)  # kind -> reviewed (bool), no number
+    materials: dict = field(default_factory=dict)  # config pk -> Decimal
+    review_only: dict = field(default_factory=dict)  # config pk -> Decimal, not in the total
+    unscored: dict = field(default_factory=dict)  # config pk -> reviewed (bool), no number
     hand_entered: dict = field(default_factory=dict)  # criterion -> Decimal
     total: Decimal = Decimal(0)
     rank: int = 0
@@ -132,11 +132,11 @@ def award_ranking(league: League) -> AwardRanking:
         place = places.get(team.pk)
         row = AwardRow(team=team, place=place, gameplay=gameplay_points(place, scoring))
         for config in counted:
-            row.materials[config.kind] = scores[config.pk][team.pk]["score"]
+            row.materials[config.pk] = scores[config.pk][team.pk]["score"]
         for config in review_only:
-            row.review_only[config.kind] = scores[config.pk][team.pk]["score"]
+            row.review_only[config.pk] = scores[config.pk][team.pk]["score"]
         for config in unscored:
-            row.unscored[config.kind] = scores[config.pk][team.pk]["reviewed"]
+            row.unscored[config.pk] = scores[config.pk][team.pk]["reviewed"]
         row.hand_entered = {c: Decimal(hand.get(team.pk, {}).get(c, 0)) for c in criteria}
         row.total = (
             row.gameplay + sum(row.materials.values(), Decimal(0)) + sum(row.hand_entered.values())

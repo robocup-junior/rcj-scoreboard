@@ -1,7 +1,7 @@
 """The pre-create list of the setup wizard's "Breaks and ceremonies" step (S4, S12).
 
 Ticking a line makes ordinary calendar events (``TeamEvent``), which the host then edits or
-moves on the calendar. Lines: lunch every day, the opening and the closing ceremony, and a
+moves on the calendar. Lines: lunch every day, the opening, the award and the closing ceremony, and a
 referee briefing for each discipline that has a league. Each line has an editable start time;
 the opening ceremony defaults to one hour after the day starts. Adding never deletes and never
 duplicates: a line whose event (same name and day, or made by this step for that day and since
@@ -25,6 +25,9 @@ TAG = "setup_line"
 #: The day when the tournament gives no hours.
 FALLBACK_START = datetime.time(9, 0)
 FALLBACK_END = datetime.time(17, 0)
+
+#: The award ceremony's default start, on the last day (SRC-WIZ-2).
+AWARD_START = datetime.time(15, 0)
 
 DISCIPLINE_OF = {
     League.Type.RESCUE: TeamEvent.Discipline.RESCUE,
@@ -93,6 +96,16 @@ def lines(tournament) -> list[Line]:
             "first",
             _shift(start, 60),
             30,
+            "",
+        ),
+        (
+            "award",
+            "Award ceremony",
+            "Award ceremony",
+            TeamEvent.Kind.AWARD,
+            "last",
+            AWARD_START,
+            60,
             "",
         ),
         (

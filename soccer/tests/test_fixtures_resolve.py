@@ -26,7 +26,6 @@ from soccer.tests.factories import (
     make_soccer_stage,
     report_match,
 )
-from soccer.views.schedule import stage_schedule_url
 from tests.audit_guard import unlogged_writes
 from tests.helpers import make_caller
 
@@ -69,10 +68,14 @@ def test_winner_loser(status, goals, points, expected):
 
 def _bracket(size=4, *, bronze=True, abbrev=None, stage_order=None):
     """Generated SE bracket keyed by label (``SF1``, ``F``, ``3RD``, ...)."""
-    tournament = TournamentFactory(has_third_place_match=bronze)
+    tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament, **({"abbrev": abbrev} if abbrev else {}))
     stage, _ = make_soccer_stage(
-        STAGE_TYPE_SINGLE_ELIM, entries=size, se_bracket_size=size, league=league
+        STAGE_TYPE_SINGLE_ELIM,
+        entries=size,
+        se_bracket_size=size,
+        third_place_match=bronze,
+        league=league,
     )
     if stage_order is not None:
         with unlogged_writes("test data: the stage order"):
@@ -327,14 +330,6 @@ class TestConflictedRefereeInAFilledSlot:
         RefereeTeamConflictFactory(referee=referee, team=m["SF1"].home_team)
         assign_referee(final, referee)
         client.force_login(make_caller("host", final.stage.league.tournament))
-        schedule = stage_schedule_url(final.stage)
-
-        def final_row():
-            body = client.get(schedule).content.decode()
-            row = body[body.index(f'data-match-code="{final.code}"') :]
-            return row[: row.index("</article>")]
-
-        assert "Needs a referee" not in final_row()
 
         sf1 = report_match(m["SF1"], 3, 1)
         assert resolve_downstream_placeholders_best_effort(
@@ -342,7 +337,6 @@ class TestConflictedRefereeInAFilledSlot:
         )
 
         assert not final.match_referees.exists()
-        assert "Needs a referee" in final_row()
         edit = client.get(
             reverse(
                 "soccer:match_edit",

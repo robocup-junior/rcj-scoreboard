@@ -383,6 +383,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   text-decoration: none;
   border-left: 2px solid transparent;
 }
+button.side-item { width: 100%; background: none; border-top: 0; border-right: 0; border-bottom: 0; text-align: left; font-family: inherit; }
 .side-item:hover { color: var(--ink); background: var(--surface-2); text-decoration: none; }
 .side-item.active {
   color: var(--ink);

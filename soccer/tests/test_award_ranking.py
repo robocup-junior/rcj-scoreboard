@@ -25,11 +25,17 @@ def league():
     return league
 
 
+def _pk(league, key):
+    from rescue.tests.factories import item_pk
+
+    return item_pk(league, key)
+
+
 def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
     """A review of ``team``'s ``kind`` giving each question the level in ``levels`` (by order)."""
     from rescue.documents import DocumentConfig
 
-    config = DocumentConfig.objects.get(league=league, kind=kind)
+    config = DocumentConfig.objects.get(league=league, template_key=kind)
     reviewer = reviewer or UserFactory()
     DocumentReviewer.objects.get_or_create(user=reviewer, league=league)
     document, _ = TeamDocument.objects.get_or_create(
@@ -48,7 +54,7 @@ def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
 def _score(league, team, kind):
     from rescue.documents import DocumentConfig
 
-    config = DocumentConfig.objects.get(league=league, kind=kind)
+    config = DocumentConfig.objects.get(league=league, template_key=kind)
     return compute_material_scores(config)[team.pk]["score"]
 
 
@@ -81,7 +87,7 @@ def test_drafts_and_strangers_do_not_count_and_scores_average(league):
     _review(league, team, "poster", [5] * 6)
     _review(league, team, "poster", [1] * 6)
     assert _score(league, team, "poster") == Decimal("3.00")  # the average level is 3 of 5
-    document = TeamDocument.objects.get(profile__team=team, config__kind="poster")
+    document = TeamDocument.objects.get(profile__team=team, config__template_key="poster")
     document.penalty_percent = 20
     document.save()
     assert _score(league, team, "poster") == Decimal("2.40")
@@ -101,8 +107,8 @@ def test_the_total_is_a_plain_sum_and_review_only_is_not_added(league, monkeypat
     by_name = {row.team.name: row for row in ranking.rows}
     # 9 (place 19) + 7 + 1 + 5 + 3 + 2 + 5, the example row of the rubric.
     assert by_name["A"].total == 32
-    assert by_name["A"].unscored == {"journal": True}  # reviewed, no number (V4-16)
-    assert "journal" not in by_name["A"].materials and not by_name["A"].review_only
+    assert by_name["A"].unscored == {_pk(league, "journal"): True}  # reviewed, no number (V4-16)
+    assert _pk(league, "journal") not in by_name["A"].materials and not by_name["A"].review_only
     assert by_name["B"].total == 30  # the winner of the gameplay only
     assert [row.team.name for row in ranking.rows] == ["A", "B"]
     assert [row.rank for row in ranking.rows] == [1, 2]

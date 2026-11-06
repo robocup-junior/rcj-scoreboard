@@ -200,6 +200,8 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id"}),
         links={"leagues": "league_ids", "teams": "team_ids", "staff_referees": "referee_ids"},
     ),
+    # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
+    "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
@@ -285,6 +287,9 @@ TAGS: dict[str, Tags] = {
         contextual=True,
         write_context="soccer.activity_context:condition_context",
     ),
+    "soccer.InspectionChecklist": _none(SETUP, "a checklist is shared by the leagues that pick it"),
+    "soccer.InspectionChecklistItem": _none(SETUP, "an item of a shared checklist"),
+    "soccer.InspectionChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

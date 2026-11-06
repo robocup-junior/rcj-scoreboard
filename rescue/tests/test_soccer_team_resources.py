@@ -37,7 +37,7 @@ def _soccer_committee(world):
 
 def test_soccer_committee_browses_only_soccer_folders(client, world):
     client.force_login(_soccer_committee(world))
-    html = client.get(reverse("rescue:cabinet_browse", kwargs=_kw(world))).content.decode()
+    html = client.get(reverse("materials:cabinet_browse", kwargs=_kw(world))).content.decode()
     assert "SoccerTeam" in html
     assert "RescueTeam" not in html
     assert reverse("rescue:cabinet_league", kwargs=_kw(world, abbrev="SC")) in html
@@ -175,6 +175,6 @@ def test_soccer_committee_staff_bypass_applies_on_the_portal(client, world):
 def test_the_sidebar_offers_soccer_tools_to_the_soccer_committee(client, world):
     client.force_login(_soccer_committee(world))
     html = client.get(reverse("soccer:landing", kwargs=_kw(world))).content.decode()
-    assert reverse("rescue:cabinet_browse", kwargs=_kw(world)) in html
+    assert reverse("materials:cabinet_browse", kwargs=_kw(world)) in html
     assert reverse("rescue:survey_list", kwargs=_kw(world)) in html
     assert reverse("rescue:reservation_list", kwargs=_kw(world)) not in html

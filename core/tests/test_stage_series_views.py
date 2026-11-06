@@ -1,0 +1,78 @@
+"""The wizard's Stages page: the third-place tick and "Copy from league" (P-S2)."""
+
+import pytest
+from django.urls import reverse
+
+from core import wizard
+from core.tests.factories import LeagueFactory, TeamFactory
+from soccer import stage_series as series
+from soccer.models import Match
+
+pytestmark = pytest.mark.django_db
+
+
+def _url(tournament):
+    return reverse("tournament:stage_series", kwargs={"slug": tournament.slug})
+
+
+@pytest.fixture
+def two_leagues(tournament):
+    wizard.enable(tournament)
+    mine = LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest", order=1)
+    other = LeagueFactory(tournament=tournament, abbrev="SE", name="Soccer Entry", order=2)
+    series.apply_series(
+        other,
+        [
+            series.Row(name="Swiss", kind=series.SWISS, rounds=3),
+            series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
+        ],
+    )
+    return mine, other
+
+
+def test_only_the_last_knockout_row_shows_the_tick(host_client, two_leagues):
+    html = host_client.get(_url(two_leagues[0].tournament)).content.decode()
+    # SE has a Final: its tick is shown (checked) and enabled; SR has no row with a knockout.
+    assert 'name="s.SE.1.third" value="1" checked' in html
+    assert 'name="s.SE.0.third" value="1" checked disabled' in html  # hidden and not posted
+    assert 'name="s.SE.1.third_seen" value="1">' in html  # enabled: not "disabled"
+    assert 'name="s.SE.0.third_seen" value="1" disabled' in html
+
+
+def test_copy_first_shows_what_it_replaces_then_replaces(host_client, two_leagues):
+    mine, _ = two_leagues
+    series.apply_series(mine, [series.Row(name="Old", kind=series.SWISS, rounds=2)])
+    data = {"copy_source.SR": "SE", "copy_preview": "SR"}
+    page = host_client.post(_url(mine.tournament), data).content.decode()
+    assert "Replaces SR" in page and "1 stage: Old (2 rounds)." in page
+    assert [s.name for s in mine.stages.all()] == ["Old"]  # nothing changed yet
+    assert (
+        'class="alert alert-warning" role="alert" data-copy-preview' in page
+    )  # no fixtures: amber
+    host_client.post(_url(mine.tournament), {"copy_source.SR": "SE", "copy_confirm": "SR"})
+    assert [s.name for s in mine.stages.order_by("order")] == ["Swiss", "Final"]
+
+
+def test_the_preview_warns_in_red_when_fixtures_exist(host_client, two_leagues):
+    mine, _ = two_leagues
+    _ = [TeamFactory(league=mine, seed=i) for i in range(1, 5)]
+    series.apply_series(mine, [series.Row(name="Swiss", kind=series.SWISS, rounds=2)])
+    assert Match.objects.filter(stage__league=mine).exists()
+    page = host_client.post(
+        _url(mine.tournament), {"copy_source.SR": "SE", "copy_preview": "SR"}
+    ).content.decode()
+    assert 'class="alert alert-danger" role="alert" data-copy-preview' in page
+    assert "deleted with their stages" in page
+
+
+def test_a_league_of_another_type_is_not_offered_and_not_accepted(host_client, two_leagues):
+    mine, _ = two_leagues
+    rescue = LeagueFactory(tournament=mine.tournament, abbrev="RL", league_type="rescue", order=9)
+    series.apply_series(mine, [series.Row(name="Old", kind=series.SWISS, rounds=2)])
+    page = host_client.get(_url(mine.tournament)).content.decode()
+    assert 'value="RL"' not in page
+    response = host_client.post(
+        _url(mine.tournament), {"copy_source.SR": rescue.abbrev, "copy_confirm": "SR"}
+    )
+    assert response.status_code == 302
+    assert [s.name for s in mine.stages.all()] == ["Old"]

@@ -218,7 +218,12 @@ House style matches `rcj-slot-manager`.
   `* * * * * docker exec <web> python manage.py send_due_notifications`, or a task queue;
   discussed on #184) and no worker is deployed yet: until something calls the command,
   messages stay queued and the Notifications settings page shows "Not running".
-  `PUBLIC_BASE_URL` must be set (links in mails cannot come from a request); the
+  **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
+  marked sent with the reason "would have been sent (test mode)", links fall back to
+  `http://localhost:8000` and every signed-in user sees a "Test mode" strip. Production
+  **must** set `RCJ_PRODUCTION=1` (the variable name is to be confirmed with mrshu).
+  `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
+  mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the
   `NOTIFY_*` and `FOLLOW_EMAILS_PER_HOUR` limits are in `.env.portainer.example`.
   `send_due_notifications --check` exits 1 when no pass ran in the last
   `NOTIFIER_STALE_SECONDS` (180), for use as a healthcheck; `--dry-run` writes and sends

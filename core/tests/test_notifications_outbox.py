@@ -187,6 +187,7 @@ def test_without_a_base_url_nothing_is_sent_and_rows_stay_queued(tourney):
     result = outbox.drain()
     delivery.refresh_from_db()
     assert result.blocked == "no PUBLIC_BASE_URL" and delivery.status == "queued"
+    assert delivery.reason == "PUBLIC_BASE_URL is not set."  # marked, so the host sees why
 
 
 def test_dry_run_writes_and_sends_nothing(tourney):
@@ -367,3 +368,36 @@ def test_mail_to_a_confirmed_follower_without_an_opt_in_is_still_sent(tourney):
     outbox.drain()
     again.refresh_from_db()
     assert again.status == "dropped"
+
+
+# --- test mode (P-N9) -------------------------------------------------------------------------
+
+
+@override_settings(MAIL_TEST_MODE=True)
+def test_in_test_mode_nothing_is_delivered_and_the_row_says_so(tourney):
+    delivery = queue(tourney)
+    result = outbox.drain()
+    delivery.refresh_from_db()
+    assert not mail.outbox  # no SMTP call
+    assert result.sent == 1 and delivery.status == "sent"
+    assert delivery.reason == "would have been sent (test mode)"
+    assert delivery.sent_at is not None
+
+
+@override_settings(MAIL_TEST_MODE=True, PUBLIC_BASE_URL="")
+def test_in_test_mode_links_fall_back_to_localhost_and_nothing_waits(tourney):
+    from core.notifications.render import absolute_url
+
+    assert absolute_url("/t/x/") == "http://localhost:8000/t/x/"
+    delivery = queue(tourney)
+    result = outbox.drain()
+    delivery.refresh_from_db()
+    assert result.blocked == "" and delivery.status == "sent"
+
+
+@override_settings(MAIL_TEST_MODE=False)
+def test_in_production_the_mail_is_delivered_without_a_reason(tourney):
+    delivery = queue(tourney)
+    outbox.drain()
+    delivery.refresh_from_db()
+    assert len(mail.outbox) == 1 and delivery.reason == ""

@@ -314,7 +314,6 @@ urlpatterns = [
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
     path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
-    path("setup/step/<slug:key>/", setup_wizard.SetupStepView.as_view(), name="setup_step"),
     path(
         "setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"
     ),
@@ -325,7 +324,7 @@ urlpatterns = [
     path("setup/venue/", setup_wizard.SetupVenueRedirect.as_view(), name="setup_venue"),
     path("setup/plans/", setup_wizard.SetupPlansRedirect.as_view(), name="setup_plans"),
     path("setup/people/", setup_wizard.SetupPeopleRedirect.as_view(), name="setup_people"),
-    path("setup/review/", setup_wizard.SetupReviewRedirect.as_view(), name="setup_review"),
+    path("setup/review/", setup_wizard.SetupOverviewView.as_view(), name="setup_review"),
     path(
         "setup-checklist/",
         tournament.SetupChecklistToggleView.as_view(),
@@ -352,6 +351,7 @@ urlpatterns = [
     path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
     path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
     path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
+    path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
     path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
     path(
         "calendar/event-move/",

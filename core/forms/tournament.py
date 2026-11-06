@@ -45,6 +45,7 @@ from soccer.models import (
     knockout_choices,
     max_rounds_for,
     parse_knockout_choice,
+    plays_third_place,
 )
 
 _DAY_WINDOW_WIDGETS = {
@@ -71,14 +72,12 @@ _DATE_RANGE_START = forms.DateInput(attrs={"type": "date", "data-date-range": "s
 _DATE_RANGE_END = forms.DateInput(attrs={"type": "date", "data-date-range": "end"})
 
 
-class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
-    """``user`` scopes the region picker; ``clean_region`` re-checks a tampered choice."""
-
-    uses_date_range = True
-
-    class Meta:
-        model = Tournament
-        fields = [
+# The settings every tournament has, in the order they are shown (P-S3). Create and edit show
+# the same ones: edit leaves out "Start from" and the region, which only make sense at creation.
+_SETTINGS_SECTIONS = (
+    (
+        "Basics",
+        (
             "name",
             "slug",
             "region",
@@ -88,17 +87,128 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
             "day_ends_at",
             "timezone",
             "description",
-        ]
-        labels = _DAY_WINDOW_LABELS
-        help_texts = _DAY_WINDOW_HELP
+        ),
+    ),
+    ("Start from", ("start_from", "copy_from")),
+    (
+        "Setup options",
+        (
+            "is_public",
+            "show_join_link_to_members",
+            "accept_volunteer_requests",
+            "volunteers_may_decide_requests",
+            "referees_may_decide_requests",
+            "default_roles",
+            "default_roles_for_self_added",
+        ),
+    ),
+)
+_SETTINGS_FIELDS = [
+    "name",
+    "slug",
+    "start_date",
+    "end_date",
+    "day_starts_at",
+    "day_ends_at",
+    "timezone",
+    "description",
+    "is_public",
+    "show_join_link_to_members",
+    "accept_volunteer_requests",
+    "volunteers_may_decide_requests",
+    "referees_may_decide_requests",
+    "default_roles_for_self_added",
+]
+
+
+class TournamentSettingsForm(forms.ModelForm):
+    """The one set of tournament settings, shared by create and edit: the sections Basics (with
+    the date-range calendar), Start from (create only) and Setup options, each with its default
+    shown. ``sections`` is what ``tournament/_settings_fields.html`` lays out."""
+
+    uses_date_range = True
+
+    class Meta:
+        model = Tournament
+        fields = _SETTINGS_FIELDS
         widgets = {
             "start_date": _DATE_RANGE_START,
             "end_date": _DATE_RANGE_END,
             **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
+        labels = {
+            **_DAY_WINDOW_LABELS,
+            "accept_volunteer_requests": "Show volunteer application on tournament page",
+            "volunteers_may_decide_requests": (
+                "Other volunteers may accept or decline volunteer requests"
+            ),
+            "referees_may_decide_requests": "Referees may accept or decline volunteer requests",
+            "default_roles_for_self_added": (
+                "Also apply to people who added themselves or were added by another volunteer"
+            ),
+        }
+        help_texts = {
+            **_DAY_WINDOW_HELP,
+            "default_roles_for_self_added": (
+                "For open sign-up and invites from other volunteers, once they exist. "
+                "People you add yourself always get the default roles."
+            ),
+            "is_public": (
+                "Public: anyone can view the schedule, standings and results "
+                "without logging in. Private: visible only to you and members "
+                "you add."
+            ),
+        }
 
     timezone = TimezoneField()
+    default_roles = forms.MultipleChoiceField(
+        label="Default roles for people added to this tournament",
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        choices=[
+            (
+                sport.value.title(),
+                [(key, role.display_label) for key, role in ROLES.items() if role.sport == sport],
+            )
+            for sport in Sport
+            if any(role.sport == sport for role in ROLES.values())
+        ],
+        help_text=(
+            "Applies to every person added to this tournament by a host or by anyone else who "
+            "may add people: the volunteer manager, its CSV import, Volunteer Accounts, and when a "
+            "referee's login is linked. These roles come pre-ticked; whoever adds a person can "
+            "untick any, and can only give roles they may grant. Host is never a default."
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["default_roles"] = configured_keys(self.instance)
+
+    def save(self, commit=True):
+        # The checklist shows the roles given by default; the unticked ones are stored.
+        chosen = set(self.cleaned_data["default_roles"])
+        self.instance.default_roles_excluded = [key for key in ROLES if key not in chosen]
+        return super().save(commit=commit)
+
+    @property
+    def sections(self):
+        """``[(title, [bound fields])]`` of the settings this form has, in display order."""
+        out = []
+        for title, names in _SETTINGS_SECTIONS:
+            fields = [self[name] for name in names if name in self.fields]
+            if fields:
+                out.append((title, fields))
+        return out
+
+
+class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
+    """``user`` scopes the region picker; ``clean_region`` re-checks a tampered choice."""
+
+    class Meta(TournamentSettingsForm.Meta):
+        fields = ["region", *_SETTINGS_FIELDS]
+
     start_from = forms.ChoiceField(
         label="Start from",
         required=False,
@@ -183,94 +293,9 @@ class OrganizerRequestForm(forms.ModelForm):
         return slug
 
 
-class TournamentUpdateForm(forms.ModelForm):
-    """Edit form. `region` is not editable — transfers are site-admin only."""
-
-    uses_date_range = True
-
-    class Meta:
-        model = Tournament
-        fields = [
-            "name",
-            "slug",
-            "start_date",
-            "end_date",
-            "day_starts_at",
-            "day_ends_at",
-            "timezone",
-            "has_third_place_match",
-            "is_public",
-            "show_join_link_to_members",
-            "accept_volunteer_requests",
-            "volunteers_may_decide_requests",
-            "referees_may_decide_requests",
-            "description",
-            "default_roles_for_self_added",
-        ]
-        widgets = {
-            "start_date": _DATE_RANGE_START,
-            "end_date": _DATE_RANGE_END,
-            **_DAY_WINDOW_WIDGETS,
-            "description": forms.Textarea(attrs={"rows": 3}),
-        }
-        labels = {
-            **_DAY_WINDOW_LABELS,
-            "accept_volunteer_requests": "Show volunteer application on tournament page",
-            "volunteers_may_decide_requests": (
-                "Other volunteers may accept or decline volunteer requests"
-            ),
-            "referees_may_decide_requests": "Referees may accept or decline volunteer requests",
-            "default_roles_for_self_added": (
-                "Also apply to people who added themselves or were added by another volunteer"
-            ),
-        }
-        help_texts = {
-            **_DAY_WINDOW_HELP,
-            "has_third_place_match": (
-                "The default for new knockout stages. Each stage keeps its own "
-                "setting, which you can change in the stage's settings."
-            ),
-            "default_roles_for_self_added": (
-                "For open sign-up and invites from other volunteers, once they exist. "
-                "People you add yourself always get the default roles."
-            ),
-            "is_public": (
-                "Public: anyone can view the schedule, standings and results "
-                "without logging in. Private: visible only to you and members "
-                "you add."
-            ),
-        }
-
-    timezone = TimezoneField()
-    default_roles = forms.MultipleChoiceField(
-        label="Default roles for people added to this tournament",
-        required=False,
-        widget=forms.CheckboxSelectMultiple,
-        choices=[
-            (
-                sport.value.title(),
-                [(key, role.display_label) for key, role in ROLES.items() if role.sport == sport],
-            )
-            for sport in Sport
-            if any(role.sport == sport for role in ROLES.values())
-        ],
-        help_text=(
-            "Applies to every person added to this tournament by a host or by anyone else who "
-            "may add people: the volunteer manager, its CSV import, Volunteer Accounts, and when a "
-            "referee's login is linked. These roles come pre-ticked; whoever adds a person can "
-            "untick any, and can only give roles they may grant. Host is never a default."
-        ),
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.initial["default_roles"] = configured_keys(self.instance)
-
-    def save(self, commit=True):
-        # The checklist shows the roles given by default; the unticked ones are stored.
-        chosen = set(self.cleaned_data["default_roles"])
-        self.instance.default_roles_excluded = [key for key in ROLES if key not in chosen]
-        return super().save(commit=commit)
+class TournamentUpdateForm(TournamentSettingsForm):
+    """Edit form: the same settings as create. `region` is not editable (transfers are
+    site-admin only), and there is no "Start from"."""
 
 
 _SOCCER_SCORING_DEFAULTS = {
@@ -560,7 +585,12 @@ class LeagueForm(forms.ModelForm):
             if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                     if getattr(self.instance, field_name) is None:
-                        self.initial.setdefault(field_name, default)
+                        self.initial[field_name] = default
+        elif not self.is_bound:
+            # A new league starts with the standard soccer scoring, shown in the boxes (the
+            # Rescue and OnStage types clear it again on save).
+            for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
+                self.initial.setdefault(field_name, default)
         self.tournament_window = None
         self.inherited_minutes = None
         self.inherited_anchor = None
@@ -703,8 +733,9 @@ class StageForm(forms.ModelForm):
         required=False,
         label="Play a third-place match",
         help_text=(
-            "The two semi-final losers play for third place. "
-            "New knockout stages start from the tournament's setting."
+            "The two semi-final losers play for third place. On a Final stage this plays a final "
+            "and a small final: the stage takes the 2 winners and the 2 losers of the "
+            "semi-finals before it."
         ),
     )
 
@@ -770,7 +801,11 @@ class StageForm(forms.ModelForm):
             if not self.is_bound:
                 name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
             stage_type = self.initial.get("stage_type", _STAGE_TYPE_CHOICES[0][0])
-            self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
+            if stage_type:
+                self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
+            else:
+                # Nothing is suggested after a final: the host chooses the type.
+                self.fields["stage_type"].choices = [("", "Choose a type"), *_STAGE_TYPE_CHOICES]
         if self.is_bound:
             # Drop the other types' values (stale JS-hidden inputs) before field
             # validation, or an invalid one would block a submit on a hidden field.
@@ -784,7 +819,11 @@ class StageForm(forms.ModelForm):
             for name in _STAGE_TYPE_CONFIG_FIELD.values():
                 if getattr(config, name) is not None:
                     self.initial.setdefault(name, getattr(config, name))
-            self.initial["third_place_match"] = config.third_place_match
+            self.initial["third_place_match"] = (
+                plays_third_place(config)
+                if config.se_bracket_size is not None
+                else config.third_place_match
+            )
             self.initial["auto_pair_next_round"] = config.auto_pair_next_round
             if config.se_bracket_size is not None:
                 self.initial["se_bracket_size"] = knockout_choice_for(config)

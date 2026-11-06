@@ -37,17 +37,20 @@ from core.models import (
     NotificationSettings,
     NotifierStatus,
     OutboundEmail,
+    ReminderRule,
     Team,
     TeamFollow,
 )
 from core.notifications import optin as optins
 from core.notifications.audience import enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
+from core.notifications.preview import Preview, preview
 from core.ratelimit import client_ip
 from core.roles import Cap
 from core.team_contacts import linked_teams
 
 CONFIRM_FIELD = "confirm_enable"
+DUE_FIELD = "confirm_due"
 
 
 class NotificationSettingsView(
@@ -75,6 +78,7 @@ class NotificationSettingsView(
     def form_valid(self, form):
         conf = form.instance
         conf.tournament = self.tournament
+        post = self.request.POST
         turning_on = conf.enabled and "enabled" in form.changed_data
         # Switching on "email referees who haven't activated yet" mails people too (D-W2b-1):
         # the same count-confirm page, with how many referees it reaches.
@@ -83,35 +87,48 @@ class NotificationSettingsView(
             and conf.email_unactivated_referees
             and (turning_on or "email_unactivated_referees" in form.changed_data)
         )
+        counts = None
         if turning_on or referees_on:
             counts = enable_counts(self.tournament)
             counts["unactivated"] = (
                 len(optins.new_unactivated_referee_emails(self.tournament)) if referees_on else 0
             )
-            counts["only_referees"] = not turning_on
-            # The count is re-read here, so a stale confirm is shown again.
-            token = (
+            counts["only_referees"] = not turning_on and bool(counts["unactivated"])
+            counts["token"] = (
                 counts["addresses"] + counts["unactivated"] if turning_on else counts["unactivated"]
             )
-            counts["token"] = token
-            if (turning_on or counts["unactivated"]) and self.request.POST.get(
-                CONFIRM_FIELD
-            ) != str(token):
-                return render(
-                    self.request,
-                    "notifications/settings_confirm.html",
-                    {
-                        **self.get_context_data(form=form),
-                        "counts": counts,
-                        "confirm_field": CONFIRM_FIELD,
-                        "hidden_fields": [
-                            (key, value)
-                            for key, values in self.request.POST.lists()
-                            if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD)
-                            for value in values
-                        ],
-                    },
-                )
+        # Mail that would go out at once because of this save (S17 a, MAIL-25 a, MAIL-26 b).
+        ahead = preview(self.tournament, conf) if conf.enabled else Preview()
+        # Switching on mails people, and a change can make mail due now: show who and what
+        # first (every mass mail is confirmed). Both are re-read here, so a stale confirm is
+        # shown again.
+        need_enable = (
+            counts is not None
+            and (turning_on or counts["unactivated"])
+            and post.get(CONFIRM_FIELD) != str(counts["token"])
+        )
+        need_due = bool(ahead) and post.get(DUE_FIELD) != str(len(ahead.due_now))
+        if need_enable or need_due:
+            return render(
+                self.request,
+                "notifications/settings_confirm.html",
+                {
+                    **self.get_context_data(form=form),
+                    "counts": counts,
+                    "turning_on": turning_on,
+                    "ahead": ahead,
+                    "queued_after_save": conf.enabled and conf.reminders_enabled,
+                    "base_url_missing": not settings.PUBLIC_BASE_URL,
+                    "confirm_field": CONFIRM_FIELD,
+                    "due_field": DUE_FIELD,
+                    "hidden_fields": [
+                        (key, value)
+                        for key, values in post.lists()
+                        if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD, DUE_FIELD)
+                        for value in values
+                    ],
+                },
+            )
         if turning_on:
             conf.enabled_at = timezone.now()
             conf.enabled_by = self.request.user
@@ -136,7 +153,7 @@ class NotificationSettingsView(
         ctx["notifier"] = status
         ctx["notifier_stale"] = status is None or status.is_stale()
         ctx["notifier_age"] = status.age_seconds() if status else None
-        ctx.update(reminder_context(self.tournament, self.get_object()))
+        ctx.update(reminder_context(self.tournament))
         return ctx
 
 
@@ -551,9 +568,76 @@ class NotifyFollowManageView(View):
         return render(request, self.template_name, {"follow": follow, "done": True})
 
 
+# -- the tournament's reminders (S16, S26) on ReminderRule rows -----------------------------
+#
+# The editor of step 5 kept as it was drawn: one block per category at the tournament level,
+# the least a team may be sent (``minimum`` of the match rule) and fixed times of one-off
+# events (an item rule ``event:<pk>`` with ``{"at": ...}`` entries). The Reminders step's level
+# picker (P-S13b) replaces it.
+
+#: The categories the editor shows, with their titles: ``(category, title, hint)``.
+EDITOR_BLOCKS = (
+    (reminders.BRIEFING, "Referee briefing", "before the briefing"),
+    (reminders.SHIFT, "Referee shift", "before a shift starts"),
+    (reminders.MATCH, "Team match", "before each match (a team can set its own)"),
+)
+
+
+def _tournament_rules(tournament) -> dict:
+    """The tournament-level rule of each editor category: ``{category: ReminderRule}``."""
+    return {
+        rule.category: rule
+        for rule in ReminderRule.objects.filter(
+            tournament=tournament,
+            category__in=[kind for kind, _title, _hint in EDITOR_BLOCKS],
+            discipline="",
+            league=None,
+            team=None,
+            item_key="",
+        )
+    }
+
+
+def _event_rules(tournament) -> dict:
+    """The item rules of events: ``{event pk (str): ReminderRule}``."""
+    return {
+        rule.item_key.split(":", 1)[1]: rule
+        for rule in ReminderRule.objects.filter(
+            tournament=tournament, item_key__startswith="event:"
+        )
+    }
+
+
+def _befores(entries) -> list[int]:
+    return reminders.Effective(entries or [], None, []).befores
+
+
+def _fixed(entries) -> list:
+    return reminders.Effective(entries or [], None, []).fixed_times
+
+
+def _set_event_times(tournament, pk: str, times, rule, by) -> None:
+    """Replace the fixed times of event ``pk``; its times before the start stay."""
+    befores = _befores(rule.reminders) if rule is not None else []
+    if not times and not befores:
+        if rule is not None:
+            rule.delete()
+        return
+    ReminderRule.objects.update_or_create(
+        tournament=tournament,
+        category="",
+        discipline="",
+        league=None,
+        team=None,
+        item_key=f"event:{pk}",
+        defaults={"reminders": reminders.as_entries(befores, times), "set_by": by},
+    )
+
+
 class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
-    """POST: the several reminders per kind (S16), the minimum set teams cannot go below
-    (S26) and the fixed times of one-off events. ``action=defaults`` puts the defaults back.
+    """POST: the several reminders per category (S16), the minimum set teams cannot go below
+    (S26) and the fixed times of one-off events. ``action=defaults`` puts the suggested
+    reminders back and drops the fixed times.
 
     Creates the settings row when there is none (notifications stay off until switched on on
     the settings page).
@@ -564,34 +648,52 @@ class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMix
 
     def post(self, request, *args, **kwargs):
         tournament = self.tournament
-        conf = NotificationSettings.objects.filter(tournament=tournament).first()
-        if conf is None:
-            conf = NotificationSettings(tournament=tournament)
+        back = redirect(_safe_next(request, self.url("tournament:notification_settings")))
         if request.POST.get("action") == "defaults":
             plan = reminder_defaults()
             message = "The default reminders are back."
         else:
             try:
-                plan = plan_from_post(request.POST, tournament, previous=reminders.plan_of(conf))
+                plan = plan_from_post(request.POST, tournament)
             except reminders.ReminderError as exc:
                 messages.error(request, f"Nothing was saved. {exc}")
-                return redirect(_safe_next(request, self.url("tournament:notification_settings")))
+                return back
             message = "Reminders saved."
-        conf.reminder_plan = plan
-        if conf.pk is None:
-            conf.save()
-        else:
-            conf.save(update_fields=["reminder_plan"])
+        with transaction.atomic():
+            if not NotificationSettings.objects.filter(tournament=tournament).exists():
+                NotificationSettings.objects.create(tournament=tournament)
+            for kind, _title, _hint in EDITOR_BLOCKS:
+                ReminderRule.objects.update_or_create(
+                    tournament=tournament,
+                    category=kind,
+                    discipline="",
+                    league=None,
+                    team=None,
+                    item_key="",
+                    defaults={
+                        "reminders": reminders.as_entries(plan["offsets"].get(kind, [])),
+                        "minimum": reminders.as_entries(plan["minimum"].get(kind, [])),
+                        "set_by": request.user,
+                    },
+                )
+            stored = _event_rules(tournament)
+            # Defaults drop every fixed time; a save replaces only the events it listed.
+            changed = stored.keys() if plan["once"] is None else plan["once"].keys()
+            for pk in changed:
+                times = (plan["once"] or {}).get(pk, [])
+                _set_event_times(tournament, pk, times, stored.get(pk), request.user)
         messages.success(request, message)
-        return redirect(_safe_next(request, self.url("tournament:notification_settings")))
+        return back
 
 
 def reminder_defaults() -> dict:
-    """The decided defaults (S16) as a stored plan: no minimum, no fixed times."""
+    """The suggested reminders (the seed of ``core.reminders``), with no fixed times."""
     return {
-        "offsets": {kind: list(minutes) for kind, minutes in reminders.DEFAULTS.items()},
-        "minimum": {},
-        "once": {},
+        "offsets": {kind: list(before) for kind, (before, _floor) in reminders.SEED.items()},
+        "minimum": {
+            kind: list(floor) for kind, (_before, floor) in reminders.SEED.items() if floor
+        },
+        "once": None,  # every fixed time goes
     }
 
 
@@ -606,44 +708,55 @@ def _listed_events(tournament):
     )
 
 
-def plan_from_post(post, tournament, previous=None) -> dict:
-    """The plan a posted editor describes. ``offsets_<kind>``, ``minimum_<kind>`` (rows of
-    ``__value``/``__unit``) and ``once_<event pk>`` (datetime-local inputs, tournament time)."""
+def _parse_times(post, name: str, tz) -> list:
+    """The ``datetime-local`` inputs ``name`` (tournament time) as aware datetimes."""
+    import datetime
+
+    found = set()
+    for raw in post.getlist(name):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            value = datetime.datetime.fromisoformat(raw)
+        except ValueError as exc:
+            raise reminders.ReminderError(f"{raw!r} is not a date and time.") from exc
+        found.add(value.replace(tzinfo=tz) if value.tzinfo is None else value)
+    return sorted(found)
+
+
+def plan_from_post(post, tournament) -> dict:
+    """What a posted editor describes. ``offsets_<category>``, ``minimum_<category>`` (rows
+    of ``__value``/``__unit``) and ``once_<event pk>`` (datetime-local inputs, tournament
+    time) of the events the editor listed."""
     from core.models import tournament_tz
 
     offsets, floor = {}, {}
-    for kind in reminders.KINDS:
+    for kind, _title, _hint in EDITOR_BLOCKS:
         offsets[kind] = reminders.parse_rows(post, f"offsets_{kind}")
         low = reminders.parse_rows(post, f"minimum_{kind}")
         if low:
             floor[kind] = low
     tz = tournament_tz(tournament)
-    listed = {str(event.pk) for event in _listed_events(tournament)}
-    # Events the editor did not show keep their stored times; only listed ones are replaced.
     once = {
-        pk: times for pk, times in ((previous or {}).get("once") or {}).items() if pk not in listed
+        str(event.pk): _parse_times(post, f"once_{event.pk}", tz)
+        for event in _listed_events(tournament)
     }
-    for pk in listed:
-        times = reminders.parse_once(post, f"once_{pk}", tz)
-        if times:
-            once[pk] = times
     return {"offsets": offsets, "minimum": floor, "once": once}
 
 
-def _plan_text(offsets: dict, floor: dict, once: dict) -> str:
-    """A reminder plan in words: the times per kind, the least a team may be sent, one-offs."""
+def _plan_text(offsets: dict, floor: dict, fixed: int) -> str:
+    """Reminders in words: the times per category, the least a team may be sent, one-offs."""
     parts = []
-    for kind in reminders.KINDS:
-        title = reminders.LABELS[kind][0]
+    for kind, title, _hint in EDITOR_BLOCKS:
         times = ", ".join(reminders.describe(m) for m in offsets.get(kind) or []) or "none"
         parts.append(f"{title}: {times} before")
     least = "; ".join(
-        f"{reminders.LABELS[kind][0]} {', '.join(reminders.describe(m) for m in floor[kind])}"
-        for kind in reminders.KINDS
+        f"{title} {', '.join(reminders.describe(m) for m in floor[kind])}"
+        for kind, title, _hint in EDITOR_BLOCKS
         if floor.get(kind)
     )
     parts.append(f"least a team may be sent: {least or 'no minimum'}")
-    fixed = sum(len(times) for times in once.values())
     parts.append(
         f"{fixed} fixed time{'s' if fixed != 1 else ''} for one-off events"
         if fixed
@@ -652,53 +765,64 @@ def _plan_text(offsets: dict, floor: dict, once: dict) -> str:
     return "; ".join(parts)
 
 
-def reminder_reset_text(conf) -> dict:
+def reminder_reset_text(tournament) -> dict:
     """What "Back to the suggested reminders" drops and what it puts in their place."""
-    plan_empty = not reminders.plan_of(conf)
-    saved = reminders.plan_of(conf)
-    offsets = {kind: reminders.host_offsets(conf, kind) for kind in reminders.KINDS}
-    floor = {kind: reminders.minimum(conf, kind) for kind in reminders.KINDS}
-    once = saved.get("once") if isinstance(saved.get("once"), dict) else {}
+    saved = _tournament_rules(tournament)
     defaults = reminder_defaults()
+    offsets = {kind: _befores(rule.reminders) for kind, rule in saved.items()}
+    floor = {kind: _befores(rule.minimum) for kind, rule in saved.items()}
+    fixed = sum(len(_fixed(rule.reminders)) for rule in _event_rules(tournament).values())
     return {
         "replaces": (
             "nothing is saved yet, so only what you have typed on this page and not saved"
-            if plan_empty
-            else f"the saved reminders ({_plan_text(offsets, floor, once)}), "
+            if not saved
+            else f"the saved reminders ({_plan_text(offsets, floor, fixed)}), "
             "and anything typed on this page and not saved"
         ),
-        "by": f"the suggested reminders ({_plan_text(defaults['offsets'], {}, {})})",
+        "by": (
+            f"the suggested reminders ({_plan_text(defaults['offsets'], defaults['minimum'], 0)})"
+        ),
     }
 
 
-def reminder_context(tournament, conf) -> dict:
-    """What the reminders editor shows: a block per kind, the one-off events, the minimum."""
+def reminder_context(tournament, conf=None) -> dict:
+    """What the reminders editor shows: a block per category, the one-off events, the
+    minimum. Before anything is saved it shows the suggested reminders."""
     from core.models import tournament_tz
 
-    plan_empty = not reminders.plan_of(conf)
+    saved = _tournament_rules(tournament)
+    unset = not saved
+    defaults = reminder_defaults()
     tz = tournament_tz(tournament)
     blocks = []
-    for kind in reminders.KINDS:
-        title, hint = reminders.LABELS[kind]
-        offsets = reminders.host_offsets(conf, kind)
-        if offsets is None:
-            offsets = list(reminders.DEFAULTS[kind]) if plan_empty else []
+    for kind, title, hint in EDITOR_BLOCKS:
+        rule = saved.get(kind)
+        if rule is not None:
+            offsets, floor = _befores(rule.reminders), _befores(rule.minimum)
+        elif unset:
+            offsets = defaults["offsets"].get(kind, [])
+            floor = defaults["minimum"].get(kind, [])
+        else:
+            offsets, floor = [], []
         blocks.append(
             {
                 "kind": kind,
                 "title": title,
                 "hint": hint,
                 "offsets": reminders.rows(offsets),
-                "minimum": reminders.rows(reminders.minimum(conf, kind)),
+                "minimum": reminders.rows(floor),
                 "teams_can_set": kind == reminders.MATCH,
             }
         )
+    stored = _event_rules(tournament)
     events = [
         {
             "event": event,
             "times": [
                 t.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
-                for t in reminders.once_times(conf, event.pk)
+                for t in (
+                    _fixed(stored[str(event.pk)].reminders) if str(event.pk) in stored else []
+                )
             ],
         }
         for event in _listed_events(tournament)
@@ -706,7 +830,7 @@ def reminder_context(tournament, conf) -> dict:
     return {
         "reminder_blocks": blocks,
         "reminder_events": events,
-        "reminders_unset": plan_empty,
-        "reminder_reset": reminder_reset_text(conf),
+        "reminders_unset": unset,
+        "reminder_reset": reminder_reset_text(tournament),
         "reminder_units": [unit for unit, _ in reminders.UNITS],
     }

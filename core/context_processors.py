@@ -6,6 +6,7 @@ import re
 import subprocess
 from functools import lru_cache
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
 from django.db.models import Count
@@ -56,6 +57,12 @@ _EMPTY_NAV = {
     # The soccer results desk in the topbar: never on a rescue page.
     "nav_show_results_desk": False,
 }
+
+
+def mail_test_mode(request):
+    """The "Test mode: nothing is delivered" strip, for every signed-in user."""
+    user = getattr(request, "user", None)
+    return {"mail_test_mode": bool(settings.MAIL_TEST_MODE and user and user.is_authenticated)}
 
 
 def scoped_slug(request):

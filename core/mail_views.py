@@ -50,6 +50,8 @@ from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
 from core.html_text import html_to_text
+from core.mail_models import TEST_MODE_REASON
+from core.mail_texts import ensure_mail_texts, render_preview
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
 from core.models import League, MailTemplate, OutboundEmail, Team
 from core.richtext import sanitize_host_html
@@ -109,6 +111,12 @@ def send_outbound_email(
     send error it is reset so the next message starts on a fresh one. ``headers`` adds
     extra message headers (notification mail sets ``List-Unsubscribe``).
     """
+    if settings.MAIL_TEST_MODE:
+        # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
+        outbound_email.reason = TEST_MODE_REASON
+        outbound_email.save(update_fields=["reason"])
+        outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+        return
     # Every outgoing HTML mail carries a text part: derive one when the row has none.
     plain_body = outbound_email.plain_body or html_to_text(outbound_email.html_body)
     message = EmailMultiAlternatives(
@@ -146,11 +154,14 @@ def _open_connection(connection) -> None:
 def _build_variables(team, tournament) -> dict:
     """Standard variable bag available to every template, independent of
     whether a click-tracked link is used."""
+    from rescue.materials import team_deadline_text
+
     return {
         "team_name": team.name,
         "team_id": str(team.pk),
         "tournament_name": tournament.name,
         "league_name": team.league.name,
+        "deadline": team_deadline_text(team, tournament),
     }
 
 
@@ -319,25 +330,45 @@ class MailComposeView(_MailScopeMixin, View):
             "teams": teams,
             "recipient_count": len(recipients),
             "address_count": len({email for _team, email in recipients}),
+            "sample": render_preview(
+                self.tournament,
+                form.cleaned_data["subject"],
+                form.cleaned_data["html_body"],
+                form.cleaned_data["plain_body"],
+                team=next(iter(recipients.values()), None),
+            ),
             "skipped": skipped,
             "confirm_field": CONFIRM_FIELD,
             "hidden_fields": [(key, value) for key, values in resent for value in values],
         }
 
-    def _handin_initial(self, request):
-        """``?handin=<league pk>``: the default hand-in mail, to that league's teams."""
-        from rescue.materials import handin_mail_default
-
-        league = self.tournament.leagues.filter(pk=request.GET.get("handin") or 0).first()
-        if league is None:
-            return {}
-        subject, html_body = handin_mail_default(league)
-        teams = list(self.mail_teams().filter(league=league).values_list("pk", flat=True))
-        return {"subject": subject, "html_body": html_body, "teams": teams}
+    def _purpose_initial(self, request, purpose):
+        """``?purpose=handin_link&league=<pk>[&teams=<pk>...]``: the tournament's saved text of
+        that purpose, to the league's teams (or only the listed ones)."""
+        text = ensure_mail_texts(self.tournament)[purpose]
+        teams = self.mail_teams()
+        league = self.tournament.leagues.filter(pk=request.GET.get("league") or 0).first()
+        if league is not None:
+            teams = teams.filter(league=league)
+        wanted = {int(v) for v in request.GET.getlist("teams") if v.isdigit()}
+        if wanted:
+            teams = teams.filter(pk__in=wanted)
+        return {
+            "subject": text.subject,
+            "html_body": text.html_body,
+            "teams": list(teams.values_list("pk", flat=True)),
+            "purpose": purpose,
+        }
 
     def _initial(self, request):
-        if request.GET.get("handin"):
-            return self._handin_initial(request)
+        if request.GET.get("purpose") in MailTemplate.Purpose.values:
+            return self._purpose_initial(request, request.GET["purpose"])
+        if request.GET.getlist("teams"):
+            # ``?teams=``: the hand-in filter page's "Mail the selected teams".
+            wanted = {int(v) for v in request.GET.getlist("teams") if v.isdigit()}
+            return {
+                "teams": list(self.mail_teams().filter(pk__in=wanted).values_list("pk", flat=True))
+            }
         template_id = request.GET.get("template")
         if not template_id:
             return {}
@@ -412,6 +443,7 @@ class MailComposeView(_MailScopeMixin, View):
                     plain_body=plain_body,
                     status=OutboundEmail.Status.QUEUED,
                     click_map=click_map,
+                    kind=form.cleaned_data["purpose"] or OutboundEmail.Kind.COMPOSE,
                 )
                 outbound.record_event("queued")
 

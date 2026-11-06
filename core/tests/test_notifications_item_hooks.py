@@ -5,7 +5,7 @@ import datetime as dt
 
 import pytest
 
-from core.models import NotificationSettings, OutboundEmail
+from core.models import NotificationSettings, OutboundEmail, ReminderRule
 from core.notifications import items as items_module
 from core.notifications import optin as optins
 from core.notifications.audience import Audience, FollowerPrefs
@@ -27,9 +27,9 @@ def world(monkeypatch):
     tournament = TournamentFactory(
         timezone="UTC", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 16)
     )
-    NotificationSettings.objects.create(
-        tournament=tournament, enabled=True, reminder_lead_minutes=30, batch_minutes=10
-    )
+    NotificationSettings.objects.create(tournament=tournament, enabled=True, batch_minutes=10)
+    # The old tournament lead time: a wildcard rule, everything 30 minutes before.
+    ReminderRule.objects.create(tournament=tournament, reminders=[{"before": 30}])
     team = TeamFactory(league=LeagueFactory(tournament=tournament))
     team.contacts.create(email="a@example.test", kind="mentor")
     optins.record_optin(tournament, "a@example.test", source="host")

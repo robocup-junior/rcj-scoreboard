@@ -42,6 +42,7 @@ produced it.
 
 import hashlib
 import json
+import re
 import secrets
 from uuid import uuid4
 
@@ -265,11 +266,10 @@ class DocumentConfig(models.Model):
     values."""
 
     class Kind(models.TextChoices):
+        #: Rescue's one document per league. Every other row is a hand-in item (P-M1): its
+        #: identity is its ``name``, its origin the ``template_key``.
         DOCUMENT = "document", "Document (Rescue)"
-        TDP = "tdp", "Team description paper"
-        POSTER = "poster", "Poster"
-        VIDEO = "video", "Video"
-        JOURNAL = "journal", "Engineering journal"
+        ITEM = "item", "Hand-in item"
 
     class Requirement(models.TextChoices):
         REQUIRED = "required", "Required"
@@ -296,6 +296,19 @@ class DocumentConfig(models.Model):
         "core.League", on_delete=models.CASCADE, related_name="document_configs"
     )
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.DOCUMENT)
+    #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
+    name = models.CharField(max_length=120, blank=True, default="")
+    #: What the team reads on its form (sanitized rich text, ``core.richtext``).
+    description = models.TextField(blank=True, default="")
+    #: Cabinet files the description links to (rebuilt on every save of the item; P-M5).
+    linked_files = models.ManyToManyField(
+        "rescue.CabinetFile", blank=True, related_name="linked_by_items"
+    )
+    #: The template the row was filled from (``soccer.materials.CATALOGUE`` key), or blank for
+    #: an item made from scratch. A template only fills the row once; it has no later effect.
+    template_key = models.CharField(max_length=32, blank=True, default="")
+    #: Rows of one "created together" item share this key (P-M3); blank for a single row.
+    shared_key = models.UUIDField(null=True, blank=True)
     enabled = models.BooleanField(default=False)
     #: Rescue gates on ``enabled``; the soccer materials read ``requirement`` (off, optional,
     #: required). Both are kept so Rescue is unchanged.
@@ -306,9 +319,9 @@ class DocumentConfig(models.Model):
     file_formats = models.JSONField(default=list, blank=True)
     max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     default_deadline = models.DateTimeField(null=True, blank=True)
-    #: When the host said the teams were sent their hand-in links (soccer materials; the
-    #: to-do "Send the hand-in links to teams" stays open until then). Rescue ignores it.
-    links_sent_at = models.DateTimeField(null=True, blank=True)
+    #: The host set ``default_deadline`` in "Anywhere on Earth" (UTC-12) rather than the
+    #: tournament's zone; only changes how the deadline is shown and typed (P-M13).
+    deadline_aoe = models.BooleanField(default=False)
     late_policy = models.CharField(
         max_length=12, choices=LatePolicy.choices, default=LatePolicy.CLOSED
     )
@@ -331,20 +344,25 @@ class DocumentConfig(models.Model):
         ordering = ["order", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["league", "kind"], name="rescuedocumentconfig_one_per_kind"
+                fields=["league", "kind"],
+                condition=models.Q(kind="document"),
+                name="rescuedocumentconfig_one_document",
             ),
+            models.UniqueConstraint(fields=["league", "name"], name="rescuedocumentconfig_name"),
         ]
 
+    DOCUMENT_NAME = "Document Submission"
+
     def __str__(self):
-        if self.kind == self.Kind.DOCUMENT:
-            return f"{self.league} document config"
-        return f"{self.league} {self.get_kind_display().lower()} config"
+        return f"{self.league} {(self.name or 'document').lower()} config"
 
     def save(self, *args, **kwargs):
         # Skips validation on Django's raw save() path; run the invariants
         # explicitly so malformed blocks cannot persist programmatically
         # (management commands, fixtures, Django admin), not only through
         # RescueDocumentConfigForm. Mirrors CabinetFile.save()/clean().
+        if not self.name and self.kind == self.Kind.DOCUMENT:
+            self.name = self.DOCUMENT_NAME
         self.clean()
         super().save(*args, **kwargs)
 
@@ -366,6 +384,19 @@ class DocumentConfig(models.Model):
         """An unscored submission (V4-16): collected and reviewed, but it gives no number and
         does not feed the ranking. Stored in ``scoring`` so Rescue's rows are untouched."""
         return bool((self.scoring or {}).get("unscored"))
+
+
+class MaterialsSeeded(models.Model):
+    """Marks a soccer league whose standard hand-in items were created as rows (P-M1), so an
+    item the host deleted is not created again on the next visit."""
+
+    league = models.OneToOneField(
+        "core.League", on_delete=models.CASCADE, related_name="materials_seeded"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.league} seeded"
 
 
 def document_config_for(league, kind=DocumentConfig.Kind.DOCUMENT):
@@ -1138,7 +1169,7 @@ def render_version_blocks(config, document, version):
     return blocks
 
 
-def saved_message(tournament, deadline, marked_late, now):
+def saved_message(tournament, deadline, marked_late, now, aoe=False):
     """The flash after a save with content (U010): late, before the deadline, or neutral."""
     if marked_late:
         return "Saved after the deadline \u2013 marked as late."
@@ -1146,6 +1177,12 @@ def saved_message(tournament, deadline, marked_late, now):
         return "Saved \u2013 changes can still be made."
     if deadline < now:  # staff editing after the deadline
         return "Saved."
+    if aoe:
+        from rescue.deadlines import deadline_text
+
+        return (
+            f"Saved \u2013 changes can be made until {deadline_text(deadline, True, tournament)}."
+        )
     return f"Saved \u2013 changes can be made until {format_deadline(tournament, deadline)}."
 
 
@@ -1291,6 +1328,30 @@ def _is_repeat_hand_in(document, answers, digests):
     return all(qid in stored and _file_matches(stored[qid], d) for qid, d in digests.items())
 
 
+#: How the description editor writes an attached Cabinet file: a relative placeholder path that
+#: survives sanitizing; the team page swaps it for the file's download link under the team token.
+CABINET_LINK_RE = re.compile(r"/cabinet-file/(\d+)/")
+
+
+def render_item_description(config, team, token, tournament):
+    """The item's description with every attached Cabinet file linked through the team token."""
+    from django.urls import reverse
+    from django.utils.safestring import mark_safe
+
+    def swap(match):
+        return reverse(
+            "rescue:team_cabinet_file",
+            kwargs={
+                "slug": tournament.slug,
+                "team_pk": team.pk,
+                "token": token,
+                "file_pk": int(match.group(1)),
+            },
+        )
+
+    return mark_safe(CABINET_LINK_RE.sub(swap, config.description or ""))
+
+
 class RescueDocumentFormView(TeamPortalMixin, View):
     """Team-facing document submission form. GET renders ``config.blocks``
     with the team's current answers, read-only (no form controls at all --
@@ -1301,19 +1362,22 @@ class RescueDocumentFormView(TeamPortalMixin, View):
     template_name = "rescue/document_portal.html"
 
     @property
-    def kind(self):
-        return self.kwargs.get("kind", DocumentConfig.Kind.DOCUMENT)
+    def item(self):
+        """``"document"`` for Rescue, else the pk of the soccer hand-in item."""
+        return self.kwargs.get("item", DocumentConfig.Kind.DOCUMENT)
 
     def _config(self):
-        config = get_object_or_404(
-            DocumentConfig, league=self.team.league, kind=self.kind, enabled=True
-        )
+        if self.item == DocumentConfig.Kind.DOCUMENT:
+            lookup = {"kind": DocumentConfig.Kind.DOCUMENT}
+        else:
+            lookup = {"pk": self.item}
+        config = get_object_or_404(DocumentConfig, league=self.team.league, enabled=True, **lookup)
         if config.requirement == DocumentConfig.Requirement.OFF:
             raise Http404
         return config
 
     def _done_url(self):
-        if self.kind == DocumentConfig.Kind.DOCUMENT:
+        if self.item == DocumentConfig.Kind.DOCUMENT:
             return reverse(
                 "rescue:team_document",
                 kwargs={
@@ -1328,15 +1392,15 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 "slug": self.tournament.slug,
                 "team_pk": self.team.pk,
                 "token": self.portal_token,
-                "kind": self.kind,
+                "item": self.item,
             },
         )
 
     def _upload_image_url(self):
-        if self.kind == DocumentConfig.Kind.DOCUMENT:
+        if self.item == DocumentConfig.Kind.DOCUMENT:
             name, extra = "rescue:team_document_upload_image", {}
         else:
-            name, extra = "materials:team_material_upload_image", {"kind": self.kind}
+            name, extra = "materials:team_material_upload_image", {"item": self.item}
         return reverse(
             name,
             kwargs={
@@ -1408,7 +1472,10 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             if _is_repeat_hand_in(document, answers, digests):
                 # The same hand-in again (a double submit): already saved, nothing to add.
                 late = document.late and document.is_late(config, at=now)
-                messages.success(request, saved_message(self.tournament, deadline, late, now))
+                messages.success(
+                    request,
+                    saved_message(self.tournament, deadline, late, now, config.deadline_aoe),
+                )
                 return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
             staff = self.staff_can(Cap.DOCS_CONFIGURE)
@@ -1444,7 +1511,9 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 at=now,
             )
 
-        messages.success(request, saved_message(self.tournament, deadline, marked_late, now))
+        messages.success(
+            request, saved_message(self.tournament, deadline, marked_late, now, config.deadline_aoe)
+        )
         return redirect(self._done_url())
 
     def _render(
@@ -1464,6 +1533,9 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 "upload_image_url": self._upload_image_url(),
                 "past_deadline": document.is_late(config),
                 "blocks": _render_blocks(config, document, errors, answers),
+                "description_html": render_item_description(
+                    config, self.team, self.portal_token, self.tournament
+                ),
             },
             status=status,
         )
@@ -1486,10 +1558,14 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
     def post(self, request, *args, **kwargs):
         from rescue.forms import RescueDocumentAnswerImageUploadForm
 
+        item = self.kwargs.get("item", DocumentConfig.Kind.DOCUMENT)
+        lookup = (
+            {"kind": DocumentConfig.Kind.DOCUMENT}
+            if item == DocumentConfig.Kind.DOCUMENT
+            else {"pk": item}
+        )
         config = DocumentConfig.objects.filter(
-            league=self.team.league,
-            kind=self.kwargs.get("kind", DocumentConfig.Kind.DOCUMENT),
-            enabled=True,
+            league=self.team.league, enabled=True, **lookup
         ).first()
         if config is None:
             return JsonResponse({"error": "Document submission is not enabled."}, status=404)

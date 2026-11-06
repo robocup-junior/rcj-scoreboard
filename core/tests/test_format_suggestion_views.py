@@ -55,7 +55,6 @@ def test_inputs_without_fields_leave_the_fit_unknown(league):
         "available_minutes": None,
         # The ScheduleTemplate default slot (buffer included).
         "slot_minutes": 40,
-        "third_place_match": True,
     }
 
 
@@ -82,14 +81,12 @@ def test_inputs_sum_windows_of_fields_that_may_host_the_league(league):
     assert inputs["available_minutes"] * inputs["n_fields"] == 180 + 180 + 90
 
 
-def test_inputs_read_the_schedule_template_and_bronze_setting(league):
+def test_inputs_read_the_schedule_template(league):
     template = league.tournament.schedule_template
     template.default_match_duration = datetime.timedelta(minutes=34, seconds=30)
     template.save()
-    league.tournament.has_third_place_match = False
-    league.tournament.save()
     inputs = format_suggestion_inputs(league)
-    assert (inputs["slot_minutes"], inputs["third_place_match"]) == (35, False)
+    assert inputs["slot_minutes"] == 35
 
 
 # --- panel ---------------------------------------------------------------------

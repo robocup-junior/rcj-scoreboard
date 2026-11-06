@@ -389,24 +389,6 @@ def test_preview_never_writes_and_names_overlapping_matches(stage, host_client):
     assert match.scheduled_start is None and match.version == 0
 
 
-def test_quick_edit_and_batch_routes_work(stage, host_client):
-    tournament = stage.league.tournament
-    field = FieldFactory(tournament=tournament)
-    match = pending_match(stage)
-    assert host_client.get(stage_url(stage)).status_code == 200
-    assert host_client.get(url(match)).status_code == 200
-    response = host_client.post(url(match), data(match, field))
-    assert response.status_code == 302
-    match.refresh_from_db()
-    response = host_client.post(
-        stage_url(stage),
-        {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": -15},
-    )
-    assert response.status_code == 302
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 45)
-
-
 def test_stale_http_submission_is_409(stage, host_client):
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
@@ -531,45 +513,6 @@ def test_league_form_preserves_short_stored_slots(league, seconds):
     )
 
 
-def test_rejected_batch_keeps_selection_and_shift(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 9, 30))
-    response = host_client.post(
-        stage_url(stage),
-        {
-            "matches": [match.pk],
-            f"version_{match.pk}": match.version,
-            "minutes": "15",
-        },
-    )
-    assert response.status_code == 400
-    assert response.context["batch_form"]["minutes"].value() == "15"
-    assert response.context["selected_count"] == 1
-    assert next(row for row in response.context["rows"] if row["match"].pk == match.pk)["selected"]
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9)
-
-
-def test_stale_batch_keeps_old_versions_until_explicit_reload(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    Match.objects.filter(pk=match.pk).update(version=1)
-    payload = {"matches": [match.pk], f"version_{match.pk}": 0, "minutes": "15"}
-    response = host_client.post(stage_url(stage), payload)
-    assert response.status_code == 409
-    assert response.context["schedule_stale"]
-    row = next(row for row in response.context["rows"] if row["match"].pk == match.pk)
-    assert row["selected"]
-    assert str(row["submitted_version"]) == "0"
-    assert response.context["batch_form"]["minutes"].value() == "15"
-    assert host_client.post(stage_url(stage), payload).status_code == 409
-    match.refresh_from_db()
-    assert match.version == 1 and match.scheduled_start == at(tournament, 9)
-
-
 def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
@@ -581,51 +524,6 @@ def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
     assert response.context["form"]["scheduled_start"].value() == payload["scheduled_start"]
     match.refresh_from_db()
     assert match.scheduled_start is None and match.version == 0
-
-
-def test_timetable_groups_local_dates_and_disables_unscheduled_batch_rows(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    pending = pending_match(stage)
-    local_start = at(tournament, 0, 30)
-    scheduled = scheduled_match(stage, field=field, start=local_start.astimezone(datetime.UTC))
-    response = host_client.get(stage_url(stage))
-    assert response.status_code == 200
-    rows = {row["match"].pk: row for row in response.context["rows"]}
-    assert rows[scheduled.pk]["day"] == tournament.start_date
-    assert rows[scheduled.pk]["can_shift"]
-    assert rows[pending.pk]["day"] is None
-    assert not rows[pending.pk]["can_shift"]
-
-
-def test_generated_match_reads_not_scheduled_on_schedule_and_match_pages(host_client, stage):
-    """D-SCH-1 (#376): status stays "scheduled"; every page derives "Not scheduled"."""
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    pending = pending_match(stage)
-    placed = scheduled_match(stage, field=field, start=at(tournament, 10).astimezone(datetime.UTC))
-    assert (pending.status, pending.is_unscheduled, pending.status_label) == (
-        Match.Status.SCHEDULED,
-        True,
-        "Not scheduled",
-    )
-    assert (placed.is_unscheduled, placed.status_label) == (False, "Scheduled")
-
-    body = host_client.get(stage_url(stage)).content.decode()
-    assert "1 not scheduled" in body
-    assert "Needs scheduling" not in body and ">Adjust<" not in body
-    # The badge links to the same page as the row's Schedule button.
-    assert f'<a class="soccer-status" data-status="unscheduled" href="{url(pending)}"' in body
-    assert f'aria-label="Schedule {pending.code}">Schedule<' in body
-    assert '<span class="soccer-status" data-status="scheduled">Scheduled</span>' in body
-    assert "<span>Time</span>" in body
-
-    schedule_page = host_client.get(url(pending)).content.decode()
-    assert 'data-status="scheduled">Not scheduled</span>' in schedule_page
-    edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": pending.code})
-    match_page = host_client.get(edit_url).content.decode()
-    assert "<span>Not scheduled</span>" in match_page
-    assert "Schedule time, field and referees" in match_page
 
 
 def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
@@ -645,27 +543,6 @@ def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(ho
     page = host_client.get(url(match)).content.decode()
     assert "Only matches that are scheduled or played can be rescheduled." in page
     assert "adjusted" not in page
-
-
-def test_stage_schedule_keeps_not_scheduled_for_matches_still_to_be_played(host_client, stage):
-    tournament = stage.league.tournament
-    cancelled = pending_match(stage)
-    with unlogged_writes("test data: a cancelled match"):
-        Match.objects.filter(pk=cancelled.pk).update(status=Match.Status.CANCELLED)
-    pending = pending_match(stage)
-    placed = scheduled_match(
-        stage, field=open_field(tournament), start=at(tournament, 10).astimezone(datetime.UTC)
-    )
-    body = host_client.get(stage_url(stage)).content.decode()
-    headings = re.findall(r'<h2 class="soccer-day">([^<]*)</h2>', body)
-    assert headings[:2] == ["Not scheduled", "No time"]
-    assert len(headings) == 3  # then the placed match's day
-    # Each row sits under its own heading: the pending match first, the cancelled one after.
-    order = [body.index(f'data-match-code="{m.code}"') for m in (pending, cancelled, placed)]
-    assert order == sorted(order)
-    cancelled_row = body[order[1] : order[2]]
-    assert '<div class="soccer-fixture-time">—</div>' in cancelled_row
-    assert '<strong class="soccer-missing">Not set</strong>' not in cancelled_row
 
 
 def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
@@ -951,29 +828,6 @@ def test_match_schedule_page_for_a_played_match_shows_the_red_note_and_confirms_
     assert match.status == Match.Status.COMPLETED
 
 
-def test_stage_schedule_offers_played_matches_for_edit_and_shift(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = played_match(stage, field)
-    response = host_client.get(stage_url(stage))
-    row = next(r for r in response.context["rows"] if r["match"].pk == match.pk)
-    assert row["can_shift"]
-    page = response.content.decode()
-    assert f'data-quick-edit-toggle aria-controls="editor-{match.pk}"' in page
-
-
-def test_the_schedule_pages_show_the_field_opening_hours(host_client, stage):
-    """W-9: the hours are visible before placing or shifting, not only in the refusal."""
-    tournament = stage.league.tournament
-    field = open_field(tournament, start=datetime.time(10))
-    match = pending_match(stage)
-    for page in (url(match), stage_url(stage)):
-        body = host_client.get(page).content.decode()
-        assert "Field opening hours" in body
-        assert field.name in body
-        assert "10:00-" in body
-
-
 def test_an_out_of_window_refusal_names_the_hours_the_field_is_open(stage):
     tournament = stage.league.tournament
     field = open_field(tournament, start=datetime.time(10))
@@ -1031,3 +885,12 @@ def test_q3_a_match_outside_the_tournament_dates_asks_in_red(host_client, stage)
     asked = host_client.post(url(match), payload)
     assert asked.status_code == 400 and 'data-confirm-level="red"' in asked.content.decode()
     assert "tournament dates" in asked.content.decode()
+
+
+def test_the_old_stage_schedule_page_sends_everyone_to_the_fixtures_calendar(host_client, stage):
+    from soccer.views.schedule import stage_schedule_url
+
+    page = stage_url(stage)
+    for response in (host_client.get(page), host_client.post(page, {"minutes": "5"})):
+        assert response.status_code == 302 and response["Location"] == stage_schedule_url(stage)
+    assert stage_schedule_url(stage).endswith("/entries/#fx-calendar")
