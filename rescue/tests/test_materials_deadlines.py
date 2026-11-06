@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.scopes import StaffSnapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from core.todo import TodoContext, league_todo
