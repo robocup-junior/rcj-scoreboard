@@ -442,7 +442,12 @@ class LeagueForm(forms.ModelForm):
             if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                     if getattr(self.instance, field_name) is None:
-                        self.initial.setdefault(field_name, default)
+                        self.initial[field_name] = default
+        elif not self.is_bound:
+            # A new league starts with the standard soccer scoring, shown in the boxes (the
+            # Rescue and OnStage types clear it again on save).
+            for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
+                self.initial.setdefault(field_name, default)
         self.tournament_window = None
         self.inherited_minutes = None
         self.inherited_anchor = None
