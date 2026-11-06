@@ -158,6 +158,16 @@ class ScheduleTemplate(models.Model):
         ),
     )
 
+    last_match_number = models.PositiveIntegerField(
+        default=0,
+        editable=False,
+        help_text=(
+            "The highest match number ever given out in this tournament. Counts up only, so a "
+            "deleted match's number is never handed out again (soccer.match_numbers). Not "
+            "audited: like Match.version it changes on every new match."
+        ),
+    )
+
     class Meta:
         verbose_name = "schedule template"
         verbose_name_plural = "schedule templates"

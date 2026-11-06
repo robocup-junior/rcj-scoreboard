@@ -40,7 +40,13 @@ def test_a_new_tournament_gets_the_seeded_categories(tournament):
     assert rows["info"].default_scheduling == "info"
     assert rows["lunch"].default_public and rows["interview"].default_public
     assert not rows["briefing"].default_public and not rows["shift"].default_public
-    assert rows["briefing"].default_who == ["referees", "volunteers"]
+    assert rows["briefing"].who == ["referees", "volunteers"]
+    assert rows["interview"].who == ["teams", "mentors"] and rows["info"].who == []
+    assert rows["briefing"].default_who["sections"][0] == {
+        "kind": "referees",
+        "discipline": "soccer",
+        "all": True,
+    }
 
 
 def test_ensure_is_idempotent_and_keeps_edits(tournament):
@@ -73,7 +79,9 @@ def test_kind_is_the_first_category(tournament):
 def test_label_follows_the_category(tournament):
     event = make_event(tournament, kind="interview")
     assert event.get_kind_display() == "Interview"
-    tournament.event_categories.filter(key="interview").update(label="Jury talk")
+    row = tournament.event_categories.get(key="interview")
+    row.label = "Jury talk"
+    row.save()
     event = TeamEvent.objects.get(pk=event.pk)
     assert event.get_kind_display() == "Jury talk"
 
@@ -93,7 +101,7 @@ def test_add_category_and_duplicates(tournament):
         scheduling="try",
         public=True,
     )
-    assert row.key == "jury_walk" and row.default_who == ["teams"]
+    assert row.key == "jury_walk" and row.who == ["teams"]
     assert row.default_scheduling == "try" and row.default_public and row.colour == "#aa0000"
     with pytest.raises(cats.CategoryError):
         cats.add_category(tournament, "jury WALK")
@@ -149,10 +157,10 @@ def test_categories_view_lists_counts_and_saves(host_client, tournament):
     response = host_client.post(url("event_categories", tournament), data)
     assert response.status_code == 302
     row.refresh_from_db()
-    assert row.label == "Jury talk" and row.default_who == ["teams", "mentors"]
+    assert row.label == "Jury talk" and row.who == ["teams", "mentors"]
     assert row.default_scheduling == "try" and row.default_public
     new = tournament.event_categories.get(key="jury_walk")
-    assert new.default_who == ["referees"] and not new.default_public
+    assert new.who == ["referees"] and not new.default_public
 
 
 def test_categories_view_shows_an_error_and_saves_nothing(host_client, tournament):
@@ -189,10 +197,108 @@ def test_the_event_form_offers_the_tournament_categories(host_client, tournament
 
 
 def test_the_calendar_data_carries_the_colour_of_the_first_category(host_client, tournament):
-    tournament.event_categories.filter(key="interview").update(colour="#112233", label="Jury talk")
+    row = tournament.event_categories.get(key="interview")
+    row.colour, row.label = "#112233", "Jury talk"
+    row.save()
     event = make_event(tournament, kind="interview")
     assert event.pk
     response = host_client.get(url("calendar_data", tournament))
     row = next(e for e in response.json()["events"] if e["id"] == event.pk)
     assert row["colour"] == "#112233" and row["kindLabel"] == "Jury talk"
     assert row["categories"] == ["interview"]
+
+
+# --- P-A1: audited, seeding logged, no writes on GET -------------------------------------------
+
+
+def _entries(tournament, **filters):
+    from auditlog.models import LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    return LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(EventCategory),
+        additional_data__tournament_id=tournament.pk,
+        **filters,
+    )
+
+
+def test_a_new_tournament_logs_a_create_entry_per_seeded_row_marked_as_a_seed(tournament):
+    from auditlog.models import LogEntry
+
+    rows = EventCategory.objects.filter(tournament=tournament)
+    created = _entries(tournament, action=LogEntry.Action.CREATE)
+    assert created.count() == rows.count() == len(cats.SEED)
+    assert {e.object_pk for e in created} == {str(r.pk) for r in rows}
+    assert all(
+        e.additional_data["source"] == "system" and e.additional_data["seed"] == "event_categories"
+        for e in created
+    )
+    assert all(e.actor is None for e in created)
+
+
+def test_ensure_logs_each_row_once_even_when_called_again(tournament):
+    before = _entries(tournament).count()
+    cats.ensure(tournament)
+    assert _entries(tournament).count() == before
+
+
+def test_an_edit_is_logged_as_an_update(host_client, tournament):
+    from auditlog.models import LogEntry
+
+    row = tournament.event_categories.get(key="interview")
+    host_client.post(url("event_categories", tournament), {f"label_{row.pk}": "Jury talk"})
+    assert _entries(tournament, action=LogEntry.Action.UPDATE, object_pk=str(row.pk)).exists()
+
+
+def test_reading_never_writes(host_client, tournament, league):
+    for row in EventCategory.objects.filter(tournament=tournament):
+        row.delete()
+    assert not EventCategory.objects.filter(tournament=tournament).exists()
+    shown = cats.categories_of(tournament)
+    assert [c.key for c in shown] == [s.key for s in cats.SEED] and all(c.pk is None for c in shown)
+    for name in ("calendar", "event_categories", "team_event_create"):
+        assert host_client.get(url(name, tournament)).status_code == 200
+    assert host_client.get(url("calendar", tournament) + "?view=list").status_code == 200
+    assert not EventCategory.objects.filter(tournament=tournament).exists()
+    # A POST that changes categories stores the seed (and logs it).
+    host_client.post(url("event_categories", tournament), {"new_label": "Jury walk"})
+    assert EventCategory.objects.filter(tournament=tournament).count() == len(cats.SEED) + 1
+
+
+def test_the_default_who_of_the_categories_page_round_trips():
+    from core import audience as aud
+
+    for ticks in ([], ["teams"], ["teams", "mentors"], ["referees"], ["referees", "volunteers"]):
+        assert aud.to_who(aud.from_who(ticks)) == ticks
+    only_mentors = aud.from_who(["mentors"])
+    assert aud.to_who(only_mentors) == ["mentors"]
+    assert only_mentors["sections"][0]["contacts"] == ["mentor"]
+    assert all("leagues" not in s or s["leagues"] == [] for s in only_mentors["sections"])
+
+
+def test_the_migration_writes_one_summary_entry_per_tournament():
+    import importlib
+
+    from django.apps import apps
+
+    from core.tests.factories import TournamentFactory
+    from tests.audit_guard import unlogged_writes
+
+    other = TournamentFactory()
+    for row in EventCategory.objects.filter(tournament=other):
+        row.delete()
+    migration = importlib.import_module("core.migrations.0050_eventcategory")
+    # The migration's own bulk write is not an audited-model write: it records itself.
+    with unlogged_writes("the data migration seeds categories and writes its own summary entry"):
+        migration.seed_categories(apps, None)
+    from auditlog.models import LogEntry
+
+    entries = list(
+        LogEntry.objects.filter(
+            content_type__model="tournament",
+            object_pk=str(other.pk),
+            additional_data__migration="core.0050_eventcategory",
+        )
+    )
+    assert len(entries) == 1 and "14 event categories added" in entries[0].additional_data["note"]
+    assert EventCategory.objects.filter(tournament=other).count() == len(cats.SEED)

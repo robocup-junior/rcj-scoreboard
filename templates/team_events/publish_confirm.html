@@ -27,6 +27,7 @@
   {% csrf_token %}
   <input type="hidden" name="series" value="{{ series }}">
   <input type="hidden" name="league" value="{{ league }}">
+  <input type="hidden" name="event" value="{{ event_pk }}">
   <div class="d-flex gap-2">
     {% if ready %}<button type="submit" class="btn btn-primary">Publish {{ ready|length }} event{{ ready|length|pluralize }}</button>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
