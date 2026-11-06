@@ -439,8 +439,7 @@ class Module(models.Model):
             RegexValidator(MAC_PATTERN, "Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6).")
         ],
     )
-    label = models.CharField(max_length=100, blank=True)
-    module_type = models.CharField(max_length=32, default="comm")
+    label = models.CharField("Label / robot number", max_length=100, blank=True)
     robot = models.ForeignKey(
         Robot, on_delete=models.SET_NULL, null=True, blank=True, related_name="modules"
     )
@@ -456,7 +455,7 @@ class Module(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.mac_address} ({self.module_type})"
+        return f"{self.mac_address} ({self.label})" if self.label else self.mac_address
 
     def save(self, *args, **kwargs):
         if self.mac_address:

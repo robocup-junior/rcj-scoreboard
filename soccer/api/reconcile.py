@@ -113,7 +113,7 @@ def _reconcile_row(team, profile, row):
     reported_mac = _valid_mac(row["mac"])
     if reported_mac is None:
         return "skipped_invalid_mac", None
-    modules = list(Module.objects.filter(robot=robot, module_type="comm").order_by("pk"))
+    modules = list(Module.objects.filter(robot=robot).order_by("pk"))
     if not modules:
         return "skipped_no_module", None
     if len(modules) > 1:

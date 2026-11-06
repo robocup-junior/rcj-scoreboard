@@ -874,7 +874,7 @@ VALID_WRITES = {
     ),
     "soccer:robot_photo_upload": (lambda w: {"image": _png(), "slot": "front"}, {}),
     "soccer:robot_module_register": (
-        lambda w: {"mac_address": "11:22:33:44:55:66", "module_type": "comm"},
+        lambda w: {"mac_address": "11:22:33:44:55:66"},
         {},
     ),
     # A fresh team: the world's referee is assigned against the world's match teams.

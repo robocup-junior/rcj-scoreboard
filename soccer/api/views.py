@@ -200,9 +200,7 @@ def _team_module_macs(team):
         return []
     by_robot = {}
     for mac, number in (
-        Module.objects.filter(
-            robot__team=team, module_type="comm", robot__number__lte=profile.robots_per_team
-        )
+        Module.objects.filter(robot__team=team, robot__number__lte=profile.robots_per_team)
         .order_by("robot__number", "mac_address")
         .values_list("mac_address", "robot__number")
     ):

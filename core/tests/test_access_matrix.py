@@ -1467,7 +1467,7 @@ def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, se
     kwargs = route_kwargs(route, world, SOCCER)
     kwargs["abbrev"] = world.league[RESCUE].abbrev
     if name == "soccer:robot_module_register":
-        data = {"mac_address": "11:22:33:44:55:66", "module_type": "comm"}
+        data = {"mac_address": "11:22:33:44:55:66"}
         assert ModuleForm(data, tournament=world.tournament).is_valid()
     elif name == "soccer:robot_module_attach":
         unattached = ModuleFactory(tournament=world.tournament, robot=None)

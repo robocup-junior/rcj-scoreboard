@@ -289,8 +289,8 @@ class RobotAdmin(admin.ModelAdmin):  # no longer the only place: see the inspect
 
 @admin.register(Module)
 class ModuleAdmin(admin.ModelAdmin):
-    list_display = ("mac_address", "module_type", "label", "tournament", "robot")
-    list_filter = ("tournament", "module_type")
+    list_display = ("mac_address", "label", "tournament", "robot")
+    list_filter = ("tournament",)
     list_select_related = ("tournament", "robot__team")
     search_fields = ("mac_address", "label")
 
