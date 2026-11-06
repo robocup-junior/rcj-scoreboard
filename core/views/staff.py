@@ -204,7 +204,8 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         and who approves. The wizard's "Participants" step is this page."""
         tournament = self.tournament
         # First visit: one link per discipline (P-V1). Idempotent by label.
-        ensure_default_join_links(tournament, self.request.user)
+        if not tournament.is_archived:
+            ensure_default_join_links(tournament, self.request.user)
         links = join_links(self.request, tournament, only_active=False)
         allowed = assignable_keys(self.request.user, tournament)
         for entry in links:
