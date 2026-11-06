@@ -28,9 +28,51 @@ sees them — see the import block at the bottom of ``core/models.py``).
 import secrets
 
 from django.db import models
+from django.db.models import Lookup
 from django.utils import timezone
 
 from core.notification_models import CHANNEL_CHOICES, CHANNEL_EMAIL
+
+
+class TagListField(models.TextField):
+    """A list of short tags, stored as ``|reminder|change|`` so that "has this tag" is one
+    ``LIKE`` that works on every database (``has_tag``). Tags are lowercase words."""
+
+    description = "A list of tags"
+
+    def from_db_value(self, value, expression, connection):
+        return self.to_python(value)
+
+    def to_python(self, value):
+        if isinstance(value, list):
+            return value
+        return [t for t in (value or "").split("|") if t]
+
+    def get_prep_value(self, value):
+        tags = self.to_python(value) if not isinstance(value, list) else value
+        for tag in tags:
+            if not tag or "|" in tag or any(c in tag for c in "%\\"):
+                raise ValueError(f"{tag!r} is not a tag")
+        return f"|{'|'.join(tags)}|" if tags else ""
+
+    def get_default(self):
+        return []
+
+
+@TagListField.register_lookup
+class HasTag(Lookup):
+    """``types__has_tag="change"``: the list holds that tag."""
+
+    lookup_name = "has_tag"
+
+    def as_sql(self, compiler, connection):
+        lhs, lhs_params = self.process_lhs(compiler, connection)
+        rhs, rhs_params = self.process_rhs(compiler, connection)
+        return f"{lhs} LIKE {rhs} ESCAPE '\\'", [*lhs_params, *rhs_params]
+
+    def get_prep_lookup(self):
+        escaped = str(self.rhs).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return f"%|{escaped}|%"
 
 
 def new_tracking_token() -> str:
@@ -95,6 +137,9 @@ class OutboundEmail(models.Model):
         "core.Mailing", on_delete=models.SET_NULL, null=True, blank=True, related_name="emails"
     )
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.COMPOSE)
+    #: Mail types, as tags: a reminder that also tells about a change is both. ``kind`` stays
+    #: the first one while the code moves over; filters match any.
+    types = TagListField(blank=True)
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -150,6 +195,10 @@ class OutboundEmail(models.Model):
     def save(self, *args, **kwargs):
         if self._state.adding:
             self.stamp_from_team()
+        if not self.types:
+            self.types = [self.kind]
+        elif self.types[0] in self.Kind.values:
+            self.kind = self.types[0]
         super().save(*args, **kwargs)
 
     @staticmethod

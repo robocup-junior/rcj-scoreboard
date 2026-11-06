@@ -284,7 +284,7 @@ def plan_recipient(
     link = _link_path(ctx, aud, teams_by_id)
     team_ids = set(aud.all_team_ids)
 
-    def make(kind, key, subject, lines, heading, expires=None, item=None):
+    def make(kind, key, subject, lines, heading, expires=None, item=None, types=None):
         key = fit_key(key)
         payload = {
             "heading": heading,
@@ -304,6 +304,7 @@ def plan_recipient(
             tournament=ctx.tournament,
             to_email=aud.email,
             kind=kind,
+            types=list(types or [kind]),
             team=about[0] if len(about) == 1 else None,
             sport=sport,
             team_name=team_name,
@@ -364,9 +365,11 @@ def plan_recipient(
         place = f", {item.fp['field']}" if item.fp.get("field") else ""
         lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
         subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
+        types = [Kind.REMINDER]
         if st.pending_since:
             lines.append("Changed since your last notice: " + _describe_change(st, tz))
             st.notified_fp, st.pending_since = st.current_fp, None
+            types.append(Kind.CHANGE)  # a reminder that also tells about a change is both
         suffix = f":{chosen_key}"
         make(
             Kind.REMINDER,
@@ -376,6 +379,7 @@ def plan_recipient(
             f"Coming up at {fmt_when(item.start, tz)}",
             expires=item.start,
             item=item,
+            types=types,
         )
         sent |= {k for k, _ in due}
         st.reminded_points = {"start": stamp, "sent": sorted(sent)}

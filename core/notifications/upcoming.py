@@ -39,6 +39,8 @@ class MailRow:
     category: str = ""  # the item's event category ("match", "shift", ...)
     mail_type: str = ""  # ``OutboundEmail.Kind`` value
     mail_type_label: str = ""
+    #: Every mail type tag the row has (``OutboundEmail.types``); ``mail_type`` is the first.
+    mail_types: list[str] = field(default_factory=list)
     status: str = ""  # a filter value: queued, sending, sent, opened, clicked, error, dropped
     status_label: str = ""
     pill_class: str = "mute"
@@ -102,6 +104,7 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
                 category=mail.item_kind,
                 mail_type=mail.kind,
                 mail_type_label=mail.get_kind_display(),
+                mail_types=list(mail.types or [mail.kind]),
                 status=mail.status,
                 status_label=mail.get_status_display(),
                 pill_class=mail.pill_class,
@@ -134,6 +137,7 @@ def mailing_rows(mailings, tz) -> list[MailRow]:
                 subject=mailing.subject,
                 mail_type=OutboundEmail.Kind.COMPOSE,
                 mail_type_label=OutboundEmail.Kind.COMPOSE.label,
+                mail_types=[OutboundEmail.Kind.COMPOSE],
                 status=OutboundEmail.Status.QUEUED,
                 status_label="Queued",
                 reason=f"scheduled {_fmt(mailing.send_at, tz)} · {who}",
@@ -173,6 +177,7 @@ def planned_rows(tournament, now, tz, *, horizon_all: bool) -> list[MailRow]:
                     about=", ".join(sorted({st.title for st in pending}))[:200],
                     mail_type=OutboundEmail.Kind.CHANGE,
                     mail_type_label=OutboundEmail.Kind.CHANGE.label,
+                    mail_types=[OutboundEmail.Kind.CHANGE],
                     status=OutboundEmail.Status.QUEUED,
                     status_label="Queued",
                     reason=plan.held,
@@ -199,6 +204,7 @@ def planned_rows(tournament, now, tz, *, horizon_all: bool) -> list[MailRow]:
                     category=up.item_kind,
                     mail_type=OutboundEmail.Kind.REMINDER,
                     mail_type_label=OutboundEmail.Kind.REMINDER.label,
+                    mail_types=[OutboundEmail.Kind.REMINDER],
                     status=OutboundEmail.Status.QUEUED,
                     status_label="Queued",
                     reason=_reminder_reason(up),

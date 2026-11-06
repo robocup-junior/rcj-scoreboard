@@ -266,3 +266,31 @@ def test_a_composed_mail_queued_for_later_is_listed(world):
     stored(world, kind="compose", to_email="c@example.test", subject="Zebra notice")
     assert "Zebra notice" in html(world)
     assert "Zebra notice" not in html(world, type="reminder")
+
+
+def test_a_row_with_two_mail_types_is_found_by_either_filter(world):
+    row = stored(world, to_email="both@example.test", kind="reminder", types=["reminder", "change"])
+    assert row.kind == "reminder"
+    assert "both@example.test" in html(world, type="change")
+    assert "both@example.test" in html(world, type="reminder")
+    assert "both@example.test" not in html(world, type="welcome")
+
+
+def test_a_row_without_types_gets_its_kind_as_the_first_type(world):
+    row = stored(world, to_email="one@example.test", kind="welcome")
+    row.refresh_from_db()
+    assert row.types == ["welcome"]
+    assert "one@example.test" in html(world, type="welcome")
+    assert OutboundEmail.objects.filter(types__has_tag="welcome", pk=row.pk).exists()
+    assert not OutboundEmail.objects.filter(types__has_tag="welc", pk=row.pk).exists()
+
+
+def test_a_reminder_that_also_tells_about_a_change_has_both_types(world):
+    plan_tournament(world.tournament, world.now - dt.timedelta(hours=1))
+    raw(Match.objects.filter(pk=world.match.pk)).update(
+        scheduled_start=world.now + dt.timedelta(minutes=70)
+    )
+    plan_tournament(world.tournament, world.now - dt.timedelta(minutes=50))
+    plan_tournament(world.tournament, world.now + dt.timedelta(minutes=56))
+    row = OutboundEmail.objects.filter(kind="reminder", to_email="h1@example.test").first()
+    assert row is not None and row.types == ["reminder", "change"]

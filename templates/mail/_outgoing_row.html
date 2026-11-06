@@ -6,7 +6,7 @@
     {% else %}{{ r.to.0|default:"—" }}{% endif %}
   </td>
   <td>{{ r.team_label|default:"—" }}</td>
-  <td>{% if r.about %}{{ r.about }}{% if r.category %} <span class="pill mute">{{ r.category }}</span>{% endif %}{% else %}<span class="pill mute">{{ r.mail_type_label|lower }}</span>{% endif %}</td>
+  <td>{% if r.about %}{{ r.about }}{% if r.category %} <span class="pill mute">{{ r.category }}</span>{% endif %}{% else %}{% for t in r.mail_types %}<span class="pill mute">{{ t }}</span> {% endfor %}{% endif %}</td>
   <td>{{ r.subject }}</td>
   <td>
     {% if r.future %}

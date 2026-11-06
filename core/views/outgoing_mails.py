@@ -8,6 +8,8 @@ sent, behind a confirmation that says what changes.
 
 import contextlib
 import datetime
+from functools import reduce
+from operator import or_
 from zoneinfo import ZoneInfo
 
 from django.contrib import messages
@@ -101,8 +103,11 @@ class Filters:
             )
         if self.category:
             qs = qs.filter(item_kind__in=self.category)
-        if self.mail_type:
-            qs = qs.filter(kind__in=self.mail_type)
+        if self.mail_type:  # any of the row's types matches
+            qs = qs.filter(
+                Q(kind__in=self.mail_type)
+                | reduce(or_, (Q(types__has_tag=t) for t in sorted(self.mail_type)))
+            )
         if self.status:
             qs = qs.filter(status__in=self.status)
         if self.q:
@@ -117,7 +122,7 @@ class Filters:
             return False
         if self.category and row.category not in self.category:
             return False
-        if self.mail_type and row.mail_type not in self.mail_type:
+        if self.mail_type and not set(row.mail_types or [row.mail_type]) & self.mail_type:
             return False
         if self.status and row.status not in self.status:
             return False
