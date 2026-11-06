@@ -156,3 +156,22 @@ def test_the_teams_cabinet_list_says_which_items_use_a_file(client, tournament, 
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
     assert "Poster" in client.get(url).content.decode()
+
+
+def test_no_native_confirm_in_the_materials_templates():
+    """P-M8: the "Reload the 2026 rubric" confirmation is an in-page dialog."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2] / "templates"
+    pages = [*root.joinpath("materials").glob("*.html"), root / "rescue" / "document_config.html"]
+    assert pages and not [p.name for p in pages if "confirm(" in p.read_text()]
+
+
+def test_the_reload_button_opens_a_dialog_that_says_what_it_replaces(
+    client, tournament, league, host
+):
+    config, _ = ensure_material(league, "tdp")
+    html = client.get(
+        reverse("materials:config", kwargs=_item_kwargs(league, config))
+    ).content.decode()
+    assert "<dialog" in html and "Replaced:" in html and "Kept:" in html

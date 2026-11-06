@@ -1343,7 +1343,7 @@ def render_item_description(config, team, token, tournament):
             },
         )
 
-    return mark_safe(CABINET_LINK_RE.sub(swap, config.description or ""))  # noqa: S308
+    return mark_safe(CABINET_LINK_RE.sub(swap, config.description or ""))
 
 
 class RescueDocumentFormView(TeamPortalMixin, View):
