@@ -57,7 +57,6 @@ def test_saving_goes_back_to_the_calendar(host_client, tournament):
             "starts_at": f"{tournament.start_date.isoformat()}T11:00",
             "ends_at": f"{tournament.start_date.isoformat()}T11:15",
             "kind": "info",
-            "visibility": "draft",
             "grid_after": "",
         },
     )

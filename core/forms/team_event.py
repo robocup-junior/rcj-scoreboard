@@ -179,10 +179,11 @@ class TeamEventForm(_EventFormBase):
         label="Staff note",
         help_text="An extra label for staff only. Never shown to teams or the public.",
     )
-    visibility = forms.ChoiceField(
-        choices=TeamEvent.Visibility.choices,
-        initial=TeamEvent.Visibility.DRAFT,
-        help_text="Draft events block teams and tables but nobody outside staff sees them.",
+    public = forms.BooleanField(
+        required=False,
+        label="Also show on the public calendar",
+        help_text="And on the tournament home page. The event category gives the default; "
+        "who it is told is set by publishing.",
     )
     status = forms.ChoiceField(
         choices=TeamEvent.Status.choices, initial="scheduled", required=False
@@ -240,6 +241,8 @@ class TeamEventForm(_EventFormBase):
                 "Choose a discipline, a league or teams: only hosts can add an event for the "
                 "whole competition.",
             )
+        if "public_present" not in self.data:
+            cleaned.pop("public", None)  # not asked: the category's default or what it has
         if "scheduling" not in self.data:
             # Not asked (an API call, a test): a new event takes its category's default, an
             # edited one keeps what it has.

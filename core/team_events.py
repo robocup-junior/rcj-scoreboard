@@ -7,12 +7,13 @@ overlap with a game, a Rescue run or another event) raises ``TeamEventNeedsConfi
 unless ``confirm`` is set; a confirmed write is logged on the event.
 
 Busy time (``team_event_intervals``, ``field_event_intervals``): a scheduled event blocks its
-teams and its table whatever its visibility (hosts plan in draft); a cancelled one never does.
+teams and its table whatever its publish state (hosts plan in draft); a cancelled one never does.
 Soccer imports this module, so it imports soccer and rescue only inside functions.
 """
 
 from __future__ import annotations
 
+import copy
 import datetime
 import uuid
 import zoneinfo
@@ -734,10 +735,6 @@ def _check(tournament, data, *, event=None) -> list[str]:
             break
     if kind == TeamEvent.Kind.LUNCH and starts is not None and not timezone.is_naive(starts):
         errors += _lunch_clash(tournament, data, event)
-    visibility = data.get("visibility", TeamEvent.Visibility.DRAFT)
-    shown = visibility != TeamEvent.Visibility.DRAFT and kind not in VENUE_KINDS
-    if shown and not data.get("place") and not pitches:
-        errors.append("Give a place or a table before showing the event to teams.")
     return errors
 
 
@@ -822,7 +819,7 @@ _PLAIN = (
     "ends_at",
     "place",
     "staff",
-    "visibility",
+    "public",
     "status",
     "reminder_lead_minutes",
     "scheduling",
@@ -875,6 +872,7 @@ def save_team_event(
         if "disciplines" in data:
             event.disciplines = ",".join(data["disciplines"])
         event.scheduling_chosen = "scheduling" in data
+        event.public_chosen = "public" in data
         event.full_clean(exclude=["series", "external_ref"])
         event.save()
         _set_links(event, data, creating=creating)
@@ -909,31 +907,29 @@ def delete_team_event(tournament, event: TeamEvent) -> None:
         TeamEvent.objects.get(pk=event.pk, tournament=tournament).delete()
 
 
-def set_visibility(tournament, events: Iterable[TeamEvent], visibility: str) -> list[TeamEvent]:
-    """Publish (or pull back) events one by one, each checked like a save.
+def publish_events(
+    tournament, events: Iterable[TeamEvent], action: str = "publish"
+) -> list[TeamEvent]:
+    """Publish, republish or take back events (``core.publish_state``), each checked like a
+    save: refuses the whole batch if an event that is not a venue event has no place or table."""
+    from core import publish_state
 
-    Refuses the whole batch if any event would be shown without a place.
-    """
     with transaction.atomic():
         lock_tournament(tournament.pk)
         pks = [e.pk for e in events]
         rows = list(
             TeamEvent.objects.filter(pk__in=pks, tournament=tournament)
-            .prefetch_related("leagues", "teams")
+            .prefetch_related("leagues", "teams", "staff_referees", "staff_users", "fields")
             .order_by("pk")
         )
         errors = []
-        if visibility != TeamEvent.Visibility.DRAFT:
+        if action != publish_state.UNPUBLISH:
             for row in rows:
                 if not row.is_venue and not row.place and not row.field_ids:
                     errors.append(f"{row.name}: no place or table yet.")
         if errors:
             raise TeamEventError(errors)
-        for row in rows:
-            if row.visibility != visibility:
-                row.visibility = visibility
-                row.save(update_fields=["visibility", "updated_at"])
-        return rows
+        return publish_state.set_published(rows, action)
 
 
 # --- Series generator ------------------------------------------------------------------
@@ -1088,27 +1084,81 @@ def scope_q(*, team=None, league=None, discipline=None) -> Q:
     return q
 
 
+def seen_audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
+    """``audiences`` as of the published snapshot: a team added since the last Publish is not in
+    it yet and one removed still is (it is told "no longer" at Publish). Events without a
+    snapshot read their working scope."""
+    events = list(events)
+    live = audiences([e for e in events if e.published_snapshot is None])
+    rows = None
+    found = dict(live)
+    for event in events:
+        snap = event.published_snapshot
+        if snap is None:
+            continue
+        scope = snap.get("scope") or {}
+        if rows is None:
+            rows = _team_rows({e.tournament_id for e in events})
+        found[event.pk] = scope_team_ids(
+            rows,
+            disciplines=scope.get("disciplines", ()),
+            league_ids=set(scope.get("leagues", ())),
+            team_ids=set(scope.get("teams", ())),
+            tournament_id=event.tournament_id,
+        )
+    return found
+
+
+def published_view(events) -> list[TeamEvent]:
+    """Copies of ``events`` as teams and the public see them: the published snapshot laid over
+    the working values (name, time, place, tables, status). Events without a snapshot are
+    returned as they are. A view refuses to be saved."""
+    from django.utils.dateparse import parse_datetime
+
+    events = list(events)
+    todo = [e for e in events if e.published_snapshot is not None]
+    table_ids = {t for e in todo for t in e.published_snapshot.get("tables", ())}
+    tables = Field.objects.in_bulk(table_ids) if table_ids else {}
+    out = []
+    for event in events:
+        snap = event.published_snapshot
+        if snap is None:
+            out.append(event)
+            continue
+        view = copy.copy(event)
+        view.name = snap.get("name", event.name)
+        view.starts_at = parse_datetime(snap["start"]) if snap.get("start") else event.starts_at
+        view.ends_at = parse_datetime(snap["end"]) if snap.get("end") else event.ends_at
+        view.place = snap.get("place", event.place)
+        view.status = snap.get("status", event.status)
+        view.public = bool(snap.get("public", event.public))
+        view._seen_fields = [tables[t] for t in snap.get("tables", ()) if t in tables]
+        view._published_view = True
+        out.append(view)
+    return out
+
+
 def events_for_team(team, *, public: bool, include_venue: bool = False):
-    """The events a team may see: public ones for the public page, else teams and public.
+    """The events a team may see: public ones for the public page, else every published one.
 
     An event is for a team when its scope includes it (the whole competition, the team's
     discipline or league, or the team itself). Draft events never. Cancelled events are
     returned (the team is told) unless ``public``. The venue-level kinds (lunch, blocked
     period, soft block, note) are left out unless ``include_venue``.
     """
-    levels = [TeamEvent.Visibility.PUBLIC]
-    if not public:
-        levels.append(TeamEvent.Visibility.TEAMS)
     rows = TeamEvent.objects.filter(
         scope_q(team=team),
         tournament_id=team.league.tournament_id,
-        visibility__in=levels,
+        published_at__isnull=False,
     ).prefetch_related("fields")
+    if public:
+        rows = rows.filter(public=True)
     if not include_venue:
         rows = rows.exclude(kind__in=VENUE_KINDS)
+    found = published_view(rows.distinct().order_by("starts_at", "pk"))
     if public:
-        rows = rows.exclude(status=TeamEvent.Status.CANCELLED)
-    return rows.distinct().order_by("starts_at", "pk")
+        found = [e for e in found if e.status != TeamEvent.Status.CANCELLED]
+    return found
 
 
 def calendar_events(tournament, *, league=None, team=None, discipline=None, start=None, end=None):
@@ -1137,7 +1187,7 @@ def calendar_events(tournament, *, league=None, team=None, discipline=None, star
     if end is not None:
         rows = rows.filter(starts_at__lt=end)
     return (
-        rows.prefetch_related("leagues", "teams__league", "fields")
+        rows.prefetch_related("leagues", "teams__league", "fields", "staff_referees", "staff_users")
         .distinct()
         .order_by("starts_at", "pk")
     )
@@ -1153,22 +1203,20 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
         who |= Q(staff_users=user)
     rows = TeamEvent.objects.filter(who, tournament=tournament).prefetch_related("fields")
     if not include_draft:
-        rows = rows.exclude(visibility=TeamEvent.Visibility.DRAFT)
-    return rows.prefetch_related("leagues", "teams").distinct().order_by("starts_at", "pk")
+        rows = rows.filter(published_at__isnull=False)
+    rows = rows.prefetch_related("leagues", "teams").distinct().order_by("starts_at", "pk")
+    return rows if include_draft else published_view(rows)
 
 
 def public_events(tournament):
-    """Public, not cancelled: what the public schedule's "Other events" lists."""
-    return (
-        TeamEvent.objects.filter(
-            tournament=tournament,
-            visibility=TeamEvent.Visibility.PUBLIC,
-            status=TeamEvent.Status.SCHEDULED,
-        )
+    """Published, public and not cancelled: what the public schedule's "Other events" lists."""
+    rows = (
+        TeamEvent.objects.filter(tournament=tournament, published_at__isnull=False, public=True)
         .exclude(kind__in=VENUE_KINDS)
         .prefetch_related("leagues", "teams", "fields")
         .order_by("starts_at", "pk")
     )
+    return [e for e in published_view(rows) if e.status == TeamEvent.Status.SCHEDULED]
 
 
 # --- The CatiGoal import ---------------------------------------------------------------
@@ -1240,10 +1288,10 @@ def write_imported_event(
     return "updated"
 
 
-def publish_notice(tournament, events, target: str) -> dict | None:
+def publish_notice(tournament, events) -> dict | None:
     """What publishing tells people, or ``None`` (notifications off, or not installed)."""
     try:
         from core.team_events_notify import affected_recipients
     except ImportError:  # the notification system (#184) is not part of this build
         return None
-    return affected_recipients(tournament, events, target)
+    return affected_recipients(tournament, events)

@@ -33,6 +33,7 @@ from core.team_events import (
     can_see_drafts,
     conflict_count,
     editable_leagues,
+    published_view,
     scope_league_ids,
 )
 
@@ -340,7 +341,7 @@ class CalendarData:
         )
         if not can_see_drafts(self.staff, editable=mine):
             # Viewers see published events only: no name, place, time or count of a draft.
-            rows = [event for event in rows if not event.is_draft]
+            rows = published_view([event for event in rows if not event.is_draft])
         team_league = {}
         for event in rows:
             for team in event.teams.all():
@@ -381,6 +382,8 @@ class CalendarData:
                     "venue": event.is_venue,
                     "info": event.is_info or event.kind == TeamEvent.Kind.INFO,
                     "draft": event.is_draft,
+                    "pub": event.publish_state,
+                    "public": event.public,
                     "scope": scope_of(event),
                     "start": event.starts_at.isoformat(),
                     "end": event.ends_at.isoformat(),

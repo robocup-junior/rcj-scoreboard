@@ -79,7 +79,6 @@ def data(tournament, **extra):
         "staff_referees": [],
         "staff_users": [],
         "staff": "",
-        "visibility": "draft",
         "reminder_lead_minutes": None,
     }
     return {**base, **extra}

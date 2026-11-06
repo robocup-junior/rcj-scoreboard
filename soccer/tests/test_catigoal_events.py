@@ -78,7 +78,7 @@ def test_import_creates_team_less_or_linked_drafts_with_no_field_and_no_notice()
     result = run()
     events = TeamEvent.objects.all()
     assert result.created["events"] == len(interview_numbers()) == events.count()
-    assert {e.visibility for e in events} == {"draft"} and not any(e.fields.all() for e in events)
+    assert all(e.is_draft for e in events) and not any(e.fields.all() for e in events)
     sample = events.get(external_ref__catigoal__number=216)
     assert sample.place == "Interview" and sample.name == "Interview 1: > AIR <"
     # The interview "league" is not a competitive league: no league, and no table was made.

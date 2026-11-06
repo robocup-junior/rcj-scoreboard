@@ -34,12 +34,12 @@ from core.team_events import (
     delete_team_event,
     event_league_ids,
     plan_series,
+    publish_events,
     publish_notice,
     save_team_event,
     scope_league_ids_of_data,
     scope_q,
     set_cancelled,
-    set_visibility,
     summarise,
     unschedulable_leagues,
 )
@@ -145,7 +145,7 @@ class _EventFormView(_EventAccessMixin, TemplateView):
             "staff_referees": list(event.staff_referees.all()),
             "staff_users": list(event.staff_users.all()),
             "staff": event.staff,
-            "visibility": event.visibility,
+            "public": event.public,
             "status": event.status,
             "reminder_lead_minutes": event.reminder_lead_minutes,
         }
@@ -429,16 +429,18 @@ def _publishable(event) -> bool:
 
 
 class TeamEventPublishView(_EventAccessMixin, TemplateView):
-    """Show draft events to teams (or to everyone) after a counts page.
+    """Publish draft events and the changes of published ones after a counts page. Until the
+    calendar's Publish menu exists (step 8, lane P2) this page is where events are published.
 
-    The scope is every draft the caller may edit, narrowed by ``?series=`` or ``?league=``.
+    The scope is every unpublished event the caller may edit, narrowed by ``?series=`` or
+    ``?league=``.
     """
 
     template_name = "team_events/publish_confirm.html"
     required_caps = Cap.SCHEDULE_EDIT
 
     def scope_events(self):
-        events = self.event_queryset().filter(visibility=TeamEvent.Visibility.DRAFT)
+        events = self.event_queryset()
         series = self.request.GET.get("series") or self.request.POST.get("series")
         league = self.request.GET.get("league") or self.request.POST.get("league")
         if series:
@@ -453,12 +455,10 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
         return [
             e
             for e in events.order_by("starts_at", "pk")
-            if self.can_edit(e) and (self.is_host or event_league_ids(e) & mine)
+            if e.publish_state != "published"
+            and self.can_edit(e)
+            and (self.is_host or event_league_ids(e) & mine)
         ]
-
-    def target(self) -> str:
-        wanted = self.request.POST.get("visibility") or self.request.GET.get("visibility")
-        return wanted if wanted in ("teams", "public") else TeamEvent.Visibility.TEAMS
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -467,14 +467,13 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
         ready = [e for e in events if _publishable(e)]
         refused = [e for e in events if e not in ready]
         teams = set().union(*(members[e.pk] for e in ready)) if ready else set()
-        notify = publish_notice(self.tournament, ready, self.target()) if ready else None
+        notify = publish_notice(self.tournament, ready) if ready else None
         ctx.update(
             events=events,
             ready=ready,
             refused=refused,
             team_total=len(teams),
             notify=notify,
-            target=self.target(),
             series=self.request.GET.get("series", ""),
             league=self.request.GET.get("league", ""),
             cancel_url=self.url("tournament:team_event_list"),
@@ -484,7 +483,7 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         ready = [e for e in self.scope_events() if _publishable(e)]
         try:
-            published = set_visibility(self.tournament, ready, self.target())
+            published = publish_events(self.tournament, ready)
         except TournamentArchived as exc:
             return _archived(request, exc)
         except TeamEventError as exc:

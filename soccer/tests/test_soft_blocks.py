@@ -5,6 +5,7 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from core.tests.factories import make_event_block
 from soccer import schedule_problems as problems
@@ -271,7 +272,8 @@ def _long_block(tournament, start, end, kind="blocked", **kwargs):
         starts_at=datetime.datetime.combine(day + datetime.timedelta(days=start[0]), start[1], tz),
         ends_at=datetime.datetime.combine(day + datetime.timedelta(days=end[0]), end[1], tz),
         grid_after="restart" if kind == "blocked" else "",
-        visibility="public" if kind == "blocked" else "draft",
+        published_at=timezone.now() if kind == "blocked" else None,
+        public=kind == "blocked",
         **kwargs,
     )
 

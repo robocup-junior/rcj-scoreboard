@@ -20,9 +20,9 @@ from core.team_events import (
     field_event_intervals,
     field_event_spans,
     plan_series,
+    publish_events,
     save_team_event,
     set_cancelled,
-    set_visibility,
     team_event_intervals,
 )
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
@@ -52,7 +52,6 @@ def data(tournament, **extra):
         "staff_referees": [],
         "staff_users": [],
         "staff": "",
-        "visibility": "draft",
         "reminder_lead_minutes": None,
     }
     return {**base, **extra}
@@ -86,7 +85,6 @@ def team(league):
     "kwargs",
     [
         pytest.param({"ends_at": datetime.datetime(2020, 1, 1, tzinfo=UTC)}, id="ends-before"),
-        pytest.param({"visibility": "bogus"}, id="unknown-visibility"),
         pytest.param({"status": "bogus"}, id="unknown-status"),
     ],
 )
@@ -111,7 +109,7 @@ def test_audience_is_teams_plus_league_teams_as_of_now(tournament, league, team)
 
 
 def test_cancelled_events_leave_busy_time_and_drafts_still_block(tournament, team):
-    draft = make(tournament, teams=[team], visibility="draft")
+    draft = make(tournament, teams=[team])
     spans = team_event_intervals(tournament, [team.pk])
     assert spans == {team.pk: [(draft.starts_at, draft.ends_at)]}
     set_cancelled(tournament, draft, cancelled=True)
@@ -186,7 +184,7 @@ def test_save_creates_with_links_and_audits(tournament, league, team):
         tournament,
         data(tournament, teams=[team], leagues=[league], staff_referees=[referee]),
     )
-    assert event.visibility == "draft" and event.status == "scheduled"
+    assert event.is_draft and event.status == "scheduled"
     assert set(event.staff_referees.all()) == {referee}
     entries = LogEntry.objects.filter(object_pk=str(event.pk), content_type__model="teamevent")
     assert entries.filter(action=LogEntry.Action.CREATE).count() == 1
@@ -194,7 +192,7 @@ def test_save_creates_with_links_and_audits(tournament, league, team):
     assert entries.filter(action=LogEntry.Action.UPDATE).exists()
 
 
-def test_save_refuses_bad_times_foreign_rows_and_a_nowhere_publish(tournament, league, team):
+def test_save_refuses_bad_times_and_foreign_rows(tournament, league, team):
     foreign_team = TeamFactory(league=LeagueFactory(tournament=TournamentFactory()))
     foreign_field = FieldFactory(tournament=foreign_team.league.tournament)
     foreign_ref = RefereeFactory(tournament=foreign_team.league.tournament)
@@ -204,7 +202,6 @@ def test_save_refuses_bad_times_foreign_rows_and_a_nowhere_publish(tournament, l
         {"leagues": [foreign_team.league]},
         {"fields": [foreign_field]},
         {"staff_referees": [foreign_ref]},
-        {"visibility": "teams", "teams": [team], "place": ""},  # nowhere
         {"kind": "blocked", "teams": [team], "grid_after": "restart"},  # a venue kind, one team
     ):
         with pytest.raises(TeamEventError):
@@ -279,7 +276,7 @@ def test_archived_tournament_refuses_every_writer(tournament, team):
     with pytest.raises(TournamentArchived):
         delete_team_event(tournament, event)
     with pytest.raises(TournamentArchived):
-        set_visibility(tournament, [event], "teams")
+        publish_events(tournament, [event])
     with pytest.raises(TournamentArchived):
         create_series(
             tournament, [team], name="x", kind="interview", start=at(tournament, 9), slot_minutes=15
@@ -288,16 +285,16 @@ def test_archived_tournament_refuses_every_writer(tournament, team):
     assert event.status == "scheduled" and TeamEvent.objects.count() == 1
 
 
-def test_set_visibility_refuses_a_batch_with_an_event_without_a_place(tournament, team):
+def test_publish_refuses_a_batch_with_an_event_without_a_place(tournament, team):
     good = make(tournament, teams=[team])
     nobody = make(tournament, name="Nowhere", place="")
     with pytest.raises(TeamEventError):
-        set_visibility(tournament, [good, nobody], "teams")
+        publish_events(tournament, [good, nobody])
     good.refresh_from_db()
-    assert good.visibility == "draft"
-    set_visibility(tournament, [good], "teams")
+    assert good.publish_state == "draft" and good.published_snapshot is None
+    publish_events(tournament, [good])
     good.refresh_from_db()
-    assert good.visibility == "teams"
+    assert good.publish_state == "published" and good.published_snapshot["place"] == "Room B"
 
 
 # --- the series generator --------------------------------------------------------------
@@ -319,8 +316,7 @@ def test_series_of_twelve_teams_every_fifteen_minutes(tournament, league):
         at(tournament, 10) + datetime.timedelta(minutes=15 * i) for i in range(12)
     ]
     assert all(
-        e.visibility == "draft" and e.ends_at - e.starts_at == datetime.timedelta(minutes=15)
-        for e in created
+        e.is_draft and e.ends_at - e.starts_at == datetime.timedelta(minutes=15) for e in created
     )
     assert created[3].name == "Interview: Team 03"
     assert list(created[3].teams.all()) == [teams[3]]

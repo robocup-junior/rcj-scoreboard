@@ -39,7 +39,6 @@ def _save_event(tournament, team):
                 "staff_referees": [],
                 "staff_users": [],
                 "staff": "",
-                "visibility": "draft",
                 "reminder_lead_minutes": None,
             },
             confirm=True,

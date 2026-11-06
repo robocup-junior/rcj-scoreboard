@@ -7,6 +7,7 @@ import json
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
@@ -421,7 +422,7 @@ def test_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_
         starts_at=at(tournament, 9, 5),
         ends_at=at(tournament, 9, 20),
         place="Room",
-        visibility="teams",
+        published_at=timezone.now(),
     ).teams.set([w.teams["D"]])
     soft = TeamEvent.objects.create(
         tournament=tournament,
@@ -429,7 +430,6 @@ def test_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_
         kind="soft",
         starts_at=at(tournament, 9),
         ends_at=at(tournament, 9, 25),
-        visibility="draft",
     )
     assert soft.pk
     w.m.refresh_from_db()
@@ -462,7 +462,7 @@ def interview(w, tournament):
         starts_at=at(tournament, 14),
         ends_at=at(tournament, 14, 30),
         place="Room",
-        visibility="teams",
+        published_at=timezone.now(),
     )
     event.teams.set([w.teams["D"]])
     return event

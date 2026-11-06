@@ -15,6 +15,7 @@ Hosts and committees write events through ``core.team_events``, which takes the 
 lock; the model only holds the rules that hold for every row.
 """
 
+import datetime
 import threading
 
 from django.conf import settings
@@ -130,11 +131,6 @@ class TeamEvent(models.Model):
         ONSTAGE = "onstage", "OnStage"
         SOCCER = "soccer", "Soccer"
 
-    class Visibility(models.TextChoices):
-        DRAFT = "draft", "Draft (staff only)"
-        TEAMS = "teams", "Teams (on the team's schedule, teams are told)"
-        PUBLIC = "public", "Public (also on the public schedule)"
-
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
         CANCELLED = "cancelled", "Cancelled"
@@ -220,8 +216,14 @@ class TeamEvent(models.Model):
         blank=True,
         help_text="An extra label for staff only, e.g. 'Jury 2'. Never shown to teams or the public.",
     )
-    visibility = models.CharField(
-        max_length=10, choices=Visibility.choices, default=Visibility.DRAFT
+    #: Publish state (core.publish_state): draft while ``published_at`` is empty.
+    published_at = models.DateTimeField(null=True, blank=True)
+    #: What teams and the public see until the next Publish (see ``publish_snapshot``).
+    published_snapshot = models.JSONField(null=True, blank=True)
+    public = models.BooleanField(
+        default=False,
+        help_text="Also shown on the public calendar and the tournament home page. The first "
+        "category gives the default.",
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SCHEDULED)
     reminder_lead_minutes = models.PositiveSmallIntegerField(
@@ -236,6 +238,21 @@ class TeamEvent(models.Model):
 
     #: Set by the writer when the scheduling was chosen, so the category's default is not applied.
     scheduling_chosen = False
+    #: Likewise for ``public``.
+    public_chosen = False
+
+    #: Snapshot key -> words, for the "changed since" text.
+    SNAPSHOT_LABELS = {
+        "name": "name",
+        "start": "start",
+        "end": "end",
+        "place": "place",
+        "tables": "tables",
+        "status": "status",
+        "scope": "who it is for",
+        "people": "people running it",
+        "public": "public",
+    }
 
     class Meta:
         ordering = ["starts_at", "id"]
@@ -264,17 +281,21 @@ class TeamEvent(models.Model):
                 name="core_teamevent_custom_start_when_custom",
             ),
             models.CheckConstraint(
-                condition=models.Q(visibility__in=["draft", "teams", "public"]),
-                name="core_teamevent_visibility_valid",
-            ),
-            models.CheckConstraint(
                 condition=models.Q(status__in=["scheduled", "cancelled"]),
                 name="core_teamevent_status_valid",
             ),
         ]
 
     def __init__(self, *args, **kwargs):
+        # Naming ``public`` or ``scheduling`` when building a row (even as False / Normal)
+        # means it was chosen: the category's default does not replace it.
+        chosen_public = "public" in kwargs
+        chosen_scheduling = "scheduling" in kwargs
         super().__init__(*args, **kwargs)
+        if chosen_public:
+            self.public_chosen = True
+        if chosen_scheduling:
+            self.scheduling_chosen = True
         self._loaded_kind = self.kind
 
     def __str__(self):
@@ -282,6 +303,7 @@ class TeamEvent(models.Model):
 
     def save(self, *args, **kwargs):
         self.apply_default_scheduling()
+        self.apply_default_public()
         self.sync_categories()
         super().save(*args, **kwargs)
 
@@ -312,6 +334,17 @@ class TeamEvent(models.Model):
                 row = KIND_PRESET_SCHEDULING.get(keys[0], "")
             self.scheduling = row
 
+    def apply_default_public(self):
+        """A new event whose Public tick was not chosen takes its first category's default."""
+        if self._state.adding and not self.public and not self.public_chosen:
+            keys = self.categories or [self.kind]
+            default = (
+                EventCategory.objects.filter(tournament_id=self.tournament_id, key=keys[0])
+                .values_list("default_public", flat=True)
+                .first()
+            )
+            self.public = bool(default)
+
     def get_kind_display(self) -> str:
         """The label of the first event category. Loops attach the tournament's labels once
         (``core.event_categories.attach_labels``); a lone event asks the database."""
@@ -330,13 +363,48 @@ class TeamEvent(models.Model):
 
     @property
     def is_draft(self) -> bool:
-        return self.visibility == self.Visibility.DRAFT
+        return self.published_at is None
+
+    @property
+    def is_published(self) -> bool:
+        return self.published_at is not None
+
+    @property
+    def publish_state(self) -> str:
+        from core import publish_state
+
+        return publish_state.state(self)
+
+    def publish_snapshot(self) -> dict:
+        """The working values as a snapshot: what people would see if it were published now."""
+        scope = {
+            "disciplines": self.discipline_list,
+            "leagues": sorted(lg.pk for lg in self.leagues.all()) if self.pk else [],
+            "teams": sorted(t.pk for t in self.teams.all()) if self.pk else [],
+        }
+        return {
+            "name": self.name,
+            "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
+            "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
+            "place": self.place,
+            "tables": sorted(self.field_ids),
+            "status": self.status,
+            "scope": scope,
+            "people": {
+                "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
+                "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
+            },
+            "public": self.public,
+        }
 
     @property
     def held_fields(self) -> list:
         """The tables it holds, by name (reads the prefetch cache when there is one)."""
         from core.numbering import natural_name_key
 
+        seen = getattr(self, "_seen_fields", None)
+        if seen is not None:
+            return seen
         if not self.pk:
             return []
         return sorted(self.fields.all(), key=natural_name_key)

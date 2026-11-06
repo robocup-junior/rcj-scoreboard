@@ -7,6 +7,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TeamEvent
 from core.team_events import (
@@ -41,7 +42,7 @@ def make(tournament, *, teams=(), leagues=(), disciplines="", **fields):
         "starts_at": stamp(tournament, 10),
         "ends_at": stamp(tournament, 10, 15),
         "place": "Hall",
-        "visibility": "teams",
+        "published_at": timezone.now(),
     }
     event = TeamEvent.objects.create(
         tournament=tournament, disciplines=disciplines, **{**defaults, **fields}
@@ -60,7 +61,6 @@ def payload(tournament, **extra):
         "place": "Hall",
         "field": "",
         "staff": "",
-        "visibility": "draft",
         "status": "scheduled",
         "reminder_lead_minutes": "",
         "grid_after": "",
@@ -316,8 +316,8 @@ def test_events_for_team_follow_the_scope_and_visibility(tournament, soccer_leag
     make(tournament, name="whole")
     make(tournament, name="rescue only", disciplines="rescue")
     make(tournament, name="mine", teams=[world["soccer_a"]])
-    make(tournament, name="draft", visibility="draft")
-    make(tournament, name="lunch", kind="lunch", visibility="teams")
+    make(tournament, name="draft", published_at=None)
+    make(tournament, name="lunch", kind="lunch", published_at=timezone.now())
     mine = {e.name for e in events_for_team(world["soccer_a"], public=False)}
     assert mine == {"whole", "mine"}
     with_venue = {

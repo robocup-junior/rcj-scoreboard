@@ -29,7 +29,6 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
         "ends_at": f"{day}T10:15",
         "place": "Room B",
         "teams": [team.pk],
-        "visibility": "draft",
     }
     response = race(tournament, lambda: host_client.post(url, payload))
     assert response.status_code == 423
