@@ -119,6 +119,25 @@ def test_an_event_for_a_team_of_the_match_marks_the_slot_amber(host_client, w, t
     assert (w.f2.pk, minutes(11, 5)) not in found  # a clear slot has no mark
 
 
+def test_dropping_on_a_lunch_band_warns_amber_and_never_blocks(host_client, w, tournament):
+    TeamEvent.objects.create(
+        tournament=tournament,
+        name="Lunch",
+        kind="lunch",
+        starts_at=at(tournament, 10),
+        ends_at=at(tournament, 10, 40),
+    )
+    _data, found = marks(host_client, w, w.m)
+    amber = found[(w.f2.pk, minutes(10, 15))]
+    assert amber["level"] == "amber" and "Overlaps Lunch (10:00-10:40)" in amber["reasons"]
+    url = api("calendar_move", tournament)
+    payload = move_payload(w, w.m, "10:15", w.f2)
+    asked = post(host_client, url, payload)
+    assert asked.status_code == 409 and "team_event_overlap" in asked.json()["kinds"]
+    payload["confirm"] = {"kinds": asked.json()["kinds"]}
+    assert post(host_client, url, payload).status_code == 200  # confirmed, so it saves
+
+
 def test_marks_need_edit_rights_in_the_league(client_for, w):
     other = LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")
     assert other.pk != w.league.pk

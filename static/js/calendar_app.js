@@ -264,7 +264,17 @@
     else if (e.scope.leagues.length && LG[e.scope.leagues[0]]) { hh = LG[e.scope.leagues[0]].hue; ss = '50%'; }
     return '--eh:' + hh + ';--es:' + ss;
   }
-  const wide = (e) => ['competition', 'discipline', 'league'].includes(e.scope.kind) && !e.info;
+  /* An event is drawn as a band across the tables of the leagues in its scope (P-C4): a team's
+     event more lightly, an info-only one not at all, and one that holds a table has its own block. */
+  const hasBand = (e) => !e.info && e.table == null && (e.tables || []).length > 0;
+  function bandRuns(e, cols) { // runs of neighbouring columns the event covers
+    const runs = []; let cur = null;
+    for (const c of cols) {
+      if ((e.tables || []).includes(c.id)) { if (!cur) { cur = { x: c.x, end: c.x + c.w }; runs.push(cur); } else cur.end = c.x + c.w; }
+      else cur = null;
+    }
+    return runs;
+  }
 
   /* ---- rendering the grid ---- */
   const host = () => $('[data-calendar-host]');
@@ -330,12 +340,15 @@
     const colOf = (id) => cols.find((c) => c.id === id);
     const events = D.events.map((e) => ({ e, seg: e.segments.find((s) => s.day === day.date) }))
       .filter((x) => x.seg && eventState(x.e) !== 'hide');
-    for (const { e, seg } of events) { // a band across all tables for a wide scope
-      if (!wide(e)) continue;
-      const big = e.kind === 'lunch';
-      body.append(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : ''),
-        style: eventStyle(e) + ';left:' + LW + 'px;width:' + (cols[cols.length - 1].x + cols[cols.length - 1].w - LW) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' },
-      h('div', {}, e.name, h('small', {}, scopeText(e.scope)))));
+    for (const { e, seg } of events) { // a band across the tables of the event's scope
+      if (!hasBand(e)) continue;
+      const big = e.kind === 'lunch', teamOnly = ['team', 'group'].includes(e.scope.kind);
+      for (const run of bandRuns(e, cols)) {
+        body.append(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : ''),
+          title: e.name + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end),
+          style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' },
+        h('div', {}, e.name, h('small', {}, scopeText(e.scope)))));
+      }
     }
     for (const { e, seg } of events) { // a table an event holds: a blocked range on its column
       const c = e.table != null ? colOf(e.table) : null;

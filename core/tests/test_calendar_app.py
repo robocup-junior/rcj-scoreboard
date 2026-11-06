@@ -464,3 +464,31 @@ def test_q6_viewers_see_published_events_only_and_editors_see_drafts(client_for,
     assert "Staff briefing" not in refreshed
     assert "Staff briefing" not in viewer.get(page(w.t, view="list")).content.decode()
     assert "Staff briefing" not in viewer.get(page(w.t, classic=1)).content.decode()
+
+
+# --- bands (P-C4): an event is drawn across the tables of its scope ---------------------------
+
+
+def test_an_event_band_covers_the_tables_of_its_scope(host_client, w):
+    w.f1.leagues.set([w.ir])
+    w.f2.leagues.set([w.vis])
+    everyone = event(w.t, name="Lunch", kind="lunch", hour=12)
+    soccer = event(w.t, name="Soccer briefing", disciplines="soccer", hour=13)
+    one = event(w.t, name="IR meeting", leagues=[w.ir], hour=14)
+    teamish = event(w.t, name="Interview", teams=[w.gamma], hour=15)
+    rescue = event(w.t, name="Rescue talk", leagues=[w.rescue], hour=16)
+    tables = {e["name"]: e["tables"] for e in data_of(host_client.get(page(w.t)))["events"]}
+    assert set(tables["Lunch"]) == {w.f1.pk, w.f2.pk}  # the whole competition: every table
+    assert set(tables["Soccer briefing"]) == {w.f1.pk, w.f2.pk}
+    assert tables["IR meeting"] == [w.f1.pk]  # a league: its tables
+    assert tables["Interview"] == [w.f2.pk]  # a team: its league's tables
+    assert tables["Rescue talk"] == []  # no table serves it: the Events lane only
+    assert everyone and soccer and one and teamish and rescue
+
+
+def test_a_table_serving_no_league_is_under_every_leagues_band(host_client, w):
+    event(w.t, name="IR meeting", leagues=[w.ir], hour=14)
+    row = next(
+        e for e in data_of(host_client.get(page(w.t)))["events"] if e["name"] == "IR meeting"
+    )
+    assert set(row["tables"]) == {w.f1.pk, w.f2.pk}
