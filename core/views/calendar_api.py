@@ -29,6 +29,7 @@ from core.archive import TournamentArchived
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
 from core.mixins import CapabilityRequiredMixin
+from core import publish_notice
 from core.models import Field
 from core.roles import Cap
 from core.team_event_models import TeamEvent
@@ -431,6 +432,11 @@ class CalendarPublishView(_Api):
                     {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
                 )
             result = publishing.set_visibility(self.tournament, mine, verb, actor=request.user)
+            notice = body.get("notice", publish_notice.BATCH)
+            if notice not in publish_notice.NOTICES:
+                raise _BadRequest("Choose Send now, Wait for batching or Don't notify.")
+            if verb in (publishing.PUBLISH, publishing.REPUBLISH) and result.changed:
+                publish_notice.apply(self.tournament, notice, mine)
         except TournamentArchived as exc:
             # Archived between the page load and the locked write: the same 423 as the other
             # calendar writes.
@@ -550,8 +556,15 @@ class CalendarShiftView(_Api):
             return _json({"ok": True, "levels": _levels_by_match(result)})
         raw = body.get("confirm")
         raw = raw if isinstance(raw, dict) else {}
-        if not raw.get("shift") or (result.level == registry.RED and not raw.get("strong")):
-            return _ask_shift(result, matches, minutes, self.tournament.timezone)
+        # INT-3 a: the tick for published matches only confirms. Nothing is published or mailed
+        # by the move; the matches become "published, changed since" and teams hear at Publish.
+        published = sum(1 for m in matches if m.is_published)
+        if (
+            not raw.get("shift")
+            or (result.level == registry.RED and not raw.get("strong"))
+            or (published and not raw.get("published"))
+        ):
+            return _ask_shift(result, matches, minutes, self.tournament.timezone, published)
         try:
             data = ripple.load_token(result.token)
             changes = [
@@ -589,7 +602,7 @@ def _levels_by_match(result) -> dict[str, str]:
     return {str(pk): level for pk, level in levels.items()}
 
 
-def _ask_shift(result, matches, minutes, tz_name):
+def _ask_shift(result, matches, minutes, tz_name, published=0):
     tz = zoneinfo.ZoneInfo(tz_name)
     first = min(result.moves, key=lambda m: m.old_start)
     old, new = first.old_start.astimezone(tz), first.new_start.astimezone(tz)
@@ -610,6 +623,7 @@ def _ask_shift(result, matches, minutes, tz_name):
             "strong": strong,
             "head": head,
             "warnings": warnings,
+            "published": published,
         },
         409,
     )

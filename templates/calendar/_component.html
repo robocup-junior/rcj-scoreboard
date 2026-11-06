@@ -101,11 +101,28 @@
 
   <p class="cal2-muted">All times in <strong>{{ tournament.timezone }}</strong>. Grid lines follow the slot length of the league you have selected (only one league shown); otherwise 15 minutes.</p>
 
+  <dialog id="cal2-publish" aria-labelledby="cal2-publish-h">
+    <form method="dialog">
+      <h3 id="cal2-publish-h" data-pub-title>Publish</h3>
+      <div class="cal2-banner warn" data-pub-warning hidden><ul data-pub-urgent></ul></div>
+      <div class="cal2-pubslice" data-pub-slice hidden></div>
+      <ul class="cal2-small" data-pub-others></ul>
+      <p class="cal2-small cal2-muted" data-pub-note></p>
+      <div class="cal2-actions">
+        <button type="button" class="btn" data-pub-cancel>Cancel</button>
+        <button type="button" class="btn" data-pub-notice="none">Publish, don't notify</button>
+        <button type="button" class="btn" data-pub-notice="batch">Publish, wait for batching</button>
+        <button type="button" class="btn btn-primary" data-pub-notice="now">Publish and notify now</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="cal2-confirm" aria-labelledby="cal2-confirm-h">
     <form method="dialog">
       <h3 id="cal2-confirm-h">Place it anyway?</h3>
       <div class="cal2-banner" data-confirm-box><ul data-confirm-list></ul></div>
       <label class="cal2-small" data-silence-row hidden><input type="checkbox" data-silence> Don't ask again for 5 minutes</label>
+      <label class="cal2-small" data-published-row hidden><input type="checkbox" data-published> <span data-published-text></span></label>
       <div class="cal2-actions">
         <button type="button" class="btn" data-confirm-no>Cancel</button>
         <button type="button" class="btn btn-primary" data-confirm-yes>Place it anyway</button>

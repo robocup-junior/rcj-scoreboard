@@ -461,6 +461,7 @@ class CalendarData:
             "shift": self._url("tournament:calendar_shift"),
             "unplace": self._url("tournament:calendar_unplace"),
             "publish": self._url("tournament:calendar_publish"),
+            "publishPreview": self._url("tournament:calendar_publish_preview"),
             "eventMove": self._url("tournament:calendar_event_move"),
             "eventNew": self._url("tournament:team_event_create"),
             "eventEditTemplate": self._url("tournament:team_event_edit", pk=0).replace(

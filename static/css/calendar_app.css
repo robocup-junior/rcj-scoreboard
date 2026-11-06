@@ -152,3 +152,10 @@
 
 /* Painting playing times (W-11) */
 .cal2-host.paintmode { cursor: crosshair; }
+.cal2-need { color: #b00020; font-weight: 600; }
+#cal2-publish { max-width: 38rem; }
+.cal2-pubrow { display: flex; align-items: center; gap: .5rem; margin: .25rem 0; }
+.cal2-pubname { flex: 0 0 5rem; font-size: .8rem; }
+.cal2-pubtrack { position: relative; flex: 1; height: 1.6rem; background: #f1f1f1; border-radius: 3px; }
+.cal2-pubm { position: absolute; top: 2px; bottom: 2px; background: #cfd8e3; border-radius: 2px; font-size: .7rem; overflow: hidden; padding: 0 2px; }
+.cal2-pubm.hot { background: #d9534f; color: #fff; outline: 2px solid #8a1f1b; }

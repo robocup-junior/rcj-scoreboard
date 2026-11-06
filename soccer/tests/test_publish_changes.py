@@ -395,9 +395,10 @@ def test_the_todo_item_links_the_changes_to_the_publish_table(world):
     assert item() is None
     resave(m, scheduled_start=at(16))
     todo = item()
-    assert todo.title == "1 published match has unpublished changes"
-    assert todo.url == reverse(
-        "soccer:stage_publish", kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk}
+    assert todo.title == "Publish 1 change in SO \u00b7 Swiss"
+    assert todo.url == (
+        reverse("tournament:calendar", kwargs={"slug": world.t.slug})
+        + f"?stage={world.stage.pk}"
     )
     publishing.publish_changes(world.t)
     assert item() is None

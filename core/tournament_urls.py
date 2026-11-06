@@ -13,6 +13,7 @@ from core.views import (
     field,
     join,
     league,
+    publish_popup,
     referee,
     referee_import,
     setup_breaks,
@@ -355,6 +356,11 @@ urlpatterns = [
     path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
     path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
     path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
+    path(
+        "calendar/publish/preview/",
+        publish_popup.CalendarPublishPreviewView.as_view(),
+        name="calendar_publish_preview",
+    ),
     path(
         "calendar/event-move/",
         calendar_api.CalendarEventMoveView.as_view(),

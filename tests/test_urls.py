@@ -196,6 +196,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
         "tournament:calendar_marks",
+        "tournament:calendar_publish_preview",
         "tournament:calendar_move",
         "tournament:calendar_swap",
         "tournament:calendar_shift",

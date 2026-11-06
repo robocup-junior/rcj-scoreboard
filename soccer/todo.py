@@ -31,6 +31,7 @@ from soccer.models import (
     ScheduleTemplate,
 )
 from soccer.schedule_problems import team_overlaps
+from soccer.todo_publish import publish_changes_item
 from soccer.services.advance import advance_state
 
 
@@ -680,28 +681,8 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             done=summary is None or not unpublished,
             ready=summary is not None,
         )
-        # Published matches that were changed since (2026-11-04): only listed while there are
-        # any. Notifying from to-dos is on the backlog, not built.
-        changed = summary.changed_count if summary else 0
-        if changed:
-            add(
-                "publish_changes",
-                3,
-                title=(
-                    f"{changed} published match{'es have' if changed != 1 else ' has'} "
-                    f"unpublished changes"
-                ),
-                hint=(
-                    f"Teams and the public still see the published values in {stage.name}; "
-                    "nobody is notified until you publish the changes."
-                ),
-                url=reverse("soccer:stage_publish", kwargs=kw),
-                cap=Cap.SCHEDULE_EDIT,
-                required=False,
-                due=early_due,
-                done=False,
-                ready=True,
-            )
+        # Published matches that were changed since (P-P2): soccer/todo_publish.py.
+        publish_changes_item(add, ctx, league, stage, summary, kw=kw, due=early_due)
         outstanding = summary.outstanding_count if summary else 0
         add(
             "enter_results",

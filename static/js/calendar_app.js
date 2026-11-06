@@ -134,8 +134,14 @@
       const yes = $('[data-confirm-yes]');
       yes.textContent = o.button; yes.className = 'btn ' + (o.strong ? 'btn-danger' : 'btn-primary');
       $('[data-silence-row]').hidden = !o.silence; $('[data-silence]').checked = false;
-      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; dlg.close(); resolve({ ok, silence: ok && s }); };
-      yes.onclick = () => done(true);
+      const pubRow = $('[data-published-row]'), pub = $('[data-published]');
+      pubRow.hidden = !o.published; pub.checked = false;
+      if (o.published) $('[data-published-text]').textContent = 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + " 'published, changed since' and the teams are told at Publish";
+      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; dlg.close(); resolve({ ok, silence: ok && s, published: ok && !!o.published && pub.checked }); };
+      yes.onclick = () => {
+        if (o.published && !pub.checked) { pubRow.classList.add('cal2-need'); pub.focus(); return; } // refused without the tick
+        done(true);
+      };
       $('[data-confirm-no]').onclick = () => done(false);
       dlg.oncancel = (e) => { e.preventDefault(); done(false); };
       dlg.classList.toggle('cal2-semi', !!o.semi);
@@ -888,9 +894,10 @@
         const res = await ask([j.head].concat(j.warnings), {
           title: j.strong ? 'Needs confirmation' : 'Move the selection?', semi: true, strong: j.strong,
           button: j.strong ? 'Move them anyway (red)' : 'Move them anyway',
+          published: j.published || 0,
         });
         if (!res.ok) return false;
-        confirm = { shift: true, strong: !!j.strong };
+        confirm = { shift: true, strong: !!j.strong, published: !!res.published };
         continue;
       }
       toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
@@ -1101,15 +1108,68 @@
       return '';
     };
     go.addEventListener('click', () => {
+      if (verb.value === 'publish') { openPublishPopup(picked()); return; }
       const ask = warning();
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, run); else run();
+      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run()); else run();
     });
-    const run = async () => {
+    /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
+       is listed red with a slice of the tables around it; three buttons say who is told, when. */
+    async function openPublishPopup(sel) {
+      if (!sel.length) return;
+      let info;
+      try {
+        const q = await fetch(D.urls.publishPreview + '?matches=' + sel.map((x) => x.id).join(','), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        const r = { status: q.status, json: await q.json().catch(() => ({})) };
+        if (!(r.status === 200 && r.json.ok)) { toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad'); return; }
+        info = r.json;
+      } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; }
+      if (!info.items.length) { toast('Nothing to publish: the selected matches are published and unchanged.', 'ok'); return; }
+      const dlg = $('#cal2-publish');
+      const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
+      $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'change' : 'changes');
+      $('[data-pub-warning]').hidden = !urgent.length;
+      $('[data-pub-urgent]').replaceChildren(...urgent.map((i) => h('li', {},
+        i.code + ' ' + i.what + (i.start ? ' (' + i.start + ')' : '') + ' and starts in ' + i.minutes + ' minutes, within your ' + info.warning_minutes + '-minute warning time.')));
+      $('[data-pub-others]').replaceChildren(...others.map((i) => h('li', {}, i.code + ' ' + i.what + '.')));
+      $('[data-pub-note]').textContent = urgent.length
+        ? 'Waiting for batching holds the notice until the end of the batching window, which may be after these start.'
+        : 'Teams and followers are told in one notice per person once the batching window ends, unless you choose otherwise.';
+      drawPublishSlice(urgent.length ? urgent : info.items.slice(0, 1), $('[data-pub-slice]'));
+      const close = (notice) => { dlg.close(); if (notice) run(notice); };
+      $$('[data-pub-notice]', dlg).forEach((btn) => { btn.onclick = () => close(btn.dataset.pubNotice); });
+      $('[data-pub-cancel]').onclick = () => close(null);
+      dlg.oncancel = (e) => { e.preventDefault(); close(null); };
+      dlg.classList.add('cal2-semi'); dlg.show();
+      $('[data-pub-notice="batch"]').focus();
+    }
+    /* A slice of the tables the highlighted matches are on, an hour either side. */
+    function drawPublishSlice(hot, box) {
+      const ms = hot.map((i) => MATCH['match:' + i.id]).filter((m) => m && m.table != null);
+      box.replaceChildren();
+      box.hidden = !ms.length;
+      if (!ms.length) return;
+      const day = ms[0].day, from = Math.max(0, Math.min(...ms.map((m) => m.start)) - 60), to = Math.max(...ms.map((m) => m.start + m.dur)) + 60;
+      const tables = [...new Set(ms.map((m) => m.table))];
+      const hotIds = new Set(ms.map((m) => m.id));
+      const span = Math.max(to - from, 60);
+      for (const t of tables) {
+        const row = h('div', { class: 'cal2-pubrow' }, h('span', { class: 'cal2-pubname' }, (TBL[t] && TBL[t].name) || 'Table'));
+        const track = h('div', { class: 'cal2-pubtrack', role: 'img', 'aria-label': 'Matches on this table from ' + hhmm(from) + ' to ' + hhmm(to) });
+        for (const m of Object.values(MATCH)) {
+          if (m.table !== t || m.day !== day || m.start + m.dur <= from || m.start >= to) continue;
+          track.append(h('div', { class: 'cal2-pubm' + (hotIds.has(m.id) ? ' hot' : ''), title: m.code + ' ' + hhmm(m.start),
+            style: 'left:' + ((m.start - from) / span * 100) + '%;width:' + (m.dur / span * 100) + '%' }, m.code.split(':').pop()));
+        }
+        row.append(track); box.append(row);
+      }
+      box.append(h('div', { class: 'cal2-small cal2-muted' }, hhmm(from) + ' to ' + hhmm(to) + ', the highlighted matches are the ones being published.'));
+    }
+    const run = async (notice) => {
       const ids = picked().map((s) => s.id);
       if (!ids.length) return;
       go.disabled = true;
       try {
-        const r = await post(D.urls.publish, { verb: verb.value, matches: ids });
+        const r = await post(D.urls.publish, Object.assign({ verb: verb.value, matches: ids }, notice ? { notice } : {}));
         if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); }
         else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad');
       } catch (err) {
