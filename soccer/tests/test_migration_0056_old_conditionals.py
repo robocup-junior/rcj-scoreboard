@@ -62,3 +62,19 @@ def test_old_conditionals_are_cleared_and_the_reverse_reopens_them(old_apps):
     assert old.objects.filter(pk=rows["conditional"].pk).exists()
     again = _migrate(AFTER).get_model("soccer", "Inspection")
     assert again.objects.get(pk=rows["conditional"].pk).cleared_how == "committee"
+
+
+def test_each_tournament_gets_one_summary_entry_for_the_rows_it_cleared(old_apps):
+    from auditlog.models import LogEntry
+
+    rows = _seed(old_apps)
+    tournament_id = rows["conditional"].robot.team.league.tournament_id
+    _migrate(AFTER)
+    entries = LogEntry.objects.filter(
+        additional_data__migration="soccer.0056_inspection_conditions"
+    )
+    assert [e.additional_data["tournament_id"] for e in entries] == [tournament_id]
+    data = entries[0].additional_data
+    assert data["source"] == "system"
+    assert "1 conditional results marked cleared by the committee" in data["note"]
+    assert LogEntry.objects.filter(additional_data__tournament_id=tournament_id).count() == 1
