@@ -13,6 +13,7 @@ from core.views import (
     field,
     league,
     referee,
+    referee_calendar,
     referee_import,
     staff,
     stage,
@@ -205,21 +206,6 @@ referee_patterns = [
         referee.RefereeConflictDeleteView.as_view(),
         name="referee_conflict_delete",
     ),
-    path(
-        "<int:pk>/availability/new/",
-        referee.RefereeAvailabilityCreateView.as_view(),
-        name="referee_availability_create",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        referee.RefereeAvailabilityUpdateView.as_view(),
-        name="referee_availability_edit",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        referee.RefereeAvailabilityDeleteView.as_view(),
-        name="referee_availability_delete",
-    ),
 ]
 
 volunteer_patterns = [
@@ -294,6 +280,16 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
+    path(
+        "calendar/referees/",
+        referee_calendar.RefereeCalendarView.as_view(),
+        name="calendar_referees",
+    ),
+    path(
+        "calendar/referees/paint/",
+        referee_calendar.RefereePaintView.as_view(),
+        name="calendar_referees_paint",
+    ),
     path("calendar/data/", calendar_api.CalendarDataView.as_view(), name="calendar_data"),
     path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
     path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),

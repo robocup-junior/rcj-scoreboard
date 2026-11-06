@@ -97,9 +97,7 @@ EXPECTED_GATES = {
         "rescue:rounds",
     },
     "CapabilityRequiredMixin(REFEREES_MANAGE; sport=soccer)": {
-        "tournament:referee_availability_create",
-        "tournament:referee_availability_delete",
-        "tournament:referee_availability_edit",
+        "tournament:calendar_referees_paint",
         "tournament:referee_conflict_create",
         "tournament:referee_conflict_delete",
         "tournament:referee_create",
@@ -194,6 +192,7 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:calendar_referees",
         "tournament:calendar",
         "tournament:calendar_data",
         "tournament:ical_link_create",

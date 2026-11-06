@@ -462,7 +462,7 @@
           role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
           'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start),
           title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start),
-          style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - 2) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
+          style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - (D.personMode ? 11 : 2)) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
         h('div', { class: 'm1' }, m.code), h('div', { class: 'm2' }, m.home + (m.away ? ' - ' + m.away : '')));
         wireItem(el, mkey(m), m.url, !!m.url);
         if (m.edit) {
@@ -937,6 +937,14 @@
       r = await fetch(D.urls.paint, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: fd });
       j = await r.json();
     } catch (err) { toast('That did not work. Nothing was changed.', 'bad'); return null; }
+    if (r.status === 409 && j.assigned) { // painting not available over a shift: unassign, or keep it (flagged)
+      const no = $('[data-confirm-no]'), was = no.textContent;
+      no.textContent = 'Keep the shift (⚠)';
+      const a = await ask(j.assigned.map((x) => x.referee + ' is assigned to ' + x.code + ' at ' + x.start), { title: 'These referees have shifts then', button: 'Unassign them', strong: false });
+      no.textContent = was;
+      fd.set(a.ok ? 'unassign' : 'keep', '1');
+      return sendHours(fd);
+    }
     if (!r.ok || !j.ok) {
       toast((j.errors && j.errors.join(' ')) || 'That did not work. Nothing was changed.', 'bad');
       if (r.status === 409 || r.status === 423) await reload();
