@@ -1041,6 +1041,10 @@ def test_a_portal_write_is_locked_for_every_credential(name, credential, setting
 # answer (423, nothing written) is tested in test_notifications_follow.py.
 _OPEN_TO_VISITORS = {"tournament:team_follow"}
 
+# An empty POST to these answers with the form's own 400 instead of a redirect: the page is the
+# edit form of the field (DET-1).
+_EMPTY_POST_OK = {"tournament:field_detail": 400, "tournament:field_detail_all": 400}
+
 _PUBLIC_WRITES = sorted(
     r.name
     for r in TOURNAMENT_ROUTES
@@ -1067,4 +1071,6 @@ def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_
         snapshot = Snapshot(tmp_path)
         assert request(visitor, "post", url).status_code == 403
         assert snapshot.changes() == []
-        assert request(writer, "post", url).status_code == (423 if archived else 302)
+        assert request(writer, "post", url).status_code == (
+            423 if archived else _EMPTY_POST_OK.get(name, 302)
+        )

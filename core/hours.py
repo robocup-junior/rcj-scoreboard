@@ -58,19 +58,32 @@ def tournament_days(tournament) -> list[datetime.date]:
 class TournamentHours:
     """The hours of the tables of one tournament (or of ``fields``), read once."""
 
-    def __init__(self, tournament, fields=None):
+    def __init__(self, tournament, fields=None, *, leagues=None):
+        """``fields`` default to the tournament's; pass ``leagues`` (the tournament's, already
+        loaded) and fields that prefetched ``leagues`` to read the hours in two queries."""
         from core.models import Field, League
         from soccer.models import FieldAvailability, FieldHoursDay
 
         self.tournament = tournament
         self.fields = list(tournament.fields.all() if fields is None else fields)
         ids = [f.pk for f in self.fields]
-        self.leagues = {lg.pk: lg for lg in League.objects.filter(tournament=tournament)}
+        self.leagues = {
+            lg.pk: lg
+            for lg in (League.objects.filter(tournament=tournament) if leagues is None else leagues)
+        }
         listed = defaultdict(set)
-        for field_id, league_id in Field.leagues.through.objects.filter(
-            field_id__in=ids
-        ).values_list("field_id", "league_id"):
-            listed[field_id].add(league_id)
+        unloaded = []
+        for field in self.fields:
+            cache = getattr(field, "_prefetched_objects_cache", {})
+            if "leagues" in cache:
+                listed[field.pk] = {lg.pk for lg in cache["leagues"]}
+            else:
+                unloaded.append(field.pk)
+        if unloaded:
+            for field_id, league_id in Field.leagues.through.objects.filter(
+                field_id__in=unloaded
+            ).values_list("field_id", "league_id"):
+                listed[field_id].add(league_id)
         self._listed = listed
         self._rows: dict[tuple[int, datetime.date], list[Window]] = defaultdict(list)
         for field_id, day, start, end in FieldAvailability.objects.filter(

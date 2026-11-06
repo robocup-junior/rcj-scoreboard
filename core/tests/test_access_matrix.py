@@ -517,7 +517,12 @@ PUBLIC = frozenset(
 
 # Public pages whose POST is gated inline on a capability in the page's league (they do not use
 # ``required_caps``). Anyone lacking it, a visitor included, gets a 403.
-PUBLIC_POST = {"rescue:stage_ranking": Cap.LEAGUE_CONFIGURE}
+PUBLIC_POST = {
+    "rescue:stage_ranking": Cap.LEAGUE_CONFIGURE,
+    # One page per field (DET-1): everyone who may see the tournament reads it, a save needs this.
+    "tournament:field_detail": Cap.TOURNAMENT_FIELDS_MANAGE,
+    "tournament:field_detail_all": Cap.TOURNAMENT_FIELDS_MANAGE,
+}
 
 # Views that, once the gate lets a caller in, look up an object named in the POST body and 404
 # when an empty POST names none. For them "allowed" is a 404 on POST; a denied caller still sees

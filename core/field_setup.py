@@ -156,6 +156,26 @@ def save_names(
     return renamed, made
 
 
+def add_fields(tournament, *, prefix: str, count: int, table_type: str, leagues) -> list[Field]:
+    """Create ``count`` fields "<prefix> N" of ``table_type`` for ``leagues`` (none: any league),
+    numbered on from the highest number in use ("Add fields", FIELDS-2). Raises ``NamesError``
+    for a name that is not valid. The caller holds the tournament lock in its transaction."""
+    leagues = list(leagues)
+    made = []
+    for name in numbered_names(tournament, prefix, count):
+        _check(name, derive_short_name(name))
+        field = Field.objects.create(
+            tournament=tournament,
+            name=name,
+            short_name=derive_short_name(name),
+            table_type=table_type,
+        )
+        if leagues:
+            field.leagues.set(leagues)
+        made.append(field)
+    return made
+
+
 def _claim(final: dict, name: str, pk) -> None:
     key = name.casefold()
     if key in final:

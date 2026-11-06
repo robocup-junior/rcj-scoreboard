@@ -173,7 +173,9 @@ class CalendarData:
         if getattr(self, "_hours_cache", None) is None:
             from core.hours import TournamentHours
 
-            self._hours_cache = TournamentHours(self.tournament, self._fields)
+            self._hours_cache = TournamentHours(
+                self.tournament, self._fields, leagues=getattr(self, "all_leagues", None)
+            )
         return self._hours_cache
 
     def _load_fields(self):

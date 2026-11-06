@@ -68,7 +68,6 @@ def test_read_views_public_to_anon(client, public_tournament, league, field):
     "name,with_field,with_window",
     [
         ("field_create", False, False),
-        ("field_edit", True, False),
         ("field_delete", True, False),
     ],
 )
@@ -96,7 +95,7 @@ def test_list_shows_this_leagues_and_shared_fields(host_client, tournament, leag
         assert response.content.decode().count(">Shared</span>") == 1
 
 
-@pytest.mark.parametrize("name", ["field_detail", "field_edit"])
+@pytest.mark.parametrize("name", ["field_detail"])
 def test_shared_field_resolves_under_every_league(host_client, tournament, league, name):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
     shared = FieldFactory(tournament=tournament, name="Shared 1")
@@ -296,3 +295,39 @@ def test_the_field_page_has_one_hours_line_that_opens_the_calendar_on_that_table
     assert "Add window" not in body and "Starts" not in body
     assert "Windows" not in host_client.get(_url("field_list", league)).content.decode()
     assert "Fill Hours" not in host_client.get(_url("field_list", league)).content.decode()
+
+
+def test_the_old_edit_url_redirects_to_the_one_field_page(host_client, client_for, league, field):
+    url = _url("field_edit", league, field)
+    response = host_client.get(url, {"next": BACK})
+    assert response.status_code == 302
+    assert response.url == f"{_url('field_detail', league, field)}?next={BACK}"
+    assert_access(client_for, url, anon=404, viewer=403, scorer=403)
+
+
+def test_the_field_page_is_the_form_for_a_writer_and_read_only_for_everyone_else(
+    host_client, client_for, league, field
+):
+    detail = _url("field_detail", league, field)
+    page = host_client.get(detail)
+    assert page.context["read_only"] is False and 'name="name"' in page.content.decode()
+    assert _url("field_delete", league, field) in page.content.decode()
+    body = client_for("scorer").get(detail)
+    html = body.content.decode()
+    assert body.context["read_only"] is True
+    assert 'name="name"' in html and html.count(" disabled") >= 3  # shown, not editable
+    assert "Save" not in html and _url("field_delete", league, field) not in html
+
+
+def test_saving_on_the_field_page_renames_and_a_reader_may_not(
+    host_client, client_for, league, field
+):
+    detail = _url("field_detail", league, field)
+    response = host_client.post(detail, _field_data(league, name="Renamed 3", short_name="R3"))
+    assert response.status_code == 302 and response.url == detail
+    field.refresh_from_db()
+    assert field.name == "Renamed 3"
+    forbidden = client_for("scorer").post(detail, _field_data(league, name="Hijack 4"))
+    assert forbidden.status_code == 403
+    field.refresh_from_db()
+    assert field.name == "Renamed 3"

@@ -53,6 +53,16 @@
 
 {% if editor %}{% include "field/_names_editor.html" %}{% endif %}
 
+{% if hours_calendar %}
+<section class="panel mb-3" aria-labelledby="hours-title" data-fields-hours>
+  <div class="panel-title" id="hours-title">Hours <span class="muted">· the same calendar as the Calendar page, cut down to what this page edits</span></div>
+  <div class="p-3">
+    <p class="form-text mt-0">A table's hours are its leagues' hours until you paint something else: drag down a table column.</p>
+    {% include "calendar/_component.html" %}
+  </div>
+</section>
+{% endif %}
+
 {% if not fields %}
   <p class="text-muted">
     No fields yet.

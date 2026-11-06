@@ -75,7 +75,6 @@ def test_reads_of_a_private_tournament_need_login(client_for, tournament, league
     "name,with_field,with_window",
     [
         ("field_create_all", False, False),
-        ("field_edit_all", True, False),
         ("field_delete_all", True, False),
     ],
 )
@@ -173,8 +172,8 @@ def test_detail_links_stay_on_the_tournament_pages(host_client, tournament):
     table = FieldFactory(tournament=tournament)
     html = host_client.get(_url("field_detail_all", tournament, table), {"next": BACK}).content
     html = html.decode()
-    assert _url("field_edit_all", tournament, table) + "?next=" in html
     assert _url("field_delete_all", tournament, table) in html
+    assert 'name="name"' in html  # the one page of the field is its edit form
 
 
 def test_a_league_page_links_to_the_tournament_page(host_client, tournament, league):
@@ -187,3 +186,15 @@ def test_a_league_page_links_to_the_tournament_page(host_client, tournament, lea
 def test_sidebar_and_dashboard_link_to_the_fields_page(host_client, tournament):
     html = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
     assert html.content.decode().count(f'href="{_url("field_list_all", tournament)}"') >= 2
+
+
+def test_a_reader_sees_the_field_page_read_only_and_cannot_save(client_for, tournament):
+    table = FieldFactory(tournament=tournament, name="Table 4")
+    url = _url("field_detail_all", tournament, table)
+    page = client_for("scorer").get(url)
+    assert page.status_code == 200 and page.context["read_only"]
+    assert (
+        client_for("scorer").post(url, _data(name="Hijack 4", short_name="H4")).status_code == 403
+    )
+    table.refresh_from_db()
+    assert table.name == "Table 4"

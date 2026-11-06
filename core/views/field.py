@@ -25,14 +25,15 @@ from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.calendar_component import Slice, app_page_context
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.field_routes import FIELD_ROUTES
 from core.field_setup import (
     DEFAULT_PREFIX,
     MAX_BULK,
     NamesError,
+    add_fields,
     existing_prefix,
-    numbered_names,
     save_names,
 )
 from core.forms.field import FieldForm
@@ -42,7 +43,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import Field, League
+from core.models import TABLE_TYPE_CHOICES, Field, League
 from core.nav import NextUrlMixin, safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap
@@ -186,14 +187,29 @@ class _TournamentListEditor(_FieldListContent):
         ctx = super().get_context_data(**kwargs)
         if Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps():
             ctx["editor"] = self.editor_context(ctx["fields"])
+            ctx["hours_calendar"] = True
+            # The one calendar component in Hours mode under the list (CAL-1 a): every table,
+            # no Events lane, with its "Full calendar" switch.
+            ctx.update(
+                app_page_context(
+                    self.tournament,
+                    self.staff,
+                    self.request.GET,
+                    self.request.get_full_path(),
+                    slice=Slice(events_lane=False, paint=True, toggle=True),
+                )
+            )
         return ctx
 
     def editor_context(self, fields) -> dict:
-        """What ``field/_names_editor.html`` shows: one text input per field, the draft rows
-        (new names, created on Save) and the "several at once" form."""
+        """What ``field/_names_editor.html`` shows: one text input per field (rename, then Save)
+        and the "Add fields" form (name start, how many, type, league chips)."""
         state = self.editor_state or {}
         typed = state.get("renames", {})
-        labels = {str(lg.pk): lg.abbrev for lg in self._tournament_leagues}
+        leagues = (
+            self._tournament_leagues if self.writable_leagues() is None else self.writable_leagues()
+        )
+        ticked = set(state.get("leagues", []))
         return {
             "rows": [
                 {
@@ -203,19 +219,17 @@ class _TournamentListEditor(_FieldListContent):
                 }
                 for f in fields
             ],
-            "drafts": [
-                {**d, "label": labels.get(d["league"], "any league")}
-                for d in state.get("drafts", [])
-            ],
             "error": state.get("error", ""),
+            "add_error": state.get("add_error", ""),
             "prefix": state.get("prefix") or existing_prefix(self.tournament),
-            "count": state.get("count", ""),
-            "leagues": (
-                self._tournament_leagues
-                if self.writable_leagues() is None
-                else self.writable_leagues()
-            ),
-            "league": state.get("league", ""),
+            "count": state.get("count", "2"),
+            "table_type": state.get("table_type", "other"),
+            "table_types": TABLE_TYPE_CHOICES,
+            "leagues": [
+                {"league": lg, "ticked": str(lg.pk) in ticked, "type": lg.table_type}
+                for lg in leagues
+            ],
+            "used_names": [f.name for f in fields],
             "max_bulk": MAX_BULK,
         }
 
@@ -415,14 +429,14 @@ class TournamentFieldNamesView(
     _TournamentFieldScope,
     ListView,
 ):
-    """``fields/names/``: POST of the names editor on the tournament Fields page, the same
-    form whether the host got there from the sidebar or from the setup wizard.
+    """``fields/names/``: the POSTs of the tournament Fields page (and of the setup wizard step
+    "Fields and tables", which is the same page).
 
-    The editor shows every field as a text input plus the draft rows. ``add=one`` adds an empty
-    draft row, ``add=bulk`` adds ``bulk_count`` names numbered after ``bulk_prefix`` (and shows
-    them for editing); neither saves. Without ``add`` the page is saved: renamed fields are
-    renamed, draft rows are created, all or nothing, and a name already in use is refused.
-    Saving again never duplicates: a draft row named like a saved field is refused.
+    Without ``add`` the page saves the renames in the name inputs, all or nothing; a name
+    already in use is refused. ``add=fields`` is the "Add fields" form: it creates ``count``
+    fields "<name start> N" of the chosen type for the ticked leagues at once, numbered on from
+    the highest number in use, and the list shows them. Neither action touches the other's
+    unsaved input.
     """
 
     http_method_names = ["get", "post", "head", "options"]
@@ -431,6 +445,8 @@ class TournamentFieldNamesView(
         return redirect(self.field_list_url())
 
     def post(self, request, *args, **kwargs):
+        if request.POST.get("add") == "fields":
+            return self._add_fields(request)
         post = request.POST
         writable = {f.pk for f in _sorted_fields(self.scope_fields()) if self.may_write(f)}
         renames = {
@@ -438,38 +454,11 @@ class TournamentFieldNamesView(
             for key, value in post.items()
             if key.startswith("existing_") and key.removeprefix("existing_").isdigit()
         }
-        names = post.getlist("new")
-        league = post.get("league", "")
-        draft_leagues = (
-            post.getlist("new_league") if "new_league" in post else [league] * len(names)
-        )
-        draft_leagues += [""] * (len(names) - len(draft_leagues))
-        # Each draft row remembers the league it was added for, so changing the "For" choice
-        # for the next batch never moves the rows already queued.
-        drafts = [{"name": n, "league": lg} for n, lg in zip(names, draft_leagues, strict=False)]
-        state = {
-            "renames": renames,
-            "drafts": drafts,
-            "league": league,
-            "prefix": post.get("bulk_prefix", "").strip(),
-            "count": post.get("bulk_count", ""),
-        }
-        add = post.get("add")
-        if add:
-            state["error"] = self._add_drafts(add, state)
-            return self._show(state)
-        draft_choice = [self._chosen_leagues(d["league"]) for d in drafts]
-        if any(chosen is None for chosen in draft_choice):
-            state["error"] = "Pick a league you manage for the new fields."
-            return self._show(state)
+        state = {"renames": renames}
         try:
             with transaction.atomic():
-                renamed, made = save_names(
-                    self.tournament,
-                    renames=renames,
-                    new_names=names,
-                    new_leagues=draft_choice,
-                    allowed=writable,
+                renamed, _made = save_names(
+                    self.tournament, renames=renames, new_names=[], allowed=writable
                 )
         except NamesError as exc:
             state["error"] = str(exc)
@@ -477,55 +466,69 @@ class TournamentFieldNamesView(
         except IntegrityError:
             state["error"] = "A name is already in use in this tournament. Try different names."
             return self._show(state)
-        parts = []
-        if made:
-            names = ", ".join(f.name for f in made[:8])
-            if len(made) > 8:
-                names += f" and {len(made) - 8} more"
-            parts.append(f"created {len(made)} field{pluralize(len(made))} ({names})")
-        if renamed:
-            parts.append(f"renamed {len(renamed)}")
-        messages.success(request, f"Saved: {', '.join(parts)}." if parts else "Nothing changed.")
+        messages.success(
+            request, f"Saved: renamed {len(renamed)}." if renamed else "Nothing changed."
+        )
+        return redirect(f"{self.field_list_url()}#fields-list")
+
+    def _add_fields(self, request):
+        post = request.POST
+        state = {
+            "prefix": post.get("prefix", "").strip(),
+            "count": post.get("count", "").strip(),
+            "table_type": post.get("table_type", "other"),
+            "leagues": post.getlist("leagues"),
+        }
+        error = self._check_add(state)
+        if not error:
+            allowed = self.writable_leagues()
+            pool = self._tournament_leagues if allowed is None else allowed
+            chosen = [lg for lg in pool if str(lg.pk) in set(state["leagues"])]
+            if len(chosen) != len(set(state["leagues"])):
+                error = "Pick only leagues you manage."
+            elif allowed is not None and not chosen:
+                error = "Pick a league you manage for the new fields."
+        if error:
+            state["add_error"] = error
+            return self._show(state)
+        try:
+            with transaction.atomic():
+                made = add_fields(
+                    self.tournament,
+                    prefix=state["prefix"] or DEFAULT_PREFIX,
+                    count=int(state["count"]),
+                    table_type=state["table_type"],
+                    leagues=chosen,
+                )
+        except NamesError as exc:
+            state["add_error"] = str(exc)
+            return self._show(state)
+        except IntegrityError:
+            state["add_error"] = "A name is already in use in this tournament. Try again."
+            return self._show(state)
+        names = ", ".join(f.name for f in made[:8])
+        if len(made) > 8:
+            names += f" and {len(made) - 8} more"
+        messages.success(request, f"Added {len(made)} field{pluralize(len(made))} ({names}).")
         # The anchor scrolls to the "Fields" heading, so the list of what now exists is in view.
         return redirect(f"{self.field_list_url()}#fields-list")
 
-    def _show(self, state):
-        self.editor_state = state
-        self.object_list = self.get_queryset()
-        return self.render_to_response(self.get_context_data())
-
-    def _chosen_leagues(self, value):
-        """The league the new fields serve: none (any league), one the caller may use, or None
-        when the caller has to pick one (a committee cannot create "any league" fields)."""
-        allowed = self.writable_leagues()
-        if not value:
-            return [] if allowed is None else None
-        league = next(
-            (lg for lg in allowed or self._tournament_leagues if str(lg.pk) == value), None
-        )
-        return None if league is None else [league]
-
-    def _add_drafts(self, add, state) -> str:
-        if add == "one":
-            state["drafts"] = [*state["drafts"], {"name": "", "league": state["league"]}]
-            return ""
-        prefix = state["prefix"] or DEFAULT_PREFIX
-        state["prefix"] = prefix
+    @staticmethod
+    def _check_add(state) -> str:
         try:
             count = int(state["count"])
         except ValueError:
             count = 0
         if not 1 <= count <= MAX_BULK:
             return f"How many: enter a number from 1 to {MAX_BULK}."
-        names = numbered_names(
-            self.tournament, prefix, count, pending=[d["name"] for d in state["drafts"]]
-        )
-        state["drafts"] = [
-            *state["drafts"],
-            *({"name": n, "league": state["league"]} for n in names),
-        ]
-        state["count"] = ""
+        if state["table_type"] not in {value for value, _label in TABLE_TYPE_CHOICES}:
+            return "Choose a table type."
         return ""
+
+    def _show(self, state):
+        self.editor_state = state
+        self.object_list = self.get_queryset()
+        return self.render_to_response(self.get_context_data())
 
 
 class _FieldDeleteBase(TournamentLockedPostMixin, _FieldWriteGate):
