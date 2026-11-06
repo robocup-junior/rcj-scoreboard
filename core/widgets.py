@@ -56,6 +56,10 @@ class PickList(forms.CheckboxSelectMultiple):
     ``option_attrs`` extra attributes put on every checkbox, e.g. ``{"data-team": ""}``.
     ``noun``         what the footer counts ("selected" by default; "teams selected").
     ``rows``         visible rows before the list scrolls (default 12).
+    ``popover``      a filter name ("Leagues"): the list is rendered as a compact button
+                     "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected" that opens it
+                     under the button. The enclosing form is submitted when it closes (click
+                     outside, Esc or Apply) if the selection changed. An empty selection means all.
     """
 
     template_name = "widgets/picklist.html"
@@ -73,6 +77,7 @@ class PickList(forms.CheckboxSelectMultiple):
         noun="selected",
         rows=12,
         search_label="Search",
+        popover="",
     ):
         super().__init__(attrs, choices)
         if group not in (GROUP_ALL, GROUP_VALUE):
@@ -84,6 +89,7 @@ class PickList(forms.CheckboxSelectMultiple):
         self.noun = noun
         self.rows = rows
         self.search_label = search_label
+        self.popover = popover
 
     def __deepcopy__(self, memo):
         obj = super().__deepcopy__(memo)
@@ -177,6 +183,7 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["noun"] = self.noun
         widget["rows"] = self.rows
         widget["search_label"] = self.search_label
+        widget["popover"] = self.popover
         return context
 
 

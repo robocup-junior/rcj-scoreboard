@@ -2689,3 +2689,15 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .picklist .pl-via { font-weight: 400; font-style: italic; font-size: 0.8rem; color: var(--bs-secondary-color, #6c757d); }
 .picklist .pl-covered > .pl-row, .picklist .pl-row.pl-covered { color: var(--bs-secondary-color, #6c757d); }
 .picklist .pl-group.pl-covered > .pl-head { opacity: 0.75; }
+
+/* Pick list as a filter-bar drop-down (core.widgets.PickList popover=...). */
+.pl-pop { position: relative; display: inline-block; }
+.pl-pop-btn { text-align: left; white-space: nowrap; }
+.pl-pop-panel {
+  position: absolute; z-index: 40; top: calc(100% + 2px); left: 0; width: 22rem; max-width: 90vw;
+  padding: 0.5rem; background: var(--bs-body-bg, #fff); border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+}
+.pl-pop-panel[hidden] { display: none; }
+.pl-pop-panel .pl-search { max-width: none; }
+.pl-pop-foot { margin-top: 0.25rem; text-align: right; font-size: 0.85rem; }

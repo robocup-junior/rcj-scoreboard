@@ -210,3 +210,75 @@
     init(document);
   }
 })();
+
+// Popover mode (filter bars): [data-pl-popover] wraps a button and a panel holding a pick list.
+// The button reads "Label: all | A, B | n selected". The panel opens under the button; closing it
+// (click outside, Esc, Apply) submits the enclosing form when the selection changed.
+(function () {
+  "use strict";
+
+  function summary(pop, list) {
+    var label = pop.getAttribute("data-label") || "";
+    var names = [];
+    list.querySelectorAll('[data-pl-row] input[type="checkbox"]:checked').forEach(function (b) {
+      var row = b.closest("[data-pl-row]");
+      var text = ((row.querySelector("label, .form-check-label") || row).textContent || "").trim();
+      var m = /\(([^)]+)\)\s*$/.exec(text);
+      names.push(m ? m[1] : text);
+    });
+    var what = names.length === 0 ? "all" : names.length <= 2 ? names.join(", ") : names.length + " selected";
+    return label + ": " + what;
+  }
+
+  function setupPop(pop) {
+    if (pop.dataset.plPopReady) return;
+    pop.dataset.plPopReady = "1";
+    var btn = pop.querySelector("[data-pl-pop-btn]");
+    var panel = pop.querySelector("[data-pl-pop-panel]");
+    var list = pop.querySelector("[data-picklist]");
+    var apply = pop.querySelector("[data-pl-apply]");
+    if (!btn || !panel || !list) return;
+    var openValues = null;
+
+    function key() {
+      return Array.prototype.map.call(list.querySelectorAll('input[name]:checked'), function (b) { return b.value; }).sort().join("\u0000");
+    }
+    function refreshLabel() { btn.textContent = summary(pop, list); }
+    function open() {
+      openValues = key();
+      panel.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+      var search = pop.querySelector(".pl-search");
+      if (search) search.focus();
+    }
+    function close(submit) {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+      refreshLabel();
+      if (submit && key() !== openValues) {
+        var form = pop.closest("form");
+        if (form) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
+      }
+    }
+    btn.addEventListener("click", function () { if (panel.hidden) open(); else close(true); });
+    if (apply) apply.addEventListener("click", function (e) { e.preventDefault(); close(true); btn.focus(); });
+    document.addEventListener("click", function (e) { if (!panel.hidden && !pop.contains(e.target)) close(true); });
+    pop.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !panel.hidden) { close(true); btn.focus(); }
+    });
+    list.addEventListener("picklist:change", refreshLabel);
+    refreshLabel();
+  }
+
+  function initPops(scope) {
+    (scope || document).querySelectorAll("[data-pl-popover]").forEach(setupPop);
+  }
+  var prev = window.RCJPickList.init;
+  window.RCJPickList.init = function (scope) { prev(scope); initPops(scope); };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { initPops(document); });
+  } else {
+    initPops(document);
+  }
+})();

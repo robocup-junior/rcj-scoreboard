@@ -17,6 +17,7 @@ from core.activity import (
     CATEGORY_LABELS,
     SOURCE_LABELS,
     SUMMARY_FIELDS,
+    MULTI_FIELDS,
     ActivityFilter,
     activity_queryset,
     change_rows,
@@ -29,6 +30,7 @@ from core.activity import (
 from core.csv_safe import csv_safe
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
+from core.picklists import league_options, team_groups
 from core.roles import Cap
 from core.saved_filters import FilterSpec, filter_chips, resolve_filters
 
@@ -83,7 +85,7 @@ class ActivityListView(_ActivityMixin, ListView):
         return FilterSpec(
             key="activity",
             fields=ActivityFilter.cleaners(self.tournament),
-            multi=frozenset({"cat"}),
+            multi=MULTI_FIELDS,
         )
 
     @cached_property
@@ -122,7 +124,14 @@ class ActivityListView(_ActivityMixin, ListView):
                 }
             )
         choices = filter_choices(self.tournament)
+        pick = {
+            "leagues": league_options(choices["leagues"]),
+            "teams": team_groups(choices["teams"]),
+            "referees": [(r.pk, str(r)) for r in choices["referees"]],
+            "fields": [(f.pk, f.name) for f in choices["fields"]],
+        }
         ctx.update(
+            pick=pick,
             rows=rows,
             filter=flt,
             choices=choices,
@@ -148,19 +157,24 @@ class ActivityListView(_ActivityMixin, ListView):
         names = {
             "who": ("Who", {a.pk: a.email for a in choices["actors"]}, flt.actor_id),
             "what": ("What", {pk: name.capitalize() for pk, name in choices["kinds"]}, flt.kind),
-            "league": ("League", {x.pk: x.abbrev for x in choices["leagues"]}, flt.league),
+        }
+        multi = {
+            "league": ("League", {x.pk: x.abbrev for x in choices["leagues"]}, flt.leagues),
             "team": (
                 "Team",
                 {t.pk: t.name for _, teams in choices["teams"] for t in teams},
-                flt.team,
+                flt.teams,
             ),
-            "referee": ("Referee", {r.pk: str(r) for r in choices["referees"]}, flt.referee),
-            "field": ("Field", {f.pk: f.name for f in choices["fields"]}, flt.field),
+            "referee": ("Referee", {r.pk: str(r) for r in choices["referees"]}, flt.referees),
+            "field": ("Field", {f.pk: f.name for f in choices["fields"]}, flt.fields),
         }
         active = {}
         for name, (label, texts, value) in names.items():
             if value is not None:
                 active[name] = (label, texts.get(value, str(value)), raw[name])
+        for name, (label, texts, values) in multi.items():
+            if values:
+                active[name] = (label, [(str(v), texts.get(v, str(v))) for v in values], raw[name])
         if flt.date_from:
             active["from"] = ("From", str(flt.date_from), raw["from"])
         if flt.date_to:
