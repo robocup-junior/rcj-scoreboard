@@ -643,7 +643,7 @@ def _settings_form(**extra):
     return {
         "enabled": "on",
         "reminders_enabled": "on",
-        "reminder_lead_minutes": "30",
+        "urgent_minutes": "60",
         "batch_minutes": "10",
         **extra,
     }
