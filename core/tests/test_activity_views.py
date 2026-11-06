@@ -308,8 +308,8 @@ def test_list_and_csv_query_counts_are_bounded(
     # (leagues, teams, referees, fields, events, not-yet-indexed) 6 more, plus one per
     # distinct FK value in the created rows' summaries; 30 unmemoised FK lookups per column
     # would add 60+. The shell also counts the Drafts (P-N12b) and the events waiting to be
-    # published (publish bar, P-C19).
-    with django_assert_max_num_queries(35):
+    # published (publish bar, P-C19); PostgreSQL counts the session save's savepoint pair too.
+    with django_assert_max_num_queries(37):
         page = host_client.get(activity_url(tournament))
     with django_assert_max_num_queries(17):  # + league and team names, once per chunk
         response = host_client.get(activity_url(tournament, "activity_csv"))
