@@ -27,6 +27,7 @@ def test_the_entry_is_found_by_activitys_tournament_filter():
         migration="soccer.0000_example",
     )
     assert entry is not None
+    assert entry.object_repr == tournament.name  # Activity names the tournament
     assert [e.pk for e in tournament_entries(tournament).filter(pk=entry.pk)] == [entry.pk]
     assert not tournament_entries(other).filter(pk=entry.pk).exists()
 
