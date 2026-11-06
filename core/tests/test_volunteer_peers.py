@@ -8,9 +8,9 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    VolunteerFactory,
 )
-from core.tests.factories import VolunteerFactory
-from core.volunteer_peers import may_manage_peers, peer_rows, viewer_columns
+from core.volunteer_peers import peer_rows, viewer_columns
 
 pytestmark = pytest.mark.django_db
 

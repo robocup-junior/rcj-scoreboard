@@ -466,19 +466,6 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         return redirect(f"{back}?{query}" if query else back)
 
 
-class VolunteerDetailView(NextUrlMixin, _VolunteerScopedMixin, TemplateView):
-    template_name = "volunteer/detail.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        volunteer = self.volunteer
-        ctx["volunteer"] = volunteer
-        ctx["experience"] = volunteer.experience.all()
-        held = assigned_tokens(self.tournament, [volunteer])[volunteer.pk]
-        ctx["roles"] = [option for option in role_options(self.tournament) if option.token in held]
-        return ctx
-
-
 class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
     form_class = VolunteerForm
     template_name = "volunteer/form.html"
@@ -504,11 +491,9 @@ class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
         return redirect(self.get_success_url())
 
     def get_success_url(self):
-        # Saving returns to whatever page sent the host here (the filtered list, a
-        # detail page); only an unlinked save falls through to the detail page.
-        return safe_next_url(self.request) or self.url(
-            "tournament:volunteer_detail", pk=self.object.pk
-        )
+        # Saving returns to whatever page sent the host here (the filtered list); there is no
+        # separate detail page (DET-1): the edit page is the one page of a volunteer.
+        return safe_next_url(self.request) or self.url("tournament:volunteer_list")
 
     def get_cancel_url(self):
         return safe_next_url(self.request) or self.url("tournament:volunteer_list")

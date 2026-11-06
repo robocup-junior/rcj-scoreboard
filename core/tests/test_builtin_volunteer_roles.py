@@ -364,8 +364,8 @@ def test_granting_in_users_and_roles_shows_as_held_on_the_volunteer_list(host_cl
     assert _held(tournament, "judy@example.test") == {JUDGE}
     assert JUDGE in _listed_tokens(host_client, tournament, volunteer)
     assert not VolunteerAssignment.objects.filter(volunteer=volunteer).exists()
-    detail = host_client.get(_url("volunteer_detail", tournament, pk=volunteer.pk))
-    assert "Rescue judge" in detail.content.decode()
+    edit = host_client.get(_url("volunteer_edit", tournament, pk=volunteer.pk))
+    assert "Rescue judge" in edit.content.decode()
 
 
 def test_revoking_in_users_and_roles_is_reflected_on_the_volunteer_list(host_client, tournament):

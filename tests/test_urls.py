@@ -5,6 +5,7 @@ from django.urls import URLResolver, get_resolver, reverse
 from core import mixins
 from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
+from core.views.volunteer_peers import _PeerRolesGate
 from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from rescue.portal import TeamPortalMixin
 from rescue.review import _ReviewerOrHostRequiredMixin
@@ -35,6 +36,7 @@ GATES = (
     MatchEditAccessMixin,
     _ReviewerOrHostRequiredMixin,
     _VolunteerRequestDeciderMixin,
+    _PeerRolesGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -277,7 +279,6 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
         "tournament:volunteer_create",
         "tournament:volunteer_delete",
-        "tournament:volunteer_detail",
         "tournament:volunteer_edit",
         "tournament:volunteer_event_create",
         "tournament:volunteer_event_delete",
@@ -352,12 +353,16 @@ EXPECTED_GATES = {
         "tournament:setup_move",
         "tournament:stage_series",
         "tournament:join_settings",
+        "tournament:join_warning_done",
         "tournament:setup_breaks_add",
         "tournament:setup_inspection",
         "tournament:notification_reminders",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",
+    },
+    "_PeerRolesGate": {
+        "tournament:volunteer_peer_roles",
     },
     "LoginRequiredMixin": {
         "core:my_team_calendar",

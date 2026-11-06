@@ -15,14 +15,8 @@ from core.roles import ROLES
 from core.volunteer_peers import can_take_back, may_manage_peers, viewer_columns
 
 
-class VolunteerPeerRolesView(RoleRequiredMixin, View):
-    """``user`` and the ticked ``roles`` among ``roles_shown`` (the viewer's columns).
-
-    Giving a role needs the viewer to hold it; taking one back needs them to have granted it, or
-    to be the person themselves (VOL-9 a). Anything else is refused as a whole.
-    """
-
-    http_method_names = ["post"]
+class _PeerRolesGate(RoleRequiredMixin):
+    """Who may use the panel: the people who may decide volunteer requests."""
 
     def has_required_role(self, user, tournament) -> bool:
         return may_manage_peers(user, tournament, self.staff)
@@ -32,6 +26,16 @@ class VolunteerPeerRolesView(RoleRequiredMixin, View):
             "Only hosts, committees and (if the hosts allow it) other volunteers can change "
             "volunteers' roles here."
         )
+
+
+class VolunteerPeerRolesView(_PeerRolesGate, View):
+    """``user`` and the ticked ``roles`` among ``roles_shown`` (the viewer's columns).
+
+    Giving a role needs the viewer to hold it; taking one back needs them to have granted it, or
+    to be the person themselves (VOL-9 a). Anything else is refused as a whole.
+    """
+
+    http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
         try:

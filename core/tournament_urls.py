@@ -257,7 +257,6 @@ referee_patterns = [
 volunteer_patterns = [
     path("", volunteer.VolunteerListView.as_view(), name="volunteer_list"),
     path("new/", volunteer.VolunteerCreateView.as_view(), name="volunteer_create"),
-    path("<int:pk>/", volunteer.VolunteerDetailView.as_view(), name="volunteer_detail"),
     path("<int:pk>/edit/", volunteer.VolunteerUpdateView.as_view(), name="volunteer_edit"),
     path("<int:pk>/delete/", volunteer.VolunteerDeleteView.as_view(), name="volunteer_delete"),
     path("import/", volunteer.VolunteerImportUploadView.as_view(), name="volunteer_import"),

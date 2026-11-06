@@ -140,7 +140,6 @@ READ_ONLY = frozenset(
         "tournament:team_import_example",
         "tournament:referee_import_template",
         "tournament:volunteer_list",
-        "tournament:volunteer_detail",
         "tournament:volunteer_setup",
         "tournament:volunteer_import_template",
         "tournament:activity",

@@ -47,7 +47,7 @@ def _confirm(host_client, tournament):
 
 def test_a_foreign_volunteer_pk_is_not_found(host_client, tournament):
     foreign = VolunteerFactory()
-    for name in ("volunteer_detail", "volunteer_edit", "volunteer_delete"):
+    for name in ("volunteer_edit", "volunteer_delete"):
         assert host_client.get(_url(name, tournament, pk=foreign.pk)).status_code == 404
 
 
@@ -172,7 +172,7 @@ def test_a_committee_sees_names_but_no_host_only_links(client, tournament):
     response = _committee_client(client, tournament, "rescue").get(_sport_url("rescue", tournament))
     html = response.content.decode()
     assert "Lovelace" in html
-    assert _url("volunteer_detail", tournament, pk=volunteer.pk) not in html
+    assert _url("volunteer_edit", tournament, pk=volunteer.pk) not in html
     assert _url("volunteer_create", tournament) not in html
 
 

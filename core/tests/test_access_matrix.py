@@ -357,7 +357,6 @@ CAPABILITIES = {
         for name in (
             "list",
             "create",
-            "detail",
             "edit",
             "delete",
             "import",
