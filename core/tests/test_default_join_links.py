@@ -44,7 +44,11 @@ def test_first_visit_creates_one_link_per_discipline_with_a_league(client, tourn
     assert soccer.active and soccer.auto_approve and soccer.approves_at_once
     assert soccer.role_keys and all(k.startswith("soccer.") for k in soccer.role_keys)
     assert "soccer.committee" not in soccer.role_keys
-    assert "Soccer volunteers" in html and "join-qr" in html and "Edit label, roles and approval" in html
+    assert (
+        "Soccer volunteers" in html
+        and "join-qr" in html
+        and "Edit label, roles and approval" in html
+    )
 
 
 def test_second_visit_creates_nothing_and_a_disabled_link_stays_off(client, tournament, host):
@@ -85,6 +89,7 @@ def test_a_no_roles_link_sends_a_request_even_with_auto_approve(client, tourname
     joiner = UserFactory()
     client.force_login(joiner)
     client.post(
-        reverse("core:join_code", args=[link.code]), {"first_name": "A", "last_name": "B", "leagues": [tournament.leagues.first().pk]},
+        reverse("core:join_code", args=[link.code]),
+        {"first_name": "A", "last_name": "B", "leagues": [tournament.leagues.first().pk]},
     )
     assert tournament.volunteer_requests.filter(user=joiner, status="pending").exists()

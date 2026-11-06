@@ -15,9 +15,9 @@ from django.views.generic import ListView, View
 from core.activity import (
     ACTIONS,
     CATEGORY_LABELS,
+    MULTI_FIELDS,
     SOURCE_LABELS,
     SUMMARY_FIELDS,
-    MULTI_FIELDS,
     ActivityFilter,
     activity_queryset,
     change_rows,

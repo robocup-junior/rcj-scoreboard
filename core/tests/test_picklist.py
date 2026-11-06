@@ -35,7 +35,10 @@ def test_flat_list_is_checkboxes_in_given_order_and_never_a_select():
 
 def test_groups_nest_two_levels_with_counts():
     choices = [
-        (PickGroup("Soccer"), [(PickGroup("Soccer Entry (SE)"), [(1, "Kickbots"), (2, "RoboRats")])]),
+        (
+            PickGroup("Soccer"),
+            [(PickGroup("Soccer Entry (SE)"), [(1, "Kickbots"), (2, "RoboRats")])],
+        ),
         (PickGroup("Rescue"), [(3, "Finders")]),
     ]
     html = str(PickList(choices=choices).render("teams", ["2"]))

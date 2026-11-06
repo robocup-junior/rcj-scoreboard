@@ -102,7 +102,9 @@ def test_league_type_can_be_left_unset_but_not_made_up(tournament):
     assert form.is_valid(), form.errors
     assert _save(form).league_type == ""
 
-    form = VolunteerForm(_payload(disciplines=["curling"]), tournament=tournament, instance=volunteer)
+    form = VolunteerForm(
+        _payload(disciplines=["curling"]), tournament=tournament, instance=volunteer
+    )
     assert not form.is_valid()
     assert form.errors["disciplines"]
 

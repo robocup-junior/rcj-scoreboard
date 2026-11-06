@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static picklist_tags %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
@@ -11,195 +11,133 @@
 
 {% if join_panel %}{% include "staff/_join_panel.html" with join_panel=join_panel %}{% endif %}
 
-<section class="card mb-4">
-  <div class="card-body">
-    <h3 class="h6">Give someone a role</h3>
-    {% if option_groups %}
-      <form method="post" class="row g-3 align-items-start">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="grant">
-        <div class="col-md-5">
-          <label class="form-label" for="staff-account">Account</label>
-          <select class="form-select" id="staff-account" name="account" required>
-            <option value="">Choose an account…</option>
-            {% for account in known_accounts %}
-              <option value="{{ account.email }}"{% if account.email == email %} selected{% endif %}>{% if account.get_full_name %}{{ account.get_full_name }} · {% endif %}{{ account.email }}</option>
-            {% endfor %}
-            <option value="other"{% if email and email not in known_emails %} selected{% endif %}>Someone else (enter email)…</option>
-          </select>
-          <input class="form-control mt-2" type="email" id="staff-email" name="email" value="{{ email }}"
-                 placeholder="name@example.org" autocomplete="off" aria-label="Email of someone else">
-        </div>
-        <fieldset class="col-md-5">
-          <legend class="form-label fs-6">Roles</legend>
-          {% for group, options in option_groups %}
-            <div class="mb-1"><span class="text-muted small">{{ group }}</span></div>
-            {% for value, label in options %}
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="roles" id="staff-role-{{ value|slugify }}" value="{{ value }}"{% if value in default_keys %} checked{% endif %}>
-                <label class="form-check-label" for="staff-role-{{ value|slugify }}">{{ label }}</label>
-              </div>
-            {% endfor %}
-          {% endfor %}
-          <p class="form-text mb-0">Pre-ticked: this tournament's default roles. Untick any you do not want to give.</p>
-        </fieldset>
-        <div class="col-md-2 align-self-end">
-          <button class="btn btn-primary btn-field w-100" type="submit">Grant</button>
-        </div>
-        <p class="form-text mb-0">The list holds accounts already working in this tournament or another one of its region. For anyone else, pick "Someone else" and enter their email: a new email gets a passwordless account and signs in with a login link.</p>
-        <script>
-          (function () {
-            var account = document.getElementById("staff-account");
-            var email = document.getElementById("staff-email");
-            function sync() {
-              var other = account.value === "other";
-              email.hidden = !other;
-              email.required = other;
-              if (!other) email.value = "";
-            }
-            account.addEventListener("change", sync);
-            sync();
-          })();
-        </script>
-      </form>
-    {% else %}
-      <p class="text-muted mb-0">There are no roles you can grant here.</p>
-    {% endif %}
+<h3 class="h6 mb-2">Staff roles</h3>
+<div class="row g-2 mb-2" id="staff-filter" role="search" aria-label="Filter staff roles">
+  <div class="col-md-6">
+    <input class="form-control" type="search" id="staff-filter-text" placeholder="Filter by email" aria-label="Filter by email">
   </div>
-</section>
-
-<div class="d-flex align-items-center justify-content-between mb-2">
-  <h3 class="h6 mb-0">Staff roles</h3>
-  <nav class="btn-group btn-group-sm" aria-label="Staff roles view">
-    <a class="btn btn-outline-secondary{% if not advanced %} active{% endif %}" href="?"{% if not advanced %} aria-current="page"{% endif %}>List</a>
-    <a class="btn btn-outline-secondary{% if advanced %} active{% endif %}" href="?view=people"{% if advanced %} aria-current="page"{% endif %}>Advanced view</a>
-  </nav>
+  <div class="col-auto" id="staff-filter-sport">
+    {% picklist "sport" sport_pick popover="Disciplines" id="staff-sport-list" %}
+  </div>
+  <div class="col-auto" id="staff-filter-role">
+    {% picklist "role" role_pick popover="Roles" id="staff-role-list" %}
+  </div>
 </div>
-{% if not advanced %}
-{% if grant_rows %}
-  <div class="row g-2 mb-2" id="staff-filter" role="search" aria-label="Filter staff roles">
-    <div class="col-md-6">
-      <input class="form-control" type="search" id="staff-filter-text" placeholder="Filter by email or role" aria-label="Filter by email or role">
-    </div>
-    <div class="col-md-3">
-      <select class="form-select" id="staff-filter-sport" aria-label="League">
-        <option value="">All leagues</option>
-        {% for group in role_groups %}<option value="{{ group.sport|lower }}">{{ group.sport }}</option>{% endfor %}
-      </select>
-    </div>
-    <div class="col-md-3">
-      <select class="form-select" id="staff-filter-role" aria-label="Role">
-        <option value="">All roles</option>
-        {% for label in filter_roles %}<option value="{{ label }}">{{ label }}</option>{% endfor %}
-      </select>
-    </div>
-  </div>
-  <div class="table-wrap mb-4">
-  <table class="table table-sm align-middle stack" data-testid="staff-grants">
-    <thead>
-      <tr>
-        <th scope="col">Person</th>
-        <th scope="col">Role</th>
-        <th scope="col">League</th>
-        <th scope="col">Granted by</th>
-        <th scope="col" class="text-end">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in grant_rows %}
-        <tr data-sport="{{ row.role.sport }}" data-role="{{ row.role.label }}">
-          <td class="stack-title">{{ row.user.email }}</td>
-          <td data-label="Role">{{ row.role.display_label }}{% if row.league %} <span class="text-muted">· {{ row.league.abbrev }}</span>{% endif %}</td>
-          <td data-label="League">{{ row.role.sport|title }}</td>
-          <td data-label="Granted by">{% if row.granted_by %}{{ row.granted_by.email }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-          <td class="text-end stack-actions" data-label="">
-            {% if row.can_revoke %}
-              <form method="post" class="d-inline">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="revoke">
-                <input type="hidden" name="kind" value="{{ row.kind }}">
-                <input type="hidden" name="pk" value="{{ row.pk }}">
-                <button class="btn btn-sm btn-outline-danger" type="submit">Revoke</button>
-              </form>
-            {% endif %}
+<div class="table-wrap mb-2">
+<table class="table table-sm align-middle text-center staff-people" data-testid="staff-people" data-staff-people>
+  <thead>
+    <tr>
+      <th scope="col" rowspan="2" class="text-start align-bottom">Person</th>
+      {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}">{{ group.sport }} roles</th>{% endfor %}
+      <th scope="col" rowspan="2" class="align-bottom" data-autosave-fallback><span class="visually-hidden">Save</span></th>
+    </tr>
+    <tr>
+      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="small fw-normal">{{ role.display_label }}</th>{% endfor %}{% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in people_rows %}
+      <tr data-person-row="{{ row.user.pk }}" data-sports="{{ row.sports|join:' ' }}" data-roles="{% for key in row.roles %}{{ key }} {% endfor %}">
+        <th scope="row" class="text-start fw-normal">{{ row.user.email }}</th>
+        {% for cell in row.cells %}
+          <td>
+            <input class="form-check-input" type="checkbox" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="people-{{ row.user.pk }}-{{ cell.role.key }}"{% if cell.checked %} checked{% endif %}{% if cell.disabled %} disabled{% endif %}{% if cell.checked %} title="{% if cell.granted_by %}Granted by {{ cell.granted_by.email }}{% else %}Granted by: unknown{% endif %}"{% endif %}>
+            <label class="visually-hidden" for="people-{{ row.user.pk }}-{{ cell.role.key }}">{{ row.user.email }}: {{ cell.role.display_label }}</label>
+            {% if cell.disabled and cell.checked %}<input type="hidden" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}">{% endif %}
           </td>
-        </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  <p class="text-muted" id="staff-filter-empty" hidden>No staff role matches the filter.</p>
-  </div>
-  <script>
-    (function () {
-      var text = document.getElementById("staff-filter-text");
-      var sport = document.getElementById("staff-filter-sport");
-      var role = document.getElementById("staff-filter-role");
-      var rows = document.querySelectorAll('[data-testid="staff-grants"] tbody tr');
-      var empty = document.getElementById("staff-filter-empty");
-      function apply() {
-        var needle = text.value.trim().toLowerCase();
-        var shown = 0;
-        rows.forEach(function (row) {
-          var match = (!needle || row.textContent.toLowerCase().indexOf(needle) !== -1)
-            && (!sport.value || row.dataset.sport === sport.value)
-            && (!role.value || row.dataset.role === role.value);
-          row.hidden = !match;
-          if (match) shown += 1;
-        });
-        empty.hidden = shown !== 0;
-      }
-      [text, sport, role].forEach(function (el) { el.addEventListener("input", apply); });
-    })();
-  </script>
-{% else %}
-  <p class="text-muted">No staff roles granted yet.</p>
-{% endif %}
-{% else %}
-{% if people_rows %}
-  <div class="table-wrap mb-4">
-  <table class="table table-sm align-middle text-center staff-people" data-testid="staff-people" data-staff-people>
-    <thead>
-      <tr>
-        <th scope="col" rowspan="2" class="text-start align-bottom">Person</th>
-        {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}">{{ group.sport }} roles</th>{% endfor %}
-        <th scope="col" rowspan="2" class="align-bottom" data-autosave-fallback><span class="visually-hidden">Save</span></th>
+        {% endfor %}
+        <td data-autosave-fallback>
+          <form method="post" id="people-{{ row.user.pk }}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="set_roles">
+            <input type="hidden" name="user" value="{{ row.user.pk }}">
+            <button class="btn btn-sm btn-primary" type="submit" aria-label="Save roles for {{ row.user.email }}">Save</button>
+          </form>
+        </td>
       </tr>
-      <tr>
-        {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="small fw-normal">{{ role.display_label }}</th>{% endfor %}{% endfor %}
+    {% endfor %}
+    {% if option_groups %}
+      <tr data-invite-row class="table-light">
+        <th scope="row" class="text-start fw-normal">
+          <form method="post" id="invite-form" class="d-flex gap-1">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="grant">
+            <input class="form-control form-control-sm" type="email" name="email" value="{{ email }}" list="staff-known-accounts"
+                   placeholder="Invite by e-mail: name@example.org" autocomplete="off" aria-label="Invite by e-mail" required>
+            <datalist id="staff-known-accounts">{% for account in known_accounts %}<option value="{{ account.email }}">{% if account.get_full_name %}{{ account.get_full_name }}{% endif %}</option>{% endfor %}</datalist>
+          </form>
+          {% if is_host %}<label class="form-check small mb-0"><input class="form-check-input" type="checkbox" form="invite-form" name="roles" value="host"> Host: the whole tournament</label>{% endif %}
+        </th>
+        {% for cell in invite_cells %}
+          <td><input class="form-check-input" type="checkbox" form="invite-form" name="roles" value="{{ cell.role.key }}" id="invite-{{ cell.role.key }}"{% if cell.disabled %} disabled{% endif %}>
+            <label class="visually-hidden" for="invite-{{ cell.role.key }}">Invite with {{ cell.role.display_label }}</label></td>
+        {% endfor %}
+        <td><button class="btn btn-sm btn-primary" type="submit" form="invite-form">Invite</button></td>
       </tr>
-    </thead>
-    <tbody>
-      {% for row in people_rows %}
-        <tr data-person-row="{{ row.user.pk }}">
-          <th scope="row" class="text-start fw-normal">{{ row.user.email }}</th>
-          {% for cell in row.cells %}
-            <td>
-              <input class="form-check-input" type="checkbox" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="people-{{ row.user.pk }}-{{ cell.role.key }}"{% if cell.checked %} checked{% endif %}{% if cell.disabled %} disabled{% endif %}>
-              <label class="visually-hidden" for="people-{{ row.user.pk }}-{{ cell.role.key }}">{{ row.user.email }}: {{ cell.role.display_label }}</label>
-              {% if cell.disabled and cell.checked %}<input type="hidden" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}">{% endif %}
-            </td>
-          {% endfor %}
-          <td data-autosave-fallback>
-            <form method="post" id="people-{{ row.user.pk }}">
+    {% endif %}
+  </tbody>
+</table>
+<p class="text-muted" id="staff-filter-empty" hidden>No staff role matches the filter.</p>
+</div>
+<p class="form-text mb-4">
+  <span data-autosave-note hidden>Changes save as soon as you tick or untick a box.</span>
+  Unticking a person's last role removes them from this table. Greyed-out roles are ones you cannot grant or revoke. Hover a ticked box to see who granted it. The last row invites a new person by e-mail.
+</p>
+<script src="{% static 'js/staff_roles.js' %}" defer></script>
+<script>
+  (function () {
+    var text = document.getElementById("staff-filter-text");
+    var sportBox = document.getElementById("staff-filter-sport");
+    var roleBox = document.getElementById("staff-filter-role");
+    var rows = document.querySelectorAll("[data-staff-people] tbody tr[data-person-row]");
+    var empty = document.getElementById("staff-filter-empty");
+    function picked(box) {
+      return Array.prototype.map.call(box.querySelectorAll('input[type="checkbox"][name]:checked'), function (b) { return b.value; });
+    }
+    function apply() {
+      var needle = text.value.trim().toLowerCase();
+      var sports = picked(sportBox), roles = picked(roleBox), shown = 0;
+      rows.forEach(function (row) {
+        var held = row.dataset.roles.trim().split(/\s+/), mine = row.dataset.sports.split(" ");
+        var match = (!needle || row.textContent.toLowerCase().indexOf(needle) !== -1)
+          && (!sports.length || sports.some(function (s) { return mine.indexOf(s) !== -1; }))
+          && (!roles.length || roles.some(function (r) { return held.indexOf(r) !== -1; }));
+        row.hidden = !match;
+        if (match) shown += 1;
+      });
+      empty.hidden = shown !== 0 || rows.length === 0;
+    }
+    text.addEventListener("input", apply);
+    [sportBox, roleBox].forEach(function (el) { el.addEventListener("picklist:change", apply); });
+  })();
+</script>
+
+{% if reviewer_rows %}
+<h3 class="h6">Older per-league reviewer roles</h3>
+<div class="table-wrap mb-4">
+<table class="table table-sm align-middle stack" data-testid="staff-grants">
+  <thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col" class="text-end">Actions</th></tr></thead>
+  <tbody>
+    {% for row in reviewer_rows %}
+      <tr>
+        <td class="stack-title">{{ row.user.email }}</td>
+        <td data-label="Role">{{ row.role.display_label }}{% if row.league %} <span class="text-muted">&middot; {{ row.league.abbrev }}</span>{% endif %}</td>
+        <td class="text-end stack-actions" data-label="">
+          {% if row.can_revoke %}
+            <form method="post" class="d-inline">
               {% csrf_token %}
-              <input type="hidden" name="action" value="set_roles">
-              <input type="hidden" name="user" value="{{ row.user.pk }}">
-              <button class="btn btn-sm btn-primary" type="submit" aria-label="Save roles for {{ row.user.email }}">Save</button>
+              <input type="hidden" name="action" value="revoke">
+              <input type="hidden" name="kind" value="{{ row.kind }}">
+              <input type="hidden" name="pk" value="{{ row.pk }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit">Revoke</button>
             </form>
-          </td>
-        </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  <p class="form-text">
-    <span data-autosave-note hidden>Changes save as soon as you tick or untick a box.</span>
-    Unchecking every role removes the person from this table. Greyed-out roles are ones you cannot grant or revoke. Add new people with the form above.
-  </p>
-  <script src="{% static 'js/staff_roles.js' %}" defer></script>
-{% else %}
-  <p class="text-muted">No staff roles granted yet.</p>
-{% endif %}
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
 {% endif %}
 
 <h3 class="h6">Tournament access</h3>

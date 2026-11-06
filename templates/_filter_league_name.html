@@ -1,12 +1,8 @@
 {# League and name controls shared by the saved filter bars. Needs state, leagues and q_placeholder. #}
+{% load picklist_tags %}
 <div>
-  <label for="fbar-league">League</label>
-  <select id="fbar-league" name="league" class="form-select form-select-sm{% if 'league' in state.values %} set{% endif %}"{% if request.GET.focus == "league" %} autofocus{% endif %}>
-    <option value="">All leagues</option>
-    {% for league in leagues %}
-      <option value="{{ league.pk }}"{% if state.values.league.pk == league.pk %} selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>
-    {% endfor %}
-  </select>
+  <label>League</label>
+  {% picklist "league" leagues|league_choices selected=state.values.league|pks popover="Leagues" id="fbar-league" %}
 </div>
 <div>
   <label for="fbar-q">Name</label>

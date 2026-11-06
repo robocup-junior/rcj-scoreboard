@@ -159,7 +159,9 @@ def test_team_form_shows_the_stored_values(host_client, league, team):
     body = host_client.get(_team_url("team_edit", league, pk=team.pk)).content.decode()
     assert f"{SCHOOL}; {OTHER_SCHOOL}" in body
     assert re.search(r'<option value="germany"\s+selected>', body)  # the home region
-    assert re.search(r'name="other_regions" value="austria"[^>]*checked', body)  # in "Other regions"
+    assert re.search(
+        r'name="other_regions" value="austria"[^>]*checked', body
+    )  # in "Other regions"
     assert 'for="id_home_region"' in body and "Other regions" in body
 
 

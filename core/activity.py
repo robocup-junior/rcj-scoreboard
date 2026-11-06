@@ -5,10 +5,10 @@ import datetime
 import logging
 import re
 from collections import defaultdict
-from functools import reduce
-from operator import or_
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import reduce
+from operator import or_
 from zoneinfo import ZoneInfo
 
 from auditlog.models import LogEntry, _get_manager_from_settings

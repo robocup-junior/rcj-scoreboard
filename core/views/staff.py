@@ -19,15 +19,16 @@ from django.views.generic import TemplateView, View
 from core.archive import TournamentArchived, lock_tournament
 from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import assignable_keys, default_role_keys_for
+from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import RegionAdmin, StaffGrant, TournamentMembership
 from core.nav import safe_next_url
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, Cap, Role, Sport
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
-from core.join_links import ensure_default_join_links
 from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
+from core.widgets import PickGroup
 
 HOST_OPTION = "host"
 
@@ -144,29 +145,36 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     (sport.value.title(), [(r.key, r.display_label) for r in roles])
                 )
 
-        advanced = self.request.GET.get("view") == "people"
         role_groups = [
             {"sport": sport.value.title(), "roles": [r for r in ROLES.values() if r.sport == sport]}
             for sport in Sport
         ]
+        # One table: a row per person, a column per role (the old list is this table).
         people_rows = []
-        if advanced:
-            held: dict[int, dict] = {}
-            for grant in grants.order_by("user__email"):
-                if grant.role in ROLES:
-                    entry = held.setdefault(grant.user_id, {"user": grant.user, "roles": set()})
-                    entry["roles"].add(grant.role)
-            role_columns = [role for group in role_groups for role in group["roles"]]
-            for entry in held.values():
-                entry["cells"] = [
-                    {
-                        "role": role,
-                        "checked": role.key in entry["roles"],
-                        "disabled": role.key not in self.grantable,
-                    }
-                    for role in role_columns
-                ]
-                people_rows.append(entry)
+        held: dict[int, dict] = {}
+        for grant in grants.order_by("user__email"):
+            if grant.role in ROLES:
+                entry = held.setdefault(
+                    grant.user_id, {"user": grant.user, "roles": set(), "by": {}}
+                )
+                entry["roles"].add(grant.role)
+                entry["by"][grant.role] = grant.granted_by
+        role_columns = [role for group in role_groups for role in group["roles"]]
+        for entry in held.values():
+            entry["cells"] = [
+                {
+                    "role": role,
+                    "checked": role.key in entry["roles"],
+                    "disabled": role.key not in self.grantable,
+                    "granted_by": entry["by"].get(role.key),
+                }
+                for role in role_columns
+            ]
+            entry["sports"] = sorted({ROLES[k].sport.value for k in entry["roles"]})
+            people_rows.append(entry)
+        invite_cells = [
+            {"role": role, "disabled": role.key not in self.grantable} for role in role_columns
+        ]
         known_accounts = _known_accounts(tournament)
         ctx.update(
             {
@@ -192,8 +200,14 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 "join_panel": self._join_panel()
                 if Cap.TOURNAMENT_SETTINGS in self.staff.caps()
                 else None,
-                "advanced": advanced,
                 "people_rows": people_rows,
+                "invite_cells": invite_cells,
+                "reviewer_rows": [r for r in grant_rows if r["kind"] == "reviewer"],
+                "sport_pick": [(sport.value, sport.value.title()) for sport in Sport],
+                "role_pick": [
+                    (PickGroup(group["sport"]), [(r.key, r.label) for r in group["roles"]])
+                    for group in role_groups
+                ],
                 "role_groups": role_groups,
             }
         )
@@ -389,7 +403,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             messages.error(request, message)
         elif message:
             messages.success(request, message)
-        return redirect(self.url("tournament:staff_roles") + "?view=people")
+        return redirect(self.url("tournament:staff_roles"))
 
 
 class JoinSettingsView(CapabilityRequiredMixin, View):

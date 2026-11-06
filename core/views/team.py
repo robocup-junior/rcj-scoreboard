@@ -26,7 +26,7 @@ from core.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
-    league_cleaner,
+    leagues_cleaner,
     resolve_filters,
 )
 from core.team_schedule import team_schedule
@@ -108,7 +108,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         # cleaned, so it must stay after it. The spec is built per request, so ``chosen``
         # starts empty each time.
         chosen = {}
-        league_clean = league_cleaner(self.tournament)
+        league_clean = leagues_cleaner(self.tournament)
 
         def league(raw):
             chosen["league"] = league_clean(raw)
@@ -118,7 +118,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             return raw if raw in self.region_slugs else None
 
         def inspection(raw):
-            applies = self.inspection_applies(chosen.get("league"))
+            picked = chosen.get("league") or []
+            applies = self.inspection_applies(picked[0] if len(picked) == 1 else None)
             return raw if applies and raw in INSPECTION_LABELS else None
 
         return FilterSpec(
@@ -129,6 +130,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                 "region": region,
                 "inspection": inspection,
             },
+            multi=frozenset({"league"}),
         )
 
     def get_context_data(self, **kwargs):
@@ -143,7 +145,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             .order_by("league__order", "league__abbrev", "name", "id")
         )
         if "league" in values:
-            teams = teams.filter(league=values["league"])
+            teams = teams.filter(league__in=values["league"])
         if "q" in values:
             teams = teams.filter(name__icontains=values["q"])
         teams = list(teams)
@@ -155,7 +157,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             ]
 
         # The inspection control and column exist only where the filter applies.
-        picked = values.get("league")
+        # The inspection filter and column need exactly one league.
+        picked = values["league"][0] if len(values.get("league", ())) == 1 else None
         show_inspection = self.inspection_applies(picked)
         if show_inspection:
             tz = zoneinfo.ZoneInfo(self.tournament.timezone)

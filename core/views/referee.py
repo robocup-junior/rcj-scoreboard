@@ -41,7 +41,7 @@ from core.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
-    league_cleaner,
+    leagues_cleaner,
     resolve_filters,
 )
 from core.schedule import partition_assignments, referee_assignments_qs
@@ -87,10 +87,11 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         return FilterSpec(
             key="referees",
             fields={
-                "league": league_cleaner(self.tournament),
+                "league": leagues_cleaner(self.tournament),
                 "q": clean_text,
                 "status": lambda raw: raw if raw in STATUS_LABELS else None,
             },
+            multi=frozenset({"league"}),
         )
 
     @cached_property
@@ -116,7 +117,7 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             referees = referees.order_by("last_name", "first_name", "id")
         values = self.filter_state.values
         if "league" in values:
-            referees = referees.filter(league_eligibilities__league=values["league"])
+            referees = referees.filter(league_eligibilities__league__in=values["league"]).distinct()
         if "q" in values:
             # Every word must appear in the first or last name, so "Mia Schulz" and
             # "Schulz, Mia" both find her.

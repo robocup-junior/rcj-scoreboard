@@ -6,6 +6,7 @@ import datetime
 from contextlib import suppress
 from itertools import groupby
 from operator import attrgetter
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.http import JsonResponse
@@ -21,6 +22,7 @@ from core.roles import Cap, Sport
 from core.scopes import leagues_with
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, tournament_next_step
+from core.widgets import league_label
 from soccer.inspection import (
     day_bounds,
     tournament_today,
@@ -179,6 +181,18 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             fields=sorted(tournament.fields.all(), key=natural_name_key),
             filter_league=filters["league"],
             filter_field=filters["field_id"],
+            filter_leagues=filters["leagues"],
+            filter_field_ids=filters["field_ids"],
+            filter_query=urlencode(
+                [("league", x) for x in filters["leagues"]]
+                + [("field", x) for x in filters["field_ids"]]
+            ),
+            league_pick=[
+                (lg.abbrev, league_label(lg)) for lg in entry_leagues.order_by("order", "name")
+            ],
+            field_pick=[
+                (v.pk, v.name) for v in sorted(tournament.fields.all(), key=natural_name_key)
+            ],
             filter_date=filters["date"].isoformat() if filters["date"] else "all",
             filter_unscored=filters["unscored"],
             show_all_query=self._show_all_query(request.GET),
@@ -189,8 +203,8 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             # The bar follows the League filter: a host looking at one league is never
             # offered another league's next round (W-1).
             todo_next=self._todo_next(
-                entry_leagues.filter(abbrev=filters["league"])
-                if filters["league"]
+                entry_leagues.filter(abbrev__in=filters["leagues"])
+                if filters["leagues"]
                 else entry_leagues
             ),
         )
@@ -231,22 +245,26 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
 
         ``unscored`` is a display toggle, not a lookup: the counts ignore it.
         """
-        league = params.get("league") or ""
-        field_raw = params.get("field") or ""
-        field_id = int(field_raw) if field_raw.isdecimal() else None
+        leagues = [x for x in params.getlist("league") if x]
+        field_ids = [int(x) for x in params.getlist("field") if x.isdecimal()]
+        # One league: the jump box and the "next round" bar follow it; several or none: all.
+        league = leagues[0] if len(leagues) == 1 else ""
+        field_id = field_ids[0] if len(field_ids) == 1 else None
         date = None
         with suppress(ValueError):
             date = datetime.date.fromisoformat(params.get("date") or "")
         lookups = {}
-        if league:
-            lookups["stage__league__abbrev"] = league
-        if field_id is not None:
-            lookups["field_id"] = field_id
+        if leagues:
+            lookups["stage__league__abbrev__in"] = leagues
+        if field_ids:
+            lookups["field_id__in"] = field_ids
         if date is not None:
             lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = day_bounds(date, tz)
         values = {
             "league": league,
+            "leagues": leagues,
             "field_id": field_id,
+            "field_ids": field_ids,
             "date": date,
             "unscored": params.get("unscored") == "1",
         }

@@ -59,9 +59,7 @@ def _switch_off(tournament):
 def code(tournament):
     """An auto-approve link for the (private) ``tournament``: the old join code. It needs a role:
     a link without roles always waits for approval."""
-    return JoinLink.create_for(
-        tournament, auto_approve=True, role_keys=["soccer.scorekeeper"]
-    ).code
+    return JoinLink.create_for(tournament, auto_approve=True, role_keys=["soccer.scorekeeper"]).code
 
 
 @pytest.fixture

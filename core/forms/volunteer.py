@@ -277,9 +277,7 @@ class VolunteerForm(_TournamentPinnedForm):
 
         ``preferences`` and ``disciplines`` sit under their own heading instead.
         """
-        return [
-            self[name] for name in self._meta.fields if name != "preferences"
-        ]
+        return [self[name] for name in self._meta.fields if name != "preferences"]
 
     def assigned_role_groups(self):
         """Role checkboxes grouped: built-in roles, general roles, then each league's."""

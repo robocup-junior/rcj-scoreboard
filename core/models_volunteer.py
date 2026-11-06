@@ -220,19 +220,6 @@ class Volunteer(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
-    @property
-    def discipline_list(self) -> list[str]:
-        """The sports they help with; ``league_type`` alone when ``disciplines`` is empty."""
-        listed = [d for d in self.disciplines.split(",") if d]
-        return listed or ([self.league_type] if self.league_type else [])
-
-    def set_disciplines(self, keys) -> None:
-        """Set the list (the first is the primary ``league_type``); the caller saves
-        ``league_type`` and ``disciplines``."""
-        keys = list(dict.fromkeys(k for k in keys if k))
-        self.league_type = keys[0] if keys else ""
-        self.disciplines = ",".join(keys) if len(keys) > 1 else ""
-
     class Meta:
         ordering = ["last_name", "first_name", "id"]
         constraints = [
@@ -270,6 +257,19 @@ class Volunteer(models.Model):
 
     def __str__(self):
         return f"{self.last_name}, {self.first_name}"
+
+    @property
+    def discipline_list(self) -> list[str]:
+        """The sports they help with; ``league_type`` alone when ``disciplines`` is empty."""
+        listed = [d for d in self.disciplines.split(",") if d]
+        return listed or ([self.league_type] if self.league_type else [])
+
+    def set_disciplines(self, keys) -> None:
+        """Set the list (the first is the primary ``league_type``); the caller saves
+        ``league_type`` and ``disciplines``."""
+        keys = list(dict.fromkeys(k for k in keys if k))
+        self.league_type = keys[0] if keys else ""
+        self.disciplines = ",".join(keys) if len(keys) > 1 else ""
 
     @property
     def full_name(self) -> str:
@@ -357,6 +357,4 @@ def _validate_volunteer_experience_invariant(sender, instance, action, pk_set, r
 
 def in_discipline(queryset, sport: str):
     """Volunteers who help with ``sport`` (their primary ``league_type`` or any listed one)."""
-    return queryset.filter(
-        models.Q(league_type=sport) | models.Q(disciplines__contains=sport)
-    )
+    return queryset.filter(models.Q(league_type=sport) | models.Q(disciplines__contains=sport))

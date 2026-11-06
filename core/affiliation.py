@@ -174,9 +174,7 @@ def add_regions_fields(form, instance_regions) -> None:
         choices=choices,
         initial=list(instance_regions[1:]),
         widget=PickList(rows=6),
-        help_text=(
-            f"Optional. Tick any number; at most {MAX_REGIONS} regions in all."
-        ),
+        help_text=(f"Optional. Tick any number; at most {MAX_REGIONS} regions in all."),
     )
 
 
