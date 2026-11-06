@@ -34,20 +34,15 @@ class Step:
     label: str  # the name in the bar and the progress pills
     lead: str  # one line under the bar's title
     #: Names of the app pages this step opens (url names without the namespace) that count as
-    #: "on the step" for the bar; the first is where the step goes. ``None``: a stub page.
+    #: "on the step" for the bar; the first is where the step goes.
     pages: tuple[str, ...] = ()
     #: Steps this one makes no sense without (S25).
     needs: tuple[str, ...] = ()
-    #: True: a step of part 2 of the wizard rework; it opens today's page for the job and the
-    #: bar says so.
-    part2: bool = False
     #: The sidebar item whose page the step is, for the pill's tooltip.
     side: str = ""
 
     @property
-    def url_name(self) -> str | None:
-        if not self.pages:
-            return None
+    def url_name(self) -> str:
         first = self.pages[0]
         return first if ":" in first else f"tournament:{first}"
 
@@ -123,13 +118,6 @@ STEPS: tuple[Step, ...] = (
         pages=("stage_series", "league_list", "entry_list"),
         needs=("leagues",),
         side="Leagues",
-    ),
-    Step(
-        "blocks",
-        "Schedule blocks",
-        "Reserve calendar slots for every core block of the stage series.",
-        needs=("stages", "tables"),
-        part2=True,
     ),
     Step(
         "inspect",
@@ -282,9 +270,7 @@ def page_url(tournament, pos: Position) -> str:
         if pos.league:
             return reverse("tournament:league_edit", kwargs={"slug": slug, "abbrev": pos.league})
         return reverse("tournament:league_list", kwargs={"slug": slug})
-    if step.url_name:
-        return reverse(step.url_name, kwargs={"slug": slug})
-    return reverse("tournament:setup_step", kwargs={"slug": slug, "key": step.key})
+    return reverse(step.url_name, kwargs={"slug": slug})
 
 
 def neighbours(

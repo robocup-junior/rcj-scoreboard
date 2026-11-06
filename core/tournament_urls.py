@@ -313,7 +313,6 @@ urlpatterns = [
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
     path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
-    path("setup/step/<slug:key>/", setup_wizard.SetupStepView.as_view(), name="setup_step"),
     path(
         "setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"
     ),

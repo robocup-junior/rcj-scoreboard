@@ -2,8 +2,8 @@
 
 The wizard has no configuration pages of its own: each step is a normal app page that shows the
 wizard bar (``templates/setup/_bar.html``). What is here is the POST that moves the cursor
-(``SetupMoveView``), the redirect from the old overview, the pages of the steps that
-have no app page yet, and the redirects that keep the old ``setup/...`` addresses working.
+(``SetupMoveView``), the redirect from the old overview, and the redirects that keep the old
+``setup/...`` addresses working.
 State and rules live in ``core.wizard``.
 """
 
@@ -11,7 +11,7 @@ from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.views.generic import RedirectView, TemplateView, View
+from django.views.generic import RedirectView, View
 
 from core import wizard
 from core.archive import TournamentArchived, lock_tournament
@@ -34,33 +34,6 @@ class SetupOverviewView(_SetupMixin, RedirectView):
 
     def get_redirect_url(self, *args, **kwargs):
         return reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug}) + "#todo"
-
-
-class SetupStepView(_SetupMixin, TemplateView):
-    """``setup/step/<key>/``: the page of a step that has no app page yet (schedule blocks)."""
-
-    template_name = "setup/stub.html"
-
-    def get(self, request, *args, **kwargs):
-        # A step with a page of its own, or no such step, has nothing to show here.
-        step = wizard.BY_KEY.get(self.kwargs["key"])
-        if step is None or step.pages:
-            return redirect("tournament:setup", slug=self.tournament.slug)
-        return super().get(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        step = wizard.BY_KEY[self.kwargs["key"]]
-        ctx["step"] = step
-        ctx["links"] = self._links(step)
-        return ctx
-
-    def _links(self, step) -> list[tuple[str, str]]:
-        """Where the job of this step is done meanwhile."""
-        if step.key == "blocks":
-            slug = self.tournament.slug
-            return [("The calendar", reverse("tournament:calendar", kwargs={"slug": slug}))]
-        return []
 
 
 class SetupMoveView(_SetupMixin, View):
