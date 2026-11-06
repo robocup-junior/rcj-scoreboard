@@ -1,13 +1,12 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block tournament_heading %}Publish draft events{% endblock %}
+{% block tournament_heading %}Publish events{% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 {% if ready %}
   <div class="alert alert-warning">
     <strong>Publishing {{ ready|length }} event{{ ready|length|pluralize }} for {{ team_total }} team{{ team_total|pluralize }}.</strong>
-    They will appear on each team's schedule, and on the public schedule while the tournament is public.
-    Internal events stay staff-only until you do this.
+    They will appear on each team's schedule; the ones ticked Public also on the public schedule. A draft stays staff-only, and a change to a published event stays unseen, until you do this.
     {% if notify %}
       <span class="d-block mt-1"><strong>This notifies about {{ notify.addresses }} address{{ notify.addresses|pluralize:"es" }}</strong>
         ({{ notify.teams }} team{{ notify.teams|pluralize }}{% if notify.staff %}, {{ notify.staff }} running {{ notify.staff|pluralize:"it,them" }}{% endif %}), in one batched message each within about {{ notify.batch_minutes }} minutes{% if notify.reminders %}, and each gets a reminder before its event{% endif %}.</span>
@@ -16,7 +15,7 @@
     {% endif %}
   </div>
 {% else %}
-  <p class="text-muted">There are no internal events ready to publish.</p>
+  <p class="text-muted">There are no drafts or changes ready to publish.</p>
 {% endif %}
 {% if refused %}
   <div class="alert alert-secondary">

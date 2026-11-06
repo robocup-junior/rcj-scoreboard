@@ -5,6 +5,8 @@ the host sets, per league and material, whether it is required, optional or off,
 handed in, the deadline and the late rule, the rubric and its points.
 """
 
+import json
+import uuid
 from decimal import Decimal
 
 from django import forms
@@ -24,10 +26,11 @@ from core.models import League
 from core.richtext import sanitize_host_html
 from core.roles import Cap, Sport
 from rescue.conflicts import RULES
-from rescue.deadlines import AOE
+from rescue.deadlines import AOE_VALUE, deadline_text, zone_choices, zone_tz
 from rescue.documents import (
     CABINET_LINK_RE,
     DocumentConfig,
+    DocumentReviewer,
     MaterialsSeeded,
     RescueDocumentConfigView,
     TeamDocument,
@@ -35,7 +38,7 @@ from rescue.documents import (
 )
 from rescue.forms import RescueDocumentConfigForm
 from rescue.review import ReviewAssignment, ReviewBlock, review_path, sync_review_blocks
-from soccer.materials import CATALOGUE, blocks_for, load_template
+from soccer.materials import CATALOGUE, blocks_for, deadline_shortcuts, load_template
 
 
 def rubric_payload(template: dict) -> list[dict]:
@@ -153,21 +156,178 @@ def templates_not_yet_in(league) -> list[dict]:
     ]
 
 
-def seed_standard_items(league) -> int:
-    """Give a soccer league the standard items as rows, once: on league creation, and on the
-    first hub visit of a league that has not been seeded yet. A ``MaterialsSeeded`` row
-    remembers it, so an item the host deleted does not come back. Returns how many were
-    created. The tournament row is locked first, so an archive that lands meanwhile refuses."""
+def use_standard_items(league) -> int:
+    """The "Use the standard items" button (P-M1'): gives a soccer league the standard items as
+    rows. Nothing seeds a league on its own any more. Items the league has are never touched,
+    so pressing twice adds nothing; an item the host deleted comes back when the button is
+    pressed again. Each new row is linked by ``shared_key`` to the rows of the same template in
+    the tournament's other leagues (MAT-22 a). Returns how many rows were created. The
+    tournament row is locked first, so an archive that lands meanwhile refuses."""
     if league.league_type != League.Type.SOCCER:
-        return 0
-    if MaterialsSeeded.objects.filter(league=league).exists():
         return 0
     with transaction.atomic():
         lock_tournament(league.tournament_id)
-        _, fresh = MaterialsSeeded.objects.get_or_create(league=league)
-        if not fresh:
-            return 0
-        return sum(seed_item(league, key)[1] for key in CATALOGUE)
+        MaterialsSeeded.objects.get_or_create(league=league)
+        created = 0
+        for key in CATALOGUE:
+            config, fresh = seed_item(league, key)
+            if fresh:
+                created += 1
+                link_shared(config)
+        return created
+
+
+def link_shared(config):
+    """Give ``config`` and the rows of the same template in the tournament's other leagues one
+    ``shared_key`` (the existing one when any has it), so they read as one item created
+    together. A custom row (no template) is never linked."""
+    if not config.template_key:
+        return
+    others = list(
+        DocumentConfig.objects.filter(
+            tournament_id=config.tournament_id,
+            template_key=config.template_key,
+            kind=DocumentConfig.Kind.ITEM,
+        ).exclude(pk=config.pk)
+    )
+    if not others:
+        return
+    key = next((o.shared_key for o in others if o.shared_key), None) or uuid.uuid4()
+    for row in [config, *others]:
+        if row.shared_key != key:
+            row.shared_key = key
+            row.save(update_fields=["shared_key"])
+
+
+#: The fields a template governs (P-M1'), as ``DocumentConfig`` attribute names.
+TEMPLATE_FIELDS = {
+    "requirement": "Requirement",
+    "hand_in": "Hand-in",
+    "file_formats": "File formats",
+    "max_file_mb": "Largest file",
+    "ranking_points": "Points",
+    "counts_toward_ranking": "Counts toward the ranking",
+    "score_mode": "Scoring",
+    "late_policy": "Late hand-ins",
+    "rubric": "Rubric",
+    "blocks": "Hand-in form",
+    "description": "Description",
+}
+
+
+def _template_values(config) -> dict:
+    """What ``seed_item`` would give a row of ``config``'s template, per ``TEMPLATE_FIELDS``."""
+    spec = CATALOGUE[config.template_key]
+    template = load_template(config.template_key)
+    return {
+        "requirement": spec.requirement,
+        "hand_in": spec.hand_in,
+        "file_formats": list(spec.file_formats),
+        "max_file_mb": spec.max_file_mb,
+        "ranking_points": Decimal(spec.ranking_points) if spec.ranking_points is not None else None,
+        "counts_toward_ranking": spec.counts_toward_ranking,
+        "score_mode": DocumentConfig.ScoreMode.ABSOLUTE,
+        "late_policy": DocumentConfig.LatePolicy.ACCEPT_LATE,
+        "rubric": _rubric_signature(rubric_payload(template)),
+        "blocks": blocks_for(config.template_key, spec.hand_in),
+        "description": "",
+    }
+
+
+def _rubric_signature(payload) -> list:
+    """A comparable form of a rubric tree (the payload of ``sync_review_blocks``)."""
+    return [
+        (
+            b["client_key"],
+            b["title"],
+            Decimal(str(b.get("weight", 1))),
+            [
+                (
+                    q["client_key"],
+                    q["title"],
+                    int(q["scale_least"]),
+                    int(q["scale_most"]),
+                    json.dumps(q.get("levels") or None, sort_keys=True),
+                    bool(q.get("bonus")),
+                )
+                for q in b.get("questions", [])
+            ],
+        )
+        for b in payload
+    ]
+
+
+def _row_values(config) -> dict:
+    rubric = []
+    for block in config.review_blocks.order_by("order", "id"):
+        rubric.append(
+            {
+                "client_key": block.client_key,
+                "title": block.title,
+                "weight": block.weight,
+                "questions": [
+                    {
+                        "client_key": q.client_key,
+                        "title": q.title,
+                        "scale_least": q.scale_least,
+                        "scale_most": q.scale_most,
+                        "levels": q.levels,
+                        "bonus": q.bonus,
+                    }
+                    for q in block.questions.order_by("order", "id")
+                ],
+            }
+        )
+    return {
+        "requirement": config.requirement,
+        "hand_in": config.hand_in,
+        "file_formats": list(config.file_formats or []),
+        "max_file_mb": config.max_file_mb,
+        "ranking_points": config.ranking_points,
+        "counts_toward_ranking": config.counts_toward_ranking,
+        "score_mode": config.score_mode,
+        "late_policy": config.late_policy,
+        "rubric": _rubric_signature(rubric),
+        "blocks": config.blocks,
+        "description": config.description or "",
+    }
+
+
+def template_diff(config) -> list[str]:
+    """The keys of ``TEMPLATE_FIELDS`` in which ``config`` differs from its template; empty for
+    a custom row (no template) and for a row right after seeding."""
+    if config.template_key not in CATALOGUE:
+        return []
+    want, have = _template_values(config), _row_values(config)
+    return [key for key in TEMPLATE_FIELDS if want[key] != have[key]]
+
+
+@transaction.atomic
+def reset_to_template(config) -> list[str]:
+    """Put every template-governed field of ``config`` back to the template; the name, the
+    deadline, the scope and the teams' hand-ins stay. Returns the labels of the fields that
+    changed (what the confirmation named)."""
+    changed = template_diff(config)
+    if not changed:
+        return []
+    spec = CATALOGUE[config.template_key]
+    template = load_template(config.template_key)
+    want = _template_values(config)
+    for key in changed:
+        if key == "rubric":
+            continue
+        setattr(config, key, want[key])
+    if "rubric" in changed:
+        sync_review_blocks(config.league, rubric_payload(template), config=config)
+    scoring = dict(config.scoring or {})
+    scoring.update(template["scoring"])
+    scoring.pop("unscored", None)
+    if spec.unscored:
+        scoring["unscored"] = True
+    config.scoring = scoring
+    config.enabled = config.requirement != DocumentConfig.Requirement.OFF
+    config.save()
+    return [TEMPLATE_FIELDS[key] for key in changed]
 
 
 def _name_taken(league, name, *, exclude_pk=None):
@@ -210,7 +370,7 @@ def team_deadline_text(team, tournament) -> str:
     if not configs:
         return "the date the organizers gave you"
     earliest = min(configs, key=lambda c: c.default_deadline)
-    return deadline_text(earliest.default_deadline, earliest.deadline_aoe, tournament)
+    return deadline_text(earliest.default_deadline, earliest.deadline_zone, tournament)
 
 
 def handin_mail_status(league) -> dict:
@@ -265,13 +425,86 @@ def _require_soccer_league(league):
     return league
 
 
-class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
-    """Every soccer league's hand-in items as rows: requirement, hand-in, deadline and points,
-    with a link into each item's settings page and an "Add item" form (a template that is not
-    a row yet, or an item made from scratch)."""
+def materials_tabs(tournament, active):
+    """The tab bar of the materials area (MAT-C): Items, Hand-ins by team, Mail texts,
+    Reviewers, Shared files."""
+    slug = tournament.slug
+    tabs = [
+        ("items", "Items", reverse("materials:hub", kwargs={"slug": slug})),
+        (
+            "submissions",
+            "Hand-ins by team",
+            reverse("materials:submissions", kwargs={"slug": slug}),
+        ),
+        ("mail_texts", "Mail texts", reverse("materials:mail_texts", kwargs={"slug": slug})),
+        ("reviewers", "Reviewers", reverse("materials:reviewers", kwargs={"slug": slug})),
+        ("files", "Shared files", reverse("materials:cabinet_browse", kwargs={"slug": slug})),
+    ]
+    return [{"key": k, "label": label, "url": url, "active": k == active} for k, label, url in tabs]
+
+
+def hand_in_text(config) -> str:
+    """``File · pdf, png · 20 MB``: how an item is handed in, in one line."""
+    parts = [config.get_hand_in_display()]
+    if config.hand_in == DocumentConfig.HandIn.FILE:
+        if config.file_formats:
+            parts.append(", ".join(config.file_formats))
+        if config.max_file_mb:
+            parts.append(f"{config.max_file_mb} MB")
+    return " \u00b7 ".join(parts)
+
+
+def _deadline_date(config, tournament) -> str:
+    """The item's deadline as a ``YYYY-MM-DD`` date in the zone it was set in ("" for none)."""
+    from django.utils import timezone
+
+    if not config.default_deadline:
+        return ""
+    return f"{timezone.localtime(config.default_deadline, zone_tz(config.deadline_zone, tournament)):%Y-%m-%d}"
+
+
+def _zone_value(zone, tournament) -> str:
+    """The value the zone list uses for a stored zone: blank means the tournament's own."""
+    from core.models import tournament_tz
+
+    return zone or tournament_tz(tournament).key
+
+
+def _stored_zone(zone, tournament) -> str:
+    from core.models import tournament_tz
+
+    return "" if zone == tournament_tz(tournament).key else zone
+
+
+def _local_deadline(date_text, time_text, zone, tournament):
+    """The aware datetime for a posted date and time read in ``zone``; ``None`` when unreadable."""
+    from datetime import datetime
+
+    try:
+        naive = datetime.strptime(f"{date_text} {time_text or '23:59'}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+    return naive.replace(tzinfo=zone_tz(_stored_zone(zone, tournament), tournament))
+
+
+class MaterialsTabMixin(CapabilityRequiredMixin):
+    """The capability and the tab bar every tab of the materials area shares."""
 
     required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.SOCCER
+    active_tab = "items"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tabs"] = materials_tabs(self.tournament, self.active_tab)
+        ctx["tournament"] = self.tournament
+        return ctx
+
+
+class MaterialsHubView(MaterialsTabMixin, TemplateView):
+    """The Items tab (MAT-C): one block per soccer league with its prompts, its table and its
+    mail strip, and the deadline bar that sets one deadline on the ticked rows."""
+
     template_name = "materials/hub.html"
 
     def _leagues(self):
@@ -280,11 +513,10 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         )
 
     def get_context_data(self, **kwargs):
+        from core.models import tournament_tz
+
         ctx = super().get_context_data(**kwargs)
         leagues = self._leagues()
-        if not self.tournament.is_archived:
-            for league in leagues:
-                seed_standard_items(league)
         configs_by_league = {}
         for c in DocumentConfig.objects.filter(league__in=leagues).exclude(
             kind=DocumentConfig.Kind.DOCUMENT
@@ -312,50 +544,242 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             .annotate(n=Count("teams"))
             .values_list("pk", "n")
         )
+        reviewers = dict(
+            DocumentReviewer.objects.filter(league__in=leagues)
+            .values_list("league")
+            .annotate(n=Count("pk"))
+        )
+        shared = {}
+        for c in every:
+            if c.shared_key:
+                shared.setdefault(c.shared_key, []).append(c.league_id)
+        abbrevs = {lg.pk: lg.abbrev for lg in leagues}
+        blank_rubric = {
+            pk
+            for pk in DocumentConfig.objects.filter(
+                pk__in=[c.pk for c in every], review_blocks__isnull=True
+            ).values_list("pk", flat=True)
+        }
         rows = []
         for league in leagues:
             configs = configs_by_league.get(league.pk, [])
-            cells = [
-                {
-                    "config": config,
-                    "handed_in": handed_in.get(config.pk, 0),
-                    "late": late.get(config.pk, 0),
-                    "on_time_kept": kept_on_time.get(config.pk, 0),
-                }
-                for config in configs
-            ]
+            cells = []
+            for config in configs:
+                scored_no_rubric = (
+                    _is_on(config)
+                    and config.counts_toward_ranking
+                    and not config.is_unscored
+                    and config.pk in blank_rubric
+                )
+                cells.append(
+                    {
+                        "config": config,
+                        "handed_in": handed_in.get(config.pk, 0),
+                        "late": late.get(config.pk, 0),
+                        "on_time_kept": kept_on_time.get(config.pk, 0),
+                        "changed": bool(template_diff(config)),
+                        "custom": config.template_key not in CATALOGUE,
+                        "hand_in_text": hand_in_text(config),
+                        "deadline_date": _deadline_date(config, self.tournament),
+                        "no_deadline": _is_on(config) and not config.default_deadline,
+                        "rubric_missing": scored_no_rubric,
+                        "shared_with": sorted(
+                            abbrevs.get(lid, "")
+                            for lid in shared.get(config.shared_key, [])
+                            if lid != league.pk
+                        )
+                        if config.shared_key
+                        else [],
+                    }
+                )
             on = [c for c in configs if _is_on(c)]
+            mail = handin_mail_status(league) if on else None
+            no_deadline = sum(1 for cell in cells if cell["no_deadline"])
+            no_rubric = [cell["config"].name for cell in cells if cell["rubric_missing"]]
+            prompts = []
+            if not configs:
+                prompts.append("No hand-in items yet")
+            else:
+                if no_deadline:
+                    prompts.append(f"{no_deadline} of {len(on)} items have no deadline")
+                if no_rubric:
+                    prompts.append(
+                        f"{', '.join(no_rubric)} has no rubric"
+                        if len(no_rubric) == 1
+                        else f"{len(no_rubric)} items have no rubric"
+                    )
+                if not reviewers.get(league.pk):
+                    prompts.append("No reviewers")
+                if mail is not None and not mail["sent"]:
+                    prompts.append("Links not sent")
             rows.append(
                 {
                     "league": league,
                     "cells": cells,
                     "templates": templates_not_yet_in(league),
                     "team_count": teams.get(league.pk, 0),
-                    "mail": handin_mail_status(league) if on else None,
+                    "mail": mail,
+                    "prompts": prompts,
+                    "done": bool(on) and not prompts,
+                    "item_count": len(on),
+                    "reviewer_count": reviewers.get(league.pk, 0),
+                    "deadlines": sorted(
+                        {
+                            cell["config"].default_deadline
+                            for cell in cells
+                            if cell["config"].default_deadline
+                        }
+                    ),
+                    "standard_labels": [CATALOGUE[key].label for key in CATALOGUE],
                 }
             )
+        shortcuts = deadline_shortcuts(self.tournament)
         ctx.update(
             {
-                "tournament": self.tournament,
                 "rows": rows,
-                "conflict_rules": [
-                    (key, text, key not in (self.tournament.materials_conflicts_off or []))
-                    for key, text in RULES.items()
-                ],
                 "todo": materials_todo(self.tournament),
-                "mail_texts": self._mail_texts(),
+                "shortcuts": shortcuts,
+                "zones": zone_choices(self.tournament),
+                "zone_default": AOE_VALUE,
+                "tournament_zone": tournament_tz(self.tournament).key,
+                "requirements": DocumentConfig.Requirement.choices,
             }
         )
         return ctx
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
-        if action == "conflict_rules":
-            return self._save_conflict_rules(request)
-        if action == "save_text":
-            return self._save_text(request)
         if action == "add_item":
             return self._add_item(request)
+        if action == "set_requirement":
+            return self._set_requirement(request)
+        if action == "set_deadline":
+            return self._set_deadline(request)
+        if action == "bulk_deadline":
+            return self._bulk_deadline(request)
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+    def _item(self, pk):
+        return (
+            DocumentConfig.objects.filter(
+                pk=pk if str(pk).isdigit() else 0,
+                tournament=self.tournament,
+                league__league_type=League.Type.SOCCER,
+            )
+            .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+            .select_related("league")
+            .first()
+        )
+
+    @locks_tournament
+    def _set_requirement(self, request):
+        config = self._item(request.POST.get("item"))
+        value = request.POST.get("requirement")
+        if config is None or value not in dict(DocumentConfig.Requirement.choices):
+            raise Http404
+        config.requirement = value
+        config.enabled = value != DocumentConfig.Requirement.OFF
+        config.save(update_fields=["requirement", "enabled"])
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+    @locks_tournament
+    def _set_deadline(self, request):
+        """The inline date of one row: the time and zone it already has (23:59 AoE for a row
+        without a deadline); a blank date clears it."""
+        config = self._item(request.POST.get("item"))
+        if config is None:
+            raise Http404
+        back = redirect("materials:hub", slug=self.tournament.slug)
+        date_text = (request.POST.get("date") or "").strip()
+        if not date_text:
+            config.default_deadline = None
+        else:
+            if config.default_deadline:
+                from django.utils import timezone
+
+                zone = config.deadline_zone
+                local = timezone.localtime(config.default_deadline, zone_tz(zone, self.tournament))
+                time_text = f"{local:%H:%M}"
+            else:
+                zone, time_text = AOE_VALUE, "23:59"
+            deadline = _local_deadline(
+                date_text, time_text, _zone_value(zone, self.tournament), self.tournament
+            )
+            if deadline is None:
+                messages.error(
+                    request, "That date could not be read; the deadline was not changed."
+                )
+                return back
+            config.default_deadline = deadline
+            config.deadline_zone = zone
+        config.save(update_fields=["default_deadline", "deadline_zone"])
+        return back
+
+    def _bulk_deadline(self, request):
+        """The bar's button: one deadline on the ticked rows. Rows that already have another
+        deadline are listed on a red confirmation first; its tick "Keep rows that already have
+        a deadline" leaves them alone."""
+        post = request.POST
+        back = redirect("materials:hub", slug=self.tournament.slug)
+        ids = [i for i in post.getlist("items") if i.isdigit()]
+        configs = [c for c in map(self._item, ids) if c is not None]
+        zone = post.get("zone") or AOE_VALUE
+        if zone not in {value for value, _ in zone_choices(self.tournament)}:
+            messages.error(request, "Pick a time zone from the list.")
+            return back
+        deadline = _local_deadline(
+            post.get("date", ""), post.get("time", ""), zone, self.tournament
+        )
+        if deadline is None:
+            messages.error(request, "Pick a date for the deadline first.")
+            return back
+        if not configs:
+            messages.error(request, "Tick the rows the deadline is for first.")
+            return back
+        replaced = [c for c in configs if c.default_deadline and c.default_deadline != deadline]
+        if replaced and not post.get("confirmed"):
+            return render(
+                request,
+                "materials/deadline_confirm.html",
+                {
+                    "tournament": self.tournament,
+                    "tabs": materials_tabs(self.tournament, "items"),
+                    "replaced": [
+                        {
+                            "config": c,
+                            "old": deadline_text(
+                                c.default_deadline, c.deadline_zone, self.tournament
+                            ),
+                            "new": deadline_text(
+                                deadline, _stored_zone(zone, self.tournament), self.tournament
+                            ),
+                        }
+                        for c in replaced
+                    ],
+                    "total": len(configs),
+                    "ids": [c.pk for c in configs],
+                    "date": post.get("date"),
+                    "time": post.get("time"),
+                    "zone": zone,
+                },
+            )
+        return self._apply_deadline(
+            request, configs, deadline, zone, keep=bool(post.get("keep_existing"))
+        )
+
+    @locks_tournament
+    def _apply_deadline(self, request, configs, deadline, zone, keep):
+        changed = 0
+        for config in configs:
+            if keep and config.default_deadline:
+                continue
+            config.default_deadline = deadline
+            config.deadline_zone = _stored_zone(zone, self.tournament)
+            config.save(update_fields=["default_deadline", "deadline_zone"])
+            changed += 1
+        messages.success(
+            request, f"Set the deadline on {changed} item{'s' if changed != 1 else ''}."
+        )
         return redirect("materials:hub", slug=self.tournament.slug)
 
     @locks_tournament
@@ -390,12 +814,19 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             "materials:config", slug=self.tournament.slug, abbrev=league.abbrev, pk=config.pk
         )
 
-    def _mail_texts(self):
-        """The two saved texts with a preview as the sample team would receive them."""
+
+class MaterialsMailTextsView(MaterialsTabMixin, TemplateView):
+    """The Mail texts tab: the two saved texts with a preview as the sample team gets them."""
+
+    template_name = "materials/mail_texts.html"
+    active_tab = "mail_texts"
+
+    def get_context_data(self, **kwargs):
         from core.mail_texts import ensure_mail_texts, render_preview
 
+        ctx = super().get_context_data(**kwargs)
         texts = ensure_mail_texts(self.tournament) if not self.tournament.is_archived else {}
-        return [
+        ctx["mail_texts"] = [
             {
                 "purpose": purpose,
                 "text": text,
@@ -403,31 +834,64 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             }
             for purpose, text in texts.items()
         ]
+        return ctx
 
     @locks_tournament
-    def _save_text(self, request):
+    def post(self, request, *args, **kwargs):
         from core.mail_texts import ensure_mail_texts
 
         text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
+        back = redirect("materials:mail_texts", slug=self.tournament.slug)
         if text is None:
-            raise Http404
+            messages.error(request, "Pick one of the mail texts to save.")
+            return back
         subject = (request.POST.get("subject") or "").strip()
         if not subject:
             messages.error(request, "The subject cannot be empty; nothing was saved.")
-            return redirect("materials:hub", slug=self.tournament.slug)
+            return back
         text.subject = subject
         text.html_body = sanitize_host_html(request.POST.get("html_body") or "")
         text.save(update_fields=["subject", "html_body"])
         messages.success(request, f"Saved the {text.name.lower()} text.")
-        return redirect("materials:hub", slug=self.tournament.slug)
+        return back
+
+
+class MaterialsReviewersView(MaterialsTabMixin, TemplateView):
+    """The Reviewers tab: who reviews each league, the reviewer conflict rules, and where the
+    role is granted."""
+
+    template_name = "materials/reviewers.html"
+    active_tab = "reviewers"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        leagues = list(
+            self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
+        )
+        by_league = {}
+        for row in DocumentReviewer.objects.filter(league__in=leagues).select_related("user"):
+            by_league.setdefault(row.league_id, []).append(row.user)
+        ctx.update(
+            {
+                "leagues": [
+                    {"league": league, "reviewers": by_league.get(league.pk, [])}
+                    for league in leagues
+                ],
+                "conflict_rules": [
+                    (key, text, key not in (self.tournament.materials_conflicts_off or []))
+                    for key, text in RULES.items()
+                ],
+            }
+        )
+        return ctx
 
     @locks_tournament
-    def _save_conflict_rules(self, request):
+    def post(self, request, *args, **kwargs):
         on = set(request.POST.getlist("rules")) & set(RULES)
         self.tournament.materials_conflicts_off = [rule for rule in RULES if rule not in on]
         self.tournament.save(update_fields=["materials_conflicts_off"])
         messages.success(request, "Reviewer conflict rules saved.")
-        return redirect("materials:hub", slug=self.tournament.slug)
+        return redirect("materials:reviewers", slug=self.tournament.slug)
 
 
 def _question_shape(blocks):
@@ -460,7 +924,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     deadline_zone = forms.ChoiceField(
         label="Deadline zone",
         required=False,
-        choices=[("aoe", "Anywhere on Earth (UTC-12)"), ("tournament", "Tournament zone")],
+        choices=[(AOE_VALUE, "Anywhere on Earth (UTC-12)")],
         initial="aoe",
         help_text=(
             "The deadline is read in this zone. Anywhere on Earth is the last place where the "
@@ -536,26 +1000,25 @@ class MaterialConfigForm(RescueDocumentConfigForm):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
+        self._tournament = tournament
         instance = self.instance
         self.fields["name"].initial = instance.name
         from core.models import tournament_tz
 
-        tz_name = tournament_tz(tournament).key
-        self.fields["deadline_zone"].choices = [
-            ("aoe", "Anywhere on Earth (UTC-12)"),
-            ("tournament", f"Tournament zone ({tz_name})"),
-        ]
-        # An item with no deadline yet, or one set in AoE, starts on AoE; one saved in the
-        # tournament zone keeps it.
-        in_aoe = instance.deadline_aoe or not instance.default_deadline
+        self.fields["deadline_zone"].choices = zone_choices(tournament)
+        # An item with no deadline yet starts on AoE; one saved in the tournament zone (blank)
+        # keeps it; any other keeps the zone it was set in.
+        stored = instance.deadline_zone or tournament_tz(tournament).key
         zone = (self.data.get("deadline_zone") if self.is_bound else None) or (
-            "aoe" if in_aoe else "tournament"
+            stored if instance.default_deadline else AOE_VALUE
         )
         self.fields["deadline_zone"].initial = zone
-        if zone == "aoe":
-            # Read and show the deadline field in AoE instead of the tournament zone.
-            self.fields["default_deadline"].tz = AOE
-            self.fields["default_deadline"].help_text = "Time zone: Anywhere on Earth (UTC-12)."
+        if zone != tournament_tz(tournament).key:
+            # Read and show the deadline field in the chosen zone instead of the tournament's.
+            tz = zone_tz(zone, tournament)
+            self.fields["default_deadline"].tz = tz
+            label = "Anywhere on Earth (UTC-12)" if zone == AOE_VALUE else zone
+            self.fields["default_deadline"].help_text = f"Time zone: {label}."
         self.fields["description"].initial = instance.description
         self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
         scoring = instance.scoring or {}
@@ -620,7 +1083,9 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         instance.description = self.cleaned_data["description"]
         zone = self.cleaned_data.get("deadline_zone")
         if zone:
-            instance.deadline_aoe = zone == "aoe"
+            from core.models import tournament_tz
+
+            instance.deadline_zone = "" if zone == tournament_tz(self._tournament).key else zone
         instance.file_formats = self.cleaned_data["formats"]
         instance.enabled = self.cleaned_data["requirement"] != DocumentConfig.Requirement.OFF
         scoring = dict(instance.scoring or {})
@@ -906,6 +1371,77 @@ class MaterialDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateVie
         return redirect("materials:hub", slug=self.tournament.slug)
 
 
+class UseStandardItemsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
+    """POST: the "Use the standard items" button of one league (P-M1')."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    capability_sport = Sport.SOCCER
+    http_method_names = ["post"]
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        league = self.tournament.leagues.filter(
+            league_type=League.Type.SOCCER, pk=request.POST.get("league")
+        ).first()
+        if league is None:
+            messages.error(request, "Pick a soccer league to add the standard items to.")
+            return redirect("materials:hub", slug=self.tournament.slug)
+        created = use_standard_items(league)
+        if created:
+            messages.success(
+                request,
+                f"Added {created} standard item{'s' if created != 1 else ''} to {league.abbrev}.",
+            )
+        else:
+            messages.info(request, f"{league.abbrev} already has every standard item.")
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+
+class MaterialResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+    """Reset an item to its template: a red confirmation page naming each field that goes back,
+    then the POST (P-M1'). Only template-governed fields change."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    template_name = "materials/reset_confirm.html"
+
+    def _config(self):
+        league = _require_soccer_league(self.league)
+        config = DocumentConfig.objects.filter(
+            league=league, pk=self.kwargs["pk"], kind=DocumentConfig.Kind.ITEM
+        ).first()
+        if config is None or config.template_key not in CATALOGUE:
+            raise Http404
+        return config
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        config = self._config()
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "league": self.league,
+                "config": config,
+                "fields": [TEMPLATE_FIELDS[k] for k in template_diff(config)],
+                "template_label": CATALOGUE[config.template_key].label,
+                "cancel_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
+            }
+        )
+        return ctx
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        config = self._config()
+        changed = reset_to_template(config)
+        if changed:
+            messages.success(
+                request,
+                f"{config.name} is back to the template: {', '.join(changed).lower()}.",
+            )
+        else:
+            messages.info(request, f"{config.name} already matches its template.")
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+
 class MaterialsMyReviewsView(TournamentScopedMixin, TemplateView):
     """The signed-in reviewer's soccer materials: for each soccer league they hold a reviewer
     row in, the materials that are on, linking to that material's queue. Like Rescue's page,
@@ -1034,3 +1570,19 @@ def tournament_teams(configs):
     from core.models import Team
 
     return Team.objects.filter(league_id__in={c.league_id for c in configs}).order_by("name")
+
+
+def missing_items_by_team(tournament, names=None) -> dict[int, list[str]]:
+    """``{team pk: [item names]}`` of the items each soccer team still has to hand in, for items
+    that are on. ``names`` narrows it to those item names (blank: every item). A team that
+    has handed in everything is a key with an empty list, so the caller can tell "complete"
+    from "has no items". Reads the same rows as the hand-in filter page."""
+    from rescue.submissions import submission_rows
+
+    wanted = set(names or ())
+    out: dict[int, list[str]] = {}
+    for row in submission_rows(tournament):
+        missing = out.setdefault(row.team.pk, [])
+        if row.status == "missing" and (not wanted or row.config.name in wanted):
+            missing.append(row.config.name)
+    return out

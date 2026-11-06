@@ -40,7 +40,7 @@ def elim_match(league):
 def _url(match):
     return reverse(
         "soccer:match_edit",
-        kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
     )
 
 
@@ -147,7 +147,7 @@ def test_match_is_scoped_to_url_tournament(client, match):
     other = TournamentFactory(is_public=True)
     scorer = make_scorer(other)
     client.force_login(scorer)
-    url = reverse("soccer:match_edit", kwargs={"slug": other.slug, "code": match.code})
+    url = reverse("soccer:match_edit", kwargs={"slug": other.slug, "number": match.number})
     assert client.get(url).status_code == 404
 
 

@@ -1,0 +1,22 @@
+{# The Recipients block of the compose screen (a fragment, posted for). #}
+{% if rows %}
+<p class="mb-2"><strong>{{ match_count }} team{{ match_count|pluralize }} match{{ match_count|pluralize:"es," }}</strong> &middot; {{ address_count }} address{{ address_count|pluralize:"es" }}{% if unticked %} &middot; {{ unticked }} unticked{% endif %}</p>
+<div class="table-responsive">
+  <table class="table table-sm recipients-table" aria-label="Matching teams">
+    <thead><tr><th scope="col">Team</th><th scope="col">League</th>{% if show_handin %}<th scope="col">Missing items</th>{% endif %}<th scope="col">Contacts</th><th scope="col">Send</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr{% if not r.included %} class="gone"{% endif %}>
+        <td>{{ r.team.name }}</td><td>{{ r.team.league.abbrev }}</td>
+        {% if show_handin %}<td>{% if r.missing %}{{ r.missing|join:", " }}{% else %}<span class="muted">nothing</span>{% endif %}</td>{% endif %}
+        <td>{% if r.members or r.mentors %}{% if r.members %}{{ r.members }} member{{ r.members|pluralize }}{% endif %}{% if r.members and r.mentors %} &middot; {% endif %}{% if r.mentors %}{{ r.mentors }} mentor{{ r.mentors|pluralize }}{% endif %}{% else %}<span class="muted">none</span>{% endif %}</td>
+        <td><input type="checkbox" name="teams" value="{{ r.team.pk }}" data-team-tick{% if r.included %} checked{% endif %} aria-label="Send to {{ r.team.name }}"></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="muted mb-2">No teams match.</p>
+{% endif %}
+<p class="mb-0">{% if other %}{% for o in other %}{{ o }}{% if not forloop.last %} &middot; {% endif %}{% endfor %}{% else %}<span class="muted">No referees, volunteers or other people picked.</span>{% endif %}</p>

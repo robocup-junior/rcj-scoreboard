@@ -5,9 +5,8 @@ from decimal import Decimal
 import pytest
 from django.contrib.auth import get_user_model
 
-from core.forms.referee import RefereeAvailabilityForm, RefereeForm
+from core.forms.referee import RefereeForm
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from soccer.models import RefereeAvailability
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
@@ -208,76 +207,6 @@ def test_db_rejects_duplicate_login_email_in_a_tournament(tour):
         RefereeFactory(tournament=tour, login_email="REF@example.com")
     RefereeFactory(tournament=tour, login_email="")
     RefereeFactory(tournament=tour, login_email="")
-
-
-def test_availability_form_combines_into_aware_instants(tour, referee):
-    form = RefereeAvailabilityForm(
-        data={"date": tour.start_date.isoformat(), "starts_at": "09:00", "ends_at": "12:00"},
-        referee=referee,
-    )
-    assert form.is_valid(), form.errors
-    window = form.save()
-    assert window.starts_at == _local(tour, tour.start_date, 9)
-    assert window.starts_at.utcoffset() == _local(tour, tour.start_date, 9).utcoffset()
-
-
-@pytest.mark.parametrize(
-    "day_offset, starts_at, ends_at, error",
-    [
-        (None, "12:00", "12:00", "ends_at"),
-        (None, "12:00", "11:00", "ends_at"),
-        (5, "09:00", "12:00", "date range"),
-    ],
-)
-def test_availability_form_rejects(tour, referee, day_offset, starts_at, ends_at, error):
-    day = (
-        tour.start_date
-        if day_offset is None
-        else tour.end_date + datetime.timedelta(days=day_offset)
-    )
-    form = RefereeAvailabilityForm(
-        data={"date": day.isoformat(), "starts_at": starts_at, "ends_at": ends_at},
-        referee=referee,
-    )
-    assert not form.is_valid()
-    if error == "ends_at":
-        assert "ends_at" in form.errors
-    else:
-        assert any(error in " ".join(errs) for errs in form.errors.values())
-
-
-def test_availability_form_edit_populates_local_fields(tour, referee):
-    window = RefereeAvailability.objects.create(
-        referee=referee,
-        starts_at=_local(tour, tour.start_date, 8),
-        ends_at=_local(tour, tour.start_date, 10, 30),
-    )
-    form = RefereeAvailabilityForm(instance=window, referee=referee)
-    assert form.initial["date"] == tour.start_date
-    assert form.initial["starts_at"] == datetime.time(8, 0)
-    assert form.initial["ends_at"] == datetime.time(10, 30)
-
-
-def test_availability_form_overnight_window_round_trips(tour, referee):
-    next_day = tour.start_date + datetime.timedelta(days=1)
-    if next_day > tour.end_date:
-        pytest.skip("tournament too short for a multi-day window")
-    form = RefereeAvailabilityForm(
-        data={
-            "date": tour.start_date.isoformat(),
-            "starts_at": "22:00",
-            "end_date": next_day.isoformat(),
-            "ends_at": "02:00",
-        },
-        referee=referee,
-    )
-    assert form.is_valid(), form.errors
-    window = form.save()
-    assert window.ends_at == _local(tour, next_day, 2)
-    edit = RefereeAvailabilityForm(instance=window, referee=referee)
-    assert edit.initial["date"] == tour.start_date
-    assert edit.initial["end_date"] == next_day
-    assert edit.initial["ends_at"] == datetime.time(2, 0)
 
 
 def test_new_referee_offers_optional_whole_event_window(tour):

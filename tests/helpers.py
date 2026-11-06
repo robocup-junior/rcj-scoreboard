@@ -129,3 +129,22 @@ def entry_markers(entry) -> dict:
     """An audit entry's ``additional_data`` without the record snapshot (``unchanged``) and
     the filter tags derived for every entry (``DERIVED_KEYS``)."""
     return {k: v for k, v in entry.additional_data.items() if k not in DERIVED_KEYS}
+
+
+def as_add_events(data: dict) -> dict:
+    """An old-shape event payload (``starts_at``, ``ends_at``, ``field`` ...) as the Add events
+    screen's POST: the same event as one placed item in ``items_json`` (P-C16)."""
+    import json
+
+    data = dict(data)
+    start, end = data.pop("starts_at", None), data.pop("ends_at", None)
+    if hasattr(start, "strftime"):
+        start, end = start.strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")
+    tables = data.pop("tables", None) or ([data["field"]] if data.get("field") else [])
+    data.pop("field", None)
+    data.pop("status", None)
+    item = {"start": start, "end": end, "tables": tables, "place": data.get("place", "")}
+    data.setdefault("when", "once")
+    data.setdefault("length", 15)
+    data["items_json"] = json.dumps([item]) if start else ""
+    return data

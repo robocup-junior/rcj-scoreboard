@@ -68,6 +68,7 @@ from core.models import League, StaffGrant, Team
 from core.richtext import sanitize_answer_html
 from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.storage import delete_storage_file_on_commit
+from core.widgets import league_label
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
 
 #: The 7 question types that apply to the team-facing form. ``run`` (an 8th
@@ -319,9 +320,10 @@ class DocumentConfig(models.Model):
     file_formats = models.JSONField(default=list, blank=True)
     max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     default_deadline = models.DateTimeField(null=True, blank=True)
-    #: The host set ``default_deadline`` in "Anywhere on Earth" (UTC-12) rather than the
-    #: tournament's zone; only changes how the deadline is shown and typed (P-M13).
-    deadline_aoe = models.BooleanField(default=False)
+    #: The zone the host read and typed ``default_deadline`` in: ``"aoe"`` (Anywhere on Earth,
+    #: UTC-12), an IANA name such as ``"Europe/Berlin"``, or blank for the tournament's zone.
+    #: Only changes how the deadline is shown and typed (P-M13').
+    deadline_zone = models.CharField(max_length=64, blank=True, default="")
     late_policy = models.CharField(
         max_length=12, choices=LatePolicy.choices, default=LatePolicy.CLOSED
     )
@@ -1062,7 +1064,9 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         leagues = list(
             self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
         )
-        selected_league = (self.request.GET.get("league") or "").strip()
+        selected_leagues = [x.strip() for x in self.request.GET.getlist("league") if x.strip()]
+        # One league keeps the single-value key the no-JS fallback always had.
+        selected_league = selected_leagues[0] if len(selected_leagues) == 1 else ""
         q = (self.request.GET.get("q") or "").strip()
 
         teams = (
@@ -1104,6 +1108,8 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
             "error_form": error_form,
             "leagues": leagues,
             "selected_league": selected_league,
+            "selected_leagues": selected_leagues,
+            "league_pick": [(lg.abbrev, league_label(lg)) for lg in leagues],
             "q": q,
             "rows": rows,
         }
@@ -1169,7 +1175,7 @@ def render_version_blocks(config, document, version):
     return blocks
 
 
-def saved_message(tournament, deadline, marked_late, now, aoe=False):
+def saved_message(tournament, deadline, marked_late, now, zone=""):
     """The flash after a save with content (U010): late, before the deadline, or neutral."""
     if marked_late:
         return "Saved after the deadline \u2013 marked as late."
@@ -1177,11 +1183,11 @@ def saved_message(tournament, deadline, marked_late, now, aoe=False):
         return "Saved \u2013 changes can still be made."
     if deadline < now:  # staff editing after the deadline
         return "Saved."
-    if aoe:
+    if zone:
         from rescue.deadlines import deadline_text
 
         return (
-            f"Saved \u2013 changes can be made until {deadline_text(deadline, True, tournament)}."
+            f"Saved \u2013 changes can be made until {deadline_text(deadline, zone, tournament)}."
         )
     return f"Saved \u2013 changes can be made until {format_deadline(tournament, deadline)}."
 
@@ -1474,7 +1480,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 late = document.late and document.is_late(config, at=now)
                 messages.success(
                     request,
-                    saved_message(self.tournament, deadline, late, now, config.deadline_aoe),
+                    saved_message(self.tournament, deadline, late, now, config.deadline_zone),
                 )
                 return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
@@ -1512,7 +1518,8 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             )
 
         messages.success(
-            request, saved_message(self.tournament, deadline, marked_late, now, config.deadline_aoe)
+            request,
+            saved_message(self.tournament, deadline, marked_late, now, config.deadline_zone),
         )
         return redirect(self._done_url())
 

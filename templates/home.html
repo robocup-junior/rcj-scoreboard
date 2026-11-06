@@ -132,12 +132,12 @@
       </thead>
       <tbody>
         {% for a in my_upcoming %}
-          <tr data-href="{% url 'soccer:match_edit' slug=a.referee.tournament.slug code=a.match.code %}">
+          <tr data-href="{% url 'soccer:match_edit' slug=a.referee.tournament.slug number=a.match.number %}">
             <td class="mono">{% timezone a.referee.tournament.timezone %}{{ a.match.scheduled_start|date:"Y-m-d H:i" }}{% endtimezone %}</td>
             <td>{{ a.referee.tournament.name }}</td>
             <td>
               <a class="row-link"
-                 href="{% url 'soccer:match_edit' slug=a.referee.tournament.slug code=a.match.code %}">{{ a.match.home_label }}
+                 href="{% url 'soccer:match_edit' slug=a.referee.tournament.slug number=a.match.number %}">{{ a.match.home_label }}
               vs
               {{ a.match.away_label }}</a>
             </td>

@@ -258,6 +258,27 @@ def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
     assert (ranking.best_n, ranking.disclose) == (7, True)
 
 
+def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
+    from core.mail_models import MailTemplate
+
+    for purpose, subject in (("handin_link", "Link"), ("handin_reminder", "Reminder")):
+        MailTemplate.objects.create(
+            tournament=source, name=subject, subject=subject, html_body="<p>x</p>", purpose=purpose
+        )
+    MailTemplate.objects.create(
+        tournament=source, name="Ordinary", subject="s", html_body="<p>y</p>"
+    )
+    target = _target()
+    report = copy_setup(source, target)
+    copied = MailTemplate.objects.filter(tournament=target)
+    assert {t.purpose: t.subject for t in copied} == {
+        "handin_link": "Link",
+        "handin_reminder": "Reminder",
+    }
+    assert "2 mail text" in report.summary()
+    assert MailTemplate.objects.filter(tournament=source).count() == 3
+
+
 def test_every_copied_row_reaches_the_audit_log(source):
     target = _target()
     last = LogEntry.objects.latest("pk").pk

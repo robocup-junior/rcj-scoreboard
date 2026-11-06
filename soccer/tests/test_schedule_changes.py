@@ -46,7 +46,7 @@ MIN = datetime.timedelta(minutes=1)
 def url(match):
     return reverse(
         "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
     )
 
 
@@ -408,7 +408,9 @@ def test_result_staff_cannot_schedule(stage, scorer_client):
 
 def test_match_code_is_scoped_to_tournament(host_client, tournament):
     foreign = pending_match(StageFactory())
-    path = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": foreign.code})
+    path = reverse(
+        "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": foreign.number}
+    )
     assert host_client.get(path).status_code == 404
 
 

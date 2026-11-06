@@ -8,17 +8,18 @@ validates the form and shows the warnings.
 """
 
 import datetime
-import zoneinfo
 from functools import cached_property
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
+from core import event_categories as cats
 from core.archive import TournamentArchived
-from core.forms.team_event import SeriesForm, TeamEventForm
+from core.forms.team_event import AddEventsForm, TeamEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.nav import safe_next_url
 from core.roles import Cap
@@ -28,16 +29,15 @@ from core.team_events import (
     TeamEventNeedsConfirmation,
     audiences,
     can_edit_event,
-    create_series,
     delete_team_event,
     event_league_ids,
-    plan_series,
+    publish_events,
     publish_notice,
     save_team_event,
+    save_team_events,
     scope_league_ids_of_data,
     scope_q,
     set_cancelled,
-    set_visibility,
     summarise,
     unschedulable_leagues,
 )
@@ -65,8 +65,8 @@ class _EventAccessMixin(CapabilityRequiredMixin):
         return can_edit_event(self.staff, event, editable=self.editable_leagues)
 
     def event_queryset(self):
-        return self.tournament.team_events.select_related("field").prefetch_related(
-            "leagues", "teams__league", "staff_referees", "staff_users"
+        return self.tournament.team_events.prefetch_related(
+            "leagues", "teams__league", "staff_referees", "staff_users", "fields"
         )
 
 
@@ -133,20 +133,18 @@ class _EventFormView(_EventAccessMixin, TemplateView):
             "starts_at": event.starts_at,
             "ends_at": event.ends_at,
             "place": event.place,
-            "field": event.field_id,
+            "tables": list(event.fields.all()),
             "disciplines": event.discipline_list,
             "leagues": list(event.leagues.all()),
             "teams": list(event.teams.all()),
-            "info_only": event.info_only,
-            "labels": list(event.labels or ()),
+            "scheduling": event.scheduling,
             "grid_after": event.grid_after,
             "custom_start": event.custom_start,
             "staff_referees": list(event.staff_referees.all()),
             "staff_users": list(event.staff_users.all()),
             "staff": event.staff,
-            "visibility": event.visibility,
+            "public": event.public,
             "status": event.status,
-            "reminder_lead_minutes": event.reminder_lead_minutes,
         }
 
     def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
@@ -204,33 +202,133 @@ class _EventFormView(_EventAccessMixin, TemplateView):
         return redirect(safe_next_url(request) or self.url("tournament:team_event_list"))
 
 
-class TeamEventCreateView(_EventFormView):
-    """Anyone who can edit some league's schedule; the form offers the leagues they can edit."""
+class TeamEventCreateView(_EventAccessMixin, TemplateView):
+    """The Add events screen (P-C16, EVT-3): the form on top, the one calendar under it with the
+    events it will create drawn as proposed items. A drag on a table, the Add event button, a
+    series and the Breaks step all arrive here (prefilled) and write through
+    ``save_team_events``; everything is created as drafts."""
 
-    form_title = "New event"
+    template_name = "team_events/add_events.html"
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def get_form(self):
+        offered = list(self.tournament.leagues.order_by("order", "abbrev"))
+        kwargs = {"tournament": self.tournament, "leagues": offered, "can_global": self.is_host}
+        if self.request.method == "POST":
+            return AddEventsForm(self.request.POST, **kwargs)
+        return AddEventsForm(initial=self.initial(), **kwargs)
 
     def initial(self):
-        """The calendar pre-fills an event from the range picked on it (``date``, ``start``,
-        ``end`` as local times; optionally ``kind``, ``name`` and ``leagues``); the form
-        validates every value."""
+        """From the calendar (a drag: ``date``, ``start``, ``end``, ``tables``, ``leagues``) or a
+        link (``kind``, ``name``, ``when``, ``instances``). The form validates every value."""
         get = self.request.GET
         initial = {}
-        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        try:
-            day = datetime.date.fromisoformat(get["date"]) if get.get("date") else None
-            if day is not None:
-                begin = datetime.time.fromisoformat(get.get("start") or "09:00")
-                finish = datetime.time.fromisoformat(get.get("end") or "10:00")
-                initial["starts_at"] = datetime.datetime.combine(day, begin, tzinfo=tz)
-                initial["ends_at"] = datetime.datetime.combine(day, finish, tzinfo=tz)
-        except ValueError:
-            initial.pop("starts_at", None)
         for param in ("kind", "name"):
             if get.get(param):
                 initial[param] = get[param]
+        if get.get("when") in ("once", "multiple", "per_team"):
+            initial["when"] = get["when"]
+        if get.get("instances", "").isdigit():
+            initial["instances"] = int(get["instances"])
         if get.getlist("leagues"):
             initial["leagues"] = [v for v in get.getlist("leagues") if v.isdigit()]
+        if get.getlist("tables"):
+            initial["tables"] = [v for v in get.getlist("tables") if v.isdigit()]
+        try:
+            if get.get("date") and get.get("start") and get.get("end"):
+                begin = datetime.time.fromisoformat(get["start"])
+                finish = datetime.time.fromisoformat(get["end"])
+                minutes = (finish.hour * 60 + finish.minute) - (begin.hour * 60 + begin.minute)
+                if minutes > 0:
+                    initial["length"] = minutes
+        except ValueError:
+            pass
         return initial
+
+    def prefill(self) -> dict:
+        """What the screen's script starts from: the dragged day and start."""
+        get = self.request.GET
+        out = {}
+        if get.get("date"):
+            out["day"] = get["date"]
+        if get.get("start"):
+            out["start"] = get["start"]
+        return out
+
+    def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
+        from core.calendar_component import Slice, app_page_context
+
+        ctx = self.get_context_data(
+            form=form,
+            warnings=summarise(list(warnings)),
+            warning_count=len(warnings),
+            service_errors=list(errors),
+            foreign_leagues=list(foreign),
+            leagues_confirmed=leagues_ok,
+            cancel_url=safe_next_url(self.request) or self.url("tournament:calendar"),
+            next_url=safe_next_url(self.request) or "",
+            prefill=self.prefill(),
+            no_draw=True,
+            plan_url=self.url("tournament:event_plan"),
+            probe_url=self.url("tournament:event_probe"),
+            **app_page_context(
+                self.tournament,
+                self.staff,
+                self.request.GET,
+                self.request.get_full_path(),
+                slice=Slice(toggle=True),
+            ),
+        )
+        response = self.render_to_response(ctx)
+        response.status_code = status
+        return response
+
+    def get(self, request, *args, **kwargs):
+        return self.render(self.get_form())
+
+    def post(self, request, *args, **kwargs):
+        form = self.get_form()
+        if not form.is_valid():
+            return self.render(form, status=400)
+        confirm = request.POST.get("confirm_overlaps") == "1"
+        data = form.batch_data()
+        touched = set()
+        for item in form.items:
+            touched |= scope_league_ids_of_data(
+                self.tournament, {**data, **({"teams": [item["team"]]} if item["team"] else {})}
+            )
+        foreign = unschedulable_leagues(
+            self.staff, self.tournament, touched, editable=self.editable_leagues
+        )
+        leagues_ok = request.POST.get("confirm_leagues") == "1"
+        if foreign and not leagues_ok:
+            return self.render(form, status=400, foreign=foreign)
+        items = [
+            {
+                **item,
+                "name": item["name"],
+                "tables": item["tables"] or list(form.cleaned_data.get("tables") or []),
+            }
+            for item in form.items
+        ]
+        try:
+            created = save_team_events(self.tournament, data, items, confirm=confirm)
+        except TournamentArchived as exc:
+            return _archived(request, exc)
+        except TeamEventNeedsConfirmation as exc:
+            return self.render(
+                form, status=400, warnings=exc.warnings, leagues_ok=leagues_ok and bool(foreign)
+            )
+        except TeamEventError as exc:
+            return self.render(
+                form, status=400, errors=exc.errors, leagues_ok=leagues_ok and bool(foreign)
+            )
+        messages.success(
+            request,
+            f"Added {len(created)} draft event{'s' if len(created) != 1 else ''}. "
+            "Publish them when they are final.",
+        )
+        return redirect(safe_next_url(request) or self.url("tournament:calendar"))
 
 
 class _EventObjectMixin:
@@ -334,110 +432,27 @@ class TeamEventDeleteView(_EventConfirmView):
         delete_team_event(self.tournament, self.event)
 
 
-# --- Series ----------------------------------------------------------------------------
-
-
-class TeamEventSeriesView(_EventAccessMixin, TemplateView):
-    """One slot per team, N minutes apart: preview first, then create (all draft)."""
-
-    template_name = "team_events/series_form.html"
-    required_caps = Cap.SCHEDULE_EDIT
-
-    def get_form(self):
-        leagues = self.editable_leagues if not self.is_host else list(self.tournament.leagues.all())
-        if self.request.method == "POST":
-            return SeriesForm(self.request.POST, tournament=self.tournament, leagues=leagues)
-        return SeriesForm(tournament=self.tournament, leagues=leagues)
-
-    def render(self, form, *, status=200, plan=None, warnings=(), errors=()):
-        ctx = self.get_context_data(
-            form=form,
-            plan=plan,
-            warnings=summarise(list(warnings)),
-            warning_count=len(warnings),
-            service_errors=list(errors),
-            cancel_url=self.url("tournament:team_event_list"),
-        )
-        response = self.render_to_response(ctx)
-        response.status_code = status
-        return response
-
-    def get(self, request, *args, **kwargs):
-        return self.render(self.get_form())
-
-    def post(self, request, *args, **kwargs):
-        form = self.get_form()
-        if not form.is_valid():
-            return self.render(form, status=400)
-        data = form.cleaned_data
-        teams = form.team_list()
-        options = {
-            "start": data["start"],
-            "slot_minutes": data["slot_minutes"],
-            "gap_minutes": data["gap_minutes"],
-            "field": data["field"] or None,
-            "staff_referees": list(data["staff_referees"]),
-            "staff_users": list(data["staff_users"]),
-        }
-        creating = request.POST.get("create") == "1" or request.POST.get("confirm_overlaps") == "1"
-        if not creating:
-            try:
-                plan = plan_series(self.tournament, teams, **options)
-            except TeamEventError as exc:
-                return self.render(form, status=400, errors=exc.errors)
-            plan.rows = [
-                (team, start, end, summarise(plan.warnings.get(i, []), 3))
-                for i, (team, start, end) in enumerate(plan.slots)
-            ]
-            return self.render(form, plan=plan, warnings=plan.flat_warnings)
-        try:
-            created = create_series(
-                self.tournament,
-                teams,
-                name=data["name"],
-                kind=data["kind"],
-                place=data["place"],
-                staff=data["staff"],
-                reminder_lead_minutes=data["reminder_lead_minutes"],
-                confirm=request.POST.get("confirm_overlaps") == "1",
-                **options,
-            )
-        except TournamentArchived as exc:
-            return _archived(request, exc)
-        except TeamEventNeedsConfirmation as exc:
-            plan = plan_series(self.tournament, teams, **options)
-            plan.rows = [
-                (team, start, end, summarise(plan.warnings.get(i, []), 3))
-                for i, (team, start, end) in enumerate(plan.slots)
-            ]
-            return self.render(form, status=400, plan=plan, warnings=exc.warnings)
-        except TeamEventError as exc:
-            return self.render(form, status=400, errors=exc.errors)
-        messages.success(
-            self.request, f"Created {len(created)} draft events. Publish them when they are final."
-        )
-        return redirect(self.url("tournament:team_event_list"))
-
-
 # --- Publish ---------------------------------------------------------------------------
 
 
 def _publishable(event) -> bool:
     """Somewhere (a place or a table) and not cancelled (the service checks the same)."""
-    return bool(event.is_venue or event.place or event.field_id) and not event.is_cancelled
+    return bool(event.is_venue or event.place or event.field_ids) and not event.is_cancelled
 
 
 class TeamEventPublishView(_EventAccessMixin, TemplateView):
-    """Publish internal events after a counts page.
+    """Publish draft events and the changes of published ones after a counts page. Until the
+    calendar's Publish menu exists (step 8, lane P2) this page is where events are published.
 
-    The scope is every internal event the caller may edit, narrowed by ``?series=`` or ``?league=``.
+    The scope is every unpublished event the caller may edit, narrowed by ``?series=`` or
+    ``?league=``.
     """
 
     template_name = "team_events/publish_confirm.html"
     required_caps = Cap.SCHEDULE_EDIT
 
     def scope_events(self):
-        events = self.event_queryset().filter(visibility=TeamEvent.Visibility.INTERNAL)
+        events = self.event_queryset()
         series = self.request.GET.get("series") or self.request.POST.get("series")
         league = self.request.GET.get("league") or self.request.POST.get("league")
         if series:
@@ -452,7 +467,9 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
         return [
             e
             for e in events.order_by("starts_at", "pk")
-            if self.can_edit(e) and (self.is_host or event_league_ids(e) & mine)
+            if e.publish_state != "published"
+            and self.can_edit(e)
+            and (self.is_host or event_league_ids(e) & mine)
         ]
 
     def get_context_data(self, **kwargs):
@@ -478,7 +495,7 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         ready = [e for e in self.scope_events() if _publishable(e)]
         try:
-            published = set_visibility(self.tournament, ready, TeamEvent.Visibility.PUBLISHED)
+            published = publish_events(self.tournament, ready)
         except TournamentArchived as exc:
             return _archived(request, exc)
         except TeamEventError as exc:
@@ -486,3 +503,144 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
             return redirect(self.url("tournament:team_event_list"))
         messages.success(request, f"Published {len(published)} events.")
         return redirect(self.url("tournament:team_event_list"))
+
+
+# --- Event categories (P-C2, AUD-2 a) ---------------------------------------------------
+
+
+def _reminder_text(rule) -> str:
+    from core import reminders
+
+    if rule is None or not rule.reminders:
+        return ""
+    befores = [e["before"] for e in rule.reminders if "before" in e]
+    text = ", ".join(reminders.describe(m) for m in sorted(befores, reverse=True))
+    if any("at" in e for e in rule.reminders):
+        text = (text + " + fixed times").lstrip(" +")
+    return text + " before" if befores else text
+
+
+class EventCategoriesView(_EventAccessMixin, TemplateView):
+    """Calendar -> Event categories: one table of every category with its defaults. Everyone who
+    sees the calendar reads it; hosts edit it (a category is tournament-local)."""
+
+    template_name = "team_events/categories.html"
+    required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.TOURNAMENT_SETTINGS}
+
+    def rows(self):
+        from core.notification_models import ReminderRule
+
+        counts = cats.item_counts(self.tournament)
+        rules = {
+            r.category: r
+            for r in ReminderRule.objects.filter(
+                tournament=self.tournament, discipline="", league=None, team=None, item_key=""
+            )
+        }
+        return [
+            {
+                "c": c,
+                "count": counts.get(c.key, 0),
+                "reminders": _reminder_text(rules.get(c.key)),
+                "has_rule": c.key in rules,
+                "deletable": not c.built_in,
+            }
+            for c in cats.categories_of(self.tournament)
+        ]
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(
+            rows=kwargs.get("rows") or self.rows(),
+            who_values=cats.WHO_VALUES,
+            scheduling_choices=cats.SCHEDULING_CHOICES,
+            can_edit=self.is_host and not self.tournament.is_archived,
+            error=kwargs.get("error", ""),
+            new=kwargs.get("new", {}),
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        if self.tournament.is_archived:
+            return archived_response(request, self.tournament)
+        post = request.POST
+        try:
+            with transaction.atomic():
+                for row in cats.categories_of(self.tournament):
+                    if f"label_{row.pk}" not in post:
+                        continue
+                    cats.update_category(
+                        row,
+                        label=post.get(f"label_{row.pk}", ""),
+                        colour=""
+                        if post.get(f"auto_{row.pk}")
+                        else post.get(f"colour_{row.pk}", ""),
+                        who=post.getlist(f"who_{row.pk}"),
+                        scheduling=post.get(f"scheduling_{row.pk}", ""),
+                        public=post.get(f"public_{row.pk}") == "1",
+                    )
+                if post.get("new_label", "").strip():
+                    cats.add_category(
+                        self.tournament,
+                        post["new_label"],
+                        colour="" if post.get("new_auto") else post.get("new_colour", ""),
+                        who=post.getlist("new_who"),
+                        scheduling=post.get("new_scheduling", ""),
+                        public=post.get("new_public") == "1",
+                    )
+        except cats.CategoryError as exc:
+            return self.render_to_response(
+                self.get_context_data(error=str(exc), new=post), status=400
+            )
+        messages.success(request, "Saved the event categories.")
+        return redirect(self.url("tournament:event_categories"))
+
+
+class EventCategoryDeleteView(_EventAccessMixin, TemplateView):
+    """The red confirmation: an unused category goes at once; with items it asks where they go."""
+
+    template_name = "team_events/category_delete.html"
+    required_caps = {"GET": Cap.TOURNAMENT_SETTINGS, "POST": Cap.TOURNAMENT_SETTINGS}
+
+    @cached_property
+    def category(self):
+        return get_object_or_404(
+            self.tournament.event_categories.all(), pk=self.kwargs["pk"], built_in=False
+        )
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        events = cats.events_in(self.tournament, self.category.key)
+        ctx.update(
+            category=self.category,
+            events=events,
+            others=[
+                c
+                for c in cats.categories_of(self.tournament, for_events=True)
+                if c.pk != self.category.pk
+            ],
+            error=kwargs.get("error", ""),
+            cancel_url=self.url("tournament:event_categories"),
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        if self.tournament.is_archived:
+            return archived_response(request, self.tournament)
+        move_to = None
+        if request.POST.get("move_to"):
+            move_to = self.tournament.event_categories.filter(pk=request.POST["move_to"]).first()
+        try:
+            moved = cats.delete_category(self.category, move_to=move_to)
+        except cats.CategoryError as exc:
+            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
+        messages.success(
+            request,
+            f"Deleted {self.category.label}"
+            + (
+                f"; moved {moved} event{'s' if moved != 1 else ''} to {move_to.label}."
+                if moved
+                else "."
+            ),
+        )
+        return redirect(self.url("tournament:event_categories"))

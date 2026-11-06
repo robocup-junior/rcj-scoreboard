@@ -73,6 +73,7 @@
 .cal2-ev { position: absolute; z-index: 3; border-radius: 4px; overflow: hidden; cursor: grab; font-size: .66rem; line-height: 1.2; padding: 1px 3px;
   background: hsl(var(--eh) var(--es) 88%); border: 1px solid hsl(var(--eh) var(--es) 45%); color: var(--ink); }
 .cal2-ev.draft { border-style: dashed; }
+.cal2-ev.chg { box-shadow: inset -7px -7px 0 -3px var(--bs-warning, #f0ad00); } /* published, changed since */
 .cal2-ev.avoid { background-image: repeating-linear-gradient(135deg, hsl(var(--eh) var(--es) 45% / .3) 0 4px, transparent 4px 8px); }
 .cal2-ev.tta { background-image: radial-gradient(hsl(var(--eh) var(--es) 45% / .5) 1.2px, transparent 1.6px); background-size: 7px 7px; }
 .cal2-ev.fixed { cursor: pointer; }
@@ -159,3 +160,22 @@
 .cal2-pubtrack { position: relative; flex: 1; height: 1.6rem; background: #f1f1f1; border-radius: 3px; }
 .cal2-pubm { position: absolute; top: 2px; bottom: 2px; background: #cfd8e3; border-radius: 2px; font-size: .7rem; overflow: hidden; padding: 0 2px; }
 .cal2-pubm.hot { background: #d9534f; color: #fff; outline: 2px solid #8a1f1b; }
+
+/* The Reminders panel (P-C13): form left, selection right */
+.cal2-rem { border: 1px solid var(--bs-border-color, #ccd); border-radius: 8px; padding: .8rem 1rem; margin-top: .8rem; }
+.cal2-rem[hidden] { display: none; }
+.cal2-rem-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 1.2rem; }
+@media (max-width: 800px) { .cal2-rem-cols { grid-template-columns: 1fr; } }
+.cal2-rem-level { display: block; margin: .3rem 0; }
+.cal2-rem-editor { margin-top: .6rem; padding: .5rem; background: var(--bs-light, #f6f6f8); border-radius: 6px; }
+.cal2-rem-n { width: 5rem; }
+.cal2-rem-sel ul { margin: .3rem 0; padding-left: 1.1rem; font-size: .9rem; }
+.cal2-error { color: var(--bs-danger, #b00020); }
+
+/* The proposed layer of the Add events screen (P-C16): hatched, never saved by the calendar */
+.cal2-prop { position: absolute; box-sizing: border-box; overflow: hidden; border: 2px dashed #5b6b8a; border-radius: 4px; cursor: grab; z-index: 5;
+  background: repeating-linear-gradient(45deg, rgba(91,107,138,.18) 0 6px, rgba(91,107,138,.06) 6px 12px); font-size: .75rem; padding: 1px 3px; }
+.cal2-prop.amber { border-color: var(--warn, #b26a00); background: repeating-linear-gradient(45deg, rgba(240,173,0,.30) 0 6px, rgba(240,173,0,.10) 6px 12px); }
+.cal2-prop.red { border-color: var(--bad, #b00020); background: repeating-linear-gradient(45deg, rgba(176,0,32,.28) 0 6px, rgba(176,0,32,.08) 6px 12px); }
+.cal2-prop .tm { margin-left: .3rem; opacity: .75; }
+.cal2-prop-rs { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }

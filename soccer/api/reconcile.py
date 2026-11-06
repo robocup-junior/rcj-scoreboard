@@ -113,7 +113,7 @@ def _reconcile_row(team, profile, row):
     reported_mac = _valid_mac(row["mac"])
     if reported_mac is None:
         return "skipped_invalid_mac", None
-    modules = list(Module.objects.filter(robot=robot, module_type="comm").order_by("pk"))
+    modules = list(Module.objects.filter(robot=robot).order_by("pk"))
     if not modules:
         return "skipped_no_module", None
     if len(modules) > 1:
@@ -163,6 +163,7 @@ def reconcile_actual_modules(match, actual_modules):
                     "reason": reason,
                     "match_id": match.pk,
                     "match_code": match.code,
+                    "match_number": match.number,
                     "side": side,
                     "team_id": getattr(team, "pk", None),
                     "robot": row["robot"],
@@ -184,6 +185,7 @@ def try_reconcile_actual_modules(match, submission, actual_modules):
                 "reason": "skipped_reconciliation_exception",
                 "match_id": match.pk,
                 "match_code": match.code,
+                "match_number": match.number,
                 "submission_id": submission.pk,
             },
         )

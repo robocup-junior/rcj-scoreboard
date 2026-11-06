@@ -32,7 +32,7 @@ from soccer.views.match_edit import MatchMixin
 def schedule_url(match):
     return reverse(
         "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
     )
 
 

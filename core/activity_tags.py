@@ -190,6 +190,8 @@ TAGS: dict[str, Tags] = {
     ),
     "core.JoinLink": _none(ACCESS, "a join link is tournament-wide"),
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
+    "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
+    "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
     "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
     # Planning rows (#435). Their links are set after the insert, so a new event names its
     # leagues, teams and staff through the link entries, as a field does.
@@ -198,9 +200,14 @@ TAGS: dict[str, Tags] = {
         leagues=("leagues__id",),
         teams=("teams__id",),
         referees=("staff_referees__id",),
-        fields=("field_id",),
-        on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id"}),
-        links={"leagues": "league_ids", "teams": "team_ids", "staff_referees": "referee_ids"},
+        fields=("fields__id",),
+        on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id", "fields__id"}),
+        links={
+            "leagues": "league_ids",
+            "teams": "team_ids",
+            "staff_referees": "referee_ids",
+            "fields": "field_ids",
+        },
     ),
     # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),

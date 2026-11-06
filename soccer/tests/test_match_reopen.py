@@ -52,7 +52,7 @@ def actor(db):
 
 def _url(name, match):
     slug = match.stage.league.tournament.slug
-    return reverse(f"soccer:{name}", kwargs={"slug": slug, "code": match.code})
+    return reverse(f"soccer:{name}", kwargs={"slug": slug, "number": match.number})
 
 
 # -- service -------------------------------------------------------------------

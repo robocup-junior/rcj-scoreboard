@@ -6,9 +6,10 @@ import datetime
 from contextlib import suppress
 from itertools import groupby
 from operator import attrgetter
+from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.generic import View
@@ -21,13 +22,14 @@ from core.roles import Cap, Sport
 from core.scopes import leagues_with
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, tournament_next_step
+from core.widgets import league_label
 from soccer.inspection import (
     day_bounds,
     tournament_today,
 )
 from soccer.inspection_rules import block_message, match_block, match_clearances
+from soccer.match_numbers import find_match
 from soccer.models import Match
-from soccer.models.match import AmbiguousMatchCode, find_match
 from soccer.scoring import result_text, result_warnings, unconfirmed
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -107,25 +109,14 @@ class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
         return self._jump(request, request.POST)
 
     def _jump(self, request, params):
-        code = (params.get("code") or "").strip()
-        if not code:
-            messages.error(request, "Enter a match code.")
+        ref = (params.get("number") or params.get("code") or "").strip()
+        match = find_match(self.tournament, ref) if ref else None
+        if not ref:
+            messages.error(request, "Enter a match number.")
+        elif match is None or match.number is None:
+            messages.error(request, f"There is no match {ref} in this tournament.")
         else:
-            # The results grid sends its league filter along, so a plain number means that league.
-            abbrev = (params.get("league") or "").strip()
-            league = (
-                League.objects.filter(tournament=self.tournament, abbrev=abbrev).first()
-                if abbrev
-                else None
-            )
-            try:
-                match = find_match(self.tournament, code, league=league)
-            except AmbiguousMatchCode as exc:
-                messages.error(request, str(exc))
-            else:
-                if match is not None:
-                    return redirect(self.url("soccer:match_edit", code=match.code))
-                messages.error(request, f"No match with code {code!r} in this tournament.")
+            return redirect(self.url("soccer:match_edit", number=match.number))
         return redirect(safe_next_url(request) or self.url("soccer:results_entry"))
 
 
@@ -179,6 +170,18 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             fields=sorted(tournament.fields.all(), key=natural_name_key),
             filter_league=filters["league"],
             filter_field=filters["field_id"],
+            filter_leagues=filters["leagues"],
+            filter_field_ids=filters["field_ids"],
+            filter_query=urlencode(
+                [("league", x) for x in filters["leagues"]]
+                + [("field", x) for x in filters["field_ids"]]
+            ),
+            league_pick=[
+                (lg.abbrev, league_label(lg)) for lg in entry_leagues.order_by("order", "name")
+            ],
+            field_pick=[
+                (v.pk, v.name) for v in sorted(tournament.fields.all(), key=natural_name_key)
+            ],
             filter_date=filters["date"].isoformat() if filters["date"] else "all",
             filter_unscored=filters["unscored"],
             show_all_query=self._show_all_query(request.GET),
@@ -189,8 +192,8 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             # The bar follows the League filter: a host looking at one league is never
             # offered another league's next round (W-1).
             todo_next=self._todo_next(
-                entry_leagues.filter(abbrev=filters["league"])
-                if filters["league"]
+                entry_leagues.filter(abbrev__in=filters["leagues"])
+                if filters["leagues"]
                 else entry_leagues
             ),
         )
@@ -229,22 +232,26 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
 
         ``unscored`` is a display toggle, not a lookup: the counts ignore it.
         """
-        league = params.get("league") or ""
-        field_raw = params.get("field") or ""
-        field_id = int(field_raw) if field_raw.isdecimal() else None
+        leagues = [x for x in params.getlist("league") if x]
+        field_ids = [int(x) for x in params.getlist("field") if x.isdecimal()]
+        # One league: the jump box and the "next round" bar follow it; several or none: all.
+        league = leagues[0] if len(leagues) == 1 else ""
+        field_id = field_ids[0] if len(field_ids) == 1 else None
         date = None
         with suppress(ValueError):
             date = datetime.date.fromisoformat(params.get("date") or "")
         lookups = {}
-        if league:
-            lookups["stage__league__abbrev"] = league
-        if field_id is not None:
-            lookups["field_id"] = field_id
+        if leagues:
+            lookups["stage__league__abbrev__in"] = leagues
+        if field_ids:
+            lookups["field_id__in"] = field_ids
         if date is not None:
             lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = day_bounds(date, tz)
         values = {
             "league": league,
+            "leagues": leagues,
             "field_id": field_id,
+            "field_ids": field_ids,
             "date": date,
             "unscored": params.get("unscored") == "1",
         }
@@ -364,6 +371,19 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
     required_caps = Cap.RESULTS_ENTER
     capability_sport = Sport.SOCCER
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
+
+    def get_match(self):
+        """The match for whatever was typed: a number, or an old stage-local code."""
+        if not hasattr(self, "_match_cache"):
+            match = find_match(
+                self.tournament,
+                self.kwargs["ref"],
+                Match.objects.select_related(*self.match_select_related),
+            )
+            if match is None:
+                raise Http404("No such match.")
+            self._match_cache = match
+        return self._match_cache
 
     def capability_league(self):
         return self.get_match().stage.league

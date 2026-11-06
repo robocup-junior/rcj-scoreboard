@@ -37,9 +37,10 @@ def event(tournament, start, end, *, teams=(), leagues=(), field=None, name="Int
         starts_at=at(tournament, *start),
         ends_at=at(tournament, *end),
         place="" if field else "Room B",
-        field=field,
         **kwargs,
     )
+    if field:
+        row.fields.set([field])
     row.teams.set(teams)
     row.leagues.set(leagues)
     return row
@@ -77,7 +78,7 @@ def test_auto_place_goes_around_a_teams_event(setup):
 
 def test_a_draft_event_blocks_and_a_cancelled_one_does_not(setup):
     tournament, _league, stage, _pitch, team = setup
-    event(tournament, (9, 0), (9, 25), teams=[team], visibility="internal")
+    event(tournament, (9, 0), (9, 25), teams=[team])
     event(tournament, (9, 25), (9, 50), teams=[team], status="cancelled")
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=team.league))
     autoplace_stage(stage, n_referees_per_match=0)

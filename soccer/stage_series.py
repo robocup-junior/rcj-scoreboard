@@ -228,16 +228,20 @@ def check(rows: list[Row]) -> None:
         raise SeriesError(" ".join(problems))
 
 
+def shows_third(row: Row) -> bool:
+    """Whether the knockout row has the third-place tick: only a stage that plays a final (the
+    Final, the page playoff, a bracket that plays through). A stage that plays one round
+    (Semi-finals, Quarter-finals, Round of 16) never has it."""
+    return row.kind == KNOCKOUT and not row.size.startswith("round:")
+
+
 def third_for(row: Row) -> bool:
     """Whether the knockout row plays a third-place match: its tick, else the default (on, but a
-    plain Final has none: with the tick it is a final and a small final)."""
+    plain Final has none: with the tick it is a final and a small final). A row that plays no
+    final has none, whatever was posted."""
+    if row.kind == KNOCKOUT and not shows_third(row):
+        return False
     return row.third if row.third is not None else row.size != "2"
-
-
-def last_knockout_index(rows: list[Row]) -> int | None:
-    """The row of the last knockout: the stage that plays the final, the only one with the
-    third-place tick."""
-    return max((i for i, row in enumerate(rows) if row.kind == KNOCKOUT), default=None)
 
 
 def _knockout_teams(size: str, third: bool = True) -> int:
@@ -355,6 +359,8 @@ def _config_values(row: Row) -> dict:
 def plays_third(fmt: str, size: int, third: bool) -> bool:
     """The stored ``third_place_match`` of a knockout: a page playoff plays for third with four
     teams, a final and a small final always does, a bracket as ticked."""
+    if fmt == "single_round":
+        return False
     if fmt == "page_playoff":
         return size == 4
     return True if fmt == "final_third" else third
@@ -566,9 +572,9 @@ def copy_series(source, target, *, actor=None) -> Result:
 
 
 def plays_final(row: Row) -> bool:
-    """Whether a knockout row plays the final: the Final itself and the page playoff (its final
-    is inside it). Nothing follows a final."""
-    return row.kind == KNOCKOUT and row.size in ("2", "page_playoff")
+    """Whether a knockout row plays the final: the Final itself, the page playoff (its final is
+    inside it) and a bracket that plays through. Nothing follows a final."""
+    return shows_third(row)
 
 
 def config_plays_final(config) -> bool:
@@ -588,23 +594,18 @@ def next_row(rows: list[Row]) -> Row | None:
     stage that plays the final (no round robin, Swiss, semi-finals or quarter-finals after it).
     Only a default: every type stays on offer.
 
-    After a bigger knockout, the matching smaller one (semi-finals, then the final); after a
-    stage that is not a knockout, a knockout.
+    After a stage that plays one round, the next round (Round of 16, then Quarter-finals, then
+    Semi-finals), and after Semi-finals the Final with the third-place tick on; after a stage
+    that is not a knockout, a knockout.
     """
     if rows and plays_final(rows[-1]):
         return None
     if not rows or rows[-1].kind != KNOCKOUT:
         return Row(name="", kind=KNOCKOUT if rows else SWISS)
-    last = rows[-1]
-    try:
-        teams = _knockout_teams(last.size, False)
-    except ValueError:
-        teams = 2
-    if teams <= 2:
-        return Row(name="", kind=ROUND_ROBIN)
-    half = max(2, teams // 2)
-    size = str(half) if str(half) in dict(knockout_choices()) else "2"
-    return Row(name="", kind=KNOCKOUT, size=size)
+    teams = _knockout_teams(rows[-1].size, False)
+    if teams <= 4:
+        return Row(name="", kind=KNOCKOUT, size="2", third=True)
+    return Row(name="", kind=KNOCKOUT, size=f"round:{teams // 2}")
 
 
 def suggested_rounds(team_count: int) -> int:
@@ -638,5 +639,6 @@ __all__ = [
     "parse_rows",
     "plays_final",
     "rows_for",
+    "shows_third",
     "takes",
 ]

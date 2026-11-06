@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("soccer", "0059_match_device_submitted_at"),
+        ("soccer", "0061_remove_module_type"),
     ]
 
     operations = [

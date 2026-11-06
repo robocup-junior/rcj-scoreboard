@@ -7,6 +7,7 @@
 
   document.querySelectorAll("form[data-auto-submit]").forEach(function (form) {
     form.addEventListener("change", function (event) {
+      if (event.target.closest("[data-pl-popover]")) return; // applies when the pick list closes
       if (event.target.matches('select, input[type="checkbox"], input[type="radio"]')) {
         form.requestSubmit();
       }

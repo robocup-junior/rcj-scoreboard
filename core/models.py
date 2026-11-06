@@ -18,7 +18,7 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 
 from core.affiliation import home_region, validate_organizations, validate_regions
-from core.audit import audit_register, audit_register_site
+from core.audit import audit_register, audit_register_site, audit_scope
 from core.regions import region_choices
 from core.roles import ROLES
 
@@ -504,6 +504,11 @@ class JoinLink(models.Model):
     active = models.BooleanField(
         default=True, help_text="Off: the link and its QR code stop working."
     )
+    revoked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Set when the code was deactivated for good; the code is kept for the audit.",
+    )
     created_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -514,6 +519,15 @@ class JoinLink(models.Model):
 
     def __str__(self):
         return f"{self.label} ({self.tournament})"
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    @property
+    def approves_at_once(self) -> bool:
+        """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
+        return bool(self.auto_approve and self.role_keys)
 
     @classmethod
     def create_for(cls, tournament, **fields) -> JoinLink:
@@ -530,14 +544,22 @@ class JoinLink(models.Model):
                 continue
         raise IntegrityError("Could not draw an unused join code.")
 
-    def rotate(self) -> str:
-        """A fresh code; the old link and QR code stop working. Turns the link on."""
+    def deactivate(self) -> None:
+        """Stop the link and its QR code for good (the code is kept for the audit). Only
+        :meth:`recreate` makes a link of this label work again, under a fresh code."""
+        self.active = False
+        self.revoked_at = now()
+        self.save(update_fields=["active", "revoked_at"])
+
+    def recreate(self) -> str:
+        """A fresh code on a deactivated link; the link is on again."""
         for _ in range(_JOIN_CODE_ATTEMPTS):
             self.code = generate_join_code()
             self.active = True
+            self.revoked_at = None
             try:
                 with transaction.atomic():
-                    self.save(update_fields=["code", "active"])
+                    self.save(update_fields=["code", "active", "revoked_at"])
             except IntegrityError:
                 continue
             return self.code
@@ -1391,7 +1413,7 @@ audit_register_site(OrganizerRequest)
 from core.ical_models import (  # noqa: E402
     CalendarExportLink,
 )
-from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402, F401
 from core.models_volunteer import (  # noqa: E402
     Volunteer,
     VolunteerAssignment,
@@ -1408,16 +1430,20 @@ from core.notification_models import (  # noqa: E402, F401
     TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
-from core.team_event_models import TeamEvent  # noqa: E402
+from core.team_event_models import EventCategory, TeamEvent  # noqa: E402, F401
 
 audit_register(NotificationSettings, tournament="tournament")
+audit_register(Mailing, tournament="tournament")
+# The send log is its own record: no automatic entries for every status change, but the
+# host's "Send now" / "Don't send" on Outgoing mails writes an entry by hand (``log_change``).
+audit_scope(OutboundEmail, tournament="tournament")
 audit_register(ReminderRule, tournament="tournament")
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
 audit_register(
     TeamEvent,
     tournament="tournament",
-    m2m_fields={"leagues", "teams", "staff_referees", "staff_users"},
+    m2m_fields={"leagues", "teams", "staff_referees", "staff_users", "fields"},
 )
 # The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
 # rotating (``rotated_at``) and revoking are logged.

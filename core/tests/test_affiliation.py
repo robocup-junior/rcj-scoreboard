@@ -213,7 +213,7 @@ def test_team_form_shows_stored_regions_home_first_and_others_selected(league):
     assert form["other_regions"].value() == ["germany", "japan"]
     html = str(form["home_region"]) + str(form["other_regions"])
     assert "Home region" in form["home_region"].label
-    assert "<select" in html and "multiple" in html
+    assert "data-picklist" in html and 'name="other_regions"' in html
 
 
 def test_team_form_edit_replaces_the_stored_list(league):

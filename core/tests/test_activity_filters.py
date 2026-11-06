@@ -49,7 +49,9 @@ def world(tournament, scorer_client):
     match = _scheduled_match(stage, field=field)
     referee = soccer_factories.MatchRefereeFactory(match=match).referee
     response = scorer_client.post(
-        reverse("soccer:match_result_json", kwargs={"slug": tournament.slug, "code": match.code}),
+        reverse(
+            "soccer:match_result_json", kwargs={"slug": tournament.slug, "number": match.number}
+        ),
         data=json.dumps({"home_goals": 2, "away_goals": 1, "version": match.version}),
         content_type="application/json",
     )
@@ -260,7 +262,7 @@ def test_the_choice_is_remembered_per_user(world, host_client, host):
     }
     bare = host_client.get(url(t))
     assert bare.context["state"].restored
-    assert bare.context["filter"].league == world["a"].pk
+    assert bare.context["filter"].leagues == (world["a"].pk,)
     assert bare.context["filter"].categories == ("gameplay",)
     # Another host starts with nothing.
     other = make_caller("host", t)
@@ -287,7 +289,7 @@ def test_a_remembered_value_that_went_invalid_is_dropped(world, host_client, hos
         user=host, tournament=t, key="activity", value={"league": "999999", "source": "web"}
     )
     response = host_client.get(url(t))
-    assert response.context["filter"].league is None
+    assert response.context["filter"].leagues == ()
     assert response.context["filter"].source == "web"
 
 
@@ -357,3 +359,13 @@ def test_the_match_filter_ignores_case(world, host_client):
     code = world["match"].code
     upper = entry_pks(world, host_client, match=code)[0]
     assert upper and upper == entry_pks(world, host_client, match=code.lower())[0]
+
+
+def test_several_leagues_and_teams_can_be_picked(world, host_client, host):
+    t = world["tournament"]
+    response = host_client.get(url(t), {"league": [world["a"].pk, world["b"].pk, 999999]})
+    flt = response.context["filter"]
+    assert set(flt.leagues) == {world["a"].pk, world["b"].pk}
+    assert "league=" in response.context["query"]
+    body = response.content.decode()
+    assert "data-pl-popover" in body and 'name="league"' in body

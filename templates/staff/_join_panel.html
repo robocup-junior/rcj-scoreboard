@@ -1,21 +1,65 @@
-{% comment %} How people join (hosts): the join links, volunteer requests and who approves them.
+{% load static %}{% comment %} How people join (hosts): the join links, volunteer requests and who approves them.
    This is the wizard's Participants step; the same panel is on Volunteer Accounts at any time. {% endcomment %}
 <section class="card mb-4" aria-labelledby="join-panel-title" data-join-panel>
   <div class="card-body">
     <h3 class="h6" id="join-panel-title">How people join</h3>
     <p class="text-muted">Pick how people get into this tournament. Adding people right away is optional: use the form below, or let them join.</p>
     <div class="row g-3">
-      <div class="col-md-6">
-        <h4 class="h6">Join links <span class="muted">· {{ join_panel.join_links|length }}</span></h4>
+      <div class="col-12">
+        <h4 class="h6">Join links <span class="muted">&middot; {{ join_panel.join_links|length }}</span></h4>
+        <p class="form-text mt-0">One link per discipline. Whoever opens a link signs in and joins; a link that gives roles with auto-approve on adds them at once, any other waits for approval.</p>
         {% for entry in join_panel.join_links %}
-          <p class="small mb-1"><strong>{{ entry.link.label }}</strong> {% if entry.link.active %}<span class="pill ok">on</span>{% else %}<span class="pill mute">off</span>{% endif %}
-            &middot; {% if entry.roles %}{{ entry.roles|join:", " }}{% else %}no preset roles{% endif %}<br>
-            {% if entry.link.active %}<a href="{{ entry.url }}">{{ entry.url }}</a>{% endif %}</p>
+          {% url 'tournament:join_link_action' slug=tournament.slug pk=entry.link.pk as link_action %}
+          <div class="join-link-item border-top pt-3 mt-3" id="join-link-{{ entry.link.pk }}">
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+              <strong>{{ entry.link.label }}</strong>
+              {% if entry.link.is_revoked %}<span class="pill mute">deactivated {{ entry.link.revoked_at|date:"j M" }}</span>{% elif entry.link.active %}<span class="pill ok">on</span>{% else %}<span class="pill mute">off</span>{% endif %}
+              {% if entry.link.auto_approve and entry.roles %}<span class="pill warn">auto-approve</span>{% endif %}
+              <span class="muted">{% if entry.roles %}Roles: {{ entry.roles|join:", " }}{% endif %}</span>
+              <div class="d-flex gap-2 ms-auto">
+                {% if entry.link.is_revoked %}
+                  <form method="post" action="{{ link_action }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" name="action" value="recreate" class="btn btn-sm btn-primary">Create new code</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="{{ link_action }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    {% if entry.link.active %}
+                      <button type="submit" name="action" value="disable" class="btn btn-sm" data-confirm="Turn this link off? The link and any printed QR codes stop working until you turn it on.">Turn off</button>
+                    {% else %}
+                      <button type="submit" name="action" value="enable" class="btn btn-sm btn-primary">Turn on</button>
+                    {% endif %}
+                  </form>
+                  <form method="post" action="{{ link_action }}" data-confirm="The link and QR code of {{ entry.link.label }} stop working for good. People who already joined keep their roles.">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" name="action" value="deactivate" class="btn btn-sm btn-outline-danger">Deactivate code</button>
+                  </form>
+                {% endif %}
+              </div>
+            </div>
+            {% if not entry.roles %}
+              <p class="small text-danger mb-2" data-no-roles>&#9888; No roles: whoever joins gets nothing to do. They always wait for approval. <a href="#link-form-{{ entry.link.pk }}" onclick="document.getElementById('link-edit-{{ entry.link.pk }}').open = true">Edit roles</a></p>
+            {% endif %}
+            {% if entry.link.active %}{% include "join/_join_link.html" %}{% endif %}
+            <details class="mt-2" id="link-edit-{{ entry.link.pk }}">
+              <summary class="form-text">Edit label, roles and approval</summary>
+              <form method="post" action="{{ link_action }}" id="link-form-{{ entry.link.pk }}" class="mt-2">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="save">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                {% include "join/_link_fields.html" with label=entry.link.label ticks=entry.ticks auto_approve=entry.link.auto_approve idp=entry.link.pk|stringformat:"s" %}
+                <button type="submit" class="btn btn-sm btn-primary">Save link</button>
+              </form>
+            </details>
+          </div>
         {% empty %}
-          <p class="small text-muted mb-1">No join link yet.</p>
+          <p class="small text-muted mb-1">No join link yet. Add a league and one appears here.</p>
         {% endfor %}
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:referee_list' slug=tournament.slug %}">{% if join_panel.join_links %}Manage join links{% else %}Create a join link{% endif %}</a>
-        <p class="form-text">Whoever opens a link signs in and sends a request; the link's preset roles are what they ask for.</p>
+        <p class="form-text mt-3">More links (a helpers link for one day, say) are made on <a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees</a>.</p>
       </div>
       <div class="col-md-6">
         <h4 class="h6">Volunteer requests <span class="muted">· role: Volunteer</span></h4>
@@ -28,12 +72,34 @@
       <input type="hidden" name="panel" value="join">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <h4 class="h6">Approvals</h4>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the referee join link to members</label></div>
+      <p class="form-text mt-0 ms-4">Hosts, staff and referees of this tournament see the join link and QR code on its main page, so they can invite other referees.</p>
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
       <p class="form-text mt-0 ms-4">While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them.</p>
-      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Other volunteers may accept or decline volunteer requests (hosts and committees always may)</label></div>
-      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members, so they can invite other referees</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Other volunteers may accept or decline volunteer requests</label></div>
+      <p class="form-text mt-0 ms-4">Hosts and the committees of the requested leagues' sports always may.</p>
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="join-referees" name="referees_may_decide_requests"{% if tournament.referees_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-referees">Referees may accept or decline volunteer requests</label></div>
       <button class="btn btn-sm btn-primary" type="submit">Save</button>
     </form>
-    <p class="form-text mt-3 mb-0">What each role may do is the table further down this page, under Staff roles (&ldquo;Advanced view&rdquo; shows it per person).</p>
+    <div class="mt-3" data-join-box>
+      <h4 class="h6">What this means right now</h4>
+      <div data-join-warning class="alert alert-danger mb-2" role="alert"{% if not join_panel.summary.warning or join_panel.summary_dismissed %} hidden{% endif %}>
+        <span data-join-warning-text>{{ join_panel.summary.warning }}</span>
+        {% if join_panel.summary.warning %}
+          <form method="post" action="{% url 'tournament:join_warning_done' slug=tournament.slug %}" class="d-inline ms-2" data-join-done>
+            {% csrf_token %}
+            <input type="hidden" name="key" value="{{ join_panel.summary.dismissed_key }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm btn-outline-danger" type="submit">Mark as done</button>
+          </form>
+        {% endif %}
+      </div>
+      <p data-join-note class="text-muted small mb-2"{% if not join_panel.summary.note %} hidden{% endif %}>{{ join_panel.summary.note }}</p>
+      <ol class="small mb-0" data-join-lines>{% for line in join_panel.summary.lines %}<li>{{ line }}</li>{% endfor %}</ol>
+      {{ join_panel.join_model|json_script:"join-model" }}
+    </div>
+    <p class="form-text mt-3 mb-0">What each role may do is the table at the bottom of this page; who holds which role is the Staff roles table.</p>
   </div>
 </section>
+<script src="{% static 'js/join_link.js' %}" defer></script>
+<script src="{% static 'js/join_panel.js' %}" defer></script>

@@ -164,7 +164,9 @@ def _event_rows(team, *, public):
 
     now = timezone.now()
     rows = []
-    for event in events_for_team(team, public=public):
+    from core.event_categories import attach_labels
+
+    for event in attach_labels(team.league.tournament, events_for_team(team, public=public)):
         cancelled = event.is_cancelled
         rows.append(
             TeamAppointment(

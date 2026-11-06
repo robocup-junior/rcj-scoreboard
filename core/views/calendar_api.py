@@ -22,14 +22,15 @@ import datetime
 import json
 import zoneinfo
 
+from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.views import View
 
-from core.archive import TournamentArchived
+from core import event_plan, publish_notice, reminders_describe
+from core.archive import TournamentArchived, lock_tournament
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
-from core.mixins import CapabilityRequiredMixin
-from core import publish_notice
+from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Field
 from core.roles import Cap
 from core.team_event_models import TeamEvent
@@ -169,8 +170,7 @@ class CalendarMarksView(_Api):
             raise _BadRequest("Name an event.")
         event = (
             self.tournament.team_events.filter(pk=int(raw))
-            .select_related("field")
-            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users")
+            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users", "fields")
             .first()
         )
         if event is None:
@@ -459,8 +459,7 @@ class CalendarEventMoveView(_Api):
         raw = str(body.get("event", ""))
         event = (
             self.tournament.team_events.filter(pk=int(raw))
-            .select_related("field")
-            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users")
+            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users", "fields")
             .first()
             if raw.isdigit()
             else None
@@ -627,3 +626,244 @@ def _ask_shift(result, matches, minutes, tz_name, published=0):
         },
         409,
     )
+
+
+class CalendarRemindersView(_Api):
+    """The Reminders panel (P-C13, REM-B b). GET ``?items=match:1,event:2`` returns the levels the
+    selection touches with what is in effect now; POST ``{items, level, verb, rows}`` writes the
+    rules (``replace``, ``add`` or ``remove``) and ``{..., "preview": true}`` only describes the
+    change. Items and leagues need ``schedule.edit`` for the leagues they belong to; the
+    discipline and tournament levels are for hosts."""
+
+    required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_EDIT}
+
+    def keys(self, raw) -> list[str]:
+        if isinstance(raw, str):
+            raw = raw.split(",")
+        return [k for k in dict.fromkeys(str(x).strip() for x in raw or []) if k][:500]
+
+    def get(self, request, *args, **kwargs):
+        keys = self.keys(request.GET.get("items", ""))
+        return _json(reminders_describe.panel(self.tournament, keys))
+
+    def level(self, raw) -> dict:
+        raw = raw if isinstance(raw, dict) else {}
+        kind = raw.get("type")
+        if kind == "league":
+            league = self.tournament.leagues.filter(pk=raw.get("league")).first()
+            if league is None:
+                raise _BadRequest("Choose a league of this tournament.")
+            return {"type": "league", "league": league.pk}
+        if kind == "discipline":
+            if raw.get("discipline") not in TeamEvent.Discipline.values:
+                raise _BadRequest("Choose a discipline.")
+            return {"type": "discipline", "discipline": raw["discipline"]}
+        if kind in ("items", "tournament"):
+            return {"type": kind}
+        raise _BadRequest("Choose which level to change.")
+
+    def allowed(self, level, sel) -> str:
+        """An empty string, or why the caller may not write there."""
+        host = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
+        if host:
+            return ""
+        if level["type"] in ("discipline", "tournament"):
+            return "Only hosts can set reminders for a discipline or the whole tournament."
+        leagues = {s.league_id for s in sel} if level["type"] == "items" else {level["league"]}
+        by_id = {lg.pk: lg for lg in self.tournament.leagues.all()}
+        for league_id in leagues:
+            if league_id is None or Cap.SCHEDULE_EDIT not in self.staff.caps(by_id[league_id]):
+                return "You may not set reminders for items outside the leagues you schedule."
+        return ""
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        level = self.level(body.get("level"))
+        sel = reminders_describe.selection(self.tournament, self.keys(body.get("items")))
+        verb = body.get("verb", "replace")
+        try:
+            minutes = reminders_describe.parse_minutes(body.get("rows"))
+        except reminders_describe.PanelError as exc:
+            raise _BadRequest(str(exc)) from exc
+        if why := self.allowed(level, sel):
+            return _json({"error": why, "errors": [why]}, 403)
+        if body.get("preview"):
+            if verb not in reminders_describe.VERBS:
+                raise _BadRequest("Choose Replace, Add or Remove.")
+            return _json(
+                {
+                    "bullets": reminders_describe.describe_change(
+                        self.tournament, level, sel, verb, minutes
+                    )
+                }
+            )
+        if self.tournament.is_archived:
+            return archived_response(request, self.tournament)
+        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes)
+        try:
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                written = reminders_describe.apply(
+                    self.tournament, level, sel, verb, minutes, user=request.user
+                )
+        except reminders_describe.PanelError as exc:
+            raise _BadRequest(str(exc)) from exc
+        return _json({"ok": True, "written": written, "bullets": bullets})
+
+
+class _PlanBase(_Api):
+    required_caps = Cap.SCHEDULE_EDIT
+    allow_when_archived = True  # it only computes; saving the events refuses an archived event
+
+    def read(self):
+        body = self.body()
+        try:
+            params = event_plan.parse(self.tournament, body)
+        except event_plan.PlanError as exc:
+            raise _BadRequest(str(exc)) from exc
+        return body, params
+
+
+class EventPlanView(_PlanBase):
+    """Add events: the proposed items of the form's "When" choice, with their warnings (POST)."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        _, params = self.read()
+        try:
+            items = event_plan.place(self.tournament, params)
+        except event_plan.PlanError as exc:
+            raise _BadRequest(str(exc)) from exc
+        scope = event_plan.form_scope(params, self.tournament)
+        rows = event_plan.marks(self.tournament, items, scope) if items else []
+        teams = (
+            [
+                {"id": t.pk, "name": t.name, "league": t.league.abbrev}
+                for t in event_plan.scope_teams(self.tournament, params)
+            ]
+            if params.mode == "per_team"
+            else []
+        )
+        return _json(
+            {
+                "items": event_plan.as_json(self.tournament, items, rows),
+                "teams": teams,
+                "skipped": len(params.skip),
+            }
+        )
+
+
+class EventProbeMarksView(_PlanBase):
+    """Add events: red and amber marks and reasons for items the user moved or resized (POST)."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        body, params = self.read()
+        try:
+            items = event_plan.items_from_json(self.tournament, body.get("items") or [])
+        except event_plan.PlanError as exc:
+            raise _BadRequest(str(exc)) from exc
+        scope = event_plan.form_scope(params, self.tournament)
+        rows = event_plan.marks(self.tournament, items, scope) if items else []
+        return _json({"items": event_plan.as_json(self.tournament, items, rows)})
+
+
+class CalendarMoveColumnView(_Api):
+    """Move matches to another table, the regular gesture (P-C12; CAL-13 b, CAL-14 b, K-7).
+
+    POST ``{target, matches: [ids]}`` (select them and drag them to another column) or
+    ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves),
+    with ``availability`` (``move``, ``copy``, ``none``; only for ``source``), ``confirm`` (match
+    ids whose warnings were accepted) and ``preview`` (judge and roll back). The answer lists
+    every match as moved, needs your confirmation or refused, like the old plan table. Anyone who
+    may change a league's schedule moves its matches; the fields capability grants the move for
+    that table's matches (it is the one who may close the table); the tables' playing times follow
+    only for someone who may change them."""
+
+    required_caps = Cap.SCHEDULE_VIEW
+
+    def post(self, request, *args, **kwargs):
+        from core.views.calendar import may_write_field
+        from soccer.table_swap import TableSwapError, run_move, run_swap
+
+        body = self.body()
+        target = self.tournament.fields.filter(pk=_int(body.get("target"))).first()
+        if target is None:
+            raise _BadRequest("Choose the table to move to.")
+        confirm = [int(i) for i in body.get("confirm", []) if str(i).isdigit()]
+        apply = not body.get("preview")
+        staff = self.staff
+
+        def allowed(match):
+            caps = staff.caps(match.stage.league)
+            if Cap.SCHEDULE_EDIT in caps:
+                return True
+            return Cap.TOURNAMENT_FIELDS_MANAGE in caps and match.field_id == source_pk
+
+        source = None
+        source_pk = None
+        try:
+            if body.get("matches"):
+                ids = [int(i) for i in body["matches"] if str(i).isdigit()]
+                matches = list(
+                    Match.objects.filter(pk__in=ids, stage__league__tournament=self.tournament)
+                    .select_related("stage__league", "field")
+                    .order_by("scheduled_start", "pk")
+                )
+                plan = run_move(
+                    self.tournament,
+                    matches,
+                    target,
+                    confirm_pks=confirm,
+                    actor=request.user,
+                    apply=apply,
+                    allowed=allowed,
+                )
+            else:
+                source = self.tournament.fields.filter(pk=_int(body.get("source"))).first()
+                if source is None:
+                    raise _BadRequest("Choose the table that is out.")
+                source_pk = source.pk
+                since = self.local_time(body.get("since"))
+                plan = run_swap(
+                    self.tournament,
+                    source,
+                    target,
+                    since,
+                    mode=body.get("availability", "none"),
+                    confirm_pks=confirm,
+                    actor=request.user,
+                    apply=apply,
+                    allowed=allowed,
+                    may_change_availability=may_write_field(staff, source, self.tournament)
+                    and may_write_field(staff, target, self.tournament),
+                )
+        except TableSwapError as exc:
+            if "archived" in str(exc).lower():
+                return archived_response(request, self.tournament)
+            raise _BadRequest(str(exc)) from exc
+        return _json(
+            {
+                "ok": True,
+                "applied": apply,
+                "target": target.name,
+                "availability": plan.availability,
+                "moved": [_swap_row(r) for r in plan.of("moved")],
+                "confirm": [_swap_row(r) for r in plan.of("confirm")],
+                "refused": [_swap_row(r) for r in plan.of("refused")],
+            }
+        )
+
+
+def _int(raw):
+    return int(raw) if str(raw).isdigit() else None
+
+
+def _swap_row(row) -> dict:
+    return {
+        "id": row.match.pk,
+        "code": row.match.code,
+        "messages": row.messages,
+    }

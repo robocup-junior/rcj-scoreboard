@@ -3,6 +3,7 @@
 import datetime as dt
 
 import pytest
+from django.utils import timezone
 
 pytest.importorskip("core.notifications.items")  # needs #184
 from django.db import connection
@@ -12,7 +13,7 @@ from django.urls import reverse
 from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
-from core.team_events import set_cancelled
+from core.team_events import publish_events, set_cancelled
 from core.team_events_notify import affected_recipients, team_event_items
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 
@@ -33,7 +34,15 @@ def world():
     )
     NotificationSettings.objects.create(tournament=tournament, enabled=True, batch_minutes=10)
     # The old tournament lead time: a wildcard rule, everything 30 minutes before.
-    ReminderRule.objects.create(tournament=tournament, reminders=[{"before": 30}])
+    ReminderRule.objects.update_or_create(  # the seed's wildcard row, 30 minutes before
+        tournament=tournament,
+        category="",
+        discipline="",
+        league=None,
+        team=None,
+        item_key="",
+        defaults={"reminders": [{"before": 30}]},
+    )
     league = LeagueFactory(tournament=tournament, abbrev="SO")
     team = TeamFactory(league=league, name="Alpha")
     team.contacts.create(email="a@example.test", kind="mentor")
@@ -47,7 +56,7 @@ def world():
     return w
 
 
-def make(w, *, visibility="published", lead=None, hour=14, **fields):
+def make(w, *, published=True, public=False, lead=None, hour=14, **fields):
     row = TeamEvent.objects.create(
         tournament=w.tournament,
         name="Interview",
@@ -56,11 +65,15 @@ def make(w, *, visibility="published", lead=None, hour=14, **fields):
         ends_at=at(hour, 15),
         place="Room B",
         staff=SECRET,
-        visibility=visibility,
-        reminder_lead_minutes=lead,
+        published_at=timezone.now() if published else None,
+        public=public,
         **fields,
     )
     row.teams.set([w.team])
+    if lead is not None:  # the event's own reminders are an item rule
+        ReminderRule.objects.create(
+            tournament=w.tournament, item_key=f"event:{row.pk}", reminders=[{"before": lead}]
+        )
     return row
 
 
@@ -74,7 +87,7 @@ def deliveries(kind=None):
 
 
 def test_draft_events_notify_nobody_and_are_not_items(world):
-    make(world, visibility="internal")
+    make(world, published=False)
     assert team_event_items(world.tournament) == []
     plan(world, at(8))
     plan(world, at(13, 50))
@@ -119,7 +132,7 @@ def test_publishing_150_slots_is_one_message_per_contact(world):
             starts_at=at(15) + dt.timedelta(minutes=index),
             ends_at=at(15) + dt.timedelta(minutes=index + 1),
             place="Room B",
-            visibility="published",
+            published_at=timezone.now(),
         )
         row.teams.set([world.team])
     plan(world, at(9))
@@ -171,7 +184,7 @@ def test_other_teams_do_not_hear_of_a_published_event_that_is_not_theirs(world):
 
 
 def test_public_events_are_flagged_public_for_followers(world):
-    make(world, visibility="published")
+    make(world, public=True)
     assert all(i.public for i in team_event_items(world.tournament))
 
 
@@ -180,7 +193,7 @@ def test_publish_counts_and_the_confirm_page(client, world):
 
     client.force_login(make_caller("host", world.tournament))
     host_client = client
-    first = make(world, visibility="internal")
+    first = make(world, published=False)
     other = TeamFactory(league=world.league, name="Gamma")
     other.contacts.create(email="g@example.test", kind="mentor")
     optins.record_optin(world.tournament, "g@example.test", source="host")
@@ -193,8 +206,8 @@ def test_publish_counts_and_the_confirm_page(client, world):
     page = reverse("tournament:team_event_publish", kwargs={"slug": world.tournament.slug})
     html = host_client.get(page).content.decode()
     assert "notifies about 2 addresses" in html
-    host_client.post(page, {"visibility": "published"})
-    assert set(TeamEvent.objects.values_list("visibility", flat=True)) == {"published"}
+    host_client.post(page)
+    assert not TeamEvent.objects.filter(published_at__isnull=True).exists()
 
 
 def test_publish_page_says_so_when_notifications_are_off(host_client, tournament, league):
@@ -313,15 +326,17 @@ def test_staff_who_switched_reminders_off_still_get_change_notices(world):
 
 def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
     referee = staff_referee(world)
-    draft = make(world, visibility="internal")
+    draft = make(world, published=False)
     draft.staff_referees.add(referee)
     assert team_event_items(world.tournament) == []
-    draft.visibility = "published"
-    draft.save()
+    publish_events(world.tournament, [draft])
     plan(world, at(8))
     set_cancelled(world.tournament, draft, cancelled=True)
     plan(world, at(9))
-    plan(world, at(9, 11))
+    assert not deliveries("change")  # a cancel is told at Publish, like any change
+    publish_events(world.tournament, [draft])
+    plan(world, at(10))
+    plan(world, at(10, 11))
     assert {d.to_email for d in deliveries("change")} == {"a@example.test", "ref@example.test"}
     plan(world, at(13, 30))
     assert not deliveries("reminder")
@@ -329,7 +344,7 @@ def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
 
 def test_publish_counts_include_the_staff_addresses_once(world):
     referee = staff_referee(world)
-    row = make(world, visibility="internal")
+    row = make(world)
     row.staff_referees.add(referee)
     counts = affected_recipients(world.tournament, [row])
     assert counts["addresses"] == 2 and counts["staff"] == 1

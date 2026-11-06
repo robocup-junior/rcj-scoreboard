@@ -247,3 +247,39 @@ def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
     client.post(url, {"team": team.pk, "action": "reset"})
     league.tournament.refresh_from_db()
     assert league.tournament.award_scoring["overrides"] == {}
+
+
+def test_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
+    """1, 2 from the final; 3, 4 from the semi-finals ranking (the losers in seed order)."""
+    from core.tests.factories import StageFactory
+    from soccer.fixtures import generate_single_elim
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM
+    from soccer.services.auto_seed import auto_seed_from_source
+    from soccer.tests.factories import SoccerStageConfigFactory, make_soccer_stage, report_match
+
+    semis, entries = make_soccer_stage(
+        STAGE_TYPE_SINGLE_ELIM,
+        entries=4,
+        league=league,
+        se_bracket_size=4,
+        knockout_format="single_round",
+        third_place_match=False,
+    )
+    seeds = {e.team_id: e.seed for e in entries}
+    generate_single_elim(semis)
+    for match in semis.matches.all():
+        report_match(match, 1, 0)  # the home side (the better seed) wins
+    final = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=semis.order + 1)
+    SoccerStageConfigFactory(
+        stage=final,
+        se_bracket_size=2,
+        third_place_match=False,
+        seed_source_stage=semis,
+        takes_from_place=1,
+        takes_to_place=2,
+    )
+    auto_seed_from_source(final)
+    generate_single_elim(final)
+    report_match(final.matches.get(), 1, 0)
+    places = ar.gameplay_places(league)
+    assert sorted((p, seeds[t]) for t, p in places.items()) == [(1, 1), (2, 2), (3, 3), (4, 4)]

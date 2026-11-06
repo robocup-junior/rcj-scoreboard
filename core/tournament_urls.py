@@ -13,8 +13,10 @@ from core.views import (
     field,
     join,
     league,
+    outgoing_mails,
     publish_popup,
     referee,
+    referee_calendar,
     referee_import,
     setup_breaks,
     setup_inspection,
@@ -30,6 +32,7 @@ from core.views import (
     todo,
     tournament,
     volunteer,
+    volunteer_peers,
     volunteer_request,
 )
 from core.views import (
@@ -237,27 +240,11 @@ referee_patterns = [
         referee.RefereeConflictDeleteView.as_view(),
         name="referee_conflict_delete",
     ),
-    path(
-        "<int:pk>/availability/new/",
-        referee.RefereeAvailabilityCreateView.as_view(),
-        name="referee_availability_create",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        referee.RefereeAvailabilityUpdateView.as_view(),
-        name="referee_availability_edit",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        referee.RefereeAvailabilityDeleteView.as_view(),
-        name="referee_availability_delete",
-    ),
 ]
 
 volunteer_patterns = [
     path("", volunteer.VolunteerListView.as_view(), name="volunteer_list"),
     path("new/", volunteer.VolunteerCreateView.as_view(), name="volunteer_create"),
-    path("<int:pk>/", volunteer.VolunteerDetailView.as_view(), name="volunteer_detail"),
     path("<int:pk>/edit/", volunteer.VolunteerUpdateView.as_view(), name="volunteer_edit"),
     path("<int:pk>/delete/", volunteer.VolunteerDeleteView.as_view(), name="volunteer_delete"),
     path("import/", volunteer.VolunteerImportUploadView.as_view(), name="volunteer_import"),
@@ -349,10 +336,25 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
+    path(
+        "calendar/referees/",
+        referee_calendar.RefereeCalendarView.as_view(),
+        name="calendar_referees",
+    ),
+    path(
+        "calendar/referees/paint/",
+        referee_calendar.RefereePaintView.as_view(),
+        name="calendar_referees_paint",
+    ),
     path("calendar/data/", calendar_api.CalendarDataView.as_view(), name="calendar_data"),
     path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
     path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
     path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
+    path(
+        "calendar/move-column/",
+        calendar_api.CalendarMoveColumnView.as_view(),
+        name="calendar_move_column",
+    ),
     path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
     path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
     path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
@@ -366,6 +368,17 @@ urlpatterns = [
         calendar_api.CalendarEventMoveView.as_view(),
         name="calendar_event_move",
     ),
+    path("calendar/events/plan/", calendar_api.EventPlanView.as_view(), name="event_plan"),
+    path(
+        "calendar/events/probe/",
+        calendar_api.EventProbeMarksView.as_view(),
+        name="event_probe",
+    ),
+    path(
+        "calendar/reminders/",
+        calendar_api.CalendarRemindersView.as_view(),
+        name="calendar_reminders",
+    ),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
     path(
@@ -378,9 +391,18 @@ urlpatterns = [
         ical_views.ICalLinkRevokeView.as_view(),
         name="ical_link_revoke",
     ),
+    path(
+        "event-categories/",
+        team_event.EventCategoriesView.as_view(),
+        name="event_categories",
+    ),
+    path(
+        "event-categories/<int:pk>/delete/",
+        team_event.EventCategoryDeleteView.as_view(),
+        name="event_category_delete",
+    ),
     path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
-    path("team-events/series/", team_event.TeamEventSeriesView.as_view(), name="team_event_series"),
     path(
         "team-events/publish/",
         team_event.TeamEventPublishView.as_view(),
@@ -412,6 +434,16 @@ urlpatterns = [
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("staff/join-settings/", staff.JoinSettingsView.as_view(), name="join_settings"),
+    path(
+        "volunteers/roles/",
+        volunteer_peers.VolunteerPeerRolesView.as_view(),
+        name="volunteer_peer_roles",
+    ),
+    path(
+        "staff/join-warning-done/",
+        staff.JoinWarningDoneView.as_view(),
+        name="join_warning_done",
+    ),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
@@ -427,8 +459,29 @@ urlpatterns = [
         name="mail_compose",
     ),
     path(
+        "mail/outgoing/",
+        outgoing_mails.OutgoingMailsView.as_view(),
+        name="mail_outgoing",
+    ),
+    path(
+        "mail/outgoing/act/",
+        outgoing_mails.OutgoingMailActionView.as_view(),
+        name="mail_outgoing_action",
+    ),
+    path(
+        "mail/drafts/",
+        outgoing_mails.MailDraftsView.as_view(),
+        name="mail_drafts",
+    ),
+    path(
+        "mail/drafts/<int:pk>/delete/",
+        outgoing_mails.MailDraftDeleteView.as_view(),
+        name="mail_draft_delete",
+    ),
+    # The two old log pages are gone; their addresses open Outgoing mails.
+    path(
         "mail/sent/",
-        mail_views.MailSentLogView.as_view(),
+        outgoing_mails.OutgoingRedirectView.as_view(),
         name="mail_sent_log",
     ),
     path(
@@ -448,7 +501,7 @@ urlpatterns = [
     ),
     path(
         "notifications/",
-        notification_views.NotificationLogView.as_view(),
+        outgoing_mails.OutgoingRedirectView.as_view(),
         name="notification_log",
     ),
     path(
@@ -475,6 +528,21 @@ urlpatterns = [
         "mail/templates/new/",
         mail_views.MailTemplateCreateView.as_view(),
         name="mail_template_create",
+    ),
+    path(
+        "mail/recipients/",
+        mail_views.MailRecipientsView.as_view(),
+        name="mail_recipients",
+    ),
+    path(
+        "mail/templates/save-text/",
+        mail_views.SaveAsSavedTextView.as_view(),
+        name="mail_template_save_text",
+    ),
+    path(
+        "mail/templates/save-as/",
+        mail_views.SaveAsTemplateView.as_view(),
+        name="mail_template_save_as",
     ),
     path(
         "mail/templates/<int:pk>/edit/",

@@ -114,10 +114,16 @@ def test_defaults_follow_the_decisions(league):
     assert tdp.scoring == {"max_points": 7, "bonus_points": 2, "levels": [0, 1, 3, 5]}
 
 
-def test_hub_seeds_the_standard_items_and_lists_them(client, host, tournament, league):
+def test_the_standard_items_button_seeds_them_and_the_hub_lists_them(
+    client, host, tournament, league
+):
     LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
+    assert client.get(_hub(tournament)).status_code == 200
+    assert not DocumentConfig.objects.filter(league=league).exists()
+    client.post(
+        reverse("materials:use_standard", kwargs={"slug": tournament.slug}), {"league": league.pk}
+    )
     page = client.get(_hub(tournament))
-    assert page.status_code == 200
     assert DocumentConfig.objects.filter(league=league).count() == 4
     assert not DocumentConfig.objects.filter(league__league_type="rescue").exists()
     html = page.content.decode()

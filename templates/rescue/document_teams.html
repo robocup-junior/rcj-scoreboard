@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static picklist_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -21,15 +21,10 @@
 {% endfor %}
 
 <div class="panel mb-3">
-  <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end" data-live-filter-form>
+  <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end" data-live-filter-form data-pl-no-submit>
     <div>
-      <label class="form-label" for="filter-league">League</label>
-      <select id="filter-league" name="league" class="form-select">
-        <option value="">All leagues</option>
-        {% for league in leagues %}
-          <option value="{{ league.abbrev }}" {% if selected_league == league.abbrev %}selected{% endif %}>{{ league.abbrev }} &middot; {{ league.name }}</option>
-        {% endfor %}
-      </select>
+      <label class="form-label">League</label>
+      {% picklist "league" league_pick selected=selected_leagues popover="Leagues" id="filter-league" %}
     </div>
     <div class="flex-grow-1">
       <label class="form-label" for="filter-q">Team name</label>

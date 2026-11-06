@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 
 from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import Field, League, Stage, StageEntry
 from core.roles import Cap
@@ -23,6 +24,7 @@ from core.todo import (
 )
 from soccer.conflict_alerts import open_conflicts
 from soccer.models import (
+    KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
     FieldAvailability,
     LeagueInspectionProfile,
@@ -31,8 +33,9 @@ from soccer.models import (
     ScheduleTemplate,
 )
 from soccer.schedule_problems import team_overlaps
-from soccer.todo_publish import publish_changes_item
 from soccer.services.advance import advance_state
+from soccer.todo_publish import publish_changes_item
+from soccer.withdrawals import open_matches_of
 
 
 @dataclass
@@ -48,6 +51,8 @@ class SoccerData:
     hand_in_links: dict[int, HandInLinks]
     #: ``{league_id: [(item pk, item name)]}``: scored items that have no rubric yet (MAT-8 a)
     no_rubric: dict[int, list] = field(default_factory=dict)
+    #: ``{league_id: number of items that are on and have no deadline}`` (MAT-C)
+    no_deadline: dict[int, int] = field(default_factory=dict)
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
     #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
@@ -58,6 +63,8 @@ class SoccerData:
     awards_published: dict = field(default_factory=dict)
     #: Referee conflicts of interest standing after a change (D-V1-14).
     referee_conflicts: list = field(default_factory=list)
+    #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
+    withdrawn_open: list = field(default_factory=list)
 
 
 @dataclass
@@ -66,6 +73,16 @@ class HandInLinks:
     unsent: int
     required: bool
     earliest_deadline: datetime | None
+
+
+def _withdrawn_with_open_matches(stages) -> list:
+    out = []
+    entries = StageEntry.objects.filter(stage__in=stages, status=StageEntry.Status.WITHDRAWN)
+    for entry in entries.select_related("team", "stage"):
+        matches = open_matches_of(entry.team_id, entry.stage)
+        if matches:
+            out.append((entry, matches))
+    return out
 
 
 def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
@@ -172,6 +189,23 @@ def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
     return out
 
 
+def _items_without_deadline(league_ids) -> dict[int, int]:
+    from django.db.models import Count
+
+    from rescue.documents import DocumentConfig
+
+    rows = (
+        DocumentConfig.objects.filter(
+            league_id__in=league_ids, enabled=True, default_deadline__isnull=True
+        )
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .values_list("league_id")
+        .annotate(n=Count("pk"))
+    )
+    return dict(rows)
+
+
 def load(ctx: TodoContext) -> SoccerData:
     leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
     league_ids = {league.pk for league in leagues}
@@ -250,6 +284,7 @@ def load(ctx: TodoContext) -> SoccerData:
         awards_published={league.pk: awards_published(ctx.tournament) for league in leagues},
         double_booked=team_overlaps(ctx.tournament),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
+        withdrawn_open=_withdrawn_with_open_matches(stages),
         # Only people with a role read the unpublished-changes count (V8-20).
         summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
         entry_counts=entry_counts,
@@ -258,6 +293,7 @@ def load(ctx: TodoContext) -> SoccerData:
         referees_per_match=1 if per_match is None else per_match,
         hand_in_links=_hand_in_links(league_ids),
         no_rubric=_items_without_rubric(league_ids),
+        no_deadline=_items_without_deadline(league_ids),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
@@ -381,6 +417,25 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             step="handin_links",
         )
 
+    missing_deadlines = data.no_deadline.get(league.pk, 0)
+    if missing_deadlines:
+        add(
+            key=f"league:{league.pk}:no_deadline",
+            stage=None,
+            phase=PHASE_SETUP + 5,
+            title=(
+                f"{missing_deadlines} item{'s' if missing_deadlines != 1 else ''} in "
+                f"{league.abbrev} {'have' if missing_deadlines != 1 else 'has'} no deadline"
+            ),
+            hint="Tick them on the materials page and set one deadline from the bar on top.",
+            url=reverse("materials:hub", kwargs={"slug": slug}),
+            cap=Cap.DOCS_CONFIGURE,
+            required=False,
+            due=ctx.event_start,
+            done=False,
+            step="item_deadline",
+        )
+
     for item_pk, item_name in data.no_rubric.get(league.pk, []):
         add(
             key=f"league:{league.pk}:rubric:{item_pk}",
@@ -411,6 +466,7 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
     out.extend(_referee_conflict_items(league, stages, ctx, data))
+    out.extend(_withdrawn_items(league, stages, ctx, data))
     return out
 
 
@@ -436,7 +492,8 @@ def _referee_conflict_items(league, stages, ctx, data) -> list[TodoItem]:
                 title=f"{conflict.referee} has a conflict in {match.code}",
                 hint=f"{conflict.label.capitalize()}. Swap the referee for someone without one.",
                 url=reverse(
-                    "soccer:match_edit", kwargs={"slug": ctx.tournament.slug, "code": match.code}
+                    "soccer:match_edit",
+                    kwargs={"slug": ctx.tournament.slug, "number": match.number},
                 ),
                 cap=Cap.REFEREES_MANAGE,
                 required=True,
@@ -559,6 +616,49 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
     ]
 
 
+def _withdrawn_items(league, stages, ctx, data) -> list[TodoItem]:
+    """Urgent: "RoboRats withdrew: 2 open matches need a decision" (ISS-7).
+
+    Open until none of the team's matches is scheduled: forfeited, cancelled or replaced.
+    Due now (or at the first open match, if that is earlier), so it sits with the overdue items.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    now = timezone.now()
+    out = []
+    for entry, matches in data.withdrawn_open:
+        if entry.stage.league_id != league.pk or entry.stage_id not in stage_index:
+            continue
+        count = len(matches)
+        starts = [m.scheduled_start for m in matches if m.scheduled_start]
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:withdrawn:{entry.pk}",
+                league=league,
+                stage=entry.stage,
+                phase=PHASE_STAGES + stage_index[entry.stage_id] * PHASE_STAGE_STEP + 9,
+                step="withdrawn_matches",
+                title=(
+                    f"{entry.team.name} withdrew: {count} open match{'es' if count != 1 else ''} "
+                    "need a decision"
+                ),
+                hint="Forfeit each match if the team might come back; reschedule the rounds if not.",
+                url=reverse(
+                    "tournament:entry_list",
+                    kwargs={
+                        "slug": ctx.tournament.slug,
+                        "abbrev": league.abbrev,
+                        "pk": entry.stage_id,
+                    },
+                ),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=min([now, *starts]),
+                done=False,
+            )
+        )
+    return out
+
+
 def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:
     """ "Team X has two matches at the same time": open until the matches no longer overlap.
 
@@ -583,7 +683,7 @@ def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:
                 hint=f"{first.code} and {second.code} overlap. Move one of them.",
                 url=reverse(
                     "soccer:match_schedule",
-                    kwargs={"slug": ctx.tournament.slug, "code": first.code},
+                    kwargs={"slug": ctx.tournament.slug, "number": first.number},
                 ),
                 cap=Cap.SCHEDULE_EDIT,
                 required=True,
@@ -782,7 +882,41 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             )
         # Otherwise there is no step yet: it is not offered until Advance could run.
 
+    if (
+        config is not None
+        and config.knockout_format == KNOCKOUT_SINGLE_ROUND
+        and summary is not None
+        and summary.is_complete
+    ):
+        for place, names in _shared_places(stage):
+            add(
+                f"shared_place_{place}",
+                8,
+                title=f"{_join_names(names)} share place {place}: set the places by hand",
+                hint=f"{stage.name} could not tell them apart: they were level in the stage before.",
+                url=reverse("soccer:stage_standings", kwargs=kw),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=None,
+                done=False,
+            )
+
     return out
+
+
+def _join_names(names) -> str:
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 2 else names)
+
+
+def _shared_places(stage) -> list[tuple[int, list[str]]]:
+    """``[(place, [team names])]`` for each place several teams of a finished ranking hold."""
+    from soccer.ranking import stage_ranking
+
+    by_place: dict[int, list[str]] = {}
+    for row in stage_ranking(stage):
+        if row.shared and row.place is not None:
+            by_place.setdefault(row.place, []).append(row.team.name)
+    return [(place, names) for place, names in sorted(by_place.items()) if len(names) > 1]
 
 
 def _seeded_from(target: Stage, source: Stage) -> bool:

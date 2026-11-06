@@ -10,7 +10,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0048_mail_texts_and_handin_kinds'),
+        ('core', '0049_mailtemplate_created_by'),
     ]
 
     operations = [

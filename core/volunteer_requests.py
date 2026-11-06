@@ -71,3 +71,130 @@ def add_role_ticks(user, tournament, staff, requests, *, kinds=None) -> list[Vol
         )
         req.role_idp = f"request-{req.pk}-role"
     return list(requests)
+
+
+# -- "What this means right now" (the Volunteer Accounts approvals box, CONCEPT-3) ----------------
+
+#: One sentence per rule and state. ``{link}`` and ``{roles}`` are filled per join link. The panel
+#: embeds this dict as JSON so ``static/js/join_panel.js`` says exactly the same words live.
+SENTENCES = {
+    "v2v_on": (
+        "Volunteers with an account can accept people from the wait list, into the roles they "
+        "hold themselves. Hosts and committees always can."
+    ),
+    "v2v_off": "Only hosts and committee members accept people from the wait list.",
+    "referees_on": "Referees can accept people from the wait list too, into the roles they hold.",
+    "referees_off": "Referees do not decide requests.",
+    "form_on": "Anyone can apply on the tournament page; they land on the wait list.",
+    "form_private": (
+        "The application form is hidden because the tournament is private: nobody can apply "
+        "until it is made public."
+    ),
+    "form_off": "The application form is off: nobody can put themselves on the wait list.",
+    "link_at_once": (
+        "Whoever opens {link} (link or QR code) is added at once as {roles}. Nobody approves."
+    ),
+    "link_waits": "Whoever opens {link} lands on the wait list with {roles} pre-ticked.",
+    "link_waits_no_roles": (
+        "Whoever opens {link} lands on the wait list. It has no roles, so it never adds people "
+        "at once and gives them nothing to do."
+    ),
+    "links_none": "No join link is on.",
+    "shown_on": (
+        "Hosts, staff, referees and volunteers see these links and QR codes on the tournament "
+        "page, so they can show them to someone who turns up."
+    ),
+    "shown_on_no_link": "Members would see the join links on the tournament page, but none is on.",
+    "shown_off": "Only hosts see the join links (on the Volunteer Accounts page).",
+    "warning": (
+        "Volunteer-to-volunteer approval is on, but there is nothing for volunteers to approve "
+        "and nothing they can show: the application form is off (or the tournament is private) "
+        "and no join link is shown to members. Switch on the application form, or switch on a "
+        "join link and show it to members."
+    ),
+    "warning_hidden_link": (
+        "A link that adds people at once exists ({links}) but is not shown to members, so "
+        "volunteers cannot pass it on; if you distribute it yourself, mark this as done."
+    ),
+    "note": "Nobody can apply or join by link right now; hosts add people by hand.",
+}
+
+
+def _role_names(link) -> str:
+    from core.roles import ROLES
+
+    names = [ROLES[k].display_label for k in link.role_keys if k in ROLES]
+    return ", ".join(names)
+
+
+def join_summary(tournament, links, *, overrides=None) -> dict:
+    """The lines, warning and note of the Approvals box for the tournament's current switches.
+
+    ``links`` are the tournament's join links (deactivated ones are ignored). ``overrides`` maps a
+    switch name to a value, for a state not saved yet. Returns ``lines``, ``warning`` ("" when
+    none), ``note``, ``warning_key`` (changes with every switch or link that matters, for the
+    "mark as done" to-do) and ``dismissed_key``.
+    """
+    import hashlib
+
+    state = {
+        "volunteers_may_decide_requests": tournament.volunteers_may_decide_requests,
+        "referees_may_decide_requests": tournament.referees_may_decide_requests,
+        "accept_volunteer_requests": tournament.accept_volunteer_requests,
+        "is_public": tournament.is_public,
+        "is_archived": tournament.is_archived,
+        "show_join_link_to_members": tournament.show_join_link_to_members,
+        **(overrides or {}),
+    }
+    live = [lk for lk in links if lk.active and not lk.is_revoked]
+    form_open = (
+        state["accept_volunteer_requests"] and state["is_public"] and not state["is_archived"]
+    )
+    S = SENTENCES
+    lines = [
+        S["v2v_on"] if state["volunteers_may_decide_requests"] else S["v2v_off"],
+        S["referees_on"] if state["referees_may_decide_requests"] else S["referees_off"],
+    ]
+    if form_open:
+        lines.append(S["form_on"])
+    elif state["accept_volunteer_requests"]:
+        lines.append(S["form_private"])
+    else:
+        lines.append(S["form_off"])
+    for link in live:
+        if link.approves_at_once:
+            lines.append(S["link_at_once"].format(link=link.label, roles=_role_names(link)))
+        elif link.role_keys:
+            lines.append(S["link_waits"].format(link=link.label, roles=_role_names(link)))
+        else:
+            lines.append(S["link_waits_no_roles"].format(link=link.label))
+    if not live:
+        lines.append(S["links_none"])
+    if state["show_join_link_to_members"]:
+        lines.append(S["shown_on"] if live else S["shown_on_no_link"])
+    else:
+        lines.append(S["shown_off"])
+
+    wait_source = form_open or any(not lk.approves_at_once for lk in live)
+    direct_join = state["show_join_link_to_members"] and any(lk.approves_at_once for lk in live)
+    warning = note = ""
+    if state["volunteers_may_decide_requests"] and not wait_source and not direct_join:
+        warning = S["warning"]
+        hidden = [lk.label for lk in live if lk.approves_at_once]
+        if hidden:  # VOL-3: the link exists but members are not shown it
+            warning += " " + S["warning_hidden_link"].format(links=", ".join(hidden))
+    elif not state["volunteers_may_decide_requests"] and not wait_source and not direct_join:
+        note = S["note"]
+    fingerprint = repr(
+        (
+            sorted(state.items()),
+            [(lk.pk, lk.label, lk.approves_at_once, tuple(lk.role_keys)) for lk in live],
+        )
+    )
+    digest = hashlib.sha1(fingerprint.encode()).hexdigest()[:12]
+    return {
+        "lines": lines,
+        "warning": warning,
+        "note": note,
+        "dismissed_key": f"volunteers:direct_join:{digest}",
+    }

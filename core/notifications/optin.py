@@ -241,7 +241,7 @@ def has_published_anything(tournament_id) -> bool:
             stage__league__tournament_id=tournament_id, visibility=Visibility.PUBLISHED
         ).exists()
         or TeamEvent.objects.filter(
-            tournament_id=tournament_id, visibility=Visibility.PUBLISHED
+            tournament_id=tournament_id, published_at__isnull=False
         ).exists()
     )
 

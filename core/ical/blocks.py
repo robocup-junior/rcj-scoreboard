@@ -15,8 +15,8 @@ def team_visible(event: TeamEvent) -> bool:
     in a team's day) unless they are drafts, which are staff only as the form promises; notes only
     when they are public (decision, 2026-10-29). Soft blocks are a planning aid and stay out."""
     if event.kind in (TeamEvent.Kind.LUNCH, TeamEvent.Kind.BLOCKED):
-        return event.visibility != TeamEvent.Visibility.INTERNAL
-    return event.kind == TeamEvent.Kind.INFO and event.visibility == TeamEvent.Visibility.PUBLISHED
+        return event.is_published
+    return event.kind == TeamEvent.Kind.INFO and event.is_published and event.public
 
 
 def _key(event: TeamEvent) -> str:

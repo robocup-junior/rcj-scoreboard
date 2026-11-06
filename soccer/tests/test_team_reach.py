@@ -49,7 +49,7 @@ def _pages(tournament, stage, match):
         "progress": reverse(
             "soccer:stage_progress", kwargs={**kw, "abbrev": stage.league.abbrev, "pk": stage.pk}
         ),
-        "edit": reverse("soccer:match_edit", kwargs={**kw, "code": match.code}),
+        "edit": reverse("soccer:match_edit", kwargs={**kw, "number": match.number}),
         "desk": reverse("soccer:results_entry", kwargs=kw),
     }
 

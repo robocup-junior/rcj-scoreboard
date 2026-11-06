@@ -75,6 +75,7 @@ class _ProposedRow(NamedTuple):
     importance_why: str = ""
     # "placed in a soft block: Lunch meeting" when the second pass used a soft block (#411).
     warning_label: str = ""
+    match_number: int | None = None
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
@@ -92,6 +93,7 @@ def _proposed_row(
     importance = match_importance(placement.match, ctx)
     return _ProposedRow(
         match_code=placement.match.code,
+        match_number=placement.match.number,
         start_iso=placement.start.isoformat(timespec="minutes"),
         field_name=placement.field.name,
         referee_names=", ".join(

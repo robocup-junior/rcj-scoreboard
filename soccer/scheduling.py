@@ -98,11 +98,13 @@ def league_grid_anchor(league, window_starts: list[datetime.time]) -> datetime.t
 
 
 def rest_gap(league) -> datetime.timedelta:
-    """The least free time a team should get between two matches (0 = off).
-
-    The same number is the "very short notice" limit from now (``schedule_changes``).
-    """
+    """The least free time a team should get between two matches (0 = off)."""
     return datetime.timedelta(minutes=league.tournament.schedule_template.rest_threshold_minutes)
+
+
+def short_notice_gap(league) -> datetime.timedelta:
+    """How soon from now a created, moved or published item counts as short notice (0 = off)."""
+    return datetime.timedelta(minutes=league.tournament.schedule_template.short_notice_minutes)
 
 
 def effective_match_timing(match: Match) -> MatchTiming:
@@ -449,13 +451,11 @@ def _span(match) -> Interval:
     return (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
 
 
-def _load_blocks(tournament, tz, label=AVOID) -> list[Block]:
-    """The items labelled ``label`` (Avoid, Try to avoid) as grid blocks: one per league they
+def _load_blocks(tournament, tz, scheduling=AVOID) -> list[Block]:
+    """The items whose scheduling is ``scheduling`` (avoid, try) as grid blocks: one per league they
     apply to, or one for every league."""
     blocks = []
-    for row, league_id in labelled_events(tournament, label):
-        if row.info_only and label != AVOID:
-            continue  # Info only never warns, so a soft block of that kind says nothing
+    for row, league_id in labelled_events(tournament, scheduling):
         custom = row.custom_start
         blocks.append(
             Block(
@@ -547,7 +547,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         lunches=[
             (league_id, row.starts_at.astimezone(tz), row.ends_at.astimezone(tz))
             for row, league_id in venue_events(tournament, [TeamEvent.Kind.LUNCH])
-            if not row.info_only
+            if not row.is_info
         ],
     )
 

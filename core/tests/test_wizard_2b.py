@@ -135,7 +135,7 @@ def test_a_briefing_is_for_one_discipline_and_starts_as_a_draft(host_client, sta
     host_client.post(_url("setup_breaks_add", started), {"line": ["briefing-soccer"]})
     event = started.team_events.get()
     assert event.kind == TeamEvent.Kind.BRIEFING and event.discipline_list == ["soccer"]
-    assert event.visibility == TeamEvent.Visibility.INTERNAL
+    assert event.is_draft
     assert _local(started, event.starts_at).time() == datetime.time(8, 0)  # half an hour before
 
 
@@ -292,11 +292,14 @@ def test_the_hand_in_step_is_the_materials_page_with_a_guide_and_the_bar(host_cl
 def test_the_guide_links_each_set_up_material_to_its_rubric_and_reviewers(
     host_client, started, two
 ):
-    _sv, _ = two
+    sv, _ = two
+    from rescue.documents import DocumentConfig
+    from rescue.materials import use_standard_items
+
+    use_standard_items(sv)  # the "Use the standard items" button (P-M1'): no seeding on a visit
     url = reverse("materials:hub", kwargs={"slug": started.slug})
     _at(started, "handin")
-    html = host_client.get(url).content.decode()  # the first visit seeds the standard items
-    from rescue.documents import DocumentConfig
+    html = host_client.get(url).content.decode()
 
     item = DocumentConfig.objects.get(
         league__tournament=started, league__abbrev="SV", template_key="tdp"

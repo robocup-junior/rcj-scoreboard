@@ -326,7 +326,7 @@ def test_manual_referee_assignment_logs_create(host_client, stage, tournament, h
     before = snapshot()
     url = reverse(
         "soccer:match_referee_assign",
-        kwargs={"slug": tournament.slug, "code": match.code},
+        kwargs={"slug": tournament.slug, "number": match.number},
     )
 
     host_client.post(url, {"referee": referee.pk, "role": "main"})

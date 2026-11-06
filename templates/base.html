@@ -37,6 +37,10 @@
         {% if mail_test_mode %}
           <span class="pill danger" id="test-mode-strip" role="status"
                 title="Mail is marked as sent but never delivered. Production sets RCJ_PRODUCTION=1.">Test mode: nothing is delivered</span>
+          {% if current_tournament_slug and "mail.send" in nav_caps %}
+            <a class="btn btn-sm btn-outline-secondary" id="rewrite-links-strip"
+               href="{% url 'tournament:mail_outgoing_action' slug=current_tournament_slug %}?row=all&amp;do=rewrite_links">Rewrite links to this server</a>
+          {% endif %}
         {% endif %}
 
         {% block topbar_extra %}
@@ -60,14 +64,14 @@
             {% if nav_show_results_desk %}
               <form class="kbar" role="search" aria-label="Jump to match" method="get"
                     action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}"
-                    data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug code='__CODE__' %}">
+                    data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}">
                 {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
                 {% if request.method == "GET" %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 {% endif %}
                 <span class="kbar-prefix" aria-hidden="true">Jump to</span>
-                <input name="code" type="text" autocomplete="off" placeholder="match code"
-                       aria-label="Match code" required data-kbar-input>
+                <input name="code" type="text" autocomplete="off" placeholder="match #"
+                       aria-label="Match number" required data-kbar-input>
                 {# kbar.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
                 <kbd class="kbar-hint" data-kbar-hint hidden></kbd>
                 <button type="submit">Go</button>
@@ -160,7 +164,7 @@
     <script src="{% static 'js/row-link.js' %}" defer></script>
     <script src="{% static 'js/deadline_local.js' %}" defer></script>
     <script src="{% static 'js/error_summary.js' %}" defer></script>
-    <script src="{% static 'js/select-list.js' %}" defer></script>
+    <script src="{% static 'js/picklist.js' %}" defer></script>
     <script src="{% static 'js/scroll_hints.js' %}" defer></script>
     <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/fixture_preview.js' %}" defer></script>

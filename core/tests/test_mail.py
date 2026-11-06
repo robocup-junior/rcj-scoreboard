@@ -58,7 +58,7 @@ def _post_confirmed(client, url, data, **kwargs):
 
 
 def _sent_log_url(tournament):
-    return reverse("tournament:mail_sent_log", kwargs={"slug": tournament.slug})
+    return reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
 
 
 def _detail_url(tournament, email):
@@ -204,6 +204,12 @@ def test_compose_post_sends_to_each_selected_team_with_email(host_client, tourna
     for row in OutboundEmail.objects.filter(tournament=tournament):
         assert row.status == OutboundEmail.Status.SENT
         assert row.events[-1]["event"] == "sent"
+    # One Mailing groups the rows of the send.
+    from core.mail_models import Mailing
+
+    mailing = Mailing.objects.get(tournament=tournament)
+    assert mailing.status == "sent" and mailing.fixed and len(mailing.fixed_recipients) == 2
+    assert mailing.emails.count() == 2
 
 
 def test_compose_post_skips_team_with_no_email_and_reports_count(host_client, tournament):
@@ -429,7 +435,7 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 
 
 # ---------------------------------------------------------------------------
-# MailSentLogView / MailDetailView
+# Outgoing mails (the old sent log) / MailDetailView
 # ---------------------------------------------------------------------------
 
 

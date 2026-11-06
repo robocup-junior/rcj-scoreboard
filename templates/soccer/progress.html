@@ -100,8 +100,8 @@
                 </td>
                 <td class="progress-action" data-label="Action">
                   {% team_reach r.home_team %}{% team_reach r.away_team %}
-                  {% if "schedule.edit" in caps and r.status == "scheduled" %}<a class="btn btn-sm" href="{% url 'soccer:match_schedule' slug=tournament.slug code=r.code %}">Schedule</a>{% endif %}
-                  <a class="btn btn-sm" href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}"
+                  {% if "schedule.edit" in caps and r.status == "scheduled" %}<a class="btn btn-sm" href="{% url 'soccer:match_schedule' slug=tournament.slug number=r.number %}">Schedule</a>{% endif %}
+                  <a class="btn btn-sm" href="{% url 'soccer:match_edit' slug=tournament.slug number=r.number %}"
                      aria-label="Open {{ r.code }}: {{ r.home_label|default:'—' }} vs {{ r.away_label|default:'—' }}">Open</a>
                 </td>
               </tr>

@@ -161,7 +161,8 @@ class TestPregame:
     def test_match_page_links_to_the_pregame_form(self, scorer_client, host_client, stage, team):
         first, _ = two_matches(stage, team)
         url = reverse(
-            "soccer:match_edit", kwargs={"slug": stage.league.tournament.slug, "code": first.code}
+            "soccer:match_edit",
+            kwargs={"slug": stage.league.tournament.slug, "number": first.number},
         )
         page = host_client.get(url).content.decode()
         assert "Inspect robot 1 now" in page and f"?match={quote(first.code)}" in page
@@ -339,7 +340,7 @@ class TestHistoryAndCorrections:
         page = host_client.get(
             reverse(
                 "soccer:match_edit",
-                kwargs={"slug": stage.league.tournament.slug, "code": second.code},
+                kwargs={"slug": stage.league.tournament.slug, "number": second.number},
             )
         ).content.decode()
         assert "Inspect robot 1 now" in page

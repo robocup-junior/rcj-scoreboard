@@ -287,9 +287,14 @@ def test_committee_staff_panel_only_offers_and_ticks_roles_it_can_grant(
 ):
     client.force_login(soccer_chair)
     html = client.get(_url("staff_roles", tournament)).content.decode()
-    boxes = [line for line in html.splitlines() if 'name="roles"' in line]
+    # The invite row (its boxes belong to the invite form); the people rows above are other forms.
+    boxes = [
+        line
+        for line in html.splitlines()
+        if 'form="invite-form"' in line and 'name="roles"' in line
+    ]
     assert len(boxes) == len(SOCCER_PEER)
-    assert all("checked" in line for line in boxes)
+    assert all("checked" in line for line in boxes)  # the invite row: only what it may give
 
 
 def test_granting_the_ticked_roles_makes_one_mail_and_never_a_host(host_client, tournament):

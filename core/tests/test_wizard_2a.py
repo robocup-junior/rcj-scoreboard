@@ -228,8 +228,8 @@ def test_the_teams_note_is_not_shown_outside_the_wizard(host_client, started):
 def test_participants_page_has_the_join_panel(host_client, started):
     _at(started, "people")
     html = host_client.get(_url("staff_roles", started)).content.decode()
-    assert "data-join-panel" in html and "Create a join link" in html and "Approvals" in html
-    assert "data-wizard-bar" in html and "Give someone a role" in html
+    assert "data-join-panel" in html and "Join links" in html and "Approvals" in html
+    assert "data-wizard-bar" in html and "Invite by e-mail" in html
     assert "Show volunteer application on tournament page" in html
     assert "Accept volunteer requests" not in html
     assert "Other volunteers may accept or decline volunteer requests" in html
@@ -245,7 +245,7 @@ def test_join_link_buttons_come_back_to_the_page(host_client, started):
     assert started.join_links.filter(label="Referees").exists()
 
 
-def test_join_settings_save_the_three_approval_boxes(host_client, started):
+def test_join_settings_save_the_four_approval_boxes(host_client, started):
     response = host_client.post(
         _url("join_settings", started),
         {"panel": "join", "accept_volunteer_requests": "on", "next": _url("staff_roles", started)},
@@ -255,6 +255,29 @@ def test_join_settings_save_the_three_approval_boxes(host_client, started):
     assert started.accept_volunteer_requests is True
     assert started.volunteers_may_decide_requests is False
     assert started.show_join_link_to_members is False
+    assert started.referees_may_decide_requests is False
+    host_client.post(
+        _url("join_settings", started),
+        {
+            "panel": "join",
+            "referees_may_decide_requests": "on",
+            "next": _url("staff_roles", started),
+        },
+    )
+    started.refresh_from_db()
+    assert started.referees_may_decide_requests is True
+
+
+def test_the_panel_and_the_settings_page_use_the_same_labels(host_client, started):
+    panel = host_client.get(_url("staff_roles", started)).content.decode()
+    settings_page = host_client.get(_url("edit", started)).content.decode()
+    for label in (
+        "Show the referee join link to members",
+        "Show volunteer application on tournament page",
+        "Other volunteers may accept or decline volunteer requests",
+        "Referees may accept or decline volunteer requests",
+    ):
+        assert label in panel and label in settings_page
 
 
 def test_join_settings_access(client_for, tournament):

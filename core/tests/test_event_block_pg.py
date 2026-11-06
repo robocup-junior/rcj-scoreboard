@@ -56,7 +56,6 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
         "starts_at": f"{tournament.start_date.isoformat()}T11:00",
         "ends_at": f"{tournament.start_date.isoformat()}T11:15",
         "kind": "blocked",
-        "visibility": "internal",
         "grid_after": "restart",
     }
     response = race(tournament, lambda: host_client.post(url, payload))

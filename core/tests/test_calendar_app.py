@@ -7,6 +7,7 @@ import re
 import pytest
 from django.conf import settings
 from django.urls import reverse
+from django.utils import timezone
 
 from core.calendar_filters import event_state, match_state, parse
 from core.models import TeamEvent
@@ -31,6 +32,7 @@ def data_of(response):
 
 
 def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields):
+    table = fields.pop("field", None)
     row = TeamEvent.objects.create(
         tournament=tournament,
         disciplines=disciplines,
@@ -40,12 +42,14 @@ def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields
             "starts_at": at(tournament, hour),
             "ends_at": at(tournament, hour, 30),
             "place": "Hall",
-            "visibility": "published",
+            "published_at": timezone.now(),
             **fields,
         },
     )
     row.teams.set(teams)
     row.leagues.set(leagues)
+    if table:
+        row.fields.set([table])
     return row
 
 
@@ -116,7 +120,9 @@ def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
     data = data_of(host_client.get(page(w.t)))
     assert len(data["days"]) == 6
     html = host_client.get(page(w.t)).content.decode()
-    assert "Tournament (all 6 days)" in html
+    assert (
+        html.count("data-day-btn=") == 7 and "Whole event" in html
+    )  # six days and the whole event
 
 
 def test_grid_lines_follow_each_leagues_slot_length(host_client, w):
@@ -442,8 +448,8 @@ def test_the_calendar_data_tells_the_page_which_tables_can_be_painted(host_clien
 
 
 def test_q6_viewers_see_published_events_only_and_editors_see_drafts(client_for, host_client, w):
-    event(w.t, name="Staff briefing", visibility="internal", hour=15, place="Secret room")
-    event(w.t, name="Teams briefing", visibility="published", hour=16)
+    event(w.t, name="Staff briefing", hour=15, place="Secret room", published_at=None)
+    event(w.t, name="Teams briefing", published_at=timezone.now(), hour=16)
     for role in ("host", "soccer.committee"):
         client = host_client if role == "host" else client_for(role)
         names = {e["name"] for e in data_of(client.get(page(w.t)))["events"]}
@@ -566,3 +572,9 @@ def test_the_ctrl_click_note_and_the_select_buttons_are_on_every_calendar_view(h
         html = host_client.get(page(w.t, **query)).content.decode()
         assert CTRL_NOTE in html and "data-select-all" in html and "data-sel-count" in html
         assert "double click opens it" in html
+
+
+def test_the_days_are_tabs_and_whole_event_not_a_drop_down(host_client, w):
+    html = host_client.get(page(w.t)).content.decode()
+    assert "data-day-select" not in html and "data-day-btn" in html
+    assert 'data-day-btn="tour"' in html and "Whole event" in html and "Both days" not in html

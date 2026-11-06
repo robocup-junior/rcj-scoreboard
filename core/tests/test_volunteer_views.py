@@ -47,7 +47,7 @@ def _confirm(host_client, tournament):
 
 def test_a_foreign_volunteer_pk_is_not_found(host_client, tournament):
     foreign = VolunteerFactory()
-    for name in ("volunteer_detail", "volunteer_edit", "volunteer_delete"):
+    for name in ("volunteer_edit", "volunteer_delete"):
         assert host_client.get(_url(name, tournament, pk=foreign.pk)).status_code == 404
 
 
@@ -172,7 +172,7 @@ def test_a_committee_sees_names_but_no_host_only_links(client, tournament):
     response = _committee_client(client, tournament, "rescue").get(_sport_url("rescue", tournament))
     html = response.content.decode()
     assert "Lovelace" in html
-    assert _url("volunteer_detail", tournament, pk=volunteer.pk) not in html
+    assert _url("volunteer_edit", tournament, pk=volunteer.pk) not in html
     assert _url("volunteer_create", tournament) not in html
 
 
@@ -376,7 +376,7 @@ def test_create_writes_profile_preferences_and_assignments(host_client, tourname
             "english_proficiency": "native",
             "notes": "",
             "preferences": "Maze judge, else referee",
-            "league_type": "rescue",
+            "disciplines": ["rescue"],
             "experience": [vocabulary["event"].pk],
             "assigned_roles": [vocabulary["maze"].pk],
         },
@@ -1117,3 +1117,20 @@ def test_preview_confirm_names_the_volunteers_it_overwrites(host_client, tournam
     assert "1 existing volunteer: Ada Lovelace (" in html
     assert "age 31 to 32" in html
     assert "assigned roles are left as they are; 1 new volunteer added" in html
+
+
+def test_several_disciplines_and_roles_can_be_picked_in_the_filters(
+    host_client, tournament, vocabulary, roster
+):
+    both = host_client.get(
+        _url("volunteer_list", tournament), {"league_type": ["soccer", "rescue"]}
+    )
+    assert {roster["judge"], roster["wisher"]} <= set(both.context["volunteers"])
+    assert roster["bystander"] not in set(both.context["volunteers"])
+    assert both.context["filters"]["league_types"] == ["soccer", "rescue"]
+    assert 'name="league_type"' in both.content.decode()
+    roles = host_client.get(
+        _url("volunteer_list", tournament),
+        {"role": [str(vocabulary["maze"].pk), "soccer.scorekeeper"]},
+    )
+    assert {roster["judge"], roster["scorer"]} == set(roles.context["volunteers"])

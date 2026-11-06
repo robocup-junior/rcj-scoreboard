@@ -25,46 +25,6 @@ class MatchQuerySet(models.QuerySet):
         return self.filter(visibility=Visibility.INTERNAL)
 
 
-class AmbiguousMatchCode(ValueError):
-    """A plain number that fits more than one match in the context it was typed in."""
-
-
-def find_match(tournament, text: str, *, league=None):
-    """The match a typed code names, or ``None``.
-
-    The full code always works. A plain number ("12") names the match with that sequence number
-    when only one match in the context has it: the given league, else the whole tournament.
-    Several matches (say, one per stage of a league) raise ``AmbiguousMatchCode``.
-    """
-    text = (text or "").strip()
-    if not text:
-        return None
-    matches = Match.objects.filter(stage__league__tournament=tournament).select_related(
-        "stage__league"
-    )
-    exact = matches.filter(code=text).first()
-    if exact is not None:
-        return exact
-    if not text.isdecimal():
-        return None
-    if league is not None:
-        matches = matches.filter(stage__league=league)
-    hits = list(
-        matches.filter(sequence=int(text), is_bye=False).order_by(
-            "stage__league__abbrev", "stage__order", "pk"
-        )[:2]
-    )
-    if not hits:
-        return None
-    if len(hits) > 1:
-        where = f"league {league.abbrev}" if league is not None else "this tournament"
-        raise AmbiguousMatchCode(
-            f"{text} is the number of more than one match in {where}. "
-            f"Type the full code, such as {hits[0].code}."
-        )
-    return hits[0]
-
-
 class Match(models.Model):
     """A fixture that carries its own result; byes are ``is_bye=True`` rows.
 
@@ -96,6 +56,15 @@ class Match(models.Model):
     )
     sequence = models.PositiveIntegerField(
         help_text="Ordering within stage. Part of the unique key.",
+    )
+    number = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=(
+            "The match number, unique in the tournament (byes have none). Given out when the "
+            "fixtures are made; never renumbered. Checked on save (soccer.match_numbers)."
+        ),
     )
 
     # Nullable while a bracket / Swiss slot is still a placeholder.
@@ -287,7 +256,9 @@ class Match(models.Model):
 
     _RESULT_FIELDS = ("home_goals", "away_goals", "home_points", "away_points")
     # Columns save() may auto-fill; joined onto any caller-supplied update_fields.
-    _AUTOFILL_FIELDS = frozenset({"code", "status", "version", "updated_at", *_RESULT_FIELDS})
+    _AUTOFILL_FIELDS = frozenset(
+        {"code", "number", "status", "version", "updated_at", *_RESULT_FIELDS}
+    )
 
     def __str__(self):
         return self.code or f"Match #{self.pk or '?'}"
@@ -323,6 +294,7 @@ class Match(models.Model):
         super().clean()
         self._apply_auto_fills()
         self._normalize_code()
+        self._normalize_number()
         errors = self._validation_errors()
         if errors:
             raise ValidationError(errors)
@@ -500,6 +472,17 @@ class Match(models.Model):
         elif self.is_bye and not self.code.endswith(":BYE"):
             self.code = f"{self.code}:BYE"
 
+    def _normalize_number(self):
+        """A bye has no number; any other match gets the tournament's next free one."""
+        if self.stage_id is None:
+            return
+        if self.is_bye:
+            self.number = None
+        elif self.number is None:
+            from soccer.match_numbers import next_number
+
+            self.number = next_number(self.stage.league.tournament_id)
+
     def _validation_errors(self):
         """``{field: [messages]}``; lists so several problems on one field accumulate."""
         errors: dict[str, list[str]] = {}
@@ -529,6 +512,7 @@ class Match(models.Model):
             self._record_fk_errors(err, stage)
             self._record_stage_round_errors(err, stage)
             self._record_code_uniqueness(err, stage)
+            self._record_number_uniqueness(err, stage)
         return errors
 
     def _record_reporter_errors(self, err, label):
@@ -646,6 +630,31 @@ class Match(models.Model):
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
             err("code", f"Match code {code!r} already exists in this tournament.")
+
+    def _record_number_uniqueness(self, err, stage):
+        """Numbers are unique per tournament; the DB cannot see the tournament from here."""
+        if self.number is None:
+            return
+        qs = type(self)._base_manager.filter(
+            stage__league__tournament_id=stage.league.tournament_id, number=self.number
+        )
+        if self.pk is not None:
+            qs = qs.exclude(pk=self.pk)
+        if qs.exists():
+            err("number", f"Match number {self.number} already exists in this tournament.")
+
+    @property
+    def label(self) -> str:
+        """``#37`` for compact places; ``Match #<pk>`` only for a bye, which has no number."""
+        return f"#{self.number}" if self.number is not None else (self.code or "bye")
+
+    @property
+    def long_label(self) -> str:
+        """``#37 (go26 · SE · Swiss R3)``: number first, the global identifier in brackets."""
+        if self.number is None:
+            return self.code
+        stage = self.stage
+        return f"#{self.number} ({stage.league.tournament.slug} · {stage.league.abbrev} · {stage.name})"
 
 
 def _fetch_related(instance, name):

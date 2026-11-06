@@ -38,7 +38,7 @@ from core.models import (
 from core.nav import safe_next_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap
-from core.widgets import SelectListCheckboxes
+from core.widgets import PickList
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
 
@@ -116,7 +116,7 @@ class JoinForm(forms.Form):
     last_name = forms.CharField(max_length=100)
     leagues = forms.ModelMultipleChoiceField(
         queryset=None,
-        widget=SelectListCheckboxes,
+        widget=PickList,
         required=False,  # ``clean`` asks for one here or under "Want to referee"
         label="Can referee",
         help_text="Every league you are able to referee. The planner only gives you these.",
@@ -262,7 +262,7 @@ class JoinView(FormView):
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
-                if link.auto_approve:
+                if link.approves_at_once:
                     referee = self._join_at_once(data, can, wanted)
                     notify_hosts(
                         tournament,
@@ -294,7 +294,7 @@ class JoinView(FormView):
             ):
                 return redirect("core:join_code", code=link.code)
             raise
-        if link.auto_approve:
+        if link.approves_at_once:
             messages.success(self.request, f"You joined {tournament.name} as a referee.")
             return self._my_matches()
         messages.success(self.request, "Request sent. You will get an email once it is decided.")
@@ -378,10 +378,11 @@ def notify_hosts(tournament, text, *, exclude) -> None:
 
 
 class JoinLinkActionView(CapabilityRequiredMixin, View):
-    """POST ``action=create|save|rotate|disable|enable``: hosts manage the tournament's join links.
+    """POST ``action=create|save|deactivate|recreate|disable|enable``: hosts manage the tournament's join links.
 
     ``create`` and ``save`` take a ``label``, the ticked ``roles`` and ``auto_approve``; the roles
-    are clamped like any role tick list (never host). ``rotate`` also turns a disabled link back on.
+    are clamped like any role tick list (never host). ``deactivate`` ends a link for good (the code is
+    kept); only ``recreate`` makes it work again, under a new code.
     """
 
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -434,19 +435,23 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
                     setattr(link, key, value)
                 link.save(update_fields=list(fields))
                 messages.success(request, f"Join link {link.label!r} saved.")
-        elif action == "rotate":
-            link.rotate()
+        elif action == "deactivate" and not link.is_revoked:
+            link.deactivate()
             messages.success(
                 request,
-                f"New code for {link.label!r}. The old link and QR code no longer work.",
+                f"The link and QR code of {link.label!r} stop working for good. People who "
+                "already joined keep their roles.",
             )
+        elif action == "recreate" and link.is_revoked:
+            link.recreate()
+            messages.success(request, f"{link.label!r} has a new code and is on again.")
         elif action == "disable" and link.active:
             link.active = False
             link.save(update_fields=["active"])
             messages.success(
                 request, f"Join link {link.label!r} turned off. Its link and QR code stop working."
             )
-        elif action == "enable" and not link.active:
+        elif action == "enable" and not link.active and not link.is_revoked:
             link.active = True
             link.save(update_fields=["active"])
             messages.success(request, f"Join link {link.label!r} turned on.")

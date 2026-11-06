@@ -1,6 +1,7 @@
 """Several reminders per kind in the planner: defaults, own list, minimum, one-off times (S16, S26)."""
 
 import pytest
+from django.utils import timezone
 
 from core import reminders
 from core.models import ReminderRule
@@ -30,13 +31,15 @@ def test_the_seed_rows_are_the_decided_ones(world):  # noqa: F811
     reminders.seed(fresh)
     reminders.seed(fresh)  # idempotent
     rows = {r.category: r for r in ReminderRule.objects.filter(tournament=fresh)}
-    assert set(rows) == {"match", "shift", "briefing"}  # no lunch row
+    assert set(rows) == {"match", "shift", "briefing", "", "lunch"}
     assert [e["before"] for e in rows["match"].reminders] == [15, 10, 5]
     assert [e["before"] for e in rows["match"].minimum] == [5]
     assert [e["before"] for e in rows["shift"].reminders] == [12]
     assert [e["before"] for e in rows["briefing"].reminders] == [1440, 360, 15]
+    assert [e["before"] for e in rows[""].reminders] == [30]  # the wildcard (INT-2 b)
+    assert rows["lunch"].reminders == []  # lunch: an empty row, so nothing
     # Creating the settings seeds the same rows.
-    assert ReminderRule.objects.filter(tournament=world.tournament).count() == 3
+    assert ReminderRule.objects.filter(tournament=world.tournament).count() == 5
 
 
 def test_a_single_rule_reminds_once(world):  # noqa: F811
@@ -139,7 +142,8 @@ def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
         kind="ceremony",
         starts_at=at(9, 0, day=1),
         ends_at=at(9, 30, day=1),
-        visibility="published",
+        published_at=timezone.now(),
+        public=True,
     )
     # A fixed time is an item rule of the event (``event:<pk>``), not a time before its start.
     ReminderRule.objects.create(
@@ -190,3 +194,32 @@ def test_a_held_change_says_until_when(world):  # noqa: F811
     (recipient,) = plan_tournament(world.tournament, at(9, 5), dry_run=True)
     assert recipient.held_until == at(9, 10)
     assert "collecting changes until" in recipient.held
+
+
+def test_an_interview_gets_the_wildcard_thirty_minutes_and_lunch_gets_nothing():
+    fresh = TournamentFactory()
+    reminders.seed(fresh)
+    rules = reminders.load_rules(fresh)
+    interview = reminders.Target(category="interview")
+    lunch = reminders.Target(category="lunch")
+    assert [e["before"] for e in reminders.resolve(rules, interview)] == [30]
+    assert reminders.resolve(rules, lunch) == []
+    # The match rule still wins over the wildcard.
+    assert [e["before"] for e in reminders.resolve(rules, reminders.Target(category="match"))] == [
+        15,
+        10,
+        5,
+    ]
+
+
+def test_back_to_the_suggested_reminders_restores_the_wildcard_and_lunch(world):  # noqa: F811
+    ReminderRule.objects.filter(tournament=world.tournament, category="").update(
+        reminders=[{"before": 99}]
+    )
+    ReminderRule.objects.filter(tournament=world.tournament, category="lunch").update(
+        reminders=[{"before": 10}]
+    )
+    reminders.restore_suggested(world.tournament)
+    rules = reminders.load_rules(world.tournament)
+    assert [e["before"] for e in reminders.resolve(rules, reminders.Target(category="x"))] == [30]
+    assert reminders.resolve(rules, reminders.Target(category="lunch")) == []

@@ -168,8 +168,8 @@ def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
     cfg_kwargs = {"slug": kwargs["slug"], "abbrev": kwargs["abbrev"], "pk": kwargs["item"]}
     posts = {
         "hub_rules": (
-            reverse("materials:hub", kwargs={"slug": tournament.slug}),
-            {"action": "conflict_rules"},
+            reverse("materials:reviewers", kwargs={"slug": tournament.slug}),
+            {"rules": []},
         ),
         "config": (reverse("materials:config", kwargs=cfg_kwargs), {"requirement": "off"}),
         "load_template": (

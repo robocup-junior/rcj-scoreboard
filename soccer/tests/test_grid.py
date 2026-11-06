@@ -329,7 +329,7 @@ def test_slot_field_is_on_the_edit_page(stage, host_client):
     match = pending_match(stage)
     url = reverse(
         "soccer:match_schedule",
-        kwargs={"slug": stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
     )
     html = host_client.get(url).content.decode()
     assert "Slot length for this match (minutes)" in html

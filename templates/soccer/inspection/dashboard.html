@@ -103,7 +103,7 @@
                 <td data-label="Next match">
                   {% if row.next_match %}
                     <span>
-                      <a href="{% url 'soccer:match_edit' slug=tournament.slug code=row.next_match.match.code %}#before-kickoff">{{ row.next_match.match.code }}</a>
+                      <a href="{% url 'soccer:match_edit' slug=tournament.slug number=row.next_match.match.number %}#before-kickoff">{{ row.next_match.match.code }}</a>
                       {% for r in row.next_match.clearance.robots %}
                         <span class="pill {% if r.can_play %}ok{% else %}warn{% endif %}">R{{ r.number }}: {% if r.can_play %}✓{% else %}inspection needed{% endif %}</span>
                       {% endfor %}

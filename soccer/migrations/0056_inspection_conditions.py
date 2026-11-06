@@ -31,7 +31,7 @@ def unclear_old_conditionals(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0055_inspection_switched_off_keys'),
+        ('soccer', '0057_takes_left_out'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

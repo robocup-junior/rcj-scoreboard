@@ -40,7 +40,7 @@
             <tr>
               <td class="mono">{{ row.match_code }}</td>
               <td>{{ row.staffing_label }}</td>
-              <td>{% if "schedule.edit" in caps %}<a href="{% url 'soccer:match_schedule' slug=tournament.slug code=row.match_code %}">Assign referees</a>{% endif %}</td>
+              <td>{% if "schedule.edit" in caps %}<a href="{% url 'soccer:match_schedule' slug=tournament.slug number=row.match_number %}">Assign referees</a>{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>

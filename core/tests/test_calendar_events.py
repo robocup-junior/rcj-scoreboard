@@ -7,6 +7,7 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TeamEvent
 from core.team_events import (
@@ -19,6 +20,7 @@ from core.team_events import (
     scope_q,
 )
 from core.tests.factories import LeagueFactory, TeamFactory
+from tests.helpers import as_add_events
 
 pytestmark = pytest.mark.django_db
 
@@ -41,7 +43,7 @@ def make(tournament, *, teams=(), leagues=(), disciplines="", **fields):
         "starts_at": stamp(tournament, 10),
         "ends_at": stamp(tournament, 10, 15),
         "place": "Hall",
-        "visibility": "published",
+        "published_at": timezone.now(),
     }
     event = TeamEvent.objects.create(
         tournament=tournament, disciplines=disciplines, **{**defaults, **fields}
@@ -60,9 +62,7 @@ def payload(tournament, **extra):
         "place": "Hall",
         "field": "",
         "staff": "",
-        "visibility": "internal",
         "status": "scheduled",
-        "reminder_lead_minutes": "",
         "grid_after": "",
         **extra,
     }
@@ -94,7 +94,6 @@ def world(tournament, soccer_league, rescue_league):
 @pytest.mark.parametrize(
     "kwargs",
     [
-        pytest.param({"kind": "bogus"}, id="unknown-kind"),
         pytest.param({"kind": "blocked", "grid_after": "custom"}, id="custom-needs-a-start"),
         pytest.param(
             {"kind": "blocked", "grid_after": "keep", "custom_start": 1}, id="start-only-custom"
@@ -111,12 +110,10 @@ def test_database_refuses_inconsistent_events(tournament, kwargs):
 @pytest.mark.parametrize(
     "kwargs, field",
     [
-        pytest.param({"labels": ["avoid"]}, "grid_after", id="avoid-needs-grid-after"),
+        pytest.param({"scheduling": "avoid"}, "grid_after", id="avoid-needs-grid-after"),
         pytest.param({"grid_after": "restart"}, "grid_after", id="only-avoid-has-grid-after"),
-        pytest.param(
-            {"labels": ["try_to_avoid"], "grid_after": "keep"}, "grid_after", id="tta-has-none"
-        ),
-        pytest.param({"labels": ["bogus"]}, "labels", id="unknown-label"),
+        pytest.param({"scheduling": "try", "grid_after": "keep"}, "grid_after", id="tta-has-none"),
+        pytest.param({"scheduling": "bogus"}, "scheduling", id="unknown-scheduling"),
     ],
 )
 def test_clean_refuses_a_grid_restart_without_the_avoid_label(tournament, kwargs, field):
@@ -138,7 +135,7 @@ def test_any_event_can_carry_the_avoid_label_with_a_restart(tournament):
         tournament=tournament,
         name="Lunch",
         kind="lunch",
-        labels=["avoid"],
+        scheduling="avoid",
         grid_after="restart",
         starts_at=stamp(tournament, 12),
         ends_at=stamp(tournament, 13),
@@ -149,7 +146,7 @@ def test_any_event_can_carry_the_avoid_label_with_a_restart(tournament):
 
 def test_a_new_old_category_sets_its_label_unless_labels_were_chosen(tournament):
     plain = make(tournament, kind="blocked", grid_after="restart")
-    assert plain.labels == ["avoid"]
+    assert plain.scheduling == "avoid"
     chosen = TeamEvent(
         tournament=tournament,
         name="x",
@@ -157,9 +154,9 @@ def test_a_new_old_category_sets_its_label_unless_labels_were_chosen(tournament)
         starts_at=stamp(tournament, 9),
         ends_at=stamp(tournament, 10),
     )
-    chosen.labels_chosen = True
+    chosen.scheduling_chosen = True
     chosen.save()
-    assert chosen.labels == []
+    assert chosen.scheduling == ""
 
 
 def test_clean_refuses_an_unknown_discipline(tournament):
@@ -177,7 +174,7 @@ def test_clean_refuses_an_unknown_discipline(tournament):
 
 def test_venue_kinds_never_warn_and_info_only_does_not_either(tournament):
     assert make(tournament).warns
-    assert not make(tournament, info_only=True).warns
+    assert not make(tournament, scheduling="info").warns
     for kind, grid in (("lunch", ""), ("soft", ""), ("info", ""), ("blocked", "keep")):
         assert not make(tournament, kind=kind, grid_after=grid).warns
 
@@ -319,8 +316,8 @@ def test_events_for_team_follow_the_scope_and_visibility(tournament, soccer_leag
     make(tournament, name="whole")
     make(tournament, name="rescue only", disciplines="rescue")
     make(tournament, name="mine", teams=[world["soccer_a"]])
-    make(tournament, name="draft", visibility="internal")
-    make(tournament, name="lunch", kind="lunch", visibility="published")
+    make(tournament, name="draft", published_at=None)
+    make(tournament, name="lunch", kind="lunch", published_at=timezone.now())
     mine = {e.name for e in events_for_team(world["soccer_a"], public=False)}
     assert mine == {"whole", "mine"}
     with_venue = {
@@ -336,11 +333,11 @@ def test_events_for_team_follow_the_scope_and_visibility(tournament, soccer_leag
 # --- the form: scope picker ---------------------------------------------------------------
 
 
-def test_the_form_has_the_scope_picker_with_select_lists(host_client, tournament, world):
+def test_the_form_has_the_scope_picker_with_pick_lists(host_client, tournament, world):
     html = host_client.get(url("team_event_create", tournament)).content.decode()
-    for name in ("disciplines", "leagues", "teams", "info_only"):
+    for name in ("disciplines", "leagues", "teams", "scheduling"):
         assert f'name="{name}"' in html
-    assert html.count("data-select-list") >= 2  # leagues and teams
+    assert html.count("data-picklist") >= 2  # leagues and teams
     assert 'value="soccer"' in html and 'value="onstage"' in html
 
 
@@ -363,7 +360,9 @@ def test_a_host_saves_each_kind_of_scope(host_client, tournament, soccer_league,
             "starts_at": f"{tournament.start_date.isoformat()}T{9 + index:02d}:00",
             "ends_at": f"{tournament.start_date.isoformat()}T{9 + index:02d}:15",
         }
-        response = host_client.post(create, payload(tournament, name=f"E{index}", **when, **extra))
+        response = host_client.post(
+            create, as_add_events(payload(tournament, name=f"E{index}", **when, **extra))
+        )
         assert response.status_code == 302, response.content.decode()[:500]
         saved = TeamEvent.objects.get(name=f"E{index}")
         assert saved.disciplines == disciplines
@@ -374,37 +373,50 @@ def test_a_host_saves_each_kind_of_scope(host_client, tournament, soccer_league,
 def test_info_only_and_the_blocked_grid_fields_are_saved(host_client, tournament):
     create = url("team_event_create", tournament)
     assert (
-        host_client.post(create, payload(tournament, name="Note", info_only="on")).status_code
+        host_client.post(
+            create, as_add_events(payload(tournament, name="Note", scheduling="info"))
+        ).status_code
         == 302
     )
-    assert TeamEvent.objects.get(name="Note").info_only
+    assert TeamEvent.objects.get(name="Note").is_info
+    assert (
+        host_client.post(
+            create,
+            as_add_events(payload(tournament, name="Photo", kind="blocked", grid_after="restart")),
+        ).status_code
+        == 302
+    )
+    saved = TeamEvent.objects.get(name="Photo")
+    assert saved.grid_after == "restart" and saved.is_avoid
+    # A custom restart time is set on the event's own form (the Add events screen has no times).
+    edit = url("team_event_edit", tournament, pk=saved.pk)
     blocked = payload(
         tournament,
         name="Photo",
         kind="blocked",
+        scheduling="avoid",
         grid_after="custom",
         custom_start=f"{tournament.start_date.isoformat()}T10:30",
     )
-    assert host_client.post(create, blocked).status_code == 302
-    saved = TeamEvent.objects.get(name="Photo")
+    assert host_client.post(edit, blocked).status_code == 302
+    saved.refresh_from_db()
     assert saved.grid_after == "custom" and saved.custom_start.minute == 30
-    early = {
-        **blocked,
-        "name": "Early",
-        "custom_start": f"{tournament.start_date.isoformat()}T10:05",
-    }
-    assert host_client.post(create, early).status_code == 400
+    early = {**blocked, "custom_start": f"{tournament.start_date.isoformat()}T10:05"}
+    assert host_client.post(edit, early).status_code == 400
     note = host_client.post(
-        create, payload(tournament, name="N", kind="lunch", grid_after="custom")
+        create,
+        as_add_events(
+            payload(tournament, name="N", kind="lunch", grid_after="keep", confirm_overlaps="1")
+        ),
     )
+    assert note.status_code == 302  # inside the Photo Avoid period: confirmed
     assert TeamEvent.objects.get(name="N").grid_after == ""
-    assert note.status_code == 302
 
 
 def test_a_venue_kind_cannot_be_scoped_to_single_teams(host_client, tournament, world):
     response = host_client.post(
         url("team_event_create", tournament),
-        payload(tournament, kind="lunch", teams=[world["soccer_a"].pk]),
+        as_add_events(payload(tournament, kind="lunch", teams=[world["soccer_a"].pk])),
     )
     assert response.status_code == 400 and b"not to single teams" in response.content
 
@@ -415,7 +427,9 @@ def test_lunches_clash_only_when_they_share_a_league(host_client, tournament):
     lunch = {"kind": "lunch", "name": "Lunch"}
 
     def post(**extra):
-        return host_client.post(create, payload(tournament, **lunch, **extra)).status_code
+        return host_client.post(
+            create, as_add_events(payload(tournament, **lunch, **extra))
+        ).status_code
 
     assert post(leagues=[a.pk, b.pk]) == 302
     assert post(leagues=[c.pk]) == 302
@@ -432,14 +446,19 @@ def test_a_committee_creates_across_leagues_after_a_confirmation(
 ):
     create = url("team_event_create", tournament)
     committee = client_for("soccer.committee")
-    own = committee.post(create, payload(tournament, name="Own", leagues=[soccer_league.pk]))
+    own = committee.post(
+        create, as_add_events(payload(tournament, name="Own", leagues=[soccer_league.pk]))
+    )
     assert own.status_code == 302
     foreign = payload(tournament, name="Foreign", leagues=[rescue_league.pk])
-    asked = committee.post(create, foreign)
+    asked = committee.post(create, as_add_events(foreign))
     assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
     assert b"RES" in asked.content
     assert not TeamEvent.objects.filter(name="Foreign").exists()
-    assert committee.post(create, {**foreign, "confirm_leagues": "1"}).status_code == 302
+    assert (
+        committee.post(create, as_add_events({**foreign, "confirm_leagues": "1"})).status_code
+        == 302
+    )
     assert TeamEvent.objects.filter(name="Foreign").exists()
     # A discipline scope touches that discipline's leagues, so it asks too.
     discipline = payload(tournament, name="Disc", disciplines=["rescue"])
@@ -449,10 +468,15 @@ def test_a_committee_creates_across_leagues_after_a_confirmation(
 def test_the_whole_competition_stays_host_only(client_for, tournament, soccer_league):
     create = url("team_event_create", tournament)
     committee = client_for("soccer.committee")
-    response = committee.post(create, payload(tournament, name="Everyone"))
+    response = committee.post(create, as_add_events(payload(tournament, name="Everyone")))
     assert response.status_code == 400 and b"only hosts" in response.content
     assert not TeamEvent.objects.exists()
-    assert client_for("host").post(create, payload(tournament, name="Everyone")).status_code == 302
+    assert (
+        client_for("host")
+        .post(create, as_add_events(payload(tournament, name="Everyone")))
+        .status_code
+        == 302
+    )
     everyone = TeamEvent.objects.get()
     edit = url("team_event_edit", tournament, pk=everyone.pk)
     assert committee.get(edit).status_code == 403
@@ -462,7 +486,7 @@ def test_the_whole_competition_stays_host_only(client_for, tournament, soccer_le
 def test_a_host_never_gets_the_league_confirmation(host_client, tournament, rescue_league):
     response = host_client.post(
         url("team_event_create", tournament),
-        payload(tournament, leagues=[rescue_league.pk]),
+        as_add_events(payload(tournament, leagues=[rescue_league.pk])),
     )
     assert response.status_code == 302
 
@@ -470,7 +494,12 @@ def test_a_host_never_gets_the_league_confirmation(host_client, tournament, resc
 @pytest.mark.parametrize("role", ["scorer", "viewer", "soccer.scorekeeper"])
 def test_result_staff_and_outsiders_cannot_write_events(client_for, tournament, role):
     other = client_for(role)
-    assert other.post(url("team_event_create", tournament), payload(tournament)).status_code == 403
+    assert (
+        other.post(
+            url("team_event_create", tournament), as_add_events(payload(tournament))
+        ).status_code
+        == 403
+    )
 
 
 # --- the old Event blocks page ------------------------------------------------------------
@@ -485,6 +514,6 @@ def test_the_separate_event_blocks_page_is_gone(host_client, tournament):
 
 def test_the_events_list_shows_scope_and_info_only(host_client, tournament, soccer_league, world):
     make(tournament, name="Opening")
-    make(tournament, name="SOC briefing", leagues=[soccer_league], info_only=True)
+    make(tournament, name="SOC briefing", leagues=[soccer_league], scheduling="info")
     html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
     assert ">ALL<" in html and ">SOC<" in html and "info only" in html

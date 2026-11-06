@@ -76,7 +76,6 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 rows = series.rows_for(league)
             if not rows:
                 rows = [series.Row(name="", kind=series.SWISS)]
-            plays_final = series.last_knockout_index(rows)
             sections.append(
                 {
                     "league": league,
@@ -87,7 +86,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                             "first": i == 0,
                             "prefix": f"s.{league.abbrev}.{i}.",
                             "third": series.third_for(row),
-                            "plays_final": i == plays_final,
+                            "plays_final": series.shows_third(row),
                         }
                         for i, row in enumerate(rows)
                     ],

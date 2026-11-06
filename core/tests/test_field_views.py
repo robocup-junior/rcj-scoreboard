@@ -449,7 +449,4 @@ def test_list_shows_the_fill_button_to_hosts(client_for, tournament, league, fie
     assert "Fill Hours from time window" in body
     assert (_url("field_fill_availability", league) in body) is has_window
     assert ("09:00-17:00" in body) is has_window
-    assert (
-        "Fill Hours"
-        not in client_for("scorer").get(_url("field_list", league)).content.decode()
-    )
+    assert "Fill Hours" not in client_for("scorer").get(_url("field_list", league)).content.decode()

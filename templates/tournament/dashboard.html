@@ -86,10 +86,11 @@
   </div>
 {% endif %}
 
-{% if decidable_requests %}
+{% if decidable_requests or peer_rows %}
   <div class="panel" aria-labelledby="decide-title">
-    <div class="panel-head"><div class="panel-title" id="decide-title">Volunteer requests <span class="muted">· {{ decidable_requests|length }}</span></div><a class="btn btn-sm" href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests" title="The requests live on the Referees page; this is a shortcut">Open on Referees</a></div>
+    <div class="panel-head"><div class="panel-title" id="decide-title">Waiting for approval <span class="muted">· {{ decidable_requests|length }}</span></div><a class="btn btn-sm" href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests" title="The requests live on the Referees page; this is a shortcut">Open on Referees</a></div>
     <div class="panel-body">
+      {% if not decidable_requests %}<p class="muted mb-2">Nobody is waiting for approval.</p>{% endif %}
       {% for req in decidable_requests %}
         {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
         <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
@@ -98,6 +99,7 @@
           <form method="post" action="{{ decide_action }}" class="d-inline" data-confirm="Decline the request from {{ req.full_name }}? They get an email and can ask again later.">{% csrf_token %}<button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button></form>
         </div>
       {% endfor %}
+      {% if peer_rows %}{% include "tournament/_volunteer_panel.html" %}{% endif %}
     </div>
   </div>
 {% endif %}

@@ -223,3 +223,59 @@ def run_swap(
     except TournamentArchived as exc:
         raise TableSwapError(str(exc)) from exc
     return plan
+
+
+def run_move(
+    tournament,
+    matches,
+    target,
+    *,
+    confirm_pks=(),
+    actor=None,
+    apply=False,
+    allowed=lambda match: True,
+) -> SwapPlan:
+    """Judge (``apply=False``: and roll back) or perform the move of the chosen ``matches`` to
+    ``target``, keeping their times: "select them and drag them to another column" (P-C12). Each
+    is a normal single-match schedule change, judged after the ones before it, like ``run_swap``
+    (whose rows and statuses this returns; no playing times change)."""
+    if target.tournament_id != tournament.pk:
+        raise TableSwapError("The table must belong to this tournament.")
+    ids = [m.pk for m in matches]
+    confirm_pks = set(confirm_pks)
+    first = matches[0] if matches else None
+    plan = SwapPlan(
+        first.field if first is not None else target,
+        target,
+        first.scheduled_start if first is not None else datetime.datetime.now(datetime.UTC),
+        AVAILABILITY_NONE,
+        applied=apply,
+    )
+    try:
+        with transaction.atomic(), actor_context(actor):
+            lock_tournament(tournament.pk)
+            rows = list(
+                Match.objects.filter(
+                    pk__in=ids,
+                    stage__league__tournament=tournament,
+                    status=Match.Status.SCHEDULED,
+                    is_bye=False,
+                )
+                .select_related("stage__league__tournament__schedule_template", "field")
+                .order_by("scheduled_start", "stage__order", "sequence", "pk")
+            )
+            for match in rows:
+                if match.field_id == target.pk:
+                    continue
+                if not allowed(match):
+                    plan.rows.append(
+                        SwapRow(match, REFUSED, ["You may not change this league's schedule."])
+                    )
+                    continue
+                status, messages = _move_one(match, target, actor, match.pk in confirm_pks)
+                plan.rows.append(SwapRow(match, status, messages))
+            if not apply:
+                transaction.set_rollback(True)
+    except TournamentArchived as exc:
+        raise TableSwapError(str(exc)) from exc
+    return plan

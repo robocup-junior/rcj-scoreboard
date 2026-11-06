@@ -1,0 +1,165 @@
+"""P-C12: move matches to another table as the regular gesture (the old plan page is gone)."""
+
+import json
+
+import pytest
+from django.urls import reverse
+
+from core.models import StaffGrant
+from core.tests.factories import UserFactory
+from soccer.models import FieldAvailability, Match
+from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _setup(tournament):
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.rest_free_slots = 0
+    template.save()
+
+
+@pytest.fixture
+def tables(tournament):
+    return (
+        open_field(tournament, name="Table 1", short_name="T1"),
+        open_field(tournament, name="Table 3", short_name="T3"),
+    )
+
+
+def on(stage, field, hour, minute=0, **kwargs):
+    return scheduled_match(
+        stage, start=at(stage.league.tournament, hour, minute), field=field, **kwargs
+    )
+
+
+def move(client, tournament, **body):
+    return client.post(
+        reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug}),
+        json.dumps(body),
+        content_type="application/json",
+    )
+
+
+def local(tournament, hour):
+    return at(tournament, hour).strftime("%Y-%m-%dT%H:%M")
+
+
+def test_drag_selected_matches_to_another_column_keeps_their_times(
+    host_client, tournament, stage, tables
+):
+    broken, spare = tables
+    a, b = on(stage, broken, 10), on(stage, broken, 10, 25)
+    preview = move(
+        host_client, tournament, matches=[a.pk, b.pk], target=spare.pk, preview=True
+    ).json()
+    assert preview["applied"] is False and len(preview["moved"]) == 2
+    assert Match.objects.get(pk=a.pk).field == broken  # a preview changes nothing
+    done = move(host_client, tournament, matches=[a.pk, b.pk], target=spare.pk).json()
+    assert done["applied"] and len(done["moved"]) == 2
+    a.refresh_from_db()
+    assert a.field == spare and a.scheduled_start == at(tournament, 10)
+
+
+def test_a_broken_table_moves_everything_left_on_it_from_a_time_on(
+    host_client, tournament, stage, tables
+):
+    broken, spare = tables
+    early, late = on(stage, broken, 9), on(stage, broken, 11)
+    data = move(
+        host_client,
+        tournament,
+        source=broken.pk,
+        target=spare.pk,
+        since=local(tournament, 10),
+        availability="none",
+    ).json()
+    assert [r["id"] for r in data["moved"]] == [late.pk]
+    assert Match.objects.get(pk=early.pk).field == broken
+
+
+def test_the_hours_tick_moves_the_tables_hours_too(host_client, tournament, stage, tables):
+    broken, spare = tables
+    on(stage, broken, 11)
+    move(
+        host_client,
+        tournament,
+        source=broken.pk,
+        target=spare.pk,
+        since=local(tournament, 10),
+        availability="move",
+    )
+    assert FieldAvailability.objects.filter(field=spare).exists()
+
+
+def test_every_status_is_listed(host_client, tournament, stage, tables):
+    broken, spare = tables
+    ok = on(stage, broken, 10)
+    clash = on(stage, spare, 10)  # the spare table is busy then: refused
+    data = move(host_client, tournament, matches=[ok.pk], target=spare.pk, preview=True).json()
+    assert data["refused"] and data["refused"][0]["id"] == ok.pk and not data["moved"]
+    assert clash.field == spare
+
+
+def test_matches_of_other_leagues_are_refused_for_a_caller_who_may_not_edit_them(
+    client, tournament, stage, tables
+):
+    broken, spare = tables
+    match = on(stage, broken, 10)
+    viewer = UserFactory()
+    StaffGrant.objects.create(tournament=tournament, user=viewer, role="soccer.scorekeeper")
+    client.force_login(viewer)
+    data = move(client, tournament, matches=[match.pk], target=spare.pk).json()
+    assert data["refused"] and "may not change" in data["refused"][0]["messages"][0]
+    assert Match.objects.get(pk=match.pk).field == broken
+
+
+def test_bad_requests(host_client, tournament, stage, tables):
+    broken, _ = tables
+    assert move(host_client, tournament, matches=[1]).status_code == 400
+    assert (
+        move(
+            host_client, tournament, source=broken.pk, target=broken.pk, since=local(tournament, 10)
+        ).status_code
+        == 400
+    )
+    assert (
+        move(
+            host_client, tournament, source=broken.pk, target=999999, since=local(tournament, 10)
+        ).status_code
+        == 400
+    )
+
+
+def test_the_old_plan_page_is_gone(host_client, tournament):
+    from django.urls import NoReverseMatch
+
+    with pytest.raises(NoReverseMatch):
+        reverse("soccer:table_swap", kwargs={"slug": tournament.slug})
+
+
+def test_painting_a_table_closed_reports_where_the_stranded_matches_begin(
+    host_client, tournament, stage, tables
+):
+    broken, _ = tables
+    on(stage, broken, 11)
+    from core.availability import digest
+
+    day = tournament.start_date.isoformat()
+    response = host_client.post(
+        reverse("tournament:calendar_paint", kwargs={"slug": tournament.slug}),
+        {
+            "fields": [broken.pk],
+            "dates": [day],
+            "start": "10:00",
+            "end": "18:00",
+            "mode": "unavailable",
+            "digests": json.dumps({str(broken.pk): digest(list(broken.availability.all()))}),
+        },
+        HTTP_ACCEPT="application/json",
+    )
+    data = response.json()
+    assert data["ok"] and data["stranded"] == 1
+    assert data["stranded_from"][str(broken.pk)] == {"count": 1, "since": f"{day}T11:00"}

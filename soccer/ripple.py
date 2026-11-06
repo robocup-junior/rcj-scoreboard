@@ -30,9 +30,9 @@ from soccer.schedule_changes import (
     event_overlap_labels,
     off_grid_label,
     placement_problems,
-    rest_minutes,
     rest_shortfalls,
     short_notice,
+    short_notice_minutes,
 )
 from soccer.scheduling import _build_preload, effective_match_duration, rest_gap
 
@@ -230,7 +230,7 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
             )
         if short_notice(placement):
             # change_schedule asks about it too: without it here the token could never apply it.
-            notice = registry.sentence(registry.SHORT_NOTICE, minutes=rest_minutes(match))
+            notice = registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(match))
             ripple.collisions.append(Collision(match, registry.SHORT_NOTICE, notice))
         if label := off_grid_label(placement, state):
             ripple.collisions.append(Collision(match, OFF_GRID, label))

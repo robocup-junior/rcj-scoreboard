@@ -189,7 +189,9 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
     assert cell(html, "Time") == "Fri 1 May 10:30"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
-    edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": "RR-A"})
+    edit_url = reverse(
+        "soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number}
+    )
     assert f'href="{edit_url}"' in html
     assert 'aria-label="Open RR-A: Red Giants vs Blue Sharks"' in html
     assert f'href="{progress_url(stage)}"' in html
@@ -254,8 +256,10 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     # plus 1: the team-overlap to-do (warning registry),
     # plus 1: the next round to publish (D-W-34),
     # plus 1: a schedule viewer reads the published matches only (Q6),
-    # plus 1: the items without a rubric (P-M11).
-    with django_assert_max_num_queries(45):
+    # plus 1: the items without a rubric (P-M11),
+    # plus 1: the items without a deadline (P-M6'),
+    # plus 1: withdrawn teams with open matches (P-D4).
+    with django_assert_max_num_queries(47):
         scorer_client.get(progress_url(stage))
 
 

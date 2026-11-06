@@ -70,12 +70,12 @@ def _deactivate(user):
 
 
 def _edit_url(match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code}
+    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number}
     return reverse("soccer:match_edit", kwargs=kwargs)
 
 
 def _mint_url(match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code}
+    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number}
     return reverse("soccer:match_referee_app", kwargs=kwargs)
 
 

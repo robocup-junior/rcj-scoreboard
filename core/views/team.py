@@ -26,7 +26,7 @@ from core.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
-    league_cleaner,
+    leagues_cleaner,
     resolve_filters,
 )
 from core.team_schedule import team_schedule
@@ -108,7 +108,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         # cleaned, so it must stay after it. The spec is built per request, so ``chosen``
         # starts empty each time.
         chosen = {}
-        league_clean = league_cleaner(self.tournament)
+        league_clean = leagues_cleaner(self.tournament)
 
         def league(raw):
             chosen["league"] = league_clean(raw)
@@ -118,7 +118,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             return raw if raw in self.region_slugs else None
 
         def inspection(raw):
-            applies = self.inspection_applies(chosen.get("league"))
+            picked = chosen.get("league") or []
+            applies = self.inspection_applies(picked[0] if len(picked) == 1 else None)
             return raw if applies and raw in INSPECTION_LABELS else None
 
         return FilterSpec(
@@ -129,6 +130,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                 "region": region,
                 "inspection": inspection,
             },
+            multi=frozenset({"league"}),
         )
 
     def get_context_data(self, **kwargs):
@@ -143,7 +145,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             .order_by("league__order", "league__abbrev", "name", "id")
         )
         if "league" in values:
-            teams = teams.filter(league=values["league"])
+            teams = teams.filter(league__in=values["league"])
         if "q" in values:
             teams = teams.filter(name__icontains=values["q"])
         teams = list(teams)
@@ -155,7 +157,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             ]
 
         # The inspection control and column exist only where the filter applies.
-        picked = values.get("league")
+        # The inspection filter and column need exactly one league.
+        picked = values["league"][0] if len(values.get("league", ())) == 1 else None
         show_inspection = self.inspection_applies(picked)
         if show_inspection:
             tz = zoneinfo.ZoneInfo(self.tournament.timezone)
@@ -301,6 +304,31 @@ def _team_rule(rules, team):
     )
 
 
+def _level_label(rule, team) -> str:
+    """Where a rule comes from, in words: "this team's own", "the SE league's", ..."""
+    lvl = reminders.level(rule)
+    if lvl == "team":
+        return "this team's own"
+    if lvl == "league":
+        return f"the {team.league.name} league's"
+    if lvl == "discipline":
+        return f"{team.league.get_league_type_display()}'s"
+    if lvl == "item":
+        return "one match's own"
+    return "the tournament's"
+
+
+def _source_line(effective, team) -> str:
+    """ "These come from the tournament's reminders for any event category."""
+    if effective.rule is None:
+        return "No reminders apply to this team's matches."
+    where = _level_label(effective.rule, team)
+    for_what = "" if effective.rule.category else " for every event category"
+    if reminders.level(effective.rule) == "team":
+        return "These are this team's own reminders."
+    return f"These come from {where} reminders{for_what}."
+
+
 def team_reminder_context(team) -> dict:
     """What the team's match-reminder form shows: its own rule, else the reminders in force
     for its matches, and the minimum from the levels above (S16, S26). The form
@@ -309,12 +337,29 @@ def team_reminder_context(team) -> dict:
     target = _team_match_target(team)
     own = _team_rule(rules, team)
     floor = reminders.minimum_above(rules, target, below=_TEAM_RULE)
-    return {
+    effective = reminders.effective_with_source(rules, target)
+    context = {
         "reminder_own": own is not None,
-        "reminder_rows": reminders.rows(reminders.effective_with_source(rules, target).befores),
+        "reminder_rows": reminders.rows(effective.befores),
+        "reminder_source": _source_line(effective, team),
         "reminder_floor": [reminders.describe(m) for m in floor],
         "reminder_units": [unit for unit, _ in reminders.UNITS],
     }
+    if own is not None:
+        # What "Back to ..." puts in the place of the team's own list, and where it comes from.
+        inherited = reminders.effective_with_source([r for r in rules if r is not own], target)
+        context["reminder_back_label"] = (
+            _level_label(inherited.rule, team) if inherited.rule else "the tournament's"
+        )
+        context["reminder_back_text"] = (
+            ", ".join(reminders.describe(m) for m in inherited.befores) + " before"
+            if inherited.befores
+            else "no reminders"
+        )
+        context["reminder_own_text"] = ", ".join(
+            reminders.describe(m) for m in reminders.rows_minutes(own)
+        )
+    return context
 
 
 class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):

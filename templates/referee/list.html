@@ -3,6 +3,8 @@
 {% block tournament_actions %}
   {% if "referees.manage" in caps %}
     <a class="btn btn-outline-secondary btn-sm"
+       href="{% url 'tournament:calendar_referees' slug=tournament.slug %}">Referee calendar</a>
+    <a class="btn btn-outline-secondary btn-sm"
        href="{% url 'soccer:referee_plan' slug=tournament.slug %}">Referee plan</a>
     <a class="btn btn-outline-secondary btn-sm"
        href="{% url 'tournament:referee_plan_settings' slug=tournament.slug %}">Planning settings</a>
@@ -107,18 +109,26 @@
         <div class="join-link-item border-top pt-3 mt-3">
           <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
             <strong>{{ entry.link.label }}</strong>
-            {% if entry.link.active %}<span class="pill ok">on</span>{% else %}<span class="pill mute">off</span>{% endif %}
+            {% if entry.link.is_revoked %}<span class="pill mute">deactivated {{ entry.link.revoked_at|date:"j M" }}</span>{% elif entry.link.active %}<span class="pill ok">on</span>{% else %}<span class="pill mute">off</span>{% endif %}
             {% if entry.link.auto_approve %}<span class="pill warn">auto-approve</span>{% endif %}
             <span class="muted">
               {% if entry.roles %}Roles: {{ entry.roles|join:", " }}{% else %}No preset roles{% endif %}
             </span>
             <div class="d-flex gap-2 ms-auto">
-              <form method="post" action="{{ link_action }}"
-                    data-confirm="Create a new code for this link? The current link and any printed QR codes stop working.">
-                {% csrf_token %}
-                <button type="submit" name="action" value="rotate" class="btn btn-sm">New code</button>
-              </form>
-              {% if entry.link.active %}
+              {% if entry.link.is_revoked %}
+                <form method="post" action="{{ link_action }}">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="recreate" class="btn btn-sm btn-primary">Create new code</button>
+                </form>
+              {% else %}
+                <form method="post" action="{{ link_action }}"
+                      data-confirm="The link and QR code of {{ entry.link.label }} stop working for good. People who already joined keep their roles.">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="deactivate" class="btn btn-sm btn-outline-danger">Deactivate code</button>
+                </form>
+              {% endif %}
+              {% if entry.link.is_revoked %}
+              {% elif entry.link.active %}
                 <form method="post" action="{{ link_action }}"
                       data-confirm="Turn this link off? The link and any printed QR codes stop working.">
                   {% csrf_token %}

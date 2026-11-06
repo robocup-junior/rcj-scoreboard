@@ -30,6 +30,7 @@ def _row(match, cap=None, *, public=False):
         "code": match.code,
         "home_team": match.home_team if match.home_team_id else None,
         "away_team": match.away_team if match.away_team_id else None,
+        "number": match.number,
         "status": match.status,
         "status_display": match.status_label,
         "home_label": match.public_home_label if public else match.home_label,

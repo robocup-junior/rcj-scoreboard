@@ -195,7 +195,7 @@ def test_v8_11_the_cancel_reminder_is_an_in_page_dialog_with_a_link_for_publishe
 ):
     m = world.match(1, home_team=world.mine, away_team=world.rival)
     publish(world, m)
-    edit = reverse("soccer:match_edit", kwargs={"slug": world.t.slug, "code": m.code})
+    edit = reverse("soccer:match_edit", kwargs={"slug": world.t.slug, "number": m.number})
     m.refresh_from_db()
     response = host_client.post(
         edit,

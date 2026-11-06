@@ -1,4 +1,5 @@
 import pytest
+from django.utils import timezone
 
 from soccer import schedule_problems as problems
 from soccer.models import Match
@@ -55,7 +56,7 @@ def test_v3_12_an_event_for_both_teams_of_a_match_is_one_problem(tournament, sta
         starts_at=at(tournament, 9),
         ends_at=at(tournament, 9, 15),
         place="Hall",
-        visibility="published",
+        published_at=timezone.now(),
     )
     event.teams.set([match.home_team, match.away_team])
     found = [p for p in problems.detect(tournament) if p.kind == problems.TEAM_EVENT_OVERLAP]
