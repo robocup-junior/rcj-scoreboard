@@ -165,13 +165,6 @@ STEPS: tuple[Step, ...] = (
         pages=("notification_settings",),
         side="Mail",
     ),
-    Step(
-        "review",
-        "Review",
-        "What is done, what was skipped, and what still needs you. You can finish at any time.",
-        pages=("setup",),
-        side="Setup wizard",
-    ),
 )
 BY_KEY = {step.key: step for step in STEPS}
 KEYS = tuple(step.key for step in STEPS)
@@ -203,12 +196,12 @@ def pending(tournament) -> list[Step]:
 
 
 def open_count(tournament) -> int:
-    """The setup steps still open: not done, a skipped one included (S25). The one count the
-    dashboard banner, the sidebar badge and the to-do list share (``todo_items`` lists exactly
-    these steps; the final review is not a to-do)."""
+    """The setup steps still open: not done, a skipped one included (S25). Every step counts.
+    The one count the dashboard banner, the sidebar badge and the to-do list share
+    (``todo_items`` lists exactly these steps)."""
     if not enabled(tournament):
         return 0
-    return sum(1 for step in STEPS if step.key != LAST and status(tournament, step.key) != DONE)
+    return sum(1 for step in STEPS if status(tournament, step.key) != DONE)
 
 
 def bar_open(tournament) -> bool:
@@ -446,7 +439,7 @@ def step_for_page(view_name: str | None, kwargs: dict | None = None) -> str | No
 
 
 def finish(tournament) -> None:
-    """Review's Finish: mark the review done and close the bar."""
+    """Finish setup (the last step's Continue): mark the last step done and close the bar."""
     _update(tournament, steps={LAST: DONE}, closed=True)
 
 
@@ -481,8 +474,6 @@ def todo_items(ctx):
     tournament = ctx.tournament
     items = []
     for step in STEPS if enabled(tournament) else ():
-        if step.key == LAST:
-            continue
         number = KEYS.index(step.key) + 1
         skipped = status(tournament, step.key) == SKIPPED
         pos = normalized(tournament, Position(step.key))

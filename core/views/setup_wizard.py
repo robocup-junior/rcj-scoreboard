@@ -2,7 +2,7 @@
 
 The wizard has no configuration pages of its own: each step is a normal app page that shows the
 wizard bar (``templates/setup/_bar.html``). What is here is the POST that moves the cursor
-(``SetupMoveView``), the overview that doubles as the Review step, the pages of the steps that
+(``SetupMoveView``), the redirect from the old overview, the pages of the steps that
 have no app page yet, and the redirects that keep the old ``setup/...`` addresses working.
 State and rules live in ``core.wizard``.
 """
@@ -26,35 +26,14 @@ class _SetupMixin(CapabilityRequiredMixin):
     required_caps = Cap.TOURNAMENT_SETTINGS
 
 
-def _context(tournament) -> dict:
-    """The overview's rows: every step with its state, its page and what it is missing."""
-    leagues = tournament.leagues.count()
-    rows = []
-    for number, step in enumerate(wizard.STEPS, start=1):
-        pos = wizard.normalized(tournament, wizard.Position(step.key))
-        rows.append(
-            {
-                "step": step,
-                "number": number,
-                "status": wizard.status(tournament, step.key),
-                "url": wizard.page_url(tournament, pos),
-                "blockers": wizard.blockers(tournament, step.key, league_count=leagues),
-            }
-        )
-    return {"rows": rows, "pending": wizard.pending(tournament)}
+class SetupOverviewView(_SetupMixin, RedirectView):
+    """``setup/``: the overview is gone; the steps are the to-dos on the dashboard."""
 
+    permanent = False
+    http_method_names = ["get", "head", "options"]
 
-class SetupOverviewView(_SetupMixin, TemplateView):
-    """``setup/``: every step with its state; also the Review step's page."""
-
-    template_name = "setup/overview.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx.update(_context(self.tournament))
-        ctx["wizard_enabled"] = wizard.enabled(self.tournament)
-        ctx["wizard_current"] = wizard.position(self.tournament)
-        return ctx
+    def get_redirect_url(self, *args, **kwargs):
+        return reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug}) + "#todo"
 
 
 class SetupStepView(_SetupMixin, TemplateView):
@@ -102,8 +81,13 @@ class SetupMoveView(_SetupMixin, View):
                 target = self._apply(request, tournament, action)
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
+        if target == "finished":
+            # Finish setup: the open steps are the to-dos on the dashboard.
+            return redirect(
+                reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug}) + "#todo"
+            )
         if target is None:
-            # Closed or finished: stay where the host was.
+            # Closed: stay where the host was.
             return redirect(
                 safe_next_url(request)
                 or reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug})
@@ -123,7 +107,7 @@ class SetupMoveView(_SetupMixin, View):
             return None
         if action == "finish":
             wizard.finish(tournament)
-            return None
+            return "finished"
         if action == "go":
             key = request.POST.get("key", "")
             if key not in wizard.BY_KEY:
@@ -171,7 +155,3 @@ class SetupPlansRedirect(_StepRedirect):
 
 class SetupPeopleRedirect(_StepRedirect):
     step_key = "people"
-
-
-class SetupReviewRedirect(_StepRedirect):
-    step_key = "review"

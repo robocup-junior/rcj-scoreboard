@@ -42,8 +42,8 @@ def _local(tournament, moment):
 # -- the step list --------------------------------------------------------------------------------
 
 
-def test_there_are_thirteen_steps_and_inspection_and_hand_ins_are_two_of_them():
-    assert len(wizard.STEPS) == 13
+def test_there_are_twelve_steps_and_inspection_and_hand_ins_are_two_of_them():
+    assert len(wizard.STEPS) == 12
     keys = list(wizard.KEYS)
     assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
     assert wizard.step_for_page("materials:hub") == "handin"
@@ -64,7 +64,7 @@ def test_the_calendar_page_carries_the_pre_create_panel_on_this_step_only(host_c
     _at(started, "breaks")
     response = host_client.get(page)
     html = response.content.decode()
-    assert "data-wizard-bar" in html and "Step 7 of 13: Breaks and ceremonies" in html
+    assert "data-wizard-bar" in html and "Step 7 of 12: Breaks and ceremonies" in html
     assert "data-breaks-panel" in html
     assert 'data-compact="1"' in html  # the component, compact
     assert 'data-view-btn="list"' in html  # with the Calendar | List toggle
@@ -177,7 +177,7 @@ def test_the_stage_page_lists_each_stage_with_its_fixtures_page(host_client, sta
     assert "Place the fixtures on the calendar" in html
     fixtures = _url("entry_list", started, abbrev="SV", pk=stage.pk)
     assert fixtures in html
-    assert "Step 9 of 13: Stage plans" not in html  # the label is the step's own
+    assert "Step 9 of 12: Stage plans" not in html  # the label is the step's own
     assert "Auto-place" in html
 
 
@@ -210,7 +210,7 @@ def test_every_inspection_mode_is_offered_for_every_league(host_client, started,
     _at(started, "inspect")
     response = host_client.get(_url("setup_inspection", started))
     html = response.content.decode()
-    assert "Step 10 of 13: Inspection" in html
+    assert "Step 10 of 12: Inspection" in html
     rows = {row["league"].abbrev: row for row in response.context["rows"]}
     assert [value for value, _label, _on, _hint in rows["SV"]["choices"]] == [
         "vision",
@@ -282,7 +282,7 @@ def test_the_hand_in_step_is_the_materials_page_with_a_guide_and_the_bar(host_cl
     assert b"data-handin-guide" not in host_client.get(url).content  # the bar is closed
     _at(started, "handin")
     html = host_client.get(url).content.decode()
-    assert "Step 11 of 13: Hand-in materials" in html
+    assert "Step 11 of 12: Hand-in materials" in html
     assert "data-handin-guide" in html
     for part in (
         "Which materials",
@@ -331,7 +331,7 @@ def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, st
 def test_the_reminders_step_is_the_notification_page_with_the_editor(host_client, started):
     _at(started, "remind")
     html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert "Step 12 of 13: Reminders" in html
+    assert "Step 12 of 12: Reminders" in html
     assert "reminders-title" in html and "The least a team may be sent" in html
     assert "digest" not in html.lower()
 
