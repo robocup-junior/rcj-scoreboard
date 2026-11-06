@@ -99,3 +99,29 @@ def test_events_come_through_the_publish_state_seam(world, monkeypatch):
     assert publish_items.event_counts(world.t) == (2, 1)
     bar = publish_bar.PublishBar(changes=3, draft_events=2)
     assert bar.parts == ["3 unpublished changes", "2 draft events"]
+
+
+def test_events_count_with_the_real_publish_state(world):
+    """P-C19 is forward at step 8: drafts and published events changed since are counted; a
+    draft that was called off is not."""
+    from core.models import TeamEvent
+    from core.team_events import publish_events
+
+    def event(name, **extra):
+        return TeamEvent.objects.create(
+            tournament=world.t,
+            name=name,
+            place="Room B",
+            starts_at=dt.datetime(2030, 3, 14, 12, tzinfo=dt.UTC),
+            ends_at=dt.datetime(2030, 3, 14, 13, tzinfo=dt.UTC),
+            **extra,
+        )
+
+    event("Draft")
+    event("Called off", status=TeamEvent.Status.CANCELLED)
+    moved, kept = event("Moved"), event("Kept")
+    publish_events(world.t, [moved, kept])
+    moved.refresh_from_db()
+    moved.place = "Room C"
+    moved.save()
+    assert publish_items.event_counts(world.t) == (1, 1)

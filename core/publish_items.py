@@ -1,16 +1,17 @@
 """Calendar items that can be published, other than matches: the adapter seam (P-P1, P-P2).
 
 Matches are counted here from ``soccer.published``. Events (``TeamEvent``) get the same three
-states (draft, published, changed since) from ``core.publish_state`` (lane C2, P-C19), which is
-not on this branch yet. Everything the publish bar, the to-do and the publish pop-up need about
-events goes through :func:`event_states`, the only place that knows the module exists.
+states (draft, published, changed since) from ``core.publish_state`` (lane C2, P-C19, step 3).
+Everything the publish bar, the to-do and the publish pop-up need about events goes through
+:func:`event_states`, the only place that knows the module.
 
-The shape this is written against (PLAN-WAVE2 P-C19, E-page13 section 1)::
+The shape this is written against (PLAN-WAVE2 P-C19, E-page13 section 1), checked against the
+module since it is forward at step 8::
 
     core.publish_state.state(item) -> "draft" | "published" | "changed"
 
-Until the module is merged forward ``event_states`` returns nothing, so the bar counts matches
-only. When it lands, check the two names marked SEAM below against it; nothing else changes.
+Still open (P-P1 with P-C19): event item keys in ``publish_notice.apply``, ``items`` on the
+publish preview and publish views, and the pop-up from the event form's status line.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ class EventState:
 
 
 def _publish_state_module():
-    """``core.publish_state`` or ``None`` while P-C19 has not merged forward."""
+    """``core.publish_state`` (``None`` on a build without P-C19)."""
     try:
         return importlib.import_module("core.publish_state")  # SEAM 1: module name
     except ModuleNotFoundError as exc:
@@ -40,13 +41,27 @@ def _publish_state_module():
 
 
 def event_states(tournament) -> list[EventState]:
-    """The tournament's team events with their publish state; ``[]`` before P-C19."""
+    """The tournament's team events with their publish state (``[]`` without P-C19)."""
     module = _publish_state_module()
     if module is None:
         return []
+    from django.db.models import prefetch_related_objects
+
     from core.models import TeamEvent
 
-    events = TeamEvent.objects.filter(tournament=tournament)
+    # A draft that was called off has nothing to publish; a published one tells its cancel.
+    events = list(
+        TeamEvent.objects.filter(tournament=tournament).exclude(
+            status=TeamEvent.Status.CANCELLED, published_at__isnull=True
+        )
+    )
+    # ``state`` compares a snapshot with the working values, which read these (one query
+    # each, and none while nothing is published).
+    compared = [e for e in events if e.published_snapshot is not None]
+    if compared:
+        prefetch_related_objects(
+            compared, "leagues", "teams", "staff_referees", "staff_users", "fields"
+        )
     return [EventState(e, module.state(e)) for e in events]  # SEAM 2: ``state(item)``
 
 
