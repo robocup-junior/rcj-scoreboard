@@ -37,6 +37,10 @@
         {% if mail_test_mode %}
           <span class="pill danger" id="test-mode-strip" role="status"
                 title="Mail is marked as sent but never delivered. Production sets RCJ_PRODUCTION=1.">Test mode: nothing is delivered</span>
+          {% if current_tournament_slug and "mail.send" in nav_caps %}
+            <a class="btn btn-sm btn-outline-secondary" id="rewrite-links-strip"
+               href="{% url 'tournament:mail_outgoing_action' slug=current_tournament_slug %}?row=all&amp;do=rewrite_links">Rewrite links to this server</a>
+          {% endif %}
         {% endif %}
 
         {% block topbar_extra %}

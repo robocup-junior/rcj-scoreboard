@@ -92,6 +92,8 @@ READ_ONLY = frozenset(
         "tournament:referee_matches",
         "tournament:my_matches",
         "tournament:mail_sent_log",
+        "tournament:mail_outgoing",
+        "tournament:mail_drafts",
         "tournament:mail_detail",
         "tournament:notification_log",
         "tournament:notification_lookup",
@@ -159,6 +161,8 @@ LOCKED = frozenset(
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",
         "tournament:notification_settings",
+        "tournament:mail_outgoing_action",
+        "tournament:mail_draft_delete",
         "tournament:my_notifications",
         "tournament:team_follow",
         "tournament:delete",
@@ -856,7 +860,7 @@ VALID_WRITES = {
     "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
     "tournament:notification_settings": (
-        lambda w: {"reminders_enabled": "on", "batch_minutes": "10", "urgent_minutes": "60"},
+        lambda w: {"reminders_enabled": "on", "batch_minutes": "10"},
         {},
     ),
     "soccer:match_result_json": (

@@ -222,14 +222,6 @@ class Migration(migrations.Migration):
                     ),
                 ),
                 (
-                    "urgent_minutes",
-                    models.PositiveSmallIntegerField(
-                        default=60,
-                        help_text="A change to something that starts within this time is urgent: its notice is sent at once instead of waiting for the batching window (0-1440).",
-                        verbose_name="Warn when a published change starts within (minutes)",
-                    ),
-                ),
-                (
                     "public_follow_enabled",
                     models.BooleanField(
                         default=False,
@@ -272,10 +264,6 @@ class Migration(migrations.Migration):
                     models.CheckConstraint(
                         condition=models.Q(("batch_minutes__lte", 60)),
                         name="core_notificationsettings_batch_0_60",
-                    ),
-                    models.CheckConstraint(
-                        condition=models.Q(("urgent_minutes__lte", 1440)),
-                        name="core_notificationsettings_urgent_0_1440",
                     ),
                 ],
             },

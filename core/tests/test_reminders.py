@@ -386,3 +386,59 @@ def test_saving_keeps_one_off_times_of_events_the_editor_did_not_list(host_clien
     by_key = {r.item_key: r.reminders for r in ReminderRule.objects.filter(tournament=tournament)}
     assert by_key[f"event:{hidden.pk}"] == stored
     assert by_key[f"event:{listed.pk}"] != stored
+
+
+def _team_page(host_client, tournament, team):
+    return host_client.get(_url("team_edit", tournament, abbrev=team.league.abbrev, pk=team.pk))
+
+
+@pytest.mark.django_db
+def test_the_team_page_names_the_level_the_reminders_come_from(host_client, tournament, team):
+    _set_top(tournament, "match", [15, 10, 5], [5])
+    page = _team_page(host_client, tournament, team)
+    assert page.context["reminder_source"] == "These come from the tournament's reminders."
+    assert b"Back to" not in page.content  # no own list yet: nothing to go back from
+    assert b"cannot be taken off here" in page.content
+    ReminderRule.objects.create(
+        tournament=tournament,
+        category="match",
+        league=team.league,
+        reminders=reminders.as_entries([20, 5]),
+    )
+    page = _team_page(host_client, tournament, team)
+    assert page.context["reminder_source"] == (
+        f"These come from the {team.league.name} league's reminders."
+    )
+    assert [r["value"] for r in page.context["reminder_rows"]] == [20, 5]
+
+
+@pytest.mark.django_db
+def test_the_wildcard_source_says_it_covers_every_event_category(host_client, tournament, team):
+    ReminderRule.objects.filter(tournament=tournament).delete()
+    _set_top(tournament, "", [30])
+    page = _team_page(host_client, tournament, team)
+    assert page.context["reminder_source"] == (
+        "These come from the tournament's reminders for every event category."
+    )
+
+
+@pytest.mark.django_db
+def test_back_to_the_tournaments_says_what_it_replaces_and_with_what(host_client, tournament, team):
+    _set_top(tournament, "match", [15, 10, 5], [5])
+    host_client.post(
+        _team_url(tournament, team),
+        {"own__value": ["30", "5"], "own__unit": ["minutes", "minutes"]},
+    )
+    page = _team_page(host_client, tournament, team)
+    assert page.context["reminder_source"] == "These are this team's own reminders."
+    html = page.content.decode()
+    assert "Back to the tournament&#x27;s" in html or "Back to the tournament's" in html
+    assert "Replaces this team" in html and "30 minutes, 5 minutes before" in html
+    assert "15 minutes, 10 minutes, 5 minutes before" in html
+
+
+@pytest.mark.django_db
+def test_no_rule_at_all_says_so(host_client, tournament, team):
+    ReminderRule.objects.filter(tournament=tournament).delete()
+    page = _team_page(host_client, tournament, team)
+    assert page.context["reminder_source"] == "No reminders apply to this team's matches."

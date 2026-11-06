@@ -217,7 +217,7 @@ def test_only_hosts_see_follower_addresses_in_the_log(client, world):
         tournament=world.tournament, to_email="v@example.test", kind="follow_confirm", subject="c"
     )
     d.teams.add(world.team)
-    log = reverse("tournament:notification_log", kwargs={"slug": world.tournament.slug})
+    log = reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug})
     client.force_login(make_caller("soccer.committee", world.tournament))
     assert b"v@example.test" not in client.get(log).content
     client.force_login(make_caller("host", world.tournament))

@@ -283,6 +283,31 @@ def _team_rule(rules, team):
     )
 
 
+def _level_label(rule, team) -> str:
+    """Where a rule comes from, in words: "this team's own", "the SE league's", ..."""
+    lvl = reminders.level(rule)
+    if lvl == "team":
+        return "this team's own"
+    if lvl == "league":
+        return f"the {team.league.name} league's"
+    if lvl == "discipline":
+        return f"{team.league.get_league_type_display()}'s"
+    if lvl == "item":
+        return "one match's own"
+    return "the tournament's"
+
+
+def _source_line(effective, team) -> str:
+    """ "These come from the tournament's reminders for any event category."""
+    if effective.rule is None:
+        return "No reminders apply to this team's matches."
+    where = _level_label(effective.rule, team)
+    for_what = "" if effective.rule.category else " for every event category"
+    if reminders.level(effective.rule) == "team":
+        return "These are this team's own reminders."
+    return f"These come from {where} reminders{for_what}."
+
+
 def team_reminder_context(team) -> dict:
     """What the team's match-reminder form shows: its own rule, else the reminders in force
     for its matches, and the minimum from the levels above (S16, S26). The form
@@ -291,12 +316,29 @@ def team_reminder_context(team) -> dict:
     target = _team_match_target(team)
     own = _team_rule(rules, team)
     floor = reminders.minimum_above(rules, target, below=_TEAM_RULE)
-    return {
+    effective = reminders.effective_with_source(rules, target)
+    context = {
         "reminder_own": own is not None,
-        "reminder_rows": reminders.rows(reminders.effective_with_source(rules, target).befores),
+        "reminder_rows": reminders.rows(effective.befores),
+        "reminder_source": _source_line(effective, team),
         "reminder_floor": [reminders.describe(m) for m in floor],
         "reminder_units": [unit for unit, _ in reminders.UNITS],
     }
+    if own is not None:
+        # What "Back to ..." puts in the place of the team's own list, and where it comes from.
+        inherited = reminders.effective_with_source([r for r in rules if r is not own], target)
+        context["reminder_back_label"] = (
+            _level_label(inherited.rule, team) if inherited.rule else "the tournament's"
+        )
+        context["reminder_back_text"] = (
+            ", ".join(reminders.describe(m) for m in inherited.befores) + " before"
+            if inherited.befores
+            else "no reminders"
+        )
+        context["reminder_own_text"] = ", ".join(
+            reminders.describe(m) for m in reminders.rows_minutes(own)
+        )
+    return context
 
 
 class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):

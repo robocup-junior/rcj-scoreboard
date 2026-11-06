@@ -26,12 +26,20 @@ from django.utils.dateparse import parse_datetime
 
 BRIEFING, SHIFT, MATCH = "briefing", "shift", "match"
 
+LUNCH = "lunch"
+#: The category of the wildcard row: any event category without a row of its own.
+ANY = ""
+
 #: The rows a tournament starts with (category -> (reminders, minimum), minutes before).
-#: Lunch has no row: nobody needs a reminder for it by default.
+#: A category with no row of its own (an interview, a jury walk) falls to the wildcard: one
+#: reminder 30 minutes before (INT-2 b). Lunch has an empty row, so it gets nothing: nobody
+#: needs a reminder for it by default.
 SEED = {
     MATCH: ((15, 10, 5), (5,)),
     SHIFT: ((12,), ()),
     BRIEFING: ((1440, 360, 15), ()),
+    ANY: ((30,), ()),
+    LUNCH: ((), ()),
 }
 #: A reminder reaches at most this far back from the start (14 days).
 MAX_MINUTES = 14 * 24 * 60
@@ -204,6 +212,23 @@ def seed(tournament) -> None:
         )
 
 
+def restore_suggested(tournament) -> None:
+    """ "Back to the suggested reminders": every tournament-level row of ``SEED`` is written
+    back to its suggested value (the editor says which rows change before it calls this)."""
+    from core.notification_models import ReminderRule
+
+    for category, (befores, floor) in SEED.items():
+        ReminderRule.objects.update_or_create(
+            tournament=tournament,
+            category=category,
+            discipline="",
+            league=None,
+            team=None,
+            item_key="",
+            defaults={"reminders": as_entries(list(befores)), "minimum": as_entries(list(floor))},
+        )
+
+
 # -- reading and writing the form's rows ----------------------------------------------------
 
 
@@ -218,6 +243,11 @@ def split(minutes: int) -> tuple[int, str]:
 def describe(minutes: int) -> str:
     value, unit = split(minutes)
     return f"{value} {unit[:-1] if value == 1 else unit}"
+
+
+def rows_minutes(rule) -> list[int]:
+    """The "before" minutes a rule stores, latest first."""
+    return _before(rule.reminders)
 
 
 def rows(minutes: list[int]) -> list[dict]:
