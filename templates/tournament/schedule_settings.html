@@ -1,14 +1,16 @@
 {% extends "crud/form.html" %}
 {% comment %}
-  Schedule settings: the generic form, with the three warning numbers grouped under "Warnings"
-  (EVT-4) and the Hours note under them. Labels come from ScheduleTemplateForm.WARNING_LABELS.
+  Schedule settings: the generic form, with the three warning numbers grouped last under
+  "Warnings" (EVT-4) and the Hours note under them. Labels come from
+  ScheduleTemplateForm.WARNING_LABELS.
 {% endcomment %}
 {% block form_fields %}
   {% for field in form %}
-    {% if field.name == "rest_threshold_minutes" %}
-      <h3 class="h6 mt-4 mb-2" id="warnings">Warnings</h3>
-    {% endif %}
-    {% include "tournament/_form_field.html" with field=field %}
-    {% if field.name == "short_notice_minutes" %}{% include "_hours_note.html" %}{% endif %}
+    {% if field.name not in form.WARNING_LABELS %}{% include "tournament/_form_field.html" with field=field %}{% endif %}
   {% endfor %}
+  <h3 class="h6 mt-4 mb-2" id="warnings">Warnings</h3>
+  {% for field in form %}
+    {% if field.name in form.WARNING_LABELS %}{% include "tournament/_form_field.html" with field=field %}{% endif %}
+  {% endfor %}
+  {% include "_hours_note.html" %}
 {% endblock %}
