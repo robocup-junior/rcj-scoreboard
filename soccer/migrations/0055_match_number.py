@@ -1,5 +1,7 @@
 from django.db import migrations, models
 
+from core.migration_audit import summary
+
 TOURNAMENT_NUMBERS_NOTE = (
     "Match numbers are now unique in the tournament (soccer.migrations.0055_match_number)."
 )
@@ -15,8 +17,6 @@ def number_matches(apps, schema_editor):
     """
     Match = apps.get_model("soccer", "Match")
     Tournament = apps.get_model("core", "Tournament")
-    LogEntry = apps.get_model("auditlog", "LogEntry")
-    ContentType = apps.get_model("contenttypes", "ContentType")
     for tournament in Tournament.objects.all():
         rows = list(
             Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
@@ -31,17 +31,12 @@ def number_matches(apps, schema_editor):
             Match.objects.filter(pk=pk).update(number=sequence if keep else index)
         if keep:
             continue
-        content_type = ContentType.objects.filter(app_label="core", model="tournament").first()
-        if content_type is None:
-            continue
-        LogEntry.objects.create(
-            content_type=content_type,
-            object_pk=str(tournament.pk),
-            object_id=tournament.pk,
-            object_repr=str(tournament.pk),
-            action=1,
+        summary(
+            apps,
+            tournament_id=tournament.pk,
             changes={"match numbers": [f"{len(rows)} matches", f"numbered 1 to {len(rows)}"]},
-            additional_data={"tournament_id": tournament.pk, "note": TOURNAMENT_NUMBERS_NOTE},
+            note=TOURNAMENT_NUMBERS_NOTE,
+            migration="soccer.0055_match_number",
         )
 
 
