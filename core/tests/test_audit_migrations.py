@@ -94,8 +94,16 @@ def _data_migrations():
         if "RunPython" not in source and "RunSQL" not in source:
             continue
         tree = ast.parse(source)
+        # ``from core.migration_audit import summary`` or ``from core import migration_audit``.
         imports_helper = any(
-            isinstance(node, ast.ImportFrom) and node.module == "core.migration_audit"
+            isinstance(node, ast.ImportFrom)
+            and (
+                node.module == "core.migration_audit"
+                or (
+                    node.module == "core"
+                    and any(alias.name == "migration_audit" for alias in node.names)
+                )
+            )
             for node in ast.walk(tree)
         )
         calls = any(
