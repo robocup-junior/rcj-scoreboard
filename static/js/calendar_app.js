@@ -18,7 +18,8 @@
   const $ = (s, r = root) => r.querySelector(s);
   const $$ = (s, r = root) => [...r.querySelectorAll(s)];
   const STAGE = root.dataset.stage ? +root.dataset.stage : null; // an embed on a stage page
-  const PXM = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
+  const PXM_BASE = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
+  let PXM = PXM_BASE; // Hours mode can zoom in 3 times
   const CSRF = root.dataset.csrf;
   let D = JSON.parse(document.getElementById('cal-data').textContent);
   const INIT = JSON.parse(document.getElementById('cal-state').textContent);
@@ -26,7 +27,7 @@
   const S = {
     view: INIT.view, level: INIT.level, day: INIT.day,
     chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
-    sel: new Set(), area: false, paint: false, drag: null, silentUntil: 0,
+    sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null, silentUntil: 0,
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
   const bulk = [];
@@ -113,11 +114,16 @@
 
   /* ---- toast and confirmation ---- */
   let toastTimer;
-  function toast(msg, type) {
+  function toast(msg, type, undo) { // `undo`: a function; the toast then offers "Undo" and stays longer
     const t = $('[data-toast]');
     t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false;
+    if (undo) {
+      const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo');
+      b.addEventListener('click', () => { t.hidden = true; undo(); });
+      t.append(' \u00b7 ', b);
+    }
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, type === 'bad' ? 6000 : 2500);
+    toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 15000 : type === 'bad' ? 6000 : 2500);
   }
   function ask(lines, o) {
     const dlg = $('#cal2-confirm');
@@ -669,53 +675,83 @@
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
   }
-  /* ---- painting a table's playing times (W-11): drag a range on a table column, then confirm ---- */
+  /* ---- Hours mode (W-11, P-C5): drag over one or more table columns to open or close them.
+     Nothing is asked: the hours are written at once and the toast offers Undo. ---- */
   function startPaint(e, body, day, cols) {
     if (e.button !== 0 || S.view !== 'calendar') return;
-    const r = body.getBoundingClientRect(), x = e.clientX - r.left;
-    const col = cols.find((c) => !c.col && x >= c.x && x < c.x + c.w);
-    if (!col || !TBL[col.id].paintable) { if (col) toast('You may not change this table\'s Hours.', 'bad'); return; }
+    const r = body.getBoundingClientRect(), x0 = e.clientX - r.left;
+    const live = cols.filter((c) => !c.col);
+    const colAt = (x) => live.find((c) => x >= c.x && x < c.x + c.w);
+    const first = colAt(x0);
+    if (!first) return;
     e.preventDefault();
-    const rowAt = (cy) => D.from + Math.round((cy - r.top) / PXM / 5) * 5;
-    const a0 = clamp(rowAt(e.clientY), D.from, D.to); let a1 = a0;
-    const band = h('div', { class: 'cal2-drawsel', style: 'left:' + col.x + 'px;width:' + (col.w - 2) + 'px' }); body.append(band);
-    const upd = () => { const s = Math.min(a0, a1), z = Math.max(a0, a1); band.style.top = Y(s) + 'px'; band.style.height = Math.max(4, (z - s) * PXM) + 'px'; };
+    const step = S.zoom ? 5 : 15;
+    const rowAt = (cy) => Math.round((D.from + (cy - r.top) / PXM) / step) * step;
+    const a0 = clamp(rowAt(e.clientY), D.from, D.to); let a1 = a0, last = first;
+    const band = h('div', { class: 'cal2-drawsel' }); body.append(band);
+    const span = () => { const i = live.indexOf(first), j = live.indexOf(last); return live.slice(Math.min(i, j), Math.max(i, j) + 1); };
+    const upd = () => {
+      const s = Math.min(a0, a1), z = Math.max(a0, a1), cs = span();
+      band.style.left = cs[0].x + 'px'; band.style.width = (cs[cs.length - 1].x + cs[cs.length - 1].w - cs[0].x - 2) + 'px';
+      band.style.top = Y(s) + 'px'; band.style.height = Math.max(4, (z - s) * PXM) + 'px';
+    };
     upd();
-    const mm = (m) => { a1 = clamp(rowAt(m.clientY), D.from, D.to); upd(); };
+    const mm = (m) => { a1 = clamp(rowAt(m.clientY), D.from, D.to); last = colAt(m.clientX - r.left) || last; upd(); };
     const mu = () => {
       removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); band.remove();
-      const s = Math.min(a0, a1), z = Math.max(a0, a1);
-      if (z - s < 5) { toast('Drag over the hours you want to change.', 'bad'); return; }
-      openPaint(TBL[col.id], day.date, s, z);
+      const s = Math.min(a0, a1), z = Math.min(Math.max(a0, a1), 1435), cs = span();
+      if (z - s < step) { toast('Drag over the hours you want to change.', 'bad'); return; }
+      const tables = cs.map((c) => TBL[c.id]), mine = tables.filter((t) => t.paintable);
+      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these tables.' : tables[0].name + '.'), 'bad'); return; }
+      paintHours(mine, day.date, s, z, tables.filter((t) => !t.paintable));
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
   }
-  function openPaint(table, date, s, z) {
-    const dlg = $('#cal2-paint');
-    $('[data-paint-title]').textContent = 'Hours for ' + table.name;
-    $('[data-paint-start]').value = hhmm(s); $('[data-paint-end]').value = hhmm(z);
-    const days = $('[data-paint-days]'); days.textContent = '';
-    for (const d of D.days) days.append(h('label', {}, h('input', { type: 'checkbox', value: d.date, checked: d.date === date }), ' ' + d.short));
-    $('[data-paint-go]').onclick = () => {
-      const picked = $$('input', days).filter((i) => i.checked).map((i) => i.value);
-      const start = $('[data-paint-start]').value, end = $('[data-paint-end]').value;
-      if (!picked.length || !start || !end || end <= start) { toast('Pick at least one day, and a closing time after the opening time.', 'bad'); return; }
-      const f = h('form', { method: 'post', action: D.urls.paint, hidden: true });
-      const add = (n, v) => f.append(h('input', { name: n, value: v }));
-      add('csrfmiddlewaretoken', CSRF); add('field', table.id); add('digest', table.digest);
-      add('mode', $('[data-paint-mode]:checked').value); add('start', start); add('end', end);
-      add('next', location.pathname + location.search); picked.forEach((d) => add('dates', d));
-      document.body.append(f); f.submit();
-    };
-    $('[data-paint-no]').onclick = () => dlg.close();
-    dlg.showModal();
+  async function sendHours(fd) {
+    let r, j = {};
+    try {
+      r = await fetch(D.urls.paint, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': CSRF, Accept: 'application/json' }, body: fd });
+      j = await r.json();
+    } catch (err) { toast('That did not work. Nothing was changed.', 'bad'); return null; }
+    if (!r.ok || !j.ok) {
+      toast((j.errors && j.errors.join(' ')) || 'That did not work. Nothing was changed.', 'bad');
+      if (r.status === 409 || r.status === 423) await reload();
+      return null;
+    }
+    await reload();
+    return j;
+  }
+  async function paintHours(tables, date, s, z, skipped) {
+    const fd = new URLSearchParams();
+    tables.forEach((t) => fd.append('fields', t.id));
+    (S.everyDay ? D.days.map((d) => d.date) : [date]).forEach((d) => fd.append('dates', d));
+    fd.set('mode', S.hoursMode); fd.set('start', hhmm(s)); fd.set('end', hhmm(z));
+    fd.set('digests', JSON.stringify(Object.fromEntries(tables.map((t) => [t.id, t.digest]))));
+    const j = await sendHours(fd);
+    if (!j) return;
+    let msg = j.message;
+    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their table; they stay where they are';
+    if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
+    toast(msg, 'ok', () => undoHours(j.undo));
+  }
+  async function undoHours(undo) {
+    const fd = new URLSearchParams();
+    undo.fields.forEach((id) => fd.append('fields', id));
+    fd.set('mode', undo.mode); fd.set('digests', undo.digests); fd.set('snapshot', undo.snapshot);
+    const j = await sendHours(fd);
+    if (j) toast(j.message, 'ok');
+  }
+  function setZoom(on) {
+    S.zoom = on; PXM = PXM_BASE * (on ? 3 : 1);
+    if (S.view === 'calendar') renderGrid();
   }
   function setPaint(on) {
     S.paint = on;
     if (on && S.area) setArea(false);
     const b = $('[data-paint-btn]'); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('[data-hours-bar]').hidden = !on;
     host().classList.toggle('paintmode', on);
-    toast(on ? 'Drag over a table column to set when it is open.' : 'Painting off.', 'ok');
+    if (!on && S.zoom) { $('[data-hours-zoom]').checked = false; setZoom(false); }
   }
   function startArea(e, body) {
     if (e.button !== 0) return;
@@ -899,6 +935,12 @@
       if (!D.canPaint) { paintBtn.hidden = true; $('[data-paint-hint]').hidden = true; }
       else {
         paintBtn.addEventListener('click', () => setPaint(!S.paint));
+        $$('[data-hours-mode]').forEach((b) => b.addEventListener('click', () => {
+          S.hoursMode = b.dataset.hoursMode;
+          $$('[data-hours-mode]').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+        }));
+        $('[data-hours-every]').addEventListener('change', (e) => { S.everyDay = e.target.checked; });
+        $('[data-hours-zoom]').addEventListener('change', (e) => setZoom(e.target.checked));
         if (new URLSearchParams(location.search).has('painting')) setPaint(true);
       }
     }

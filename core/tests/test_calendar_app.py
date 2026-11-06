@@ -492,3 +492,14 @@ def test_a_table_serving_no_league_is_under_every_leagues_band(host_client, w):
         e for e in data_of(host_client.get(page(w.t)))["events"] if e["name"] == "IR meeting"
     )
     assert set(row["tables"]) == {w.f1.pk, w.f2.pk}
+
+
+# --- Hours mode without a dialog (P-C5) --------------------------------------------------------
+
+
+def test_hours_mode_has_a_toolbar_and_no_dialog(host_client, w):
+    html = host_client.get(page(w.t)).content.decode()
+    assert 'data-hours-mode="available"' in html and 'data-hours-mode="unavailable"' in html
+    assert "data-hours-every" in html and "data-hours-zoom" in html
+    assert "never stop you" in html  # the Hours note under the toolbar
+    assert 'id="cal2-paint"' not in html and "On these days" not in html
