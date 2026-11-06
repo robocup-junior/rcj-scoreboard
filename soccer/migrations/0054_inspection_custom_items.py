@@ -30,4 +30,70 @@ class Migration(migrations.Migration):
                 'constraints': [models.CheckConstraint(condition=models.Q(('kind__in', ['check', 'notice'])), name='soccer_inspectioncustomitem_kind_valid')],
             },
         ),
+        migrations.CreateModel(
+            name='InspectionChecklist',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=100)),
+                ('league_type', models.CharField(choices=[('soccer', 'Soccer'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], max_length=16)),
+                ('template_key', models.CharField(blank=True, choices=[('vision', 'Soccer Vision'), ('infrared', 'Soccer Infrared'), ('entry_sk', 'Soccer Entry Standard Kit'), ('entry_ir', 'Soccer Entry Infrared'), ('rescue', 'Rescue'), ('onstage', 'OnStage')], max_length=16)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='inspection_checklists', to='core.tournament')),
+            ],
+            options={
+                'ordering': ['league_type', 'name'],
+            },
+        ),
+        migrations.CreateModel(
+            name='InspectionChecklistItem',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('key', models.SlugField(max_length=64)),
+                ('label', models.CharField(max_length=200)),
+                ('kind', models.CharField(choices=[('number', 'Number'), ('bool', 'Yes / no'), ('choice', 'Choice'), ('battery', 'Battery voltage'), ('notice', 'Notice for the team')], max_length=8)),
+                ('unit', models.CharField(blank=True, max_length=16)),
+                ('limit', models.FloatField(blank=True, null=True)),
+                ('expected', models.BooleanField(default=True)),
+                ('rule', models.CharField(blank=True, max_length=200)),
+                ('choices', models.JSONField(blank=True, default=list)),
+                ('passing', models.JSONField(blank=True, default=list)),
+                ('measured_allowance', models.CharField(default='full_charge', max_length=16)),
+                ('position', models.PositiveSmallIntegerField(default=0)),
+                ('active', models.BooleanField(default=True)),
+                ('checklist', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='items', to='soccer.inspectionchecklist')),
+            ],
+            options={
+                'ordering': ['position', 'pk'],
+            },
+        ),
+        migrations.CreateModel(
+            name='InspectionChecklistVersion',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('number', models.PositiveIntegerField()),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('items', models.JSONField()),
+                ('content_hash', models.CharField(max_length=64)),
+                ('checklist', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='versions', to='soccer.inspectionchecklist')),
+            ],
+            options={
+                'ordering': ['checklist', 'number'],
+            },
+        ),
+        migrations.AddConstraint(
+            model_name='inspectionchecklist',
+            constraint=models.UniqueConstraint(fields=('tournament', 'name'), name='soccer_inspectionchecklist_name_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='inspectionchecklistitem',
+            constraint=models.UniqueConstraint(fields=('checklist', 'key'), name='soccer_inspectionchecklistitem_key_uniq'),
+        ),
+        migrations.AddConstraint(
+            model_name='inspectionchecklistitem',
+            constraint=models.CheckConstraint(condition=models.Q(('kind__in', ['number', 'bool', 'choice', 'battery', 'notice'])), name='soccer_inspectionchecklistitem_kind_valid'),
+        ),
+        migrations.AddConstraint(
+            model_name='inspectionchecklistversion',
+            constraint=models.UniqueConstraint(fields=('checklist', 'number'), name='soccer_inspectionchecklistversion_number_uniq'),
+        ),
     ]

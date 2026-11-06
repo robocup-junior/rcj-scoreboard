@@ -12,8 +12,18 @@ group says so instead of "Everything is done".{% endcomment %}
       </ul>
     </section>
   {% endfor %}
-{% elif panel.done %}
+{% elif panel.done and not panel.held_back %}
   <p class="todo-clear">{% if others_open %}{% if is_tournament %}No tournament-wide tasks left{% else %}No tasks left here{% endif %}{% else %}Everything is done{% endif %}{% if panel.dismissed %}; the rest was dismissed{% endif %}.</p>
+{% endif %}
+{% if panel.held_back %}
+  <details class="todo-fold todo-fold-held" data-todo-fold="held">
+    <summary class="muted">{{ panel.held_line }}</summary>
+    {% for waits_for, rows in panel.held_back %}
+      <ul class="todo-list">
+        {% for row in rows %}{% include "todo/_row.html" %}{% endfor %}
+      </ul>
+    {% endfor %}
+  </details>
 {% endif %}
 {% if panel.done %}
   <details class="todo-fold todo-fold-done" data-todo-fold="done">

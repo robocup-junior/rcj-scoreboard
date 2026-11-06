@@ -248,11 +248,11 @@ def test_propagation_failure_keeps_feeder_result(scorer_client, match, error):
 
 
 def test_completed_submit_propagates_to_real_downstream_match(client):
-    tournament = TournamentFactory(is_public=True, has_third_place_match=False)
+    tournament = TournamentFactory(is_public=True)
     stage = StageFactory(
         league=LeagueFactory(tournament=tournament), stage_type=STAGE_TYPE_SINGLE_ELIM
     )
-    SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=4, third_place_match=False)
     for seed in range(1, 5):
         StageEntryFactory(stage=stage, seed=seed)
     by_label = {m.code.rsplit(":", 1)[-1]: m for m in generate_single_elim(stage)}

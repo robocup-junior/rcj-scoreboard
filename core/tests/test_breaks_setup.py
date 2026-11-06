@@ -1,0 +1,69 @@
+"""The Breaks and ceremonies step's pre-create list (``core.breaks_setup``): the editable lines
+(H-N42) and the award ceremony default (SRC-WIZ-2)."""
+
+import datetime
+import zoneinfo
+
+import pytest
+from django.urls import reverse
+
+from core import breaks_setup, setup_templates, wizard
+from core.models import TeamEvent
+from core.setup_apply import apply_template
+from core.tests.factories import LeagueFactory
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def started(tournament):
+    apply_template(tournament, setup_templates.load("rcj-standard"))
+    tournament.day_starts_at = datetime.time(8, 30)
+    tournament.day_ends_at = datetime.time(17, 0)
+    tournament.end_date = tournament.start_date + datetime.timedelta(days=2)
+    tournament.save()
+    wizard.enable(tournament, steps={"basics": wizard.DONE})
+    wizard.go(tournament, wizard.Position("breaks"))
+    return tournament
+
+
+def _calendar(tournament):
+    return reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+
+
+def test_every_suggested_line_has_an_editable_start_and_length(host_client, started):
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    LeagueFactory(tournament=started, abbrev="RL", league_type="rescue")
+    response = host_client.get(_calendar(started))
+    html = response.content.decode()
+    lines = response.context["breaks_lines"]
+    assert len(lines) >= 5
+    for line in lines:
+        assert f'name="start__{line.key}"' in html, line.key
+        assert f'name="minutes__{line.key}"' in html, line.key
+        assert f'value="{line.key}"' in html, line.key
+
+
+def test_the_award_ceremony_line_defaults(started):
+    line = next(line for line in breaks_setup.lines(started) if line.key == "award")
+    assert (line.label, line.kind, line.day) == (
+        "Award ceremony",
+        TeamEvent.Kind.AWARD,
+        "last",
+    )
+    assert (line.start, line.minutes) == (datetime.time(15, 0), 60)
+    assert line.days_label == "the last day"
+
+
+def test_creating_the_award_line_makes_one_event_on_the_last_day(host_client, started):
+    response = host_client.post(
+        reverse("tournament:setup_breaks_add", kwargs={"slug": started.slug}),
+        {"line": ["award"], "start__award": "15:00", "minutes__award": "60"},
+    )
+    assert response.status_code == 302
+    event = started.team_events.get()
+    tz = zoneinfo.ZoneInfo(started.timezone)
+    assert event.kind == TeamEvent.Kind.AWARD and event.name == "Award ceremony"
+    assert event.starts_at.astimezone(tz).date() == started.end_date
+    assert event.starts_at.astimezone(tz).time() == datetime.time(15, 0)
+    assert event.ends_at - event.starts_at == datetime.timedelta(minutes=60)

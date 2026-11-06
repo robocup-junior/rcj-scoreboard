@@ -189,7 +189,9 @@ class TestWalkThrough:
         other = LeagueFactory(tournament=tournament, abbrev="OT", name="Other")
         source = StageFactory(league=other, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
         target = StageFactory(league=other, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
-        SoccerStageConfigFactory(stage=target, seed_source_stage=source, se_bracket_size=4)
+        SoccerStageConfigFactory(
+            stage=target, seed_source_stage=source, se_bracket_size=4, third_place_match=False
+        )
         for i in range(1, 7):
             StageEntryFactory(
                 stage=source, team=TeamFactory(league=other, name=f"Team{i}", start_number=i)

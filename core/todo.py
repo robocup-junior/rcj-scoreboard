@@ -77,6 +77,8 @@ class TodoItem:
     step: str = ""
     #: False while something earlier blocks it; such an item is never the next step.
     ready: bool = True
+    #: What a not-ready item waits for, as the end of "held back until ...": "Swiss is over".
+    waits_for: str = ""
     dismissed: bool = False
     #: Belongs to the event's running (results), not to the set-up before it.
     during_event: bool = False
@@ -307,13 +309,17 @@ def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | Non
     if step is None:
         # A finished league keeps a plain link to its final ranking, though it is done.
         step = next(
-            (i for i in mine if i.step == "final_ranking" and i.done and i.actionable_by(staff)),
+            (
+                i
+                for i in mine
+                if i.step == "publish_final_ranking" and i.done and i.actionable_by(staff)
+            ),
             None,
         )
     return step
 
 
-PROGRESSION_STEPS = frozenset({"swiss_round", "advance", "final_ranking"})
+PROGRESSION_STEPS = frozenset({"swiss_round", "advance", "publish_final_ranking"})
 
 
 def group_by_urgency(items: Iterable[TodoItem], now: datetime) -> list[tuple[Urgency, list]]:
@@ -376,6 +382,20 @@ class TodoPanel:
     open_count: int
     #: The event has begun: "Before the event" reads "Later".
     started: bool = False
+    #: Open items that cannot be done yet, kept out of ``groups``: ``[(waits for, rows)]``.
+    held_back: list[tuple[str, list[TodoRow]]] = field(default_factory=list)
+
+    @property
+    def held_count(self) -> int:
+        return sum(len(rows) for _, rows in self.held_back)
+
+    @property
+    def held_line(self) -> str:
+        """ "3 to-dos held back until Swiss is over": one quiet line over the held-back items."""
+        n = self.held_count
+        what = [waits or "an earlier step is done" for waits, _ in self.held_back]
+        until = f" until {'; '.join(what)}"
+        return f"{n} to-do{'s' if n != 1 else ''} held back{until}"
 
     @property
     def all_done(self) -> bool:
@@ -421,9 +441,15 @@ def build_panel(
         )
 
     parts = split_by_state(shown)
+    # Items that depend on something not finished are not listed; one line expands them.
+    held: dict[str, list[TodoItem]] = defaultdict(list)
+    for item in parts[State.OPEN]:
+        if not item.ready:
+            held[item.waits_for].append(item)
+    listed = [item for item in parts[State.OPEN] if item.ready]
     groups = [
         (urgency, URGENCY_LABELS[urgency], [row(i) for i in rows])
-        for urgency, rows in group_by_urgency(parts[State.OPEN], now)
+        for urgency, rows in group_by_urgency(listed, now)
     ]
     return TodoPanel(
         groups=groups,
@@ -431,4 +457,5 @@ def build_panel(
         dismissed=[row(i) for i in parts[State.DISMISSED]],
         open_count=len(parts[State.OPEN]),
         started=started,
+        held_back=[(waits, [row(i) for i in rows]) for waits, rows in held.items()],
     )

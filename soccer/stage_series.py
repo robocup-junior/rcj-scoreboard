@@ -25,6 +25,7 @@ changes its setup; only new rows create stages.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from dataclasses import dataclass, field
@@ -43,10 +44,12 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    Match,
     SoccerStageConfig,
     knockout_choice_for,
     knockout_choices,
     parse_knockout_choice,
+    plays_third_place,
 )
 
 SWISS = "swiss"
@@ -84,6 +87,8 @@ class Row:
     legs: int = 1  # round robin / group phase: 1 single, 2 double
     groups: int = 2  # group phase
     size: str = "4"  # knockout: a value of ``knockout_choices``
+    #: Knockout: the third-place tick; ``None``: the row did not carry one (see ``third_for``).
+    third: bool | None = None
     intake: str = BEST_N
     n: int | None = None  # best N, or K per group
     locked: bool = False  # the stage has fixtures: only its name can change
@@ -108,6 +113,7 @@ def rows_for(league) -> list[Row]:
         elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
             row.kind = KNOCKOUT
             row.size = knockout_choice_for(config) if config else "4"
+            row.third = plays_third_place(config) if config else None
         else:
             row.legs = (config.rr_legs if config else 1) or 1
             groups = _group_count(stage, info)
@@ -150,12 +156,16 @@ def parse_rows(post, abbrev: str, *, keep_blank: bool = False) -> list[Row]:
         kind = get("kind", SWISS)
         row = Row(
             name=" ".join(get("name").split()),
-            kind=kind if kind in dict(KINDS) else SWISS,
+            # A blank type stays blank (nothing is suggested after a final): Save asks for one.
+            kind=kind if kind in dict(KINDS) or kind == "" else SWISS,
             stage_id=stage_id,
             rounds=number("rounds"),
             legs=2 if get("legs") == "2" else 1,
             groups=number("groups", 2),
             size=get("size", "4") or "4",
+            # Only the last knockout row shows the tick (the page disables the others, which
+            # post nothing): a row that carries the marker says what the box was.
+            third=(get("third") == "1") if get("third_seen") == "1" else None,
             intake=get("intake", BEST_N),
             n=number("n"),
         )
@@ -180,6 +190,9 @@ def check(rows: list[Row]) -> None:
             problems.append(f"{label}: give the stage a name.")
         if len(row.name) > 100:
             problems.append(f"{label}: the name is longer than 100 characters.")
+        if not row.kind:
+            problems.append(f"{label}: choose the type of the stage.")
+            continue
         if row.kind == SWISS and row.rounds is not None and row.rounds < 1:
             problems.append(f"{label}: Swiss needs at least 1 round.")
         if row.kind == GROUPS and not 2 <= row.groups <= MAX_GROUPS:
@@ -201,7 +214,7 @@ def check(rows: list[Row]) -> None:
             problems.append(f"{label}: best N needs a number of 1 or more.")
         if row.kind == KNOCKOUT and row.size in valid_sizes:
             wanted = takes(row, previous)
-            needed = _knockout_teams(row.size)
+            needed = _knockout_teams(row.size, third_for(row))
             if row.intake == GROUP_TOP and wanted is not None and wanted != needed:
                 problems.append(
                     f"{label}: {row.n} of each of {previous.groups} groups is {wanted} teams, "
@@ -215,9 +228,22 @@ def check(rows: list[Row]) -> None:
         raise SeriesError(" ".join(problems))
 
 
-def _knockout_teams(size: str) -> int:
-    """How many teams a knockout of this ``knockout_choices`` value takes."""
-    return parse_knockout_choice(size, third_place_match=True)[1]
+def third_for(row: Row) -> bool:
+    """Whether the knockout row plays a third-place match: its tick, else the default (on, but a
+    plain Final has none: with the tick it is a final and a small final)."""
+    return row.third if row.third is not None else row.size != "2"
+
+
+def last_knockout_index(rows: list[Row]) -> int | None:
+    """The row of the last knockout: the stage that plays the final, the only one with the
+    third-place tick."""
+    return max((i for i, row in enumerate(rows) if row.kind == KNOCKOUT), default=None)
+
+
+def _knockout_teams(size: str, third: bool = True) -> int:
+    """How many teams a knockout of this ``knockout_choices`` value takes. The Final with the
+    third-place tick takes four: the 2 winners and the 2 losers of the semi-finals before it."""
+    return parse_knockout_choice(size, third_place_match=third)[1]
 
 
 def takes(row: Row, previous: Row | None) -> int | None:
@@ -226,7 +252,9 @@ def takes(row: Row, previous: Row | None) -> int | None:
     if previous is None:
         return None
     if row.kind == KNOCKOUT:
-        return _knockout_teams(row.size) if row.intake == BEST_N else row.n * previous.groups
+        if row.intake == BEST_N:
+            return _knockout_teams(row.size, third_for(row))
+        return row.n * previous.groups
     if row.intake == GROUP_TOP and previous.kind == GROUPS and row.n:
         return row.n * previous.groups
     return row.n
@@ -315,13 +343,21 @@ def _config_values(row: Row) -> dict:
     if row.kind == SWISS:
         return {"swiss_rounds": row.rounds or DEFAULT_SWISS_ROUNDS}
     if row.kind == KNOCKOUT:
-        fmt, size = parse_knockout_choice(row.size, third_place_match=True)
+        fmt, size = parse_knockout_choice(row.size, third_place_match=third_for(row))
         return {
             "se_bracket_size": size,
             "knockout_format": fmt,
-            "third_place_match": not (fmt == "page_playoff" and size == 3),
+            "third_place_match": plays_third(fmt, size, third_for(row)),
         }
     return {"rr_legs": row.legs}
+
+
+def plays_third(fmt: str, size: int, third: bool) -> bool:
+    """The stored ``third_place_match`` of a knockout: a page playoff plays for third with four
+    teams, a final and a small final always does, a bracket as ticked."""
+    if fmt == "page_playoff":
+        return size == 4
+    return True if fmt == "final_third" else third
 
 
 def _stage_type(row: Row) -> str:
@@ -460,17 +496,108 @@ def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -
     result.generated.append(first.name)
 
 
-def next_row(rows: list[Row]) -> Row:
-    """The row "Add stage" suggests after ``rows``. Only a default: every type stays on offer.
+# -- copying another league's series ---------------------------------------------------------
 
-    After a bigger knockout, the matching smaller one (semi-finals, then the final); after the
-    final, a round robin (never Swiss); otherwise a knockout after a stage that is not one.
+
+@dataclass
+class CopyPreview:
+    """What "Copy from league" would do, shown before it does it."""
+
+    source: object
+    target: object
+    replaces: list[str]  # the target's stages now, each with its kind
+    copies: list[str]  # the source's stages, each with its kind
+    fixtures: int  # matches the target has now: they go with their stages
+
+    @property
+    def replaces_line(self) -> str:
+        n = len(self.replaces)
+        if not n:
+            return f"{self.target.abbrev} has no stages yet; nothing is replaced."
+        stages = f"{n} stage{'s' if n != 1 else ''}"
+        return f"Replaces {self.target.abbrev}'s {stages}: {', '.join(self.replaces)}."
+
+
+def copy_sources(league) -> list:
+    """The leagues the series can be copied from: the other leagues of the tournament of the same
+    discipline (a Soccer league copies from Soccer leagues) that have stages."""
+    return [
+        other
+        for other in league.tournament.leagues.filter(league_type=league.league_type)
+        .exclude(pk=league.pk)
+        .order_by("order", "name")
+        if other.stages.exists()
+    ]
+
+
+def row_label(row: Row) -> str:
+    """A stage in a few words: ``"Swiss (5 rounds)"``, ``"Final"``."""
+    if row.kind == SWISS:
+        return f"{row.name} ({row.rounds} rounds)" if row.rounds else row.name
+    if row.kind == GROUPS:
+        return f"{row.name} ({row.groups} groups)"
+    if row.kind == ROUND_ROBIN:
+        return f"{row.name} (round robin)"
+    return row.name
+
+
+def copy_preview(source, target) -> CopyPreview:
+    return CopyPreview(
+        source=source,
+        target=target,
+        replaces=[row_label(r) for r in rows_for(target)],
+        copies=[row_label(r) for r in rows_for(source)],
+        fixtures=Match.objects.filter(stage__league=target).count(),
+    )
+
+
+def copy_series(source, target, *, actor=None) -> Result:
+    """Replace ``target``'s stages with copies of ``source``'s (never refuses: the page warned
+    when fixtures exist). The caller holds the tournament lock inside a transaction."""
+    if source.pk == target.pk or source.league_type != target.league_type:
+        raise SeriesError("A series can only be copied from another league of the same type.")
+    rows = [dataclasses.replace(row, stage_id=None, locked=False) for row in rows_for(source)]
+    meta = dict(wizard.series_meta(target.tournament))
+    for stage in reversed(list(target.stages.order_by("order", "pk"))):
+        meta.pop(str(stage.pk), None)
+        stage.delete()
+    wizard.save_series_meta(target.tournament, meta)
+    return apply_series(target, rows, actor=actor)
+
+
+def plays_final(row: Row) -> bool:
+    """Whether a knockout row plays the final: the Final itself and the page playoff (its final
+    is inside it). Nothing follows a final."""
+    return row.kind == KNOCKOUT and row.size in ("2", "page_playoff")
+
+
+def config_plays_final(config) -> bool:
+    """The same for a saved stage's config: a final (a bracket of 2, with or without its small
+    final) or a page playoff."""
+    return (
+        config is not None
+        and config.se_bracket_size is not None
+        and (
+            config.knockout_format in ("page_playoff", "final_third") or config.se_bracket_size == 2
+        )
+    )
+
+
+def next_row(rows: list[Row]) -> Row | None:
+    """The row "Add stage" suggests after ``rows``, or ``None``: nothing is suggested after a
+    stage that plays the final (no round robin, Swiss, semi-finals or quarter-finals after it).
+    Only a default: every type stays on offer.
+
+    After a bigger knockout, the matching smaller one (semi-finals, then the final); after a
+    stage that is not a knockout, a knockout.
     """
+    if rows and plays_final(rows[-1]):
+        return None
     if not rows or rows[-1].kind != KNOCKOUT:
         return Row(name="", kind=KNOCKOUT if rows else SWISS)
     last = rows[-1]
     try:
-        teams = _knockout_teams(last.size)
+        teams = _knockout_teams(last.size, False)
     except ValueError:
         teams = 2
     if teams <= 2:
@@ -496,14 +623,20 @@ __all__ = [
     "KNOCKOUT",
     "ROUND_ROBIN",
     "SWISS",
+    "CopyPreview",
     "Result",
     "Row",
     "SeriesError",
     "apply_series",
     "check",
+    "config_plays_final",
+    "copy_preview",
+    "copy_series",
+    "copy_sources",
     "knockout_choices",
     "next_row",
     "parse_rows",
+    "plays_final",
     "rows_for",
     "takes",
 ]

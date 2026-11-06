@@ -24,6 +24,7 @@ from core.todo import (
     Urgency,
     _due_text,
     all_done,
+    build_panel,
     group_by_urgency,
     league_todo,
     next_step,
@@ -290,21 +291,28 @@ def _finished_knockout(soccer):
     return stage
 
 
-def test_final_ranking_is_the_step_while_the_last_stage_is_not_finished(soccer):
+def test_there_is_no_separate_check_the_final_ranking_to_do(soccer):
+    """H-N119 b: "Publish the final ranking" and "Publish the awards" stay; "Check the final
+    ranking" was the same job twice and is gone."""
+    _finished_knockout(soccer)
+    items = _items(soccer)
+    assert "final_ranking" not in {i.step for i in items}
+    assert "Check the final ranking" not in {i.title for i in items}
+    assert {"publish_final_ranking", "publish_awards"} <= {i.step for i in items}
+
+
+def test_publish_the_final_ranking_waits_while_the_last_stage_is_not_finished(soccer):
     stage = _finished_knockout(soccer)
-    item = _by_step(_items(soccer), "final_ranking")
+    item = _by_step(_items(soccer), "publish_final_ranking")
     assert (item.done, item.ready) == (False, False)
     assert item.url.endswith(f"/stages/{stage.pk}/standings/")
 
 
-def test_finished_knockout_counts_final_ranking_as_done(soccer):
+def test_a_finished_knockout_leaves_only_the_two_publishing_steps(soccer):
     stage = _finished_knockout(soccer)
     for _ in range(3):
         _report_all(stage)
     items = _items(soccer)
-    item = _by_step(items, "final_ranking")
-    assert (item.done, item.title) == (True, "Check the final ranking")
-    assert item.state == State.DONE
     # Only the manual publishing of the overall results is left (D-V4-14).
     assert next_step(items, HOST).step == "publish_final_ranking"
     assert {i.step for i in items if not i.done and i.required} == {
@@ -314,26 +322,27 @@ def test_finished_knockout_counts_final_ranking_as_done(soccer):
     assert all_done(items) is False  # optional inspection setup is still open
 
 
-def test_final_ranking_is_done_once_every_knockout_match_is_reported(soccer):
+def test_publishing_is_ready_once_every_knockout_match_is_reported(soccer):
     stage = _finished_knockout(soccer)
+    assert not _by_step(_items(soccer), "publish_final_ranking").ready
     for _ in range(3):
         _report_all(stage)
     # "Complete" is "no scheduled match left" for both the summary and the final ranking.
-    assert _by_step(_items(soccer), "final_ranking").done
+    assert _by_step(_items(soccer), "publish_final_ranking").ready
 
 
-def test_a_finished_swiss_last_stage_is_done_without_extra_work(soccer):
+def test_a_finished_swiss_last_stage_is_ready_to_publish_without_extra_work(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer, rounds=1)
     _schedule(stage)
     _report_all(stage)
-    assert _by_step(_items(soccer), "final_ranking").done
+    assert _by_step(_items(soccer), "publish_final_ranking").ready
 
 
-def test_unfinished_stage_has_no_final_ranking_step(soccer):
+def test_an_unfinished_stage_is_not_ready_to_publish(soccer):
     _setup_done(soccer)
     _swiss(soccer)
-    assert _by_step(_items(soccer), "final_ranking").ready is False
+    assert _by_step(_items(soccer), "publish_final_ranking").ready is False
 
 
 # --- rescue -------------------------------------------------------------------------------
@@ -681,3 +690,78 @@ def test_due_text_says_overdue_since_when_the_date_has_passed():
     assert _due_text(_item_due(datetime.datetime(2026, 11, 7, 0, 0, tzinfo=UTC)), now) == (
         "due Sat 7 Nov"
     )
+
+
+# -- dependent to-dos are held back behind one quiet line (P-S15, MAIL-10 a) ---------------------
+
+
+def _panel(league, *, now=None):
+    items = _items(league)
+    return build_panel(items, staff=HOST, now=now or datetime.datetime.now(UTC))
+
+
+def test_to_dos_that_wait_are_not_listed_but_counted_in_one_line(soccer):
+    stage = StageFactory(league=soccer, name="Round robin", stage_type="round_robin")
+    SoccerStageConfigFactory(stage=stage, rr_legs=1)  # no teams, no fixtures yet
+    panel = _panel(soccer)
+    listed = {row.item.step for _, _, rows in panel.groups for row in rows}
+    held = {row.item.step for _, rows in panel.held_back for row in rows}
+    assert held == {
+        "generate_fixtures",
+        "autoplace",
+        "enter_results",
+        "publish_final_ranking",
+        "publish_awards",
+    }
+    assert not listed & held and "add_teams" in listed
+    assert panel.held_count == 5
+    assert panel.held_line.startswith("5 to-dos held back until ")
+    assert f"teams are added to {stage.name}" in panel.held_line
+    assert f"fixtures are generated for {stage.name}" in panel.held_line
+    assert f"{stage.name} is over" in panel.held_line
+
+
+def test_an_item_that_waits_for_a_stage_names_it_in_the_line(soccer):
+    stage = _swiss(soccer)
+    waiting = TodoItem(
+        key="x",
+        league=soccer,
+        stage=stage,
+        phase=1,
+        title="Check the final ranking",
+        hint="",
+        url=None,
+        cap=None,
+        required=True,
+        due=None,
+        done=False,
+        ready=False,
+        waits_for="Swiss is over",
+    )
+    panel = build_panel([waiting], staff=HOST, now=datetime.datetime.now(UTC))
+    assert panel.groups == [] and panel.held_line == "1 to-do held back until Swiss is over"
+    assert panel.open_count == 1  # still open, just not listed
+
+
+def test_a_panel_with_nothing_held_has_no_line(soccer):
+    panel = build_panel([], staff=HOST, now=datetime.datetime.now(UTC))
+    assert panel.held_back == [] and panel.held_count == 0
+
+
+def test_the_stage_to_do_titles_are_these_and_none_says_auto(soccer):
+    """H-N122 a: no "(auto)" label; "Place <stage> on the calendar" stays."""
+    _setup_done(soccer)
+    stage = _swiss(soccer, rounds=3)
+    titles = {i.title for i in _items(soccer) if i.stage is not None}
+    assert titles == {
+        f"Add teams to {stage.name}",
+        f"Generate fixtures for {stage.name}",
+        f"Place {stage.name} on the calendar",
+        f"Enter results for {stage.name}",
+        "Generate round 2 of 3",
+        "Publish the next round (Round 1)",
+        "The schedule of 2 matches in Swiss are not published yet",
+        "Publish the final ranking",
+        "Publish the awards",
+    }
+    assert not any("(auto)" in title for title in titles)

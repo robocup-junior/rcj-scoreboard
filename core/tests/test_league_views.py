@@ -447,14 +447,12 @@ _GENERATORS = {
 
 @pytest.fixture
 def fixture_league(public_tournament, league):
-    public_tournament.has_third_place_match = False
-    public_tournament.save(update_fields=["has_third_place_match"])
     return league
 
 
 def _stage_with_fixtures(league, stage_type, teams, **config):
     stage = StageFactory(league=league, stage_type=stage_type)
-    SoccerStageConfigFactory(stage=stage, **config)
+    SoccerStageConfigFactory(stage=stage, **{"third_place_match": False, **config})
     for _ in range(teams):
         StageEntryFactory(stage=stage)
     _GENERATORS[stage_type](stage)
@@ -480,9 +478,9 @@ def test_fixture_summary_counts(client, fixture_league, stage_type, teams, confi
 
 
 def test_single_elim_round_count_folds_the_third_place_match_into_the_final(client, fixture_league):
-    fixture_league.tournament.has_third_place_match = True
-    fixture_league.tournament.save(update_fields=["has_third_place_match"])
-    stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_SINGLE_ELIM, 4, se_bracket_size=4)
+    stage = _stage_with_fixtures(
+        fixture_league, STAGE_TYPE_SINGLE_ELIM, 4, se_bracket_size=4, third_place_match=True
+    )
     assert stage.matches.filter(code__endswith=":3RD").exists()
     body = client.get(_league_url("league_detail", fixture_league)).content.decode()
     # SF1, SF2, F and 3RD: two rounds, not three.
@@ -546,7 +544,7 @@ def _next_stage_link(stage):
 def _flags(response):
     """``(name, row links to Final ranking)`` per stage row."""
     return [
-        (s.name, s.next_step is not None and s.next_step.step == "final_ranking")
+        (s.name, s.next_step is not None and s.next_step.step == "publish_final_ranking")
         for s in response.context["stages"]
     ]
 
@@ -569,7 +567,7 @@ def test_final_ranking_is_offered_on_a_finished_last_stage(host_client, stage, s
     response = host_client.get(_league_url("league_detail", stage.league))
     assert _flags(response) == [(stage.name, offered)]
     body = response.content.decode()
-    assert ("Check the final ranking →" in body) is offered
+    assert ("Publish the final ranking →" in body) is offered
     # Adding a stage after it is a secondary link under More, never the primary step.
     assert (_next_stage_link(stage) in body) is offered
     assert "Generate next stage<" not in body
@@ -679,7 +677,7 @@ def test_swiss_is_complete_once_every_round_is_reported(host_client, swiss_after
         _report_all(stage)
     response = host_client.get(_league_url("league_detail", stage.league))
     body = response.content.decode()
-    assert _steps(response) == {"Swiss": ("final_ranking", "Check the final ranking")}
+    assert _steps(response) == {"Swiss": ("publish_final_ranking", "Publish the final ranking")}
     assert "● Complete" in body
     assert "6 of 6 matches · round 3 of 3" in body
     assert _next_round_link(stage) not in body
