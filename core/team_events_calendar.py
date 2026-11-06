@@ -36,10 +36,10 @@ ROOMS = "Rooms"
 WEEK_LANE = "team_events"
 
 _VENUE_DETAIL = {
-    TeamEvent.Kind.BLOCKED: "Blocked period: nothing is placed automatically",
+    TeamEvent.Kind.BLOCKED: "Avoid: nothing is placed automatically",
     TeamEvent.Kind.LUNCH: "Lunch window",
     TeamEvent.Kind.INFO: "Note",
-    TeamEvent.Kind.SOFT: "Soft block (a time to avoid): placing here by hand asks you to confirm",
+    TeamEvent.Kind.SOFT: "Try to avoid: placing here by hand asks you to confirm",
 }
 
 

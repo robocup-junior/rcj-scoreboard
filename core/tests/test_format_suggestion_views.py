@@ -142,7 +142,7 @@ def test_panel_lists_suggestions_with_apply_forms(host_client, league):
 def test_panel_says_fit_is_unknown_without_availability(host_client, league):
     _teams(league, 4)
     body = host_client.get(_detail_url(league)).content.decode()
-    assert "add field availability to check the fit" in body
+    assert "add field Hours to check the fit" in body
     assert "unknown" in body
 
 

@@ -659,7 +659,7 @@
     if (e.button !== 0 || S.view !== 'calendar') return;
     const r = body.getBoundingClientRect(), x = e.clientX - r.left;
     const col = cols.find((c) => !c.col && x >= c.x && x < c.x + c.w);
-    if (!col || !TBL[col.id].paintable) { if (col) toast('You may not change this table\'s playing times.', 'bad'); return; }
+    if (!col || !TBL[col.id].paintable) { if (col) toast('You may not change this table\'s Hours.', 'bad'); return; }
     e.preventDefault();
     const rowAt = (cy) => D.from + Math.round((cy - r.top) / PXM / 5) * 5;
     const a0 = clamp(rowAt(e.clientY), D.from, D.to); let a1 = a0;
