@@ -67,3 +67,13 @@ def test_matches_follow_their_stage_status(old_apps):
     # Stage.status stays: Rescue still reads it.
     Stage = new_apps.get_model("core", "Stage")
     assert sorted(Stage.objects.values_list("status", flat=True)) == ["complete", "draft", "open"]
+
+    # B2: one summary entry per tournament, since the update bypasses the audit layer.
+    from auditlog.models import LogEntry
+
+    entries = LogEntry.objects.filter(
+        additional_data__migration="soccer.0062_publish_matches_of_open_stages"
+    )
+    assert [e.additional_data["tournament_id"] for e in entries] == [tournament.pk]
+    assert "4 match(es)" in entries[0].additional_data["note"]
+    assert entries[0].additional_data["source"] == "system"
