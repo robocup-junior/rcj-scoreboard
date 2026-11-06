@@ -8,6 +8,7 @@
     <h2 class="h5 mb-3" id="settings-{{ forloop.counter }}">{{ title }}</h2>
     {% for field in fields %}
       {% include "tournament/_form_field.html" with field=field %}
+      {% if field.name == "day_ends_at" %}{% include "_hours_note.html" %}{% endif %}
     {% endfor %}
   </section>
 {% endfor %}
