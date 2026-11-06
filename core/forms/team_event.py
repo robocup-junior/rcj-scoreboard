@@ -85,10 +85,20 @@ class _EventFormBase(forms.Form):
         return value
 
 
+_KIND_LABELS = {"blocked": "Avoid", "soft": "Try to avoid"}
+
+
+def _kind_choices(choices):
+    """Form-only labels for the two venue categories: the model's choice labels stay (no migration)."""
+    return [(value, _KIND_LABELS.get(value, label)) for value, label in choices]
+
+
 class TeamEventForm(_EventFormBase):
     name = forms.CharField(max_length=120)
     kind = forms.ChoiceField(
-        label="Event category", choices=TeamEvent.Kind.choices, initial=TeamEvent.Kind.INTERVIEW
+        label="Event category",
+        choices=_kind_choices(TeamEvent.Kind.choices),
+        initial=TeamEvent.Kind.INTERVIEW,
     )
     starts_at = TournamentDateTimeField()
     ends_at = TournamentDateTimeField()
@@ -130,8 +140,8 @@ class TeamEventForm(_EventFormBase):
         choices=TeamEvent.GridAfter.choices,
         required=False,
         initial=TeamEvent.GridAfter.RESTART,
-        label="After a blocked period",
-        help_text="Blocked periods only: where the slot grid continues once the block ends.",
+        label="After an Avoid",
+        help_text="Avoid only: where the slot grid continues once it ends.",
     )
     custom_start = TournamentDateTimeField(required=False, label="Grid restarts at")
     staff_referees = forms.ModelMultipleChoiceField(
@@ -240,7 +250,7 @@ class SeriesForm(_EventFormBase):
     )
     kind = forms.ChoiceField(
         label="Event category",
-        choices=[c for c in TeamEvent.Kind.choices if c[0] not in VENUE_KINDS],
+        choices=_kind_choices([c for c in TeamEvent.Kind.choices if c[0] not in VENUE_KINDS]),
         initial=TeamEvent.Kind.INTERVIEW,
     )
     leagues = forms.ModelMultipleChoiceField(

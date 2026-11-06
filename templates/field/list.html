@@ -62,14 +62,14 @@
               action="{% url 'tournament:field_fill_availability' slug=tournament.slug abbrev=league.abbrev %}">
           {% csrf_token %}
           <button type="submit" class="btn btn-sm btn-outline-primary"
-                  aria-describedby="fill-availability-hint">Fill availability from time window</button>
+                  aria-describedby="fill-availability-hint">Fill Hours from time window</button>
         </form>
         <span class="text-muted small" id="fill-availability-hint">
           Adds {{ time_window }} on each tournament day a field has no window yet.
         </span>
       {% else %}
         <button type="button" class="btn btn-sm btn-outline-primary" disabled
-                aria-describedby="fill-availability-hint">Fill availability from time window</button>
+                aria-describedby="fill-availability-hint">Fill Hours from time window</button>
         <span class="text-muted small" id="fill-availability-hint">
           Set the daily hours on the
           <a href="{% url 'tournament:edit' slug=tournament.slug %}">tournament</a> or
