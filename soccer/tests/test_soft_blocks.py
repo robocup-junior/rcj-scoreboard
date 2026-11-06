@@ -151,7 +151,7 @@ def test_the_report_panel_lists_matches_in_a_soft_block(tournament, league, stag
         ],
     )
     html = render_to_string("stage/autoplace_report.html", {"report": report, "caps": []})
-    assert "Placed in a soft block" in html
+    assert "Placed in a Try to avoid time" in html
     assert "placed in a soft block: Lunch meeting" in html
 
 
