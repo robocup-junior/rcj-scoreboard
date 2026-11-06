@@ -435,46 +435,7 @@ class MailComposeView(_MailScopeMixin, View):
         mailing.save(update_fields=["status", "updated_at"])
 
         _report_compose_result(request, sent=sent, errors=errors, skipped=skipped, unsent=unsent)
-        return redirect("tournament:mail_sent_log", slug=self.tournament.slug)
-
-
-# ---------------------------------------------------------------------------
-# Host: sent log
-# ---------------------------------------------------------------------------
-
-
-class MailSentLogView(_MailScopeMixin, TemplateView):
-    """Status-colored table of every ``OutboundEmail`` sent for this
-    tournament, filterable by team (``?team=<pk>``) and subject
-    (``?q=...``)."""
-
-    template_name = "mail/sent_log.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        qs = self.mail_emails().select_related("team")
-        team_id = self.request.GET.get("team") or ""
-        q = (self.request.GET.get("q") or "").strip()
-        kind = self.request.GET.get("kind") or ""
-        if kind in OutboundEmail.Kind.values:
-            qs = qs.filter(kind=kind)
-        else:
-            kind = ""
-        if team_id:
-            qs = qs.filter(team_id=team_id)
-        if q:
-            qs = qs.filter(subject__icontains=q)
-        ctx.update(
-            {
-                "emails": qs[:500],
-                "teams": self.mail_teams().order_by("name"),
-                "selected_team": team_id,
-                "selected_kind": kind,
-                "kinds": OutboundEmail.Kind.choices,
-                "q": q,
-            }
-        )
-        return ctx
+        return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
 
 
 class MailDetailView(_MailScopeMixin, DetailView):

@@ -1,0 +1,401 @@
+"""Outgoing mails: one page for what will go out and what went out (CONCEPT2-2 c, MAIL-20 b).
+
+One table sorted by time, newest first, with a "now" divider between what is still to come
+and what has gone. Filters are multi-selects (``getlist``): Team, League, Event category,
+Mail type, Status; plus Day and a search. Rows that are still to come can be sent now or not
+sent, behind a confirmation that says what changes.
+"""
+
+import contextlib
+import datetime
+from zoneinfo import ZoneInfo
+
+from django.contrib import messages
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views import View
+from django.views.generic import TemplateView
+
+from core.archive_views import TournamentLockedPostMixin
+from core.audit import log_change
+from core.mail_models import Mailing, OutboundEmail
+from core.mail_views import _MailScopeMixin
+from core.models import League, NotificationSettings, NotifiedItemState, Team, tournament_tz
+from core.notifications import upcoming
+from core.notifications.outbox import _expand
+from core.notifications.planner import plan_tournament
+
+LOG_LIMIT = 300
+Status = OutboundEmail.Status
+
+
+def _ints(values) -> set[int]:
+    return {int(v) for v in values if str(v).isdigit()}
+
+
+class _OutgoingScope(_MailScopeMixin):
+    """What the caller may see: stored mail through ``detail_emails`` (hosts all; a committee
+    its sports' teams, plus referee mail with ``referees.manage``); mail still to come that is
+    not stored yet through the same teams."""
+
+    def scoped_emails(self):
+        return self.detail_emails()
+
+    def may_see_row(self, row: upcoming.MailRow) -> bool:
+        if self.staff.everything:
+            return True
+        mine = set(self.mail_teams().values_list("pk", flat=True))
+        return bool(row.team_ids & mine) or (row.for_referee and self.sees_referees())
+
+    def scoped_mailings(self, mailings):
+        if self.staff.everything:
+            return mailings
+        return mailings.filter(created_by=self.request.user)
+
+
+class Filters:
+    """The page's filters, read once from ``GET``."""
+
+    def __init__(self, get, tz: ZoneInfo, now):
+        self.team = _ints(get.getlist("team"))
+        self.league = _ints(get.getlist("league"))
+        self.category = {c for c in get.getlist("category") if c}
+        self.mail_type = {t for t in get.getlist("type") if t in OutboundEmail.Kind.values}
+        self.status = {s for s in get.getlist("status") if s in OutboundEmail.Status.values}
+        self.q = (get.get("q") or "").strip()
+        self.days = set()
+        for value in get.getlist("day"):
+            with contextlib.suppress(ValueError):
+                self.days.add(datetime.date.fromisoformat(value))
+        self.show_all = get.get("horizon") == "all"
+        self.earlier = get.get("earlier") == "1"
+        self.tz = tz
+        self.today_start = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    @property
+    def active(self) -> bool:
+        return bool(
+            self.team
+            or self.league
+            or self.category
+            or self.mail_type
+            or self.status
+            or self.q
+            or self.days
+        )
+
+    def stored(self, qs):
+        if self.team:
+            qs = qs.filter(Q(team_id__in=self.team) | Q(teams__in=self.team))
+        if self.league:
+            sports = set(
+                League.objects.filter(pk__in=self.league).values_list("league_type", flat=True)
+            )
+            qs = qs.filter(
+                Q(team__league_id__in=self.league)
+                | Q(teams__league_id__in=self.league)
+                | Q(for_referee=True, sport__in=sports)
+            )
+        if self.category:
+            qs = qs.filter(item_kind__in=self.category)
+        if self.mail_type:
+            qs = qs.filter(kind__in=self.mail_type)
+        if self.status:
+            qs = qs.filter(status__in=self.status)
+        if self.q:
+            qs = qs.filter(Q(to_email__icontains=self.q) | Q(subject__icontains=self.q))
+        return qs.distinct()
+
+    def keeps(self, row: upcoming.MailRow) -> bool:
+        """The same filters for a row that is not stored (a held notice, a reminder)."""
+        if self.team and not row.team_ids & self.team:
+            return False
+        if self.league and not row.league_ids & self.league:
+            return False
+        if self.category and row.category not in self.category:
+            return False
+        if self.mail_type and row.mail_type not in self.mail_type:
+            return False
+        if self.status and row.status not in self.status:
+            return False
+        if self.q:
+            needle = self.q.lower()
+            if needle not in row.subject.lower() and not any(needle in a.lower() for a in row.to):
+                return False
+        return True
+
+    def keeps_day(self, row: upcoming.MailRow) -> bool:
+        return not self.days or row.when.astimezone(self.tz).date() in self.days
+
+
+class OutgoingMailsView(_OutgoingScope, TemplateView):
+    template_name = "mail/outgoing.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        now = timezone.now()
+        tz = tournament_tz(self.tournament)
+        f = Filters(self.request.GET, tz, now)
+        scoped = self.scoped_emails()
+
+        waiting = f.stored(scoped.filter(status__in=[Status.QUEUED, Status.SENDING])).order_by(
+            "send_after", "id"
+        )
+        gone = f.stored(scoped.exclude(status__in=[Status.QUEUED, Status.SENDING]))
+        if not f.earlier and not f.days:
+            gone = gone.filter(
+                Q(sent_at__gte=f.today_start)
+                | Q(sent_at__isnull=True, created_at__gte=f.today_start)
+            )
+        load = ("team",), ("teams__league",)
+        waiting = waiting.select_related(*load[0]).prefetch_related(*load[1])
+        gone = (
+            gone.order_by("-created_at", "-id").select_related(*load[0]).prefetch_related(*load[1])
+        )
+        shown = list(gone[: LOG_LIMIT + 1])
+        truncated = len(shown) > LOG_LIMIT
+        rows = upcoming.stored_rows(waiting, now, tz) + upcoming.stored_rows(
+            shown[:LOG_LIMIT], now, tz
+        )
+        openable = set(
+            scoped.filter(pk__in=[r.pk for r in rows if r.pk and not r.future]).values_list(
+                "pk", flat=True
+            )
+        )
+        for row in rows:
+            row.can_open = bool(row.pk) and not row.future and row.pk in openable
+
+        mailings = self.scoped_mailings(upcoming.scheduled_mailings(self.tournament))
+        for row in upcoming.mailing_rows(mailings, tz):
+            if f.keeps(row):
+                rows.append(row)
+        for row in upcoming.planned_rows(self.tournament, now, tz, horizon_all=f.show_all):
+            if self.may_see_row(row) and f.keeps(row):
+                rows.append(row)
+        rows = [r for r in rows if f.keeps_day(r)]
+        # Stored rows were limited and scoped in SQL; the rest above in Python.
+        ordered = upcoming.sort_rows(rows)
+        future = [r for r in ordered if r.future]
+        past = [r for r in ordered if not r.future]
+        categories = {
+            c for c in scoped.exclude(item_kind="").values_list("item_kind", flat=True).distinct()
+        } | {r.category for r in future if r.category}
+        conf = NotificationSettings.objects.filter(tournament=self.tournament).first()
+        ctx.update(
+            future=future,
+            past=past,
+            truncated=truncated,
+            limit=LOG_LIMIT,
+            now=now,
+            f=f,
+            teams=self.mail_teams().order_by("name"),
+            leagues=self.mail_leagues().order_by("name"),
+            categories=sorted((c, upcoming.category_label(c)) for c in categories),
+            mail_types=OutboundEmail.Kind.choices,
+            statuses=OutboundEmail.Status.choices,
+            selected={
+                "team": {str(i) for i in f.team},
+                "league": {str(i) for i in f.league},
+                "category": f.category,
+                "type": f.mail_type,
+                "status": f.status,
+            },
+            notifications_off=conf is None or not conf.enabled,
+            tz_name=str(tz),
+            can_act=True,
+        )
+        return ctx
+
+
+# --- Send now / Don't send ---------------------------------------------------------------------
+
+
+class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
+    """GET: the confirmation that names what changes. POST: do it, with an audit entry."""
+
+    template_name = "mail/outgoing_confirm.html"
+
+    ACTIONS = ("send_now", "dont_send")
+
+    def resolve(self, request):
+        """``(kind, obj_or_email, text)`` for the row, or ``None`` when it is not the caller's
+        or not waiting any more."""
+        key = request.GET.get("row") or request.POST.get("row") or ""
+        if key.startswith("mail-") and key[5:].isdigit():
+            mail = self.scoped_emails().filter(pk=int(key[5:]), status=Status.QUEUED).first()
+            return ("mail", mail) if mail else None
+        if key.startswith("mailing-") and key[8:].isdigit():
+            mailing = self.scoped_mailings(
+                Mailing.objects.filter(
+                    pk=int(key[8:]), tournament=self.tournament, status=Mailing.Status.SCHEDULED
+                )
+            ).first()
+            return ("mailing", mailing) if mailing else None
+        if key.startswith("held-"):
+            email = key[5:].strip().lower()
+            if (
+                not self.staff.everything
+                and not Team.objects.filter(
+                    pk__in=self.mail_teams(), contacts__email__iexact=email
+                ).exists()
+            ):
+                return None
+            states = NotifiedItemState.objects.filter(
+                tournament=self.tournament,
+                email=email,
+                channel="email",
+                pending_since__isnull=False,
+            )
+            return ("held", (email, list(states))) if states else None
+        return None
+
+    def describe(self, kind, obj, action) -> dict:
+        now = timezone.now()
+        tz = tournament_tz(self.tournament)
+        if kind == "mail":
+            who, subject = obj.to_email, obj.subject
+            when = obj.send_after or obj.created_at
+            replace = (
+                f"'{subject}' to {who} is sent now instead of {upcoming._fmt(when, tz)}."
+                if action == "send_now"
+                else f"'{subject}' to {who} is dropped: it is never sent, and stays in the "
+                "list as dropped."
+            )
+        elif kind == "mailing":
+            subject = obj.subject
+            replace = (
+                f"'{subject}' is sent now instead of {upcoming._fmt(obj.send_at, tz)}: its "
+                "recipients are worked out now."
+                if action == "send_now"
+                else f"'{subject}' is held back: it goes to Drafts and is not sent "
+                f"{upcoming._fmt(obj.send_at, tz)}."
+            )
+        else:
+            email, states = obj
+            subject = f"Schedule changes for {self.tournament.name}"
+            titles = ", ".join(sorted({s.title for s in states}))
+            replace = (
+                f"The collected changes ({titles}) go to {email} now instead of when the "
+                "batching window ends."
+                if action == "send_now"
+                else f"{email} is never told about these changes ({titles}); later changes "
+                "are still sent."
+            )
+        return {
+            "subject": subject,
+            "replace": replace,
+            "action": action,
+            "title": "Send now" if action == "send_now" else "Don't send",
+            "button": "Send now" if action == "send_now" else "Don't send",
+            "now": now,
+        }
+
+    def _action(self, request):
+        action = request.GET.get("do") or request.POST.get("do") or ""
+        return action if action in self.ACTIONS else None
+
+    def get(self, request, *args, **kwargs):
+        action, found = self._action(request), self.resolve(request)
+        if action is None or found is None:
+            messages.error(request, "That mail is not waiting any more.")
+            return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
+        ctx = self.describe(*found, action)
+        ctx.update(tournament=self.tournament, row=request.GET.get("row"))
+        return render(request, self.template_name, ctx)
+
+    def post(self, request, *args, **kwargs):
+        action, found = self._action(request), self.resolve(request)
+        back = redirect("tournament:mail_outgoing", slug=self.tournament.slug)
+        if action is None or found is None:
+            messages.error(request, "That mail is not waiting any more; nothing was changed.")
+            return back
+        kind, obj = found
+        done = {
+            "mail": self._mail,
+            "mailing": self._mailing,
+            "held": self._held,
+        }[kind](request, obj, action)
+        if done:
+            messages.success(request, done)
+        else:
+            messages.error(request, "That mail changed meanwhile; nothing was changed.")
+        return back
+
+    # Each returns the message to show, or "" when the row was no longer in the state.
+
+    def _mail(self, request, mail, action):
+        now = timezone.now()
+        with transaction.atomic():
+            if action == "send_now":
+                new = {"send_after": now, "reason": "Sent now by " + request.user.email}
+            else:
+                new = {"status": Status.DROPPED, "reason": f"Dropped by {request.user.email}."}
+            # By hand: the send log is audit-scoped but not auditlog-registered.
+            changes = {name: [str(getattr(mail, name)), str(value)] for name, value in new.items()}
+            if not OutboundEmail.objects.filter(pk=mail.pk, status=Status.QUEUED).update(**new):
+                return ""
+            for name, value in new.items():
+                setattr(mail, name, value)
+            log_change(mail, action=1, actor=request.user, changes=changes)
+        if action == "send_now":
+            return "Queued to go out on the next pass (within a minute)."
+        return "Dropped: it will not be sent."
+
+    def _mailing(self, request, mailing, action):
+        if action == "dont_send":
+            return "Held back: it is in Drafts." if mailing.hold(actor=request.user) else ""
+        created = _expand(mailing, timezone.now())
+        return "Queued to go out on the next pass (within a minute)." if created is not None else ""
+
+    def _held(self, request, held, action):
+        email, states = held
+        now = timezone.now()
+        conf = NotificationSettings.objects.get(tournament=self.tournament)
+        if action == "send_now":
+            window = datetime.timedelta(minutes=conf.batch_minutes + 1)
+            NotifiedItemState.objects.filter(pk__in=[s.pk for s in states]).update(
+                pending_since=now - window
+            )
+            plan_tournament(self.tournament, now, only_email=email)
+            return "Queued to go out on the next pass (within a minute)."
+        # Don't send: the record is a dropped row, so it shows in the list and the audit trail.
+        count = len(states)
+        with transaction.atomic():
+            row = OutboundEmail.objects.create(
+                tournament=self.tournament,
+                to_email=email,
+                kind=OutboundEmail.Kind.CHANGE,
+                subject=f"Schedule changes for {self.tournament.name} ({count} item"
+                f"{'s' if count > 1 else ''})",
+                status=Status.DROPPED,
+                reason=f"Dropped by {request.user.email}.",
+                payload={"lines": [s.title for s in states]},
+            )
+            for state in states:
+                if state.current_fp is None:
+                    state.delete()
+                else:
+                    NotifiedItemState.objects.filter(pk=state.pk).update(
+                        notified_fp=state.current_fp, pending_since=None
+                    )
+            log_change(
+                row,
+                action=0,
+                actor=request.user,
+                changes={"status": ["None", Status.DROPPED], "to_email": ["None", email]},
+            )
+        return "Dropped: they will not be told about these changes."
+
+
+class OutgoingRedirectView(_MailScopeMixin, View):
+    """The two old log pages, which are gone: their URLs open Outgoing mails."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, *args, **kwargs):
+        url = reverse("tournament:mail_outgoing", kwargs={"slug": self.tournament.slug})
+        query = request.META.get("QUERY_STRING", "")
+        return redirect(f"{url}?{query}" if query else url)

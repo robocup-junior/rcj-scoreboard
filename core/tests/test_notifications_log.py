@@ -1,4 +1,4 @@
-"""The delivery log and the "Why wasn't I notified?" lookup (#184, PR 4)."""
+"""Outgoing mails (the old delivery log) and the "Why wasn't I notified?" lookup (#184, PR 4)."""
 
 import pytest
 from django.urls import reverse
@@ -49,7 +49,7 @@ def world(client):
     w.__dict__.update(
         tournament=tournament, soccer=soccer_team, rescue=rescue_team, ref=ref, follow=follow
     )
-    w.log = reverse("tournament:notification_log", kwargs={"slug": tournament.slug})
+    w.log = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
     w.lookup = reverse("tournament:notification_lookup", kwargs={"slug": tournament.slug})
     return w
 
@@ -85,7 +85,7 @@ def test_log_filters(client, world):
     login(client, "host", world)
     html = client.get(world.log, {"team": world.rescue.pk}).content.decode()
     assert "r@example.test" in html and "s@example.test" not in html
-    html = client.get(world.log, {"kind": "change"}).content.decode()
+    html = client.get(world.log, {"type": "change"}).content.decode()
     assert "ref@example.test" in html and "r@example.test" not in html
 
 
@@ -198,12 +198,12 @@ def test_the_log_says_when_it_is_capped_and_links_only_what_can_be_opened(client
     from django.utils import timezone
 
     OutboundEmail.objects.filter(pk__in=[world.ref.pk, world.follow.pk]).update(
-        sent_at=timezone.now()
+        sent_at=timezone.now(), status="sent"
     )
     login(client, "host", world)
     html = client.get(world.log).content.decode()
-    assert "latest 300" not in html and html.count(">View</a>") == 2
-    from core.notifications import views
+    assert "latest 300" not in html and html.count(">View</a>") == 4
+    from core.views import outgoing_mails as views
 
     old = views.LOG_LIMIT
     views.LOG_LIMIT = 2
@@ -213,4 +213,4 @@ def test_the_log_says_when_it_is_capped_and_links_only_what_can_be_opened(client
         views.LOG_LIMIT = old
     login(client, "soccer.committee", world)
     html = client.get(world.log).content.decode()
-    assert html.count(">View</a>") == 1  # the referee row; follower rows are not listed
+    assert html.count(">View</a>") == 2  # its team's row and the referee row; no follower rows

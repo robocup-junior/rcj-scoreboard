@@ -58,7 +58,7 @@ def _post_confirmed(client, url, data, **kwargs):
 
 
 def _sent_log_url(tournament):
-    return reverse("tournament:mail_sent_log", kwargs={"slug": tournament.slug})
+    return reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
 
 
 def _detail_url(tournament, email):
@@ -435,7 +435,7 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 
 
 # ---------------------------------------------------------------------------
-# MailSentLogView / MailDetailView
+# Outgoing mails (the old sent log) / MailDetailView
 # ---------------------------------------------------------------------------
 
 

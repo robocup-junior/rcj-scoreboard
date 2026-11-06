@@ -1,0 +1,28 @@
+<tr{% if r.future %} class="outgoing-future"{% endif %}>
+  <td>{{ r.when|date:"D d M H:i" }}</td>
+  <td class="stack-title">
+    {% if r.to|length > 1 %}
+      <details><summary>{{ r.to|length }} addresses</summary>{% for a in r.to %}<div>{{ a }}</div>{% endfor %}</details>
+    {% else %}{{ r.to.0|default:"—" }}{% endif %}
+  </td>
+  <td>{{ r.team_label|default:"—" }}</td>
+  <td>{% if r.about %}{{ r.about }}{% if r.category %} <span class="pill mute">{{ r.category }}</span>{% endif %}{% else %}<span class="pill mute">{{ r.mail_type_label|lower }}</span>{% endif %}</td>
+  <td>{{ r.subject }}</td>
+  <td>
+    {% if r.future %}
+      <span class="pill mute">queued &middot; {{ r.reason }}</span>
+      {% if r.urgent %}<span class="pill danger">urgent</span>{% endif %}
+    {% else %}
+      <span class="pill {{ r.pill_class }}">{{ r.status_label }}</span>
+      {% if r.reason %}<div class="muted">{{ r.reason }}</div>{% endif %}
+    {% endif %}
+  </td>
+  <td style="text-align:right">
+    {% if r.actions %}
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_outgoing_action' slug=tournament.slug %}?row={{ r.key|urlencode }}&amp;do=send_now">Send now</a>
+      <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:mail_outgoing_action' slug=tournament.slug %}?row={{ r.key|urlencode }}&amp;do=dont_send">Don't send</a>
+    {% elif r.can_open %}
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_detail' slug=tournament.slug pk=r.pk %}">View</a>
+    {% endif %}
+  </td>
+</tr>

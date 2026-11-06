@@ -181,6 +181,7 @@ TAGS: dict[str, Tags] = {
         links={"leagues": "league_ids"},
     ),
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
+    "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
     "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
     "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
     # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
