@@ -82,7 +82,6 @@ def format_suggestion_inputs(league) -> dict:
         # Exact, so available_minutes * n_fields gives back the summed total.
         "available_minutes": Fraction(total, n_fields) if total else None,
         "slot_minutes": math.ceil(slot.total_seconds() / 60),
-        "third_place_match": tournament.has_third_place_match,
     }
 
 
