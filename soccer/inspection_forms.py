@@ -426,8 +426,7 @@ class _TeamsByLeagueIterator(forms.models.ModelChoiceIterator):
         groups = {}
         for team in self.queryset:
             groups.setdefault(team.league.name, []).append(self.choice(team))
-        for league_name, choices in groups.items():
-            yield (league_name, choices)
+        yield from groups.items()
 
 
 class TeamByLeagueField(forms.ModelChoiceField):
