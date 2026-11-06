@@ -301,6 +301,17 @@ def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client,
     assert "No deadline" in html
 
 
+def test_a_wide_item_page_carries_the_hand_in_step_bar(host_client, started, two):
+    # An item for everyone has no league in its URL (P-M3); its page is part of the step too.
+    from rescue.materials import seed_wide_item
+
+    item = seed_wide_item(started, "community_award")[0]
+    _at(started, "handin")
+    url = reverse("materials:config_wide", kwargs={"slug": started.slug, "pk": item.pk})
+    html = host_client.get(url).content.decode()
+    assert "Step 10 of 11: Hand-in materials" in html
+
+
 def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, started):
     _at(started, "handin")
     html = host_client.get(reverse("materials:hub", kwargs={"slug": started.slug})).content.decode()

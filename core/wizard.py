@@ -140,6 +140,7 @@ STEPS: tuple[Step, ...] = (
         pages=(
             "materials:hub",
             "materials:config",
+            "materials:config_wide",
             "materials:review_config",
             "materials:review_assignments",
         ),
