@@ -258,6 +258,8 @@ EXPECTED_GATES = {
         "tournament:mail_compose",
         "tournament:mail_detail",
         "tournament:mail_sent_log",
+        "tournament:mail_outgoing",
+        "tournament:mail_outgoing_action",
     },
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",

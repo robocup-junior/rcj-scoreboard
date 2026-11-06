@@ -50,8 +50,8 @@
     </a>
   {% endif %}
   {% if "mail.send" in nav_caps %}
-    <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">
-      <span class="icon">&#9993;</span><span>Mail</span>
+    <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">
+      <span class="icon">&#9993;</span><span>Outgoing mails</span>
     </a>
   {% endif %}
   {% if "tournament.activity.view" in nav_caps %}

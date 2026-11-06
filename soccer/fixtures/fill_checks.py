@@ -41,7 +41,7 @@ class FillProblem:
 
 def fill_problems(stage, proposal, now=None) -> list[FillProblem]:
     """The problems of the teams the proposal puts into planned rows that already have a time."""
-    from soccer.scheduling import effective_match_duration, rest_gap
+    from soccer.scheduling import effective_match_duration, rest_gap, short_notice_gap
 
     fills = {m.fills: m for m in proposal.matches if m.fills is not None and not m.is_bye}
     if not fills:
@@ -117,8 +117,9 @@ def fill_problems(stage, proposal, now=None) -> list[FillProblem]:
                     registry.sentence(registry.TEAM_REST, who=who, minutes=minutes),
                 )
             )
-        if gap > datetime.timedelta(0) and now <= start < now + gap:
-            minutes = row.stage.league.tournament.schedule_template.rest_threshold_minutes
+        notice = short_notice_gap(row.stage.league)
+        if notice > datetime.timedelta(0) and now <= start < now + notice:
+            minutes = row.stage.league.tournament.schedule_template.short_notice_minutes
             found.append(
                 FillProblem(
                     registry.SHORT_NOTICE,

@@ -33,6 +33,7 @@ from soccer.scheduling import (
     field_slot_blockers,
     referees_per_match_for,
     rest_gap,
+    short_notice_gap,
 )
 from soccer.warnings import (
     BLOCKED_PERIOD,
@@ -377,13 +378,18 @@ def rest_minutes(match) -> int:
     return match.stage.league.tournament.schedule_template.rest_threshold_minutes
 
 
-def short_notice(placement, now=None) -> bool:
-    """The match is created, moved or swapped to start less than the threshold from now.
+def short_notice_minutes(match) -> int:
+    return match.stage.league.tournament.schedule_template.short_notice_minutes
 
-    The same number as the rest between a team's matches. A start already in the past is not
-    "short notice": it is a late record, not a surprise for the teams.
+
+def short_notice(placement, now=None) -> bool:
+    """The match is created, moved or swapped to start less than the short-notice setting
+    (``ScheduleTemplate.short_notice_minutes``) from now.
+
+    A start already in the past is not "short notice": it is a late record, not a surprise
+    for the teams.
     """
-    threshold = rest_gap(placement.match.stage.league)
+    threshold = short_notice_gap(placement.match.stage.league)
     if threshold <= datetime.timedelta(0) or not slot_changes(placement):
         return False
     now = now or timezone.now()
@@ -661,7 +667,7 @@ def _apply_changes(
             ]
             + [
                 f"{by_pk[pk].code}: "
-                f"{registry.sentence(registry.SHORT_NOTICE, minutes=rest_minutes(by_pk[pk]))}"
+                f"{registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(by_pk[pk]))}"
                 for pk in sorted(open_soon)
             ]
             + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
