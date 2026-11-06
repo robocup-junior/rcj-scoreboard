@@ -1,4 +1,5 @@
-{# One ranked table. `cut` (optional CutInfo) marks qualifiers and the first row below the cut. #}
+{# One ranked table. `cut` (optional CutInfo) marks qualifiers and the first row below the cut;
+   with `cut.second_after`, the first row below the last place the "left out" stages take gets a dotted line. #}
 {% if rows %}
   <div class="table-wrap">
   <table class="table standings">
@@ -15,6 +16,7 @@
         {% if not cut %}<tr>
         {% elif row.team.id in cut.qualifying_team_ids %}<tr data-qualifies="true">
         {% elif row.rank == cut.capacity|add:"1" %}<tr data-qualifies="false" data-cut="true">
+        {% elif cut.second_after and row.rank == cut.second_after|add:"1" %}<tr data-qualifies="false" data-cut2="true">
         {% else %}<tr data-qualifies="false">{% endif %}
           <td class="mono st-rank">{{ row.rank }}</td>
           <td class="st-team">{{ row.team.name }}{% if row.resolved_by_fallback %}
