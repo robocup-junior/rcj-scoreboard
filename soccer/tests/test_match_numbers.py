@@ -1,16 +1,18 @@
 """Match numbers: unique per tournament, the lookup, the URLs and the old-link redirects."""
 
+from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 
 import pytest
 from auditlog.models import LogEntry
 from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.urls import reverse
 
 from core.tests.factories import StageFactory, TournamentFactory
-from soccer.match_numbers import find_match, parse_number
-from soccer.models import Match
+from soccer.match_numbers import assign_numbers, find_match, parse_number
+from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import MatchFactory
 
 number_matches = import_module("soccer.migrations.0055_match_number").number_matches
@@ -133,3 +135,51 @@ def test_the_back_fill_renumbers_clashing_sequences_in_stage_order_and_logs_it(s
     assert [Match.objects.get(pk=m.pk).number for m in (one, two, three)] == [1, 2, 3]
     tournament_id = stage.league.tournament_id
     assert LogEntry.objects.filter(additional_data__tournament_id=tournament_id).exists()
+
+
+def test_deleting_the_last_match_does_not_free_its_number(stage):
+    matches = [MatchFactory(stage=stage) for _ in range(40)]
+    matches[-1].delete()
+    assert MatchFactory(stage=stage).number == 41
+
+
+def test_the_counter_never_goes_down_and_starts_above_the_highest_number(stage):
+    first = MatchFactory(stage=stage)
+    template = ScheduleTemplate.objects.get(tournament=stage.league.tournament)
+    assert template.last_match_number == 1
+    # A hand-numbered match above the counter still wins.
+    first.number = 9
+    first.save()
+    assert MatchFactory(stage=stage).number == 10
+
+
+def test_the_bulk_writer_advances_the_counter_by_the_batch(stage):
+    tournament_id = stage.league.tournament_id
+    batch = [MatchFactory.build(stage=stage, number=None) for _ in range(3)]
+    batch.insert(1, MatchFactory.build(stage=stage, is_bye=True, away_team=None, number=None))
+    assign_numbers(batch, tournament_id)
+    assert [m.number for m in batch] == [1, None, 2, 3]
+    assert ScheduleTemplate.objects.get(tournament_id=tournament_id).last_match_number == 3
+
+
+def test_the_counter_back_fill_equals_the_highest_number(stage):
+    back_fill = import_module("soccer.migrations.0055_match_number").back_fill_counter
+    for _i in range(3):
+        MatchFactory(stage=stage)
+    ScheduleTemplate.objects.filter(tournament=stage.league.tournament).update(last_match_number=0)
+    back_fill(django_apps, None)
+    assert ScheduleTemplate.objects.get(tournament=stage.league.tournament).last_match_number == 3
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_concurrent_creates_get_distinct_numbers_pg(stage):
+    def create():
+        try:
+            return MatchFactory(stage=stage).number
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        numbers = list(pool.map(lambda _: create(), range(12)))
+    assert sorted(numbers) == list(range(1, 13))

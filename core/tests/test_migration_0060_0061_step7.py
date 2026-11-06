@@ -97,6 +97,30 @@ def test_team_country_is_mapped_to_a_region_only_where_there_are_none(old_apps, 
     assert not hasattr(Team, "country") or "country" not in {f.name for f in Team._meta.fields}
 
 
+def test_each_tournament_gets_one_summary_entry_for_its_teams(old_apps):
+    from auditlog.models import LogEntry
+
+    t = _tournament(old_apps, "t")
+    other = _tournament(old_apps, "other")
+    untouched = _tournament(old_apps, "untouched")
+    _team(old_apps, t, "Plain", "DE")
+    _team(old_apps, t, "Korea", "KR")
+    _team(old_apps, t, "Unmapped", "CZ")
+    _team(old_apps, other, "Kept", "DE", ["austria"])
+    _team(old_apps, untouched, "Blank", "")
+
+    _migrate(AFTER)
+
+    entries = LogEntry.objects.filter(
+        additional_data__migration="core.0061_team_country_to_regions"
+    )
+    assert [e.additional_data["tournament_id"] for e in entries] == [t.pk]
+    data = entries[0].additional_data
+    assert data["source"] == "system"
+    assert "2 team(s) got the region of their country" in data["note"]
+    assert "1 team(s) lost their country" in data["note"]
+
+
 def test_existing_referee_league_rows_become_both_can_and_want(old_apps):
     t = _tournament(old_apps, "t")
     League = old_apps.get_model("core", "League")
