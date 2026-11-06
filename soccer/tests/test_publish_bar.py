@@ -9,8 +9,11 @@ from django.test import Client
 from django.urls import reverse
 
 from core import publish_bar, publish_items
-from core.todo import TodoContext, tournament_todo
-from soccer.tests.test_publish_changes import publish, resave, world  # noqa: F401
+from core.todo import tournament_todo
+from soccer.tests import test_publish_changes as _base
+
+world = _base.world  # the fixture of the publish tests
+publish, resave = _base.publish, _base.resave
 
 pytestmark = pytest.mark.django_db
 

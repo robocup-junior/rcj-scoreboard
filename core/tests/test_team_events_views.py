@@ -1,6 +1,7 @@
 """Team events: the host list, the editor, the series generator, publish, who may edit what (#435)."""
 
 import datetime
+import json
 import zoneinfo
 
 import pytest
@@ -11,7 +12,13 @@ from django.utils import timezone
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import as_add_events, as_edit_event, legacy_audience
+from tests.helpers import (
+    as_add_events,
+    as_edit_event,
+    legacy_audience,
+    publish_items,
+    publish_keys,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -252,32 +259,42 @@ def test_the_calendar_query_count_is_flat(
 # --- series and publish ----------------------------------------------------------------
 
 
-def test_publish_shows_counts_then_publishes_only_the_ready_ones(
+def test_the_old_publish_page_hands_the_drafts_to_the_calendars_popup(
     host_client, tournament, league, team
 ):
     second = TeamFactory(league=league)
-    event(tournament, teams=[team], name="Ready 1")
-    event(tournament, teams=[second], name="Ready 2")
-    event(tournament, name="Nobody", place="")
+    ready1 = event(tournament, teams=[team], name="Ready 1")
+    ready2 = event(tournament, teams=[second], name="Ready 2")
+    nobody = event(tournament, name="Nobody", place="")
     page = url("team_event_publish", tournament)
-    html = host_client.get(page).content.decode()
-    assert "Publishing 2 events for 2 teams" in html and "1 cannot be published" in html
-    assert host_client.post(page).status_code == 302
+    keys = publish_keys(host_client.get(page))
+    assert keys == [f"event:{e.pk}" for e in (ready1, ready2, nobody)]
+    # The pop-up's preview lists them; the one with no place cannot be published (the batch is
+    # refused with the words), the ready ones can.
+    preview = host_client.get(
+        url("calendar_publish_preview", tournament), {"items": ",".join(keys)}
+    ).json()
+    assert {i["code"] for i in preview["items"]} == {"Ready 1", "Ready 2", "Nobody"}
+    assert all(i["kind"] == "event" and i["what"] == "is new" for i in preview["items"])
+    refused = publish_items(host_client, tournament, [("event", ready1.pk), ("event", nobody.pk)])
+    assert refused.status_code == 400 and "no place or table" in refused.content.decode()
+    assert not TeamEvent.objects.filter(published_at__isnull=False).exists()
+    done = publish_items(host_client, tournament, [("event", ready1.pk), ("event", ready2.pk)])
+    assert done.status_code == 200 and "2 event(s)" in done.json()["message"]
     assert {e.name: e.publish_state for e in TeamEvent.objects.all()} == {
         "Ready 1": "published",
         "Ready 2": "published",
         "Nobody": "draft",
     }
+    assert host_client.post(page).status_code == 302  # an old form post publishes nothing itself
 
 
 def test_publish_scopes_to_a_series(host_client, tournament, team):
-    event(tournament, teams=[team], name="In series", series="s1")
+    inside = event(tournament, teams=[team], name="In series", series="s1")
     event(tournament, teams=[team], name="Alone")
-    host_client.post(url("team_event_publish", tournament), {"series": "s1"})
-    assert {e.name: e.publish_state for e in TeamEvent.objects.all()} == {
-        "In series": "published",
-        "Alone": "draft",
-    }
+    keys = publish_keys(host_client.get(url("team_event_publish", tournament), {"series": "s1"}))
+    assert keys == [f"event:{inside.pk}"]
+    assert not TeamEvent.objects.filter(published_at__isnull=False).exists()
 
 
 # --- who may edit what -----------------------------------------------------------------
@@ -393,7 +410,19 @@ def test_a_committee_publish_only_touches_its_own_drafts(
     mine = event(tournament, leagues=[soccer_league], name="Mine")
     theirs = event(tournament, leagues=[rescue_league], name="Theirs")
     committee = client_for("soccer.committee")
-    committee.post(url("team_event_publish", tournament))
+    assert publish_keys(committee.get(url("team_event_publish", tournament))) == [
+        f"event:{mine.pk}"
+    ]
+    committee.post(
+        url("calendar_publish", tournament),
+        json.dumps(
+            {
+                "verb": "publish",
+                "items": [{"kind": "event", "id": mine.pk}, {"kind": "event", "id": theirs.pk}],
+            }
+        ),
+        content_type="application/json",
+    )
     mine.refresh_from_db()
     theirs.refresh_from_db()
     assert (mine.publish_state, theirs.publish_state) == ("published", "draft")

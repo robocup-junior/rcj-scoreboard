@@ -32,15 +32,12 @@ from core.team_event_models import TeamEvent
 from core.team_events import (
     TeamEventError,
     TeamEventNeedsConfirmation,
-    audiences,
     can_edit_event,
     change_lines,
     delete_team_event,
     discard_changes,
     discard_texts,
     event_league_ids,
-    publish_events,
-    publish_notice,
     save_team_event,
     save_team_events,
     scope_league_ids_of_data,
@@ -595,27 +592,19 @@ class TeamEventDeleteView(_EventConfirmView):
 # --- Publish ---------------------------------------------------------------------------
 
 
-def _publishable(event) -> bool:
-    """Somewhere (a place or a table) and not cancelled (the service checks the same)."""
-    return bool(event.is_venue or event.place or event.field_ids) and not event.is_cancelled
+class TeamEventPublishView(_EventAccessMixin, View):
+    """The old publish page is the calendar's publish pop-up now (P-P4): this URL redirects to
+    ``calendar/?publish=event:<pk>,...`` with the events it used to list preselected. The scope is
+    every unpublished event the caller may edit, narrowed by ``?event=``, ``?series=`` or
+    ``?league=``. It publishes nothing itself, so an old bookmark or form post is harmless."""
 
-
-class TeamEventPublishView(_EventAccessMixin, TemplateView):
-    """Publish draft events and the changes of published ones after a counts page. Until the
-    calendar's Publish menu exists (step 8, lane P2) this page is where events are published.
-
-    The scope is every unpublished event the caller may edit, narrowed by ``?series=`` or
-    ``?league=``.
-    """
-
-    template_name = "team_events/publish_confirm.html"
+    http_method_names = ["get", "post", "head", "options"]
     required_caps = Cap.SCHEDULE_EDIT
 
     def scope_events(self):
         events = self.event_queryset()
-        series = self.request.GET.get("series") or self.request.POST.get("series")
-        league = self.request.GET.get("league") or self.request.POST.get("league")
-        one = self.request.GET.get("event") or self.request.POST.get("event")
+        data = self.request.GET if self.request.method != "POST" else self.request.POST
+        series, league, one = data.get("series"), data.get("league"), data.get("event")
         if one and one.isdigit():  # the edit screen's "Publish the change"
             events = events.filter(pk=int(one))
         if series:
@@ -635,38 +624,12 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
             and (self.is_host or event_league_ids(e) & mine)
         ]
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        events = self.scope_events()
-        members = audiences(events)
-        ready = [e for e in events if _publishable(e)]
-        refused = [e for e in events if e not in ready]
-        teams = set().union(*(members[e.pk] for e in ready)) if ready else set()
-        notify = publish_notice(self.tournament, ready) if ready else None
-        ctx.update(
-            events=events,
-            ready=ready,
-            refused=refused,
-            team_total=len(teams),
-            notify=notify,
-            series=self.request.GET.get("series", ""),
-            league=self.request.GET.get("league", ""),
-            event_pk=self.request.GET.get("event", ""),
-            cancel_url=self.url("tournament:team_event_list"),
-        )
-        return ctx
+    def get(self, request, *args, **kwargs):
+        keys = ",".join(f"event:{e.pk}" for e in self.scope_events()[:500])
+        target = self.url("tournament:calendar")
+        return redirect(target + (f"?publish={keys}" if keys else ""))
 
-    def post(self, request, *args, **kwargs):
-        ready = [e for e in self.scope_events() if _publishable(e)]
-        try:
-            published = publish_events(self.tournament, ready)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
-        except TeamEventError as exc:
-            messages.error(request, " ".join(exc.errors))
-            return redirect(self.url("tournament:team_event_list"))
-        messages.success(request, f"Published {len(published)} events.")
-        return redirect(self.url("tournament:team_event_list"))
+    post = get
 
 
 # --- Event categories (P-C2, AUD-2 a) ---------------------------------------------------

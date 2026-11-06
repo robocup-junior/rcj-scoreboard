@@ -10,8 +10,8 @@
 
 Both work on the planner's own per-person rows (``NotifiedItemState``) after a dry run of the
 planner, so the planner is not changed. Rows are matched by the item keys of the published
-matches (``soccer.match:<pk>:<team>`` and ``soccer.assign:<pk>:<referee>``). Events join through
-the same ``item_keys`` hook once P-C19 is forward (see ``core.publish_items``).
+matches (``soccer.match:<pk>:<team>`` and ``soccer.assign:<pk>:<referee>``) and of the published
+events (``event:<pk>``), so one pop-up answers for both.
 """
 
 from __future__ import annotations
@@ -36,8 +36,15 @@ def match_item_keys(state_key: str) -> int | None:
     return int(head) if head.isdigit() else None
 
 
-def apply(tournament, notice: str, match_pks, *, now=None) -> int:
-    """Carry out ``notice`` for the matches just published; returns the rows it touched."""
+def event_item_key(state_key: str) -> int | None:
+    """The event pk an item key belongs to (``event:<pk>``), or ``None``."""
+    kind, _, rest = state_key.partition(":")
+    return int(rest) if kind == "event" and rest.isdigit() else None
+
+
+def apply(tournament, notice: str, match_pks, *, event_pks=(), now=None) -> int:
+    """Carry out ``notice`` for the matches and events just published; returns the rows it
+    touched."""
     if notice not in NOTICES:
         raise ValueError(f"unknown notice {notice!r}")
     if notice == BATCH:
@@ -46,13 +53,14 @@ def apply(tournament, notice: str, match_pks, *, now=None) -> int:
     from core.notifications import planner
 
     now = now or timezone.now()
-    wanted = set(match_pks)
+    wanted, wanted_events = set(match_pks), set(event_pks)
     plans = planner.plan_tournament(tournament, now, dry_run=True)
     rows = [
         st
         for plan in plans
         for st in plan.save
-        if st.pending_since is not None and match_item_keys(st.item_key) in wanted
+        if st.pending_since is not None
+        and (match_item_keys(st.item_key) in wanted or event_item_key(st.item_key) in wanted_events)
     ]
     if not rows:
         return 0

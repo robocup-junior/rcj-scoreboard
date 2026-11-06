@@ -105,7 +105,9 @@ def app_page_context(
     return {
         "data": data,
         # The publish split button (step 8) shows when the caller may edit any match here.
-        "can_publish": any(m["edit"] for m in [*data["matches"], *data["unplaced"]]),
+        "can_publish": any(
+            m["edit"] for m in [*data["matches"], *data["unplaced"], *data["events"]]
+        ),
         "rows": rows,
         "rem_units": [name for name, _ in reminders.UNITS],
         "filters": state,

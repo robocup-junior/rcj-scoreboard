@@ -1330,20 +1330,20 @@
     const box = $('[data-calendar-publish]');
     if (!box) return;
     const verb = $('select', box), go = $('button', box);
-    const picked = () => selection().filter((s) => s.kind === 'match' && s.item.edit);
+    const picked = () => selection().filter((s) => (s.kind === 'match' || s.kind === 'event') && s.item.edit);
     const sync = () => {
       const n = picked().length, name = verb.options[verb.selectedIndex].text;
       go.disabled = n === 0;
-      go.textContent = n ? `${name} (${n} selected)` : `${name} (select matches first)`;
+      go.textContent = n ? `${name} (${n} selected)` : `${name} (select items first)`;
     };
     verb.addEventListener('change', sync);
     root.addEventListener('rcj-calendar-selection', sync);
     go.type = 'button';
     // D-V1-15: publishing changes or taking matches back says which matches it replaces.
-    const names = (list) => (list.length > 8 ? list.slice(0, 8).map((s) => s.item.code).join(', ') + ` and ${list.length - 8} more`
-      : list.map((s) => s.item.code).join(', '));
+    const names = (list) => (list.length > 8 ? list.slice(0, 8).map((s) => s.item.code || s.item.name).join(', ') + ` and ${list.length - 8} more`
+      : list.map((s) => s.item.code || s.item.name).join(', '));
     const warning = () => {
-      const sel = picked(), changed = sel.filter((s) => s.item.pub === 'changed'), live = sel.filter((s) => s.item.pub !== 'internal');
+      const sel = picked(), changed = sel.filter((s) => s.item.pub === 'changed'), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
       if (verb.value === 'publish' && changed.length) {
         return `Publishing replaces what teams and the public see for ${changed.length} match${changed.length === 1 ? '' : 'es'} (${names(changed)}) with their current times, tables and teams. Teams and followers are told about the changes.`;
       }
@@ -1363,12 +1363,12 @@
       if (!sel.length) return;
       let info;
       try {
-        const q = await fetch(D.urls.publishPreview + '?matches=' + sel.map((x) => x.id).join(','), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        const q = await fetch(D.urls.publishPreview + '?items=' + sel.map((x) => x.key).join(','), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
         const r = { status: q.status, json: await q.json().catch(() => ({})) };
         if (!(r.status === 200 && r.json.ok)) { toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad'); return; }
         info = r.json;
       } catch (err) { toast('Could not reach the server. Nothing was changed; try again.', 'bad'); return; }
-      if (!info.items.length) { toast('Nothing to publish: the selected matches are published and unchanged.', 'ok'); return; }
+      if (!info.items.length) { toast('Nothing to publish: the selected items are published and unchanged.', 'ok'); return; }
       const dlg = $('#cal2-publish');
       const urgent = info.items.filter((i) => i.urgent), others = info.items.filter((i) => !i.urgent);
       $('[data-pub-title]').textContent = 'Publish ' + info.items.length + ' ' + (info.items.length === 1 ? 'change' : 'changes');
@@ -1379,6 +1379,7 @@
       $('[data-pub-note]').textContent = urgent.length
         ? 'Waiting for batching holds the notice until the end of the batching window, which may be after these start.'
         : 'Teams and followers are told in one notice per person once the batching window ends, unless you choose otherwise.';
+      if (info.notify) $('[data-pub-note]').textContent += ' This notifies about ' + info.notify.addresses + ' address' + (info.notify.addresses === 1 ? '' : 'es') + ' (' + info.notify.teams + ' team' + (info.notify.teams === 1 ? '' : 's') + (info.notify.staff ? ', ' + info.notify.staff + ' running ' + (info.notify.staff === 1 ? 'it' : 'them') : '') + ').';
       drawPublishSlice(urgent.length ? urgent : info.items.slice(0, 1), $('[data-pub-slice]'));
       const close = (notice) => { dlg.close(); if (notice) run(notice); };
       $$('[data-pub-notice]', dlg).forEach((btn) => { btn.onclick = () => close(btn.dataset.pubNotice); });
@@ -1389,7 +1390,7 @@
     }
     /* A slice of the tables the highlighted matches are on, an hour either side. */
     function drawPublishSlice(hot, box) {
-      const ms = hot.map((i) => MATCH['match:' + i.id]).filter((m) => m && m.table != null);
+      const ms = hot.filter((i) => i.kind !== 'event').map((i) => MATCH['match:' + i.id]).filter((m) => m && m.table != null);
       box.replaceChildren();
       box.hidden = !ms.length;
       if (!ms.length) return;
@@ -1410,11 +1411,11 @@
       box.append(h('div', { class: 'cal2-small cal2-muted' }, hhmm(from) + ' to ' + hhmm(to) + ', the highlighted matches are the ones being published.'));
     }
     const run = async (notice) => {
-      const ids = picked().map((s) => s.id);
-      if (!ids.length) return;
+      const items = picked().map((s) => ({ kind: s.kind, id: s.id }));
+      if (!items.length) return;
       go.disabled = true;
       try {
-        const r = await post(D.urls.publish, Object.assign({ verb: verb.value, matches: ids }, notice ? { notice } : {}));
+        const r = await post(D.urls.publish, Object.assign({ verb: verb.value, items }, notice ? { notice } : {}));
         if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); }
         else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad');
       } catch (err) {
@@ -1424,6 +1425,14 @@
       sync();
     };
     sync();
+    // calendar/?publish=event:3,match:7 (the old publish page, the event form's status line)
+    // opens the pop-up with those items selected.
+    const want = (new URLSearchParams(location.search).get('publish') || '').split(',').filter((k) => /^(match|event):\d+$/.test(k));
+    if (want.length) {
+      for (const k of want) S.sel.add(k);
+      refreshSel(); sync();
+      if (picked().length) { verb.value = 'publish'; sync(); openPublishPopup(picked()); }
+    }
   })();
 
   wire();

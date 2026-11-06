@@ -186,3 +186,25 @@ def as_add_events(data: dict) -> dict:
     data.setdefault("length", 15)
     data["items_json"] = json.dumps([item]) if start else ""
     return data
+
+
+def publish_items(client, tournament, items, verb="publish", **extra):
+    """The publish pop-up's write: ``items`` are ``("event", pk)`` / ``("match", pk)`` pairs."""
+    import json
+
+    from django.urls import reverse
+
+    return client.post(
+        reverse("tournament:calendar_publish", kwargs={"slug": tournament.slug}),
+        json.dumps({"verb": verb, "items": [{"kind": k, "id": i} for k, i in items], **extra}),
+        content_type="application/json",
+    )
+
+
+def publish_keys(response) -> list[str]:
+    """The item keys the old publish page hands to the calendar (``calendar/?publish=...``)."""
+    from urllib.parse import parse_qs, urlparse
+
+    assert response.status_code == 302 and "/calendar/" in response["Location"], response
+    query = parse_qs(urlparse(response["Location"]).query)
+    return [k for k in (query.get("publish") or [""])[0].split(",") if k]
