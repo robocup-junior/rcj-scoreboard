@@ -267,7 +267,6 @@ CAPABILITIES = {
     "tournament:setup_review": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_move": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:setup_step": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_inspection": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),

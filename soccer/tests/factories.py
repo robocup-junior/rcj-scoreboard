@@ -46,8 +46,8 @@ class SoccerStageConfigFactory(factory.django.DjangoModelFactory):
 
     @factory.lazy_attribute
     def third_place_match(self):
-        # Follows the tournament's default, as a stage created through the form does.
-        return self.stage.league.tournament.has_third_place_match
+        # As a stage created through the form starts: with the tick on.
+        return True
 
 
 class FieldAvailabilityFactory(factory.django.DjangoModelFactory):

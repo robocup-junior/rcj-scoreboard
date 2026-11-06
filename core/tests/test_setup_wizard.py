@@ -47,7 +47,7 @@ def _two_leagues(tournament):
 
 
 def test_access(client_for, tournament):
-    assert_access(client_for, _url("setup", tournament), anon=404, viewer=403, scorer=403, host=200)
+    assert_access(client_for, _url("setup", tournament), anon=404, viewer=403, scorer=403, host=302)
     for name in ("setup_leagues", "setup_days", "setup_venue", "setup_plans", "setup_people"):
         assert_access(
             client_for, _url(name, tournament), anon=404, viewer=403, scorer=403, host=302
@@ -71,20 +71,11 @@ def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
         "setup_venue": _url("field_list_all", started),
         "setup_plans": _url("stage_series", started),
         "setup_people": _url("staff_roles", started),
-        "setup_review": _url("setup", started),
+        "setup_review": _url("dashboard", started) + "#todo",
     }
     for name, target in expected.items():
         response = host_client.get(_url(name, started))
         assert response.status_code == 302 and response["Location"] == target, name
-
-
-def test_the_schedule_blocks_step_is_a_stub_pending_a_decision(host_client, started):
-    response = host_client.get(_url("setup_step", started, key="blocks"))
-    assert response.status_code == 200
-    assert b"not available yet" in response.content
-    for key in ("leagues", "nope"):
-        response = host_client.get(_url("setup_step", started, key=key))
-        assert response.status_code == 302 and response["Location"] == _url("setup", started)
 
 
 # -- the bar --------------------------------------------------------------------------------------
@@ -93,9 +84,9 @@ def test_the_schedule_blocks_step_is_a_stub_pending_a_decision(host_client, star
 def test_the_bar_shows_on_the_step_page_with_progress_and_the_next_step(host_client, started):
     html = host_client.get(_url("league_select", started)).content.decode()
     assert "data-wizard-bar" in html
-    assert "Step 2 of 13: Leagues" in html
+    assert "Step 2 of 11: Leagues" in html
     assert "Continue to League settings" in html
-    assert html.count('<button type="submit" class="wizard-pill') == 13
+    assert html.count('<button type="submit" class="wizard-pill') == 11
     assert "wizard-pill done" in html  # Basics
 
 
@@ -159,13 +150,32 @@ def test_a_move_from_a_page_the_cursor_left_does_not_move_again(host_client, sta
     assert "lset" not in _fresh(started).setup_wizard["steps"]
 
 
-def test_continue_from_review_stays_and_finish_closes_the_bar(host_client, started):
-    wizard.go(started, wizard.Position("review"))
-    assert "Finish setup" in host_client.get(_url("setup", started)).content.decode()
+def test_the_last_step_finishes_setup_and_lands_on_the_dashboard_todos(host_client, started):
+    wizard.go(started, wizard.Position(wizard.LAST))
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert "Finish setup" in html
     response = _move(host_client, started, "finish")
-    assert response["Location"] == _url("dashboard", started)
+    assert response["Location"] == _url("dashboard", started) + "#todo"
     state = _fresh(started).setup_wizard
-    assert state["closed"] and state["steps"]["review"] == "done"
+    assert state["closed"] and state["steps"][wizard.LAST] == "done"
+
+
+def test_there_is_no_review_step_and_a_stored_review_key_is_ignored(started):
+    assert "review" not in wizard.KEYS
+    assert wizard.LAST == "remind"
+    wizard.mark(started, "review", wizard.DONE)
+    assert wizard.open_count(started) == len(wizard.STEPS) - 1  # only Basics is done
+
+
+def test_the_old_overview_redirects_to_the_dashboard_todos(host_client, started):
+    response = host_client.get(_url("setup", started))
+    assert response.status_code == 302
+    assert response["Location"] == _url("dashboard", started) + "#todo"
+
+
+def test_the_banner_button_goes_back_to_the_wizard(host_client, started):
+    html = host_client.get(_url("dashboard", started)).content.decode()
+    assert "Go back to Setup Wizard" in html
 
 
 def test_open_reopens_a_closed_bar_and_starts_a_tournament_that_had_no_wizard(
@@ -194,7 +204,7 @@ def test_continue_walks_the_settings_page_of_each_league_in_turn(host_client, st
     response = _move(host_client, started, "continue", step="leagues")
     assert response["Location"] == _url("league_edit", started, abbrev="RL")
     html = host_client.get(response["Location"]).content.decode()
-    assert "Step 3 of 13: League settings (RL)" in html
+    assert "Step 3 of 11: League settings (RL)" in html
     assert "Continue to League settings (SV)" in html
     response = _move(host_client, started, "continue", step="lset", league="RL")
     assert response["Location"] == _url("league_edit", started, abbrev="SV")
@@ -326,20 +336,16 @@ def test_a_step_with_no_ticked_league_warns_in_the_same_way(host_client, started
 def test_blockers_follow_the_agreed_dependencies(started):
     assert [s.key for s, _ in wizard.blockers(started, "stages", league_count=0)] == ["leagues"]
     assert wizard.blockers(started, "teams", league_count=0) == []
-    wizard.mark(started, "stages", wizard.SKIPPED)
-    wizard.mark(started, "tables", wizard.SKIPPED)
-    assert {s.key for s, _ in wizard.blockers(started, "blocks", league_count=2)} == {
-        "stages",
-        "tables",
-    }
+    wizard.mark(started, "leagues", wizard.SKIPPED)
+    assert [s.key for s, _ in wizard.blockers(started, "stages", league_count=2)] == ["leagues"]
 
 
 def test_skipping_never_blocks_the_next_step(host_client, started):
-    for _ in range(11):
+    for _ in range(9):
         response = _move(host_client, started, "skip", step=_fresh(started).setup_wizard["current"])
         assert response.status_code == 302
-    assert wizard.position(_fresh(started)).step == "review"
-    assert len(wizard.pending(_fresh(started))) == 1  # the review itself
+    assert wizard.position(_fresh(started)).step == wizard.LAST
+    assert len(wizard.pending(_fresh(started))) == 1  # the last step itself
 
 
 # -- the date range (S3) and the labels (S4) ------------------------------------------------------
@@ -421,7 +427,7 @@ def test_creating_a_tournament_starts_the_wizard_on_the_leagues_step(
 def test_the_dashboard_shows_the_banner_until_every_step_is_done(host_client, started):
     html = host_client.get(_url("dashboard", started)).content.decode()
     assert "Setup wizard incomplete" in html
-    assert "11 setup steps still open" in html  # the review is not a to-do
+    assert "10 setup steps still open" in html  # every step is a to-do
     assert "Get set up" not in html  # the older checklist gives way to the wizard
     for key in wizard.KEYS:
         wizard.mark(started, key, wizard.SKIPPED if key != "basics" else wizard.DONE)
@@ -453,11 +459,11 @@ def test_a_tournament_without_a_wizard_has_no_banner_and_keeps_its_checklist(
 def test_the_sidebar_badge_counts_the_open_steps_on_every_page(host_client, started):
     html = host_client.get(_url("team_list_all", started)).content.decode()
     assert 'class="side-badge"' in html
-    assert ">11</span>" in html
+    assert ">10</span>" in html
     wizard.mark(started, "teams", wizard.SKIPPED)  # skipped stays open
-    assert ">11</span>" in host_client.get(_url("team_list_all", started)).content.decode()
-    wizard.mark(started, "teams", wizard.DONE)
     assert ">10</span>" in host_client.get(_url("team_list_all", started)).content.decode()
+    wizard.mark(started, "teams", wizard.DONE)
+    assert ">9</span>" in host_client.get(_url("team_list_all", started)).content.decode()
 
 
 def test_no_badge_for_a_tournament_without_a_wizard(host_client, tournament):
@@ -478,15 +484,6 @@ def test_the_steps_are_dashboard_to_dos_and_a_skipped_one_stays_open(host_client
     html = host_client.get(_url("dashboard", started)).content.decode()
     assert "Setup wizard, step 5: Teams" in html
     assert "You skipped this step." in html
-
-
-def test_the_overview_lists_every_step_with_its_state(host_client, started):
-    wizard.mark(started, "teams", wizard.SKIPPED)
-    response = host_client.get(_url("setup", started))
-    rows = {row["step"].key: row for row in response.context["rows"]}
-    assert rows["basics"]["status"] == "done" and rows["teams"]["status"] == "skipped"
-    assert rows["lset"]["blockers"]  # no league yet
-    assert b"Continue with the wizard" in response.content
 
 
 def test_a_deleted_league_does_not_strand_the_cursor(host_client, started):

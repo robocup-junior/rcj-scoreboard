@@ -83,13 +83,11 @@ def copy_setup(source, target) -> CopyReport:
 
     # The tournament's own settings.
     target.day_starts_at, target.day_ends_at = source.day_starts_at, source.day_ends_at
-    target.has_third_place_match = source.has_third_place_match
     target.setup_template = f"copy:{source.slug}"
     target.save(
         update_fields=[
             "day_starts_at",
             "day_ends_at",
-            "has_third_place_match",
             "setup_template",
             "updated_at",
         ]

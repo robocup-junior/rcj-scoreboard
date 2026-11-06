@@ -7,7 +7,11 @@
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
-    <a class="btn" href="{% url 'tournament:setup' slug=tournament.slug %}">Setup wizard</a>
+    <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}" class="d-inline">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="open">
+      <button type="submit" class="btn">Setup wizard</button>
+    </form>
     {% if setup_incomplete and not setup_steps %}
       <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}"
             class="d-inline">
@@ -69,7 +73,7 @@
     <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
       {% csrf_token %}
       <input type="hidden" name="action" value="open">
-      <button type="submit" class="btn btn-sm btn-primary">Continue setup</button>
+      <button type="submit" class="btn btn-sm btn-primary">Go back to Setup Wizard</button>
     </form>
   </div>
 {% endif %}
@@ -252,15 +256,6 @@
       {% endif %}
     </dd>
 
-
-    <dt>Third-place match in new knockout stages</dt>
-    <dd>
-      {% if tournament.has_third_place_match %}
-        <span class="pill ok">enabled</span>
-      {% else %}
-        <span class="pill mute">disabled</span>
-      {% endif %}
-    </dd>
 
     {% if tournament.description %}
       <dt>Description</dt>
