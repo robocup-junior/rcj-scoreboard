@@ -28,9 +28,51 @@ sees them — see the import block at the bottom of ``core/models.py``).
 import secrets
 
 from django.db import models
+from django.db.models import Lookup
 from django.utils import timezone
 
 from core.notification_models import CHANNEL_CHOICES, CHANNEL_EMAIL
+
+
+class TagListField(models.TextField):
+    """A list of short tags, stored as ``|reminder|change|`` so that "has this tag" is one
+    ``LIKE`` that works on every database (``has_tag``). Tags are lowercase words."""
+
+    description = "A list of tags"
+
+    def from_db_value(self, value, expression, connection):
+        return self.to_python(value)
+
+    def to_python(self, value):
+        if isinstance(value, list):
+            return value
+        return [t for t in (value or "").split("|") if t]
+
+    def get_prep_value(self, value):
+        tags = self.to_python(value) if not isinstance(value, list) else value
+        for tag in tags:
+            if not tag or "|" in tag or any(c in tag for c in "%\\"):
+                raise ValueError(f"{tag!r} is not a tag")
+        return f"|{'|'.join(tags)}|" if tags else ""
+
+    def get_default(self):
+        return []
+
+
+@TagListField.register_lookup
+class HasTag(Lookup):
+    """``types__has_tag="change"``: the list holds that tag."""
+
+    lookup_name = "has_tag"
+
+    def as_sql(self, compiler, connection):
+        lhs, lhs_params = self.process_lhs(compiler, connection)
+        rhs, rhs_params = self.process_rhs(compiler, connection)
+        return f"{lhs} LIKE {rhs} ESCAPE '\\'", [*lhs_params, *rhs_params]
+
+    def get_prep_lookup(self):
+        escaped = str(self.rhs).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return f"%|{escaped}|%"
 
 
 def new_tracking_token() -> str:
@@ -92,7 +134,14 @@ class OutboundEmail(models.Model):
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="outbound_emails"
     )
+    #: The send this row belongs to (composed mail); empty on planner mail (reminders, changes).
+    mailing = models.ForeignKey(
+        "core.Mailing", on_delete=models.SET_NULL, null=True, blank=True, related_name="emails"
+    )
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.COMPOSE)
+    #: Mail types, as tags: a reminder that also tells about a change is both. ``kind`` stays
+    #: the first one while the code moves over; filters match any.
+    types = TagListField(blank=True)
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -148,6 +197,10 @@ class OutboundEmail(models.Model):
     def save(self, *args, **kwargs):
         if self._state.adding:
             self.stamp_from_team()
+        if not self.types:
+            self.types = [self.kind]
+        elif self.types[0] in self.Kind.values:
+            self.kind = self.types[0]
         super().save(*args, **kwargs)
 
     @staticmethod
@@ -201,6 +254,81 @@ class OutboundEmail(models.Model):
             self.Status.SENDING: "mute",
             self.Status.DROPPED: "mute",
         }[self.status]
+
+
+class Mailing(models.Model):
+    """One composed send: its text, who gets it, and its state.
+
+    ``draft``: kept but not queued (Mail -> Drafts, or "Don't send" on a scheduled one).
+    ``scheduled``: goes out at ``send_at``; it has no ``OutboundEmail`` rows yet, the outbox
+    pass expands it then (``core.notifications.outbox.expand_due_mailings``). ``sending`` and
+    ``sent``: the rows exist, ``OutboundEmail.mailing`` groups them.
+
+    The recipients are either ``fixed`` (frozen when queued: ``fixed_recipients`` is a list of
+    ``{"email", "team_id"}``) or a rule, ``recipient_rule``, evaluated at ``send_at`` by
+    ``core.mail_recipients.evaluate`` so the list is the live one at that moment.
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SCHEDULED = "scheduled", "Scheduled"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="mailings"
+    )
+    subject = models.CharField(max_length=255)
+    html_body = models.TextField(blank=True)
+    plain_body = models.TextField(blank=True)
+    template = models.ForeignKey(
+        "core.MailTemplate", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    purpose = models.CharField(max_length=40, blank=True)
+    recipient_rule = models.JSONField(default=dict, blank=True)
+    fixed = models.BooleanField(default=False)
+    fixed_recipients = models.JSONField(default=list, blank=True)
+    send_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    created_by = models.ForeignKey(
+        "core.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["status", "send_at"], name="core_mailing_status_due")]
+
+    def __str__(self):
+        return f"{self.subject} ({self.status})"
+
+    @property
+    def who(self) -> str:
+        """Who gets it, in words: the frozen list, or the rule that is checked when it goes."""
+        if self.fixed:
+            count = len(self.fixed_recipients or [])
+            return f"{count} recipient{'s' if count != 1 else ''} (fixed)"
+        return "everyone who matches (checked again when it is sent)"
+
+    def hold(self, *, actor=None) -> bool:
+        """ "Don't send": a scheduled Mailing becomes a draft. It has no rows yet, so nothing
+        else is removed. Returns False (and changes nothing) when it was not scheduled."""
+        from django.db import transaction
+
+        with transaction.atomic():
+            # The conditional update is the lock: an expansion that claimed it first wins.
+            if not Mailing.objects.filter(pk=self.pk, status=self.Status.SCHEDULED).update(
+                status=self.Status.DRAFT
+            ):
+                self.refresh_from_db(fields=["status"])
+                return False
+            from core.audit import log_change, updated_changes
+
+            changes = updated_changes(self, status=self.Status.DRAFT)
+            self.status = self.Status.DRAFT
+            log_change(self, action=1, actor=actor, changes=changes)
+        return True
 
 
 class MailTemplate(models.Model):

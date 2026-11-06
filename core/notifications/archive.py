@@ -1,6 +1,6 @@
 """What archiving a tournament does to notifications (called inside the archive transaction).
 
-Queued notification mail is dropped. Opt-ins and the mail log stay.
+Queued mail (notifications and composed mail) is dropped. Opt-ins and the mail log stay.
 Visitors' follows and the planner's bookkeeping (item and recipient state) are deleted, and
 a follower's address is blanked in the mail rows that were sent to it (a stranger's address
 must not outlive the follow; an address that also has an opt-in stays, as the opt-in does).
@@ -18,7 +18,6 @@ from core.models import (
 def purge_for_archive(tournament) -> dict:
     dropped = OutboundEmail.objects.filter(
         tournament=tournament,
-        kind__in=OutboundEmail.NOTIFICATION_KINDS,
         status__in=["queued", "sending"],
     ).update(status="dropped", reason="Tournament archived.")
     opted = {
