@@ -251,9 +251,13 @@ def _ko(size, **kw):
         ([series.Row(name="S", kind=series.SWISS)], (series.KNOCKOUT, "4")),
         ([series.Row(name="R", kind=series.ROUND_ROBIN)], (series.KNOCKOUT, "4")),
         ([series.Row(name="G", kind=series.GROUPS)], (series.KNOCKOUT, "4")),
-        ([_ko("8")], (series.KNOCKOUT, "4")),  # semi-finals after quarter-finals
-        ([_ko("16")], (series.KNOCKOUT, "8")),
-        ([_ko("4")], (series.KNOCKOUT, "2")),  # the final after the semi-finals
+        # A single round is followed by the next round, and Semi-finals by the Final.
+        ([_ko("round:16")], (series.KNOCKOUT, "round:8")),
+        ([_ko("round:8")], (series.KNOCKOUT, "round:4")),
+        ([_ko("round:4")], (series.KNOCKOUT, "2")),
+        # A bracket plays through to the final: nothing follows it.
+        ([_ko("8")], None),
+        ([_ko("4")], None),
         # Nothing after a stage that plays the final: no round robin, Swiss, semis or quarters.
         ([_ko("2")], None),
         ([_ko("2", third=True)], None),
@@ -355,15 +359,55 @@ def test_a_plain_final_with_the_stored_default_flag_is_not_turned_into_a_final_a
     assert not series.rows_for(soccer_league)[-1].third
 
 
-def test_the_tick_belongs_to_the_last_knockout_row():
-    rows = [
-        series.Row(name="A", kind=series.SWISS),
-        series.Row(name="B", kind=series.KNOCKOUT, size="4"),
-        series.Row(name="C", kind=series.KNOCKOUT, size="2"),
-        series.Row(name="D", kind=series.ROUND_ROBIN),
-    ]
-    assert series.last_knockout_index(rows) == 2
-    assert series.last_knockout_index(rows[:1]) is None
+def test_the_tick_belongs_to_the_rows_that_play_a_final():
+    ko = series.KNOCKOUT
+    shown = {
+        size: series.shows_third(series.Row(name="K", kind=ko, size=size))
+        for size in ("2", "round:4", "round:8", "round:16", "page_playoff", "4", "8")
+    }
+    assert shown == {
+        "2": True,
+        "round:4": False,
+        "round:8": False,
+        "round:16": False,
+        "page_playoff": True,
+        "4": True,
+        "8": True,
+    }
+    assert not series.shows_third(series.Row(name="A", kind=series.SWISS))
+    # Never ticked on a single round, whatever was posted; on by default on a bracket, off on a
+    # plain Final.
+    assert not series.third_for(series.Row(name="K", kind=ko, size="round:4", third=True))
+    assert series.third_for(series.Row(name="K", kind=ko, size="4"))
+    assert not series.third_for(series.Row(name="K", kind=ko, size="2"))
+    assert series.third_for(series.Row(name="K", kind=ko, size="2", third=True))
+
+
+def test_a_semi_finals_row_stores_a_single_round_and_never_a_third_place(soccer_league):
+    series.apply_series(
+        soccer_league,
+        [
+            series.Row(name="Swiss", kind=series.SWISS, rounds=3),
+            series.Row(name="Semis", kind=series.KNOCKOUT, size="round:4", third=True),
+            series.Row(name="Final", kind=series.KNOCKOUT, size="2", third=True),
+        ],
+    )
+    _swiss, semis, final = soccer_league.stages.order_by("order")
+    assert (semis.soccer_config.knockout_format, semis.soccer_config.se_bracket_size) == (
+        "single_round",
+        4,
+    )
+    assert not semis.soccer_config.third_place_match
+    assert semis.soccer_config.takes_to_place == 4
+    assert [m.code.rsplit(":", 1)[1] for m in semis.matches.order_by("sequence")] == ["SF1", "SF2"]
+    # The Final with the tick takes the 2 winners and the 2 losers: places 1-4 of the semis.
+    assert (final.soccer_config.knockout_format, final.soccer_config.takes_to_place) == (
+        "final_third",
+        4,
+    )
+    rows = series.rows_for(soccer_league)
+    assert [r.size for r in rows[1:]] == ["round:4", "2"]
+    assert not rows[1].third and rows[2].third
 
 
 def test_the_posted_tick_is_read_only_from_a_row_that_carried_it():

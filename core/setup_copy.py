@@ -3,12 +3,13 @@
 What is copied is the *setup*, never the people or the results: leagues (with their catalog key,
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
-the inspection profile and checklist amendments, and the Rescue rounds, fields and ranking
+the inspection profile and checklist amendments, the saved mail texts (the hand-in link and
+reminder purposes), and the Rescue rounds, fields and ranking
 settings. Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
 NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
-requests, staff roles, memberships, matches, runs, maps, submissions, mail, documents' uploaded
+requests, staff roles, memberships, matches, runs, maps, submissions, sent mail, documents' uploaded
 content and anything else personal or recorded during the event. Rescue maps stay behind: they
 belong to a year's field layout (a separate "Save maps as" exists for them). The Rescue document
 configuration is not copied yet either (its deadline needs shifting by the start date).
@@ -21,6 +22,7 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass, field
 
+from core.mail_models import MailTemplate
 from core.models import Field, League, Stage, TeamEvent
 from core.team_event_models import VENUE_KINDS
 from rescue.league_provisioning import provision_rescue_league
@@ -111,6 +113,7 @@ def copy_setup(source, target) -> CopyReport:
     _copy_tables(source, target, leagues, shift, report)
     _copy_blocks(source, target, leagues, shift, report)
     _copy_inspection(source, target, leagues, report)
+    _copy_mail_texts(source, target, report)
     return report
 
 
@@ -297,3 +300,11 @@ def _copy_inspection(source, target, leagues, report) -> None:
             tournament=target, league=leagues.get(item.league_id), **values
         )
         report.add("checklist items")
+
+
+def _copy_mail_texts(source, target, report) -> None:
+    """The tournament's saved mail texts (one per purpose, glossary "Outgoing mails"), so the next
+    event opens the same hand-in link and reminder texts. Sent mail is never copied."""
+    for text in MailTemplate.objects.filter(tournament=source).exclude(purpose="").order_by("pk"):
+        MailTemplate.objects.create(**_values(text, tournament_id=target.pk))
+        report.add("mail text")

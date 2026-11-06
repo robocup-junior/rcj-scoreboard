@@ -160,32 +160,45 @@ def test_a_receiver_beyond_the_supply_takes_the_teams_there_are(league, swiss8):
     assert _names(late) == ["T7", "T8"]
 
 
-def test_the_receiving_stage_form_stores_places_on_itself(host_client, league, swiss8):
-    source, _teams = swiss8
-    finals = _receiver(league, source, 2, "Finals", 1, 4)
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": finals.pk}
-    response = host_client.post(
+def _edit(host_client, league, stage, source, **extra):
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    return host_client.post(
         reverse("tournament:stage_edit", kwargs=kwargs),
         {
-            "name": "Finals",
+            "name": stage.name,
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
             "se_bracket_size": 4,
             "seed_source_stage": source.pk,
-            "source_first_place": 5,
-            "source_top_n": 8,
+            **extra,
         },
     )
-    assert response.status_code == 302
+
+
+def test_the_receiving_stage_derives_its_places_from_its_size(host_client, league, swiss8):
+    source, _teams = swiss8
+    finals = _receiver(league, source, 2, "Finals", 1, 2)
+    assert _edit(host_client, league, finals, source).status_code == 302
     config = SoccerStageConfig.objects.get(stage=finals)
-    assert (config.takes_from_place, config.takes_to_place) == (5, 8)
-    # The source stage is untouched; its page lists who it feeds.
-    page = host_client.get(
-        reverse("tournament:stage_edit", kwargs={**kwargs, "pk": source.pk})
-    ).content.decode()
-    assert "takes places 5-8" in page
+    assert (config.takes_from_place, config.takes_to_place, config.takes_left_out) == (1, 4, False)
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": source.pk}
+    page = host_client.get(reverse("tournament:stage_edit", kwargs=kwargs)).content.decode()
+    assert "takes places 1-4" in page
 
 
-def test_a_last_place_before_the_first_is_refused(host_client, league, swiss8):
+def test_a_left_out_tick_takes_the_next_places_after_the_earlier_stage(host_client, league, swiss8):
+    source, _teams = swiss8
+    _receiver(league, source, 2, "Finals", 1, 4)
+    consolation = _receiver(league, source, 3, "Consolation", 1, 4)
+    assert _edit(host_client, league, consolation, source, takes_left_out="on").status_code == 302
+    config = SoccerStageConfig.objects.get(stage=consolation)
+    assert (config.takes_from_place, config.takes_to_place, config.takes_left_out) == (5, 8, True)
+    # Unticking puts it back on the top places.
+    assert _edit(host_client, league, consolation, source).status_code == 302
+    config.refresh_from_db()
+    assert (config.takes_from_place, config.takes_to_place, config.takes_left_out) == (1, 4, False)
+
+
+def test_a_left_out_tick_without_a_source_is_refused(host_client, league, swiss8):
     source, _teams = swiss8
     finals = _receiver(league, source, 2, "Finals", 1, 4)
     kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": finals.pk}
@@ -195,9 +208,8 @@ def test_a_last_place_before_the_first_is_refused(host_client, league, swiss8):
             "name": "Finals",
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
             "se_bracket_size": 4,
-            "seed_source_stage": source.pk,
-            "source_first_place": 6,
-            "source_top_n": 3,
+            "seed_source_stage": "",
+            "takes_left_out": "on",
         },
     )
     assert response.status_code == 400

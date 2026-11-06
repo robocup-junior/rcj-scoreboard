@@ -26,7 +26,9 @@ from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
     KNOCKOUT_PAGE_PLAYOFF,
+    KNOCKOUT_SINGLE_ROUND,
     PAGE_PLAYOFF_SIZES,
+    SINGLE_ROUND_SIZES,
     STAGE_TYPE_SINGLE_ELIM,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
@@ -39,6 +41,7 @@ _SIZES_BY_FORMAT = {
     KNOCKOUT_BRACKET: SUPPORTED_SE_BRACKET_SIZES,
     KNOCKOUT_PAGE_PLAYOFF: PAGE_PLAYOFF_SIZES,
     KNOCKOUT_FINAL_THIRD: (FINAL_THIRD_SIZE,),
+    KNOCKOUT_SINGLE_ROUND: SINGLE_ROUND_SIZES,
 }
 
 # Placeholder prefixes; ``resolve`` matches dependents on these.
@@ -120,7 +123,7 @@ def propose_single_elim(stage, config, roster=None) -> FixtureProposal:
         raise FixtureGenerationError(
             "Single-elim stage needs at least 2 teams; a 1-team bracket is degenerate."
         )
-    too_few = team_count_problem(config.knockout_format, t)
+    too_few = team_count_problem(config.knockout_format, t, bracket_size)
     if too_few:
         raise FixtureGenerationError(too_few)
     if t > bracket_size:
@@ -282,7 +285,7 @@ def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None, con
         return matches
 
 
-def team_count_problem(knockout_format, t):
+def team_count_problem(knockout_format, t, size=None):
     """Host-facing refusal when ``t`` teams cannot play the format, else ``None``."""
     if knockout_format == KNOCKOUT_PAGE_PLAYOFF and t < PAGE_PLAYOFF_SIZES[0]:
         return (
@@ -294,6 +297,12 @@ def team_count_problem(knockout_format, t):
             f"Final and third place needs exactly {FINAL_THIRD_SIZE} teams (has {t}). "
             "Add or withdraw teams, or pick another knockout."
         )
+    if knockout_format == KNOCKOUT_SINGLE_ROUND and size is not None and t != size:
+        # Every team plays the round, so the count must fill it (no byes in one round).
+        return (
+            f"{_section(_round_labels(size)[0])} needs exactly {size} teams (has {t}). "
+            "Add or withdraw teams, or pick another knockout."
+        )
     return None
 
 
@@ -303,6 +312,8 @@ def plan_knockout(knockout_format, *, t, bracket_size, has_bronze, code_prefix="
         return _page_playoff_plan(t=t, bracket_size=bracket_size, code_prefix=code_prefix)
     if knockout_format == KNOCKOUT_FINAL_THIRD:
         return _final_third_plan(t=t, code_prefix=code_prefix)
+    if knockout_format == KNOCKOUT_SINGLE_ROUND:
+        return _single_round_plan(t=t, bracket_size=bracket_size)
     if knockout_format != KNOCKOUT_BRACKET:
         raise ValueError(f"Unknown knockout format {knockout_format!r}.")
     return _bracket_plan(
@@ -428,3 +439,20 @@ def _final_third_plan(*, t, code_prefix=""):
     if t != FINAL_THIRD_SIZE:
         raise ValueError(f"t must be {FINAL_THIRD_SIZE} (got t={t}).")
     return [MatchSpec(1, "F", 1, 2, "", ""), MatchSpec(2, "3RD", 3, 4, "", "")]
+
+
+def _single_round_plan(*, t, bracket_size):
+    """One round and nothing else: seed 1 v N, 2 v N-1 ...; never a final or a third place.
+
+    Labels ``SF1..2`` (4), ``QF1..4`` (8), ``R16:1..8`` (16). The winners and losers are ranked
+    by ``soccer.ranking`` (winners above losers, each half in the earlier stage's order).
+    """
+    if bracket_size not in SINGLE_ROUND_SIZES:
+        raise ValueError(f"bracket_size must be one of {SINGLE_ROUND_SIZES} (got {bracket_size}).")
+    if t != bracket_size:
+        raise ValueError(f"t must be {bracket_size} (got t={t}).")
+    labels = _round_labels(bracket_size)
+    return [
+        MatchSpec(i, label, i, bracket_size + 1 - i, "", "")
+        for i, label in enumerate(labels, start=1)
+    ]

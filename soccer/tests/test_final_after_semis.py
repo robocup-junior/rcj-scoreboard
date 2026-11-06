@@ -43,7 +43,7 @@ def _final_stage(source, *, third):
 def test_the_choices_have_no_final_and_third_place_entry():
     values = [value for value, _ in knockout_choices()]
     assert KNOCKOUT_FINAL_THIRD not in values
-    assert values[:2] == ["2", "page_playoff"]
+    assert values[:5] == ["2", "round:4", "round:8", "round:16", "page_playoff"]
 
 
 def test_the_final_with_the_tick_is_a_final_and_a_small_final_of_four_teams():
