@@ -309,13 +309,17 @@ def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | Non
     if step is None:
         # A finished league keeps a plain link to its final ranking, though it is done.
         step = next(
-            (i for i in mine if i.step == "final_ranking" and i.done and i.actionable_by(staff)),
+            (
+                i
+                for i in mine
+                if i.step == "publish_final_ranking" and i.done and i.actionable_by(staff)
+            ),
             None,
         )
     return step
 
 
-PROGRESSION_STEPS = frozenset({"swiss_round", "advance", "final_ranking"})
+PROGRESSION_STEPS = frozenset({"swiss_round", "advance", "publish_final_ranking"})
 
 
 def group_by_urgency(items: Iterable[TodoItem], now: datetime) -> list[tuple[Urgency, list]]:

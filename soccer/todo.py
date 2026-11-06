@@ -471,6 +471,7 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
             due=None,
             done=published,
             ready=complete,
+            waits_for=f"{last.name} is over",
         ),
         ctx.item(
             key=f"league:{league.pk}:publish_awards",
@@ -491,6 +492,7 @@ def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
             due=None,
             done=awards,
             ready=complete,
+            waits_for=f"{last.name} is over",
         ),
     ]
 
@@ -738,33 +740,6 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             )
         # Otherwise there is no step yet: it is not offered until Advance could run.
 
-    if stage is stages[-1]:
-        complete = summary is not None and summary.is_complete
-        # Done once the last stage is complete and its ranking can be computed (#373):
-        # for a knockout that is "no scheduled match left", the same test as ranking.final_ranking.
-        ranked = complete
-        add(
-            "final_ranking",
-            7,
-            title="Check the final ranking",
-            hint=(
-                "The stage is complete and the final ranking is ready."
-                if ranked
-                else (
-                    "Every match is closed, but the ranking is not complete yet."
-                    if complete
-                    else "When every stage has results."
-                )
-            ),
-            # The stage's standings page shows the final ranking (places) of a knockout.
-            url=reverse("soccer:stage_standings", kwargs=kw),
-            cap=None,
-            required=True,
-            due=ctx.now if complete and not ranked else None,
-            done=ranked,
-            ready=complete,
-            waits_for=f"{stage.name} is over",
-        )
     return out
 
 
