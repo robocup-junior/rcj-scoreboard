@@ -43,6 +43,10 @@ def _hub(tournament):
     return reverse("materials:hub", kwargs={"slug": tournament.slug})
 
 
+def _texts(tournament):
+    return reverse("materials:mail_texts", kwargs={"slug": tournament.slug})
+
+
 def _compose(tournament):
     return reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
 
@@ -54,21 +58,20 @@ def test_ensure_mail_texts_creates_one_row_per_purpose_once(tournament):
     assert MailTemplate.objects.filter(tournament=tournament).exclude(purpose="").count() == 2
 
 
-def test_the_first_hub_visit_creates_the_texts_and_shows_a_preview(
+def test_the_first_mail_texts_visit_creates_the_texts_and_shows_a_preview(
     client, tournament, league, host
 ):
     _team(league, "Alpha")
-    html = client.get(_hub(tournament)).content.decode()
+    html = client.get(_texts(tournament)).content.decode()
     assert MailTemplate.objects.filter(tournament=tournament).exclude(purpose="").count() == 2
     assert "Mail texts" in html and "Hand-in link" in html and "Hi Alpha" in html
 
 
 def test_a_saved_text_is_edited_and_sanitized(client, tournament, league, host):
-    client.get(_hub(tournament))
+    client.get(_texts(tournament))
     client.post(
-        _hub(tournament),
+        _texts(tournament),
         {
-            "action": "save_text",
             "purpose": "handin_link",
             "subject": "Links for ${tournament_name}",
             "html_body": "<p>Go <script>x()</script>${portal_url}</p>",

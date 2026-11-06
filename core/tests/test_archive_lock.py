@@ -253,6 +253,8 @@ LOCKED = frozenset(
         "rescue:stage_technical_challenge",
         "rescue:stage_ranking",
         "materials:hub",
+        "materials:mail_texts",
+        "materials:reviewers",
         "materials:config",
         "materials:team_portal_create",
         "soccer:award_ranking_settings",

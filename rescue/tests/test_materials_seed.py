@@ -10,8 +10,8 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, 
 from rescue.documents import DocumentConfig, MaterialsSeeded
 from rescue.materials import (
     seed_item,
-    use_standard_items,
     templates_not_yet_in,
+    use_standard_items,
 )
 from soccer.materials import KINDS
 
@@ -72,9 +72,7 @@ def test_creating_a_soccer_league_creates_no_items(client, tournament):
     assert not MaterialsSeeded.objects.filter(league=league).exists()
 
 
-def test_the_button_seeds_the_four_rows_and_pressing_twice_adds_nothing(
-    client, tournament, league
-):
+def test_the_button_seeds_the_four_rows_and_pressing_twice_adds_nothing(client, tournament, league):
     _login(client, tournament)
     client.post(_use_url(tournament), {"league": league.pk})
     rows = DocumentConfig.objects.filter(league=league)
@@ -94,10 +92,7 @@ def test_the_button_links_rows_of_the_same_template_across_leagues(client, tourn
     a = DocumentConfig.objects.get(league=league, template_key="poster")
     b = DocumentConfig.objects.get(league=other, template_key="poster")
     assert a.shared_key and a.shared_key == b.shared_key
-    assert (
-        DocumentConfig.objects.get(league=league, template_key="tdp").shared_key
-        != a.shared_key
-    )
+    assert DocumentConfig.objects.get(league=league, template_key="tdp").shared_key != a.shared_key
 
 
 def test_a_hub_visit_seeds_nothing_and_offers_the_button(client, tournament, league):

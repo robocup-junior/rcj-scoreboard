@@ -3,7 +3,6 @@
 import dataclasses
 from itertools import pairwise
 
-from django.contrib import messages
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef
 from django.urls import reverse

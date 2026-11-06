@@ -109,6 +109,8 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {
         "materials:hub",
+        "materials:mail_texts",
+        "materials:reviewers",
         "materials:use_standard",
         "materials:submissions",
         "materials:team_portal_create",

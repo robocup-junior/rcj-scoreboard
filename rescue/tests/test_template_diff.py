@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from rescue.documents import DocumentConfig
 from rescue.materials import reset_to_template, seed_item, template_diff

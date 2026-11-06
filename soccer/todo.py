@@ -45,6 +45,8 @@ class SoccerData:
     hand_in_links: dict[int, HandInLinks]
     #: ``{league_id: [(item pk, item name)]}``: scored items that have no rubric yet (MAT-8 a)
     no_rubric: dict[int, list] = field(default_factory=dict)
+    #: ``{league_id: number of items that are on and have no deadline}`` (MAT-C)
+    no_deadline: dict[int, int] = field(default_factory=dict)
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
 
@@ -117,6 +119,23 @@ def _items_without_rubric(league_ids) -> dict[int, list]:
     return out
 
 
+def _items_without_deadline(league_ids) -> dict[int, int]:
+    from django.db.models import Count
+
+    from rescue.documents import DocumentConfig
+
+    rows = (
+        DocumentConfig.objects.filter(
+            league_id__in=league_ids, enabled=True, default_deadline__isnull=True
+        )
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .values_list("league_id")
+        .annotate(n=Count("pk"))
+    )
+    return dict(rows)
+
+
 def load(ctx: TodoContext) -> SoccerData:
     leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
     league_ids = {league.pk for league in leagues}
@@ -164,6 +183,7 @@ def load(ctx: TodoContext) -> SoccerData:
         referees_per_match=1 if per_match is None else per_match,
         hand_in_links=_hand_in_links(league_ids),
         no_rubric=_items_without_rubric(league_ids),
+        no_deadline=_items_without_deadline(league_ids),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
@@ -280,6 +300,25 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             due=links.earliest_deadline or ctx.event_start,
             done=links.unsent == 0,
             step="handin_links",
+        )
+
+    missing_deadlines = data.no_deadline.get(league.pk, 0)
+    if missing_deadlines:
+        add(
+            key=f"league:{league.pk}:no_deadline",
+            stage=None,
+            phase=PHASE_SETUP + 5,
+            title=(
+                f"{missing_deadlines} item{'s' if missing_deadlines != 1 else ''} in "
+                f"{league.abbrev} {'have' if missing_deadlines != 1 else 'has'} no deadline"
+            ),
+            hint="Tick them on the materials page and set one deadline from the bar on top.",
+            url=reverse("materials:hub", kwargs={"slug": slug}),
+            cap=Cap.DOCS_CONFIGURE,
+            required=False,
+            due=ctx.event_start,
+            done=False,
+            step="item_deadline",
         )
 
     for item_pk, item_name in data.no_rubric.get(league.pk, []):
