@@ -1513,7 +1513,8 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             )
 
         messages.success(
-            request, saved_message(self.tournament, deadline, marked_late, now, config.deadline_zone)
+            request,
+            saved_message(self.tournament, deadline, marked_late, now, config.deadline_zone),
         )
         return redirect(self._done_url())
 

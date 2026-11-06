@@ -28,7 +28,7 @@ def zone_tz(zone, tournament):
     if zone:
         try:
             return ZoneInfo(zone)
-        except (KeyError, ValueError, OSError):
+        except KeyError, ValueError, OSError:
             pass
     return tournament_tz(tournament)
 
