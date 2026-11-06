@@ -1,6 +1,7 @@
 """Several reminders per kind in the planner: defaults, own list, minimum, one-off times (S16, S26)."""
 
 import pytest
+from django.utils import timezone
 
 from core import reminders
 from core.models import ReminderRule
@@ -141,7 +142,8 @@ def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
         kind="ceremony",
         starts_at=at(9, 0, day=1),
         ends_at=at(9, 30, day=1),
-        visibility="public",
+        published_at=timezone.now(),
+        public=True,
     )
     # A fixed time is an item rule of the event (``event:<pk>``), not a time before its start.
     ReminderRule.objects.create(

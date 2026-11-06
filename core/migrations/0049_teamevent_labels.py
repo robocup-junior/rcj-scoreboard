@@ -3,11 +3,12 @@
 from django.db import migrations, models
 
 
-def backfill_labels(apps, schema_editor):
-    """The two old categories become labels: blocked -> Avoid, soft -> Try to avoid."""
+def backfill_scheduling(apps, schema_editor):
+    """The two old categories become a scheduling value: blocked -> Avoid, soft -> Try to avoid.
+    ``info_only`` and kind ``info`` become "info" in 0051."""
     TeamEvent = apps.get_model("core", "TeamEvent")
-    TeamEvent.objects.filter(kind="blocked").update(labels=["avoid"])
-    TeamEvent.objects.filter(kind="soft").update(labels=["try_to_avoid"])
+    TeamEvent.objects.filter(kind="blocked").update(scheduling="avoid")
+    TeamEvent.objects.filter(kind="soft").update(scheduling="try")
 
 
 class Migration(migrations.Migration):
@@ -24,14 +25,14 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name='teamevent',
-            name='labels',
-            field=models.JSONField(blank=True, default=list, help_text='Avoid (nothing is placed here) and Try to avoid (placed only with a warning).'),
+            name='scheduling',
+            field=models.CharField(blank=True, choices=[('info', 'Info only'), ('', 'Normal'), ('try', 'Try to avoid'), ('avoid', 'Avoid')], default='', help_text='Normal, Try to avoid (placed over only with a warning), Avoid (nothing is placed here) or Info only (never warns). The category gives the default.', max_length=5),
         ),
-        migrations.RunPython(backfill_labels, migrations.RunPython.noop),
+        migrations.RunPython(backfill_scheduling, migrations.RunPython.noop),
         migrations.AlterField(
             model_name='teamevent',
             name='grid_after',
-            field=models.CharField(blank=True, choices=[('restart', 'Restart the grid at the end of the block'), ('keep', "Keep the day's rhythm"), ('custom', 'Restart the grid at a time I choose')], default='', help_text='Items labelled Avoid only: where the slot grid continues once the block ends.', max_length=10),
+            field=models.CharField(blank=True, choices=[('restart', 'Restart the grid at the end of the block'), ('keep', "Keep the day's rhythm"), ('custom', 'Restart the grid at a time I choose')], default='', help_text='Items set to Avoid only: where the slot grid continues once the block ends.', max_length=10),
         ),
         migrations.AlterField(
             model_name='teamevent',

@@ -1,12 +1,14 @@
-/* New event: picking the category Avoid or Try to avoid ticks its label (the user may untick it). */
+/* New event: picking an event category preselects its default Scheduling (the user may change it). */
 (function () {
   var kind = document.getElementById('id_kind');
-  var boxes = document.querySelectorAll('input[name="labels"]');
-  if (!kind || !boxes.length) return;
-  var preset = { blocked: 'avoid', soft: 'try_to_avoid' };
-  kind.addEventListener('change', function () {
-    var want = preset[kind.value];
-    if (!want) return;
-    boxes.forEach(function (b) { if (b.value === want) b.checked = true; });
-  });
+  var radios = document.querySelectorAll('input[name="scheduling"]');
+  if (!kind || !radios.length) return;
+  var defaults = {};
+  try { defaults = JSON.parse(kind.getAttribute('data-scheduling-defaults') || '{}'); } catch (e) { return; }
+  function apply() {
+    var want = defaults[kind.value] || '';
+    radios.forEach(function (r) { r.checked = r.value === want; });
+  }
+  kind.addEventListener('change', apply);
+  if (!radios.length || !Array.prototype.some.call(radios, function (r) { return r.checked; })) apply();
 })();

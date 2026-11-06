@@ -336,7 +336,7 @@ class TestConflictedRefereeInAFilledSlot:
         edit = client.get(
             reverse(
                 "soccer:match_edit",
-                kwargs={"slug": final.stage.league.tournament.slug, "code": final.code},
+                kwargs={"slug": final.stage.league.tournament.slug, "number": final.number},
             )
         )
         assert b"Needs a referee." in edit.content

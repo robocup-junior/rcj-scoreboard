@@ -118,7 +118,7 @@ def test_saving_the_last_result_through_the_endpoint_pairs_the_next_round(
     round_one = generate_swiss_round(stage)
     last = _finish_round(round_one)
     slug = league.tournament.slug
-    url = reverse("soccer:match_result_json", kwargs={"slug": slug, "code": last.code})
+    url = reverse("soccer:match_result_json", kwargs={"slug": slug, "number": last.number})
 
     response = scorer_client.post(
         url,

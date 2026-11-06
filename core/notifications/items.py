@@ -38,10 +38,6 @@ class Item:
     #: A reminder is pointless once the item is cancelled.
     cancelled: bool = False
     extra: dict = field(default_factory=dict)
-    #: Minutes before the start to remind, for an event with its own lead time
-    #: (``TeamEvent.reminder_lead_minutes``); ``None``: the reminder rules decide. It replaces
-    #: the rules' times before the start until the event form writes item rules (P-C14).
-    lead_minutes: int | None = None
     #: ``False``: not for people who only follow a team (they get public items only).
     public: bool = True
     #: What a reminder rule matches on (``core.reminders.Target``): the event category

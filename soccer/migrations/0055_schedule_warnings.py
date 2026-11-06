@@ -5,7 +5,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("soccer", "0054_rest_threshold_minutes"),
+        ("soccer", "0055_match_number"),
     ]
 
     operations = [

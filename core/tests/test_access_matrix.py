@@ -36,6 +36,7 @@ from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
+from core.event_categories import add_category
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, Mailing, TeamEvent
@@ -239,6 +240,9 @@ CAPABILITIES = {
     "tournament:calendar_shift": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_unplace": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:calendar_event_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_reminders": CapabilityRule(
+        Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT
+    ),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
@@ -246,8 +250,13 @@ CAPABILITIES = {
     "tournament:ical_link_revoke": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:team_event_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:event_categories": CapabilityRule(
+        Cap.SCHEDULE_VIEW, None, post=Cap.TOURNAMENT_SETTINGS
+    ),
+    "tournament:event_category_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:team_event_series": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:event_plan": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:event_probe": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_publish": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     # Anyone who may schedule some league may change an event (the one for the whole competition:
     # hosts only; a league they cannot schedule asks for a confirmation), tested in
@@ -310,9 +319,8 @@ CAPABILITIES = {
     "tournament:referee_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_past_events": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
-    "tournament:referee_availability_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
-    "tournament:referee_availability_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
-    "tournament:referee_availability_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:calendar_referees": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:calendar_referees_paint": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_conflict_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_conflict_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_conflict_reason": CapabilityRule(
@@ -599,6 +607,9 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
     "soccer:match_referee_pin": _REFEREE_ASSIGN,
+    # Old /matches/<code>/... addresses: a redirect to the number form, which gates the page.
+    "soccer:match_code_redirect": _MATCH_EDIT,
+    "soccer:match_code_redirect_path": _MATCH_EDIT,
     "rescue:document_review_queue": _DOCS,
     "rescue:document_review_team": _DOCS,
     "rescue:document_review_file": _DOCS,
@@ -797,6 +808,7 @@ class World:
     volunteer_event: object
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
+    event_category: object  # a custom (deletable) event category
 
 
 def _team_event(tournament, league, team):
@@ -929,6 +941,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: _team_event(tournament, so, so_team),
             RESCUE: _team_event(tournament, rl, rl_team),
         },
+        event_category=add_category(tournament, "Jury walk"),
     )
 
 
@@ -937,6 +950,7 @@ _PK_KINDS = [
     ("/materials/<int:pk>/", "item"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
+    ("/event-categories/<int:pk>/", "event_category"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -997,6 +1011,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
             "item": world.material_file.document.config,
+            "event_category": world.event_category,
         }[kind].pk
 
     def file_pk():
@@ -1014,14 +1029,16 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "item": _team_item_pk(world, sport, path),
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
-        "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,
+        "aid": world.field_availability.pk,
         "code": world.match.code,
+        "ref": str(world.match.number),
+        "rest": "edit/",
         "mr_pk": world.match_referee.pk,
         "cid": world.referee_conflict.pk,
         "draft_pk": world.referee_plan_draft.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
-        "number": world.robot.number,
+        "number": world.match.number if "/matches/" in path else world.robot.number,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "survey_pk": world.survey.pk,

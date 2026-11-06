@@ -1,4 +1,4 @@
-"""0049: the old Avoid / Try to avoid categories get their label; nothing else changes."""
+"""0049: the old Avoid / Try to avoid categories get their scheduling; nothing else changes."""
 
 import datetime
 
@@ -56,7 +56,7 @@ def test_blocked_and_soft_rows_get_their_label(old_apps):
     row("Chat", "interview")
 
     labels = {
-        e.name: e.labels
+        e.name: e.scheduling
         for e in _migrate(AFTER).get_model("core", "TeamEvent").objects.filter(tournament_id=t.pk)
     }
-    assert labels == {"Wall": ["avoid"], "Maybe": ["try_to_avoid"], "Lunch": [], "Chat": []}
+    assert labels == {"Wall": "avoid", "Maybe": "try", "Lunch": "", "Chat": ""}

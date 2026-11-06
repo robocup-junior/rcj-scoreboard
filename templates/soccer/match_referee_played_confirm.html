@@ -26,4 +26,4 @@
   <button type="submit" class="btn btn-danger" name="confirm_red" value="1" data-confirm-level="red">Change the referees: the match was already played</button>
 {% endblock %}
 
-{% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug code=match.code %}{% endblock %}
+{% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}{% endblock %}

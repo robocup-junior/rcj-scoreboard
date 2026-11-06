@@ -308,7 +308,7 @@ def test_match_editor_asks_then_confirms(host_client, stage):
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, start=at(tournament, 12))
     block(tournament, T(9), T(9, 45))
-    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code})
+    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
     data = {
         "version": match.version,
         "scheduled_start": at(tournament, 9, 30).strftime("%Y-%m-%dT%H:%M"),
@@ -378,7 +378,7 @@ def test_a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed(sta
 
 def test_the_match_editor_asks_again_when_the_edit_adds_a_warning_kind(host_client, stage):
     tournament, field, match = _rest_and_block_setup(stage)
-    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code})
+    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number})
 
     def post(hour, minute, **extra):
         return host_client.post(

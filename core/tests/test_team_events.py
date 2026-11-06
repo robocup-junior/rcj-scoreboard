@@ -18,10 +18,11 @@ from core.team_events import (
     event_league_ids,
     events_overlapping,
     field_event_intervals,
+    field_event_spans,
     plan_series,
+    publish_events,
     save_team_event,
     set_cancelled,
-    set_visibility,
     team_event_intervals,
 )
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
@@ -45,14 +46,12 @@ def data(tournament, **extra):
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
         "place": "Room B",
-        "field": None,
+        "fields": [],
         "leagues": [],
         "teams": [],
         "staff_referees": [],
         "staff_users": [],
         "staff": "",
-        "visibility": "draft",
-        "reminder_lead_minutes": None,
     }
     return {**base, **extra}
 
@@ -64,7 +63,10 @@ def make(tournament, *, teams=(), leagues=(), **fields):
         "ends_at": at(tournament, 10, 15),
         "place": "Room B",
     }
+    tables = [fields.pop("field")] if fields.get("field") else []
+    fields.pop("field", None)
     event = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
+    event.fields.set(tables)
     event.teams.set(teams)
     event.leagues.set(leagues)
     return event
@@ -82,8 +84,6 @@ def team(league):
     "kwargs",
     [
         pytest.param({"ends_at": datetime.datetime(2020, 1, 1, tzinfo=UTC)}, id="ends-before"),
-        pytest.param({"kind": "bogus"}, id="unknown-kind"),
-        pytest.param({"visibility": "bogus"}, id="unknown-visibility"),
         pytest.param({"status": "bogus"}, id="unknown-status"),
     ],
 )
@@ -108,7 +108,7 @@ def test_audience_is_teams_plus_league_teams_as_of_now(tournament, league, team)
 
 
 def test_cancelled_events_leave_busy_time_and_drafts_still_block(tournament, team):
-    draft = make(tournament, teams=[team], visibility="draft")
+    draft = make(tournament, teams=[team])
     spans = team_event_intervals(tournament, [team.pk])
     assert spans == {team.pk: [(draft.starts_at, draft.ends_at)]}
     set_cancelled(tournament, draft, cancelled=True)
@@ -183,7 +183,7 @@ def test_save_creates_with_links_and_audits(tournament, league, team):
         tournament,
         data(tournament, teams=[team], leagues=[league], staff_referees=[referee]),
     )
-    assert event.visibility == "draft" and event.status == "scheduled"
+    assert event.is_draft and event.status == "scheduled"
     assert set(event.staff_referees.all()) == {referee}
     entries = LogEntry.objects.filter(object_pk=str(event.pk), content_type__model="teamevent")
     assert entries.filter(action=LogEntry.Action.CREATE).count() == 1
@@ -191,7 +191,7 @@ def test_save_creates_with_links_and_audits(tournament, league, team):
     assert entries.filter(action=LogEntry.Action.UPDATE).exists()
 
 
-def test_save_refuses_bad_times_foreign_rows_and_a_nowhere_publish(tournament, league, team):
+def test_save_refuses_bad_times_and_foreign_rows(tournament, league, team):
     foreign_team = TeamFactory(league=LeagueFactory(tournament=TournamentFactory()))
     foreign_field = FieldFactory(tournament=foreign_team.league.tournament)
     foreign_ref = RefereeFactory(tournament=foreign_team.league.tournament)
@@ -199,9 +199,8 @@ def test_save_refuses_bad_times_foreign_rows_and_a_nowhere_publish(tournament, l
         {"ends_at": at(tournament, 9)},
         {"teams": [foreign_team]},
         {"leagues": [foreign_team.league]},
-        {"field": foreign_field},
+        {"fields": [foreign_field]},
         {"staff_referees": [foreign_ref]},
-        {"visibility": "teams", "teams": [team], "place": ""},  # nowhere
         {"kind": "blocked", "teams": [team], "grid_after": "restart"},  # a venue kind, one team
     ):
         with pytest.raises(TeamEventError):
@@ -251,7 +250,7 @@ def test_field_overlap_with_a_game_is_a_warning(tournament, league, stage):
     table = FieldFactory(tournament=tournament)
     MatchFactory(stage=stage, field=table, scheduled_start=at(tournament, 10, 5))
     with pytest.raises(TeamEventNeedsConfirmation) as error:
-        save_team_event(tournament, data(tournament, field=table, place=""))
+        save_team_event(tournament, data(tournament, fields=[table], place=""))
     assert any(w.kind == "field_game" for w in error.value.warnings)
 
 
@@ -276,7 +275,7 @@ def test_archived_tournament_refuses_every_writer(tournament, team):
     with pytest.raises(TournamentArchived):
         delete_team_event(tournament, event)
     with pytest.raises(TournamentArchived):
-        set_visibility(tournament, [event], "teams")
+        publish_events(tournament, [event])
     with pytest.raises(TournamentArchived):
         create_series(
             tournament, [team], name="x", kind="interview", start=at(tournament, 9), slot_minutes=15
@@ -285,16 +284,16 @@ def test_archived_tournament_refuses_every_writer(tournament, team):
     assert event.status == "scheduled" and TeamEvent.objects.count() == 1
 
 
-def test_set_visibility_refuses_a_batch_with_an_event_without_a_place(tournament, team):
+def test_publish_refuses_a_batch_with_an_event_without_a_place(tournament, team):
     good = make(tournament, teams=[team])
     nobody = make(tournament, name="Nowhere", place="")
     with pytest.raises(TeamEventError):
-        set_visibility(tournament, [good, nobody], "teams")
+        publish_events(tournament, [good, nobody])
     good.refresh_from_db()
-    assert good.visibility == "draft"
-    set_visibility(tournament, [good], "teams")
+    assert good.publish_state == "draft" and good.published_snapshot is None
+    publish_events(tournament, [good])
     good.refresh_from_db()
-    assert good.visibility == "teams"
+    assert good.publish_state == "published" and good.published_snapshot["place"] == "Room B"
 
 
 # --- the series generator --------------------------------------------------------------
@@ -316,8 +315,7 @@ def test_series_of_twelve_teams_every_fifteen_minutes(tournament, league):
         at(tournament, 10) + datetime.timedelta(minutes=15 * i) for i in range(12)
     ]
     assert all(
-        e.visibility == "draft" and e.ends_at - e.starts_at == datetime.timedelta(minutes=15)
-        for e in created
+        e.is_draft and e.ends_at - e.starts_at == datetime.timedelta(minutes=15) for e in created
     )
     assert created[3].name == "Interview: Team 03"
     assert list(created[3].teams.all()) == [teams[3]]
@@ -696,3 +694,23 @@ def test_staff_clashes_are_checked_in_a_series_and_cancelled_events_are_silent(
         )
     cancelled = data(tournament, teams=[team], staff_referees=[referee], status="cancelled")
     assert save_team_event(tournament, cancelled).status == "cancelled"
+
+
+def test_an_event_can_hold_several_tables_and_each_is_busy_but_it_warns(tournament, team):
+    t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
+    with pytest.raises(TeamEventNeedsConfirmation) as asked:
+        save_team_event(tournament, data(tournament, fields=[t6, t7], place=""))
+    assert any("rarely span tables" in w.text for w in asked.value.warnings)
+    saved = save_team_event(tournament, data(tournament, fields=[t6, t7], place=""), confirm=True)
+    assert saved.field_ids == {t6.pk, t7.pk} and not saved.place
+    spans = field_event_spans(tournament)
+    assert set(spans) == {t6.pk, t7.pk}
+    assert saved.place_label == ", ".join(sorted([t6.name, t7.name]))
+
+
+def test_a_second_event_on_one_of_the_tables_is_warned(tournament, team):
+    t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
+    make(tournament, name="Challenge", place="", teams=[team], field=t6)
+    with pytest.raises(TeamEventNeedsConfirmation) as asked:
+        save_team_event(tournament, data(tournament, fields=[t6, t7], place=""))
+    assert any(w.kind == "field_event" and t6.name in w.text for w in asked.value.warnings)

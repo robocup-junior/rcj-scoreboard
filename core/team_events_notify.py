@@ -10,7 +10,7 @@ the whole competition, as of now):
 * a time or place change, a cancellation, a team added or removed and a newly published event
   all reach people as #184's "new / changed / no longer" lines, batched and revert-suppressed
   by the planner, so a first publish of 150 interview slots is one message per contact.
-* the reminders are the event's own ``reminder_lead_minutes`` when set, else the reminder
+* the reminders are the event's own item rule (``event:<pk>``) when it has one, else the reminder
   rules of its event category (``core.reminders``; an item rule ``event:<pk>`` adds fixed
   times); the wording reads "Interview in 15 minutes, Room B".
 * the people running an event (its linked referees, and referees linked to its accounts) get
@@ -26,13 +26,41 @@ the whole competition, as of now):
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from django.utils import timezone
 
+from core.event_categories import attach_labels
 from core.models import Team
 from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
+from core.reminders_describe import scope_target
 from core.team_event_models import VENUE_KINDS, TeamEvent
-from core.team_events import audiences
+from core.team_events import audiences, published_view, seen_audiences
+
+
+class _All:
+    def __init__(self, pks):
+        self._rows = [SimpleNamespace(pk=pk) for pk in sorted(pks)]
+
+    def all(self):
+        return self._rows
+
+
+def seen_people(event):
+    """The people running ``event`` as published (the snapshot's ``people``), else as saved:
+    something with ``tournament_id``, ``staff_users`` and ``staff_referees`` for
+    ``staff_referee_ids``."""
+    snap = event.published_snapshot
+    if snap is None or "people" not in snap:
+        return event
+    people = snap["people"]
+    return SimpleNamespace(
+        pk=event.pk,
+        tournament_id=event.tournament_id,
+        staff_users=_All(people.get("users", ())),
+        staff_referees=_All(people.get("referees", ())),
+    )
 
 
 def staff_referee_ids(events) -> dict[int, set[int]]:
@@ -97,23 +125,21 @@ def may_toggle_event_emails(user, tournament) -> bool:
 @provider
 def team_event_items(tournament) -> list[Item]:
     events = list(
-        TeamEvent.objects.filter(
-            tournament=tournament,
-            visibility__in=[TeamEvent.Visibility.TEAMS, TeamEvent.Visibility.PUBLIC],
-        )
+        TeamEvent.objects.filter(tournament=tournament, published_at__isnull=False)
         # Venue-level events (lunch, blocked periods, soft blocks, notes) were never announced.
         .exclude(kind__in=VENUE_KINDS)
-        .select_related("field")
-        .prefetch_related("teams", "leagues", "staff_referees", "staff_users")
+        .prefetch_related("teams__league", "leagues", "staff_referees", "staff_users", "fields")
     )
     if not events:
         return []
-    members = audiences(events)
-    staff = staff_referee_ids(events)
+    members = seen_audiences(events)
+    people = {e.pk: seen_people(e) for e in events}
+    staff = staff_referee_ids(people.values())
     now = timezone.now()
     team_ids = set().union(*members.values())
     league_of = dict(Team.objects.filter(pk__in=team_ids).values_list("pk", "league_id"))
     items = []
+    events = published_view(attach_labels(tournament, events))
     for event in events:
         fp = {
             "start": event.starts_at.isoformat(),
@@ -126,8 +152,10 @@ def team_event_items(tournament) -> list[Item]:
         scopes = [] if briefing else [("team", team_id) for team_id in sorted(members[event.pk])]
         scopes += [("referee", referee_id) for referee_id in sorted(staff[event.pk])]
         scopes += [
-            ("user", user.pk) for user in sorted(event.staff_users.all(), key=lambda u: u.pk)
+            ("user", user.pk)
+            for user in sorted(people[event.pk].staff_users.all(), key=lambda u: u.pk)
         ]
+        discipline, scope_league = scope_target(event)
         for scope in scopes:
             team_id = scope[1] if scope[0] == "team" else None
             items.append(
@@ -140,10 +168,10 @@ def team_event_items(tournament) -> list[Item]:
                     finished=event.ends_at < now,
                     cancelled=event.is_cancelled,
                     extra={"kind_label": event.get_kind_display()},
-                    lead_minutes=event.reminder_lead_minutes,
-                    public=event.visibility == TeamEvent.Visibility.PUBLIC,
+                    public=event.public,
                     category=event.kind,
-                    league_id=league_of.get(team_id),
+                    discipline=discipline,
+                    league_id=league_of.get(team_id) or scope_league,
                     team_id=team_id,
                     rule_key=f"event:{event.pk}",
                 )
@@ -151,8 +179,9 @@ def team_event_items(tournament) -> list[Item]:
     return items
 
 
-def affected_recipients(tournament, events, target: str) -> dict | None:
-    """What publishing ``events`` to ``target`` (``teams`` or ``public``) will tell people.
+def affected_recipients(tournament, events) -> dict | None:
+    """What publishing ``events`` will tell people: the audience of their working values, since
+    that is what the snapshot becomes.
 
     ``None`` when notifications are not switched on for the tournament: nobody is told.
     """
@@ -165,11 +194,10 @@ def affected_recipients(tournament, events, target: str) -> dict | None:
     team_ids = set().union(*audiences(events).values()) if events else set()
     staff_ids = set().union(*staff_referee_ids(events).values()) if events else set()
     staff_scopes = {("user", u.pk) for e in events for u in e.staff_users.all()}
+    public = any(e.public for e in events)
     addresses, staff_addresses = set(), set()
     for email, aud in audience(tournament).items():
-        if aud.team_ids & team_ids or (
-            target == TeamEvent.Visibility.PUBLIC and aud.follow_team_ids & team_ids
-        ):
+        if aud.team_ids & team_ids or (public and aud.follow_team_ids & team_ids):
             addresses.add(email)
         if aud.referee_ids & staff_ids or aud.extra_scopes & staff_scopes:
             addresses.add(email)

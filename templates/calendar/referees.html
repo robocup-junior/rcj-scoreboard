@@ -1,0 +1,44 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block title %}Referee calendar · {{ tournament.name }}{% endblock %}
+{% block tournament_heading %}Referee calendar{% endblock %}
+{% block tournament_actions %}
+  <a class="btn" href="{{ list_url }}">Referees</a>
+  <a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>
+{% endblock %}
+
+{% block tournament_content %}
+<form method="get" class="cal2-filters row g-2 align-items-end mb-2" aria-label="Referee calendar filters">
+  <div class="col-auto">
+    <span class="form-label d-block">Display</span>
+    <div class="btn-group" role="group" aria-label="Display">
+      <button class="btn btn-outline-primary{% if params.mode == 'per' %} active{% endif %}" name="mode" value="per" aria-pressed="{% if params.mode == 'per' %}true{% else %}false{% endif %}">Per referee</button>
+      <button class="btn btn-outline-primary{% if params.mode == 'count' %} active{% endif %}" name="mode" value="count" aria-pressed="{% if params.mode == 'count' %}true{% else %}false{% endif %}">How many are available</button>
+    </div>
+  </div>
+  <div class="col-auto">
+    {# SWAP: the pick list in group mode (P-V5a), leagues only #}
+    <label class="form-label" for="ref-league">League</label>
+    <select id="ref-league" name="league" multiple class="form-select form-select-sm" size="3">
+      {% for league in league_choices %}<option value="{{ league.pk }}"{% if league.pk in params.league_ids %} selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label" for="ref-exp">Experience</label>
+    <select id="ref-exp" name="experience" class="form-select form-select-sm">
+      {% for value, label in experience_choices %}<option value="{{ value }}"{% if params.experience == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    {# SWAP: a referee pick list grouped by league (P-V5a); until then a name search #}
+    <label class="form-label" for="ref-q">Name</label>
+    <input id="ref-q" name="q" value="{{ params.q }}" class="form-control form-control-sm" type="search" autocomplete="off">
+  </div>
+  <div class="col-auto"><button class="btn btn-primary btn-sm" type="submit">Show</button></div>
+  <div class="col-auto text-muted small">
+    {% if params.mode == 'per' %}{{ referee_count }} referee{{ referee_count|pluralize }}. Hours&hellip; paints green (available) or red (not available).{% else %}A block's number is how many referees have hours then; referees on a shift still count.{% endif %}
+  </div>
+</form>
+{% include "calendar/_component.html" %}
+{% endblock %}

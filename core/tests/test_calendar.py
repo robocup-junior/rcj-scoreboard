@@ -359,7 +359,7 @@ def test_a_rescue_committee_sees_blocks_but_no_soccer_matches(client_for, tourna
 def test_edit_links_need_the_edit_capability(client_for, tournament, soccer_day):
     target = url(tournament, view="day", date=tournament.start_date)
     edit = reverse(
-        "soccer:match_schedule", kwargs={"slug": tournament.slug, "code": soccer_day[0].code}
+        "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": soccer_day[0].number}
     )
     assert edit in client_for("host").get(target).content.decode()
     assert edit not in client_for("soccer.scorekeeper").get(target).content.decode()
