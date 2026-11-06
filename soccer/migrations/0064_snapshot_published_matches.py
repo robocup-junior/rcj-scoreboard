@@ -11,8 +11,11 @@ here. Forward-only; the reverse is a no-op (the column is dropped by 0063's reve
 """
 
 import datetime as dt
+from collections import Counter
 
 from django.db import migrations
+
+from core.migration_audit import summary
 
 BATCH = 500
 
@@ -22,6 +25,7 @@ def fix_durations(apps, schema_editor):
     League = apps.get_model("core", "League")
     Overrides = apps.get_model("soccer", "LeagueScheduleOverrides")
     Template = apps.get_model("soccer", "ScheduleTemplate")
+    fixed_by_tournament = Counter()
     league_ids = (
         Match.objects.filter(duration__isnull=True).values_list("stage__league_id", flat=True)
     ).distinct()
@@ -39,8 +43,20 @@ def fix_durations(apps, schema_editor):
                 .first()
             )
         if default is not None:
-            Match.objects.filter(stage__league=league, duration__isnull=True).update(
+            fixed = Match.objects.filter(stage__league=league, duration__isnull=True).update(
                 duration=default
+            )
+            fixed_by_tournament[league.tournament_id] += fixed
+    # ``update()`` bypasses the audit layer: one summary entry per tournament (B3). The
+    # snapshot below is derived from values already saved, so it gets no entry.
+    for tournament_id, count in sorted(fixed_by_tournament.items()):
+        if count:
+            summary(
+                apps,
+                tournament_id=tournament_id,
+                changes={"match length": [f"{count} blank", "the league's default length"]},
+                note=f"{count} match(es) without a length took the default of their league.",
+                migration="soccer.0064_snapshot_published_matches",
             )
 
 
@@ -77,7 +93,11 @@ def snapshot_published_matches(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("soccer", "0063_match_published_snapshot")]
+    dependencies = [
+        ("soccer", "0063_match_published_snapshot"),
+        ("auditlog", "0017_add_actor_email"),
+        ("contenttypes", "0002_remove_content_type_name"),
+    ]
 
     operations = [
         migrations.RunPython(fix_durations, migrations.RunPython.noop),

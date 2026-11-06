@@ -140,3 +140,12 @@ def test_matches_without_a_duration_get_the_effective_default_first(old_apps):
     assert got["special"].duration == datetime.timedelta(minutes=30)
     assert got["plain_own"].duration == datetime.timedelta(minutes=7)
     assert got["plain"].published_snapshot["duration"] == 2400.0
+    # B3: the length back-fill is one summary entry for the tournament; the snapshot has none.
+    from auditlog.models import LogEntry
+
+    entries = LogEntry.objects.filter(
+        additional_data__migration="soccer.0064_snapshot_published_matches"
+    )
+    assert [e.additional_data["tournament_id"] for e in entries] == [tournament.pk]
+    assert "2 match(es) without a length" in entries[0].additional_data["note"]
+    assert entries[0].additional_data["source"] == "system"
