@@ -349,7 +349,9 @@ class MailComposeView(_MailScopeMixin, View):
             return {
                 "subject": draft.subject,
                 "html_body": draft.html_body,
-                "teams": list(self.mail_teams().filter(pk__in=team_ids)),
+                "teams": list(
+                    self.mail_teams().filter(pk__in=team_ids).values_list("pk", flat=True)
+                ),
             }
         template_id = request.GET.get("template")
         if not template_id:

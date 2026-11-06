@@ -362,7 +362,7 @@ def test_open_puts_the_draft_back_in_the_editor(world):
     compose = reverse("tournament:mail_compose", kwargs={"slug": world.tournament.slug})
     form = world.client.get(compose, {"draft": draft.pk}).context["form"]
     assert form.initial["subject"] == "Poster reminder"
-    assert [t.pk for t in form.initial["teams"]] == [world.home.pk]
+    assert list(form.initial["teams"]) == [world.home.pk]
 
 
 def test_delete_asks_in_red_first_and_the_draft_is_gone_after(world):
