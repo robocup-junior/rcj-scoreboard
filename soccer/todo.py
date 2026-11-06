@@ -59,6 +59,37 @@ class HandInLinks:
     earliest_deadline: datetime | None
 
 
+def _wide_items(league_ids) -> dict[int, list[tuple[str, datetime | None]]]:
+    """``{league_id: [(requirement, deadline)]}`` of the items that are on and have no league of
+    their own (P-M3) but reach that soccer league: the ones for everyone and for all soccer
+    teams. Two queries however many leagues there are."""
+    from rescue.documents import DocumentConfig
+
+    leagues = list(League.objects.filter(pk__in=league_ids))
+    if not leagues:
+        return {}
+    wide: dict[int, list[tuple[str, str, datetime | None]]] = {}
+    for tournament_id, sport, requirement, deadline in (
+        DocumentConfig.objects.filter(
+            tournament_id__in={lg.tournament_id for lg in leagues},
+            league__isnull=True,
+            enabled=True,
+        )
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .values_list("tournament_id", "sport", "requirement", "default_deadline")
+    ):
+        wide.setdefault(tournament_id, []).append((sport, requirement, deadline))
+    return {
+        lg.pk: [
+            (requirement, deadline)
+            for sport, requirement, deadline in wide.get(lg.tournament_id, [])
+            if sport in ("", lg.league_type)
+        ]
+        for lg in leagues
+    }
+
+
 def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
     """Leagues with an item that is on, and how many of their teams have no hand-in link mail
     yet ("sent" is derived from the mails sent, ``OutboundEmail``, not from a stamp)."""
@@ -73,7 +104,11 @@ def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
         .exclude(requirement=DocumentConfig.Requirement.OFF)
         .values_list("league_id", "requirement", "default_deadline")
     )
-    for league_id, requirement, deadline in configs:
+    pairs = list(configs)
+    # An item with no league (P-M3) is an item of every soccer league it reaches.
+    for league_id, items in _wide_items(league_ids).items():
+        pairs += [(league_id, req, dl) for req, dl in items]
+    for league_id, requirement, deadline in pairs:
         info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
         info.materials += 1
         info.required |= requirement == DocumentConfig.Requirement.REQUIRED
@@ -133,7 +168,12 @@ def _items_without_deadline(league_ids) -> dict[int, int]:
         .values_list("league_id")
         .annotate(n=Count("pk"))
     )
-    return dict(rows)
+    out = dict(rows)
+    for league_id, items in _wide_items(league_ids).items():
+        wide = sum(1 for _req, deadline in items if deadline is None)
+        if wide:
+            out[league_id] = out.get(league_id, 0) + wide
+    return out
 
 
 def load(ctx: TodoContext) -> SoccerData:

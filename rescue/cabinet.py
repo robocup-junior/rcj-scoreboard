@@ -445,11 +445,11 @@ class CabinetServeView(CabinetCapabilityMixin, View):
 
 def _items_on_for(team):
     """The items of the team's league that are on: what a file is "Used by" for this team."""
-    from rescue.documents import DocumentConfig
+    from rescue.documents import DocumentConfig, items_for_team
 
-    return DocumentConfig.objects.filter(league=team.league, enabled=True).exclude(
-        requirement=DocumentConfig.Requirement.OFF
-    )
+    return DocumentConfig.objects.filter(
+        Q(pk__in=items_for_team(team, on=True).values("pk")) | Q(league=team.league, enabled=True)
+    ).exclude(requirement=DocumentConfig.Requirement.OFF)
 
 
 def _wide_folders(team):

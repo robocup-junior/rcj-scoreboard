@@ -6,7 +6,7 @@
   <span class="cur">Document config</span>
 {% endblock %}
 
-{% block tournament_heading %}{% if material %}{{ material_label }}{% else %}Document submission{% endif %} &middot; {{ league.abbrev }}{% endblock %}
+{% block tournament_heading %}{% if material %}{{ material_label }}{% else %}Document submission{% endif %} &middot; {% if scope_label %}{{ scope_label }}{% else %}{{ league.abbrev }}{% endif %}{% endblock %}
 
 {% block tournament_actions %}
   {% if teams_url %}<a class="btn btn-outline-secondary" href="{{ teams_url }}">Per-team access &amp; links</a>{% endif %}

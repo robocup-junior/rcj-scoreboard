@@ -28,6 +28,22 @@ urlpatterns = [
         materials.MaterialDeleteView.as_view(),
         name="delete",
     ),
+    # An item for everyone or for all soccer teams has no league in its URL (P-M3).
+    path(
+        "materials/items/<int:pk>/",
+        materials.MaterialConfigView.as_view(),
+        name="config_wide",
+    ),
+    path(
+        "materials/items/<int:pk>/files/",
+        materials.MaterialItemFilesView.as_view(),
+        name="item_files_wide",
+    ),
+    path(
+        "materials/items/<int:pk>/delete/",
+        materials.MaterialDeleteView.as_view(),
+        name="delete_wide",
+    ),
     path("materials/mail-texts/", materials.MaterialsMailTextsView.as_view(), name="mail_texts"),
     path("materials/reviewers/", materials.MaterialsReviewersView.as_view(), name="reviewers"),
     path(
