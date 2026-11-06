@@ -203,6 +203,7 @@
   }
 
   /* ---- geometry ---- */
+  const syncDayTabs = () => $$('[data-day-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dayBtn === S.day ? 'true' : 'false'));
   const shownDays = () => (S.day === 'tour' ? D.days : D.days.filter((d) => d.date === S.day));
   const Y = (min) => (min - D.from) * PXM;
   let LW = 112; // the Events lane's width; 0 when a slice leaves the lane out
@@ -999,7 +1000,7 @@
 
   function clearFilters(includeDay) {
     S.chips = {}; S.teams.clear(); S.hideOthers = false;
-    if (includeDay === true) { S.day = 'tour'; const sel = $('[data-day-select]'); if (sel) sel.value = 'tour'; }
+    if (includeDay === true) { S.day = 'tour'; syncDayTabs(); }
     $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
     renderAll();
   }
@@ -1007,7 +1008,7 @@
   function wire() {
     $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
-    $('[data-day-select]').addEventListener('change', (e) => { S.day = e.target.value; renderAll(); });
+    $$('[data-day-btn]').forEach((b) => b.addEventListener('click', () => { S.day = b.dataset.dayBtn; syncDayTabs(); renderAll(); }));
     $$('[data-chip]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.chip, n = { show: 'grey', grey: 'hide', hide: 'show' }[chip(k)];
       if (n === 'show') delete S.chips[k]; else S.chips[k] = n;

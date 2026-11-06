@@ -120,7 +120,7 @@ def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
     data = data_of(host_client.get(page(w.t)))
     assert len(data["days"]) == 6
     html = host_client.get(page(w.t)).content.decode()
-    assert "Tournament (all 6 days)" in html
+    assert html.count("data-day-btn=") == 7 and "Whole event" in html  # six days and the whole event
 
 
 def test_grid_lines_follow_each_leagues_slot_length(host_client, w):
@@ -535,3 +535,9 @@ def test_the_ctrl_click_note_and_the_select_buttons_are_on_every_calendar_view(h
         html = host_client.get(page(w.t, **query)).content.decode()
         assert CTRL_NOTE in html and "data-select-all" in html and "data-sel-count" in html
         assert "double click opens it" in html
+
+
+def test_the_days_are_tabs_and_whole_event_not_a_drop_down(host_client, w):
+    html = host_client.get(page(w.t)).content.decode()
+    assert "data-day-select" not in html and "data-day-btn" in html
+    assert 'data-day-btn="tour"' in html and "Whole event" in html and "Both days" not in html
