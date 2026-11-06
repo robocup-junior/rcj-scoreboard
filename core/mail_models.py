@@ -120,6 +120,11 @@ class OutboundEmail(models.Model):
     reason = models.TextField(blank=True)
     send_after = models.DateTimeField(null=True, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
+    #: The calendar item a reminder is about: its category (``match``, ``shift``) and key
+    #: (``soccer.match:12:7``). Empty on mail that is not about one item (composed mail, a
+    #: welcome, a change notice that lists several).
+    item_kind = models.CharField(max_length=40, blank=True)
+    item_key = models.CharField(max_length=255, blank=True)
     dedupe_key = models.CharField(max_length=255, unique=True, null=True, blank=True)
     claimed_at = models.DateTimeField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)

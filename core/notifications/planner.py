@@ -87,6 +87,18 @@ def reminder_points(item, rules) -> list[tuple[str, datetime.datetime]]:
 
 
 @dataclass
+class Upcoming:
+    """A reminder that has not fired yet: what the dry run lists for the Outgoing mails page."""
+
+    item_key: str
+    item_kind: str  # the item's category
+    title: str
+    when: datetime.datetime  # when the reminder goes out
+    start: datetime.datetime  # when the item starts
+    point: str  # ``m15`` or ``a<epoch>``: which reminder of the item
+
+
+@dataclass
 class RecipientPlan:
     email: str
     baseline: bool = False
@@ -97,6 +109,11 @@ class RecipientPlan:
     #: What the lookup shows: item key -> short status text.
     notes: dict[str, str] = field(default_factory=dict)
     held: str = ""  # why pending changes were not sent yet, for the lookup
+    #: When held change notices are released (end of the batching window); ``None`` when not
+    #: held, or held for another reason.
+    held_until: datetime.datetime | None = None
+    #: Every future reminder point of this recipient. Filled only on a dry run.
+    upcoming: list[Upcoming] = field(default_factory=list)
 
 
 @dataclass
@@ -106,6 +123,7 @@ class TournamentContext:
     tz: ZoneInfo
     items: dict[tuple[str, int], list[Item]]
     changes_last_hour: dict[str, int]
+    with_upcoming: bool = False
     rules: list = field(default_factory=list)  # the tournament's ReminderRules, loaded once
 
 
@@ -239,7 +257,7 @@ def plan_recipient(
     link = _link_path(ctx, aud, teams_by_id)
     team_ids = set(aud.all_team_ids)
 
-    def make(kind, key, subject, lines, heading, expires=None):
+    def make(kind, key, subject, lines, heading, expires=None, item=None):
         key = fit_key(key)
         payload = {
             "heading": heading,
@@ -267,6 +285,8 @@ def plan_recipient(
             payload=payload,
             send_after=now,
             dedupe_key=key,
+            item_kind=item.category if item else "",
+            item_key=item.key if item else "",
         )
         plan.deliveries.append(delivery)
         plan.team_ids[key] = team_ids
@@ -290,6 +310,12 @@ def plan_recipient(
         )
         due = [(k, at) for k, at in points if at <= now and k not in sent]
         later = [at for k, at in points if at > now and k not in sent]
+        if ctx.with_upcoming:
+            plan.upcoming += [
+                Upcoming(item.key, item.category, item.title, at, item.start, k)
+                for k, at in points
+                if at > now and k not in sent
+            ]
         if not due:
             if later:
                 plan.notes[key] = f"reminder due at {fmt_when(min(later), tz)}"
@@ -313,6 +339,7 @@ def plan_recipient(
             lines,
             f"Coming up at {fmt_when(item.start, tz)}",
             expires=item.start,
+            item=item,
         )
         sent |= {k for k, _ in due}
         st.reminded_points = {"start": stamp, "sent": sorted(sent)}
@@ -345,6 +372,7 @@ def plan_recipient(
         is_urgent = any(urgent(st) for st in pending)
         if not is_urgent and now < oldest + batch:
             plan.held = f"collecting changes until {fmt_when(oldest + batch, tz)}"
+            plan.held_until = oldest + batch
         elif (
             ctx.changes_last_hour.get(aud.email, 0)
             >= settings.NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR
@@ -372,7 +400,7 @@ def plan_recipient(
 # --- one tournament ------------------------------------------------------------------------
 
 
-def _context(tournament, conf, now) -> TournamentContext:
+def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
     items: dict[tuple[str, int], list[Item]] = {}
     for item in all_items(tournament):
         items.setdefault(item.scope, []).append(item)
@@ -391,6 +419,7 @@ def _context(tournament, conf, now) -> TournamentContext:
         tournament_tz(tournament),
         items,
         counts,
+        with_upcoming,
         reminders.load_rules(tournament),
     )
 
@@ -426,7 +455,7 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
         reach = {e: a for e, a in reach.items() if e == only_email.strip().lower()}
     if not reach:
         return []
-    ctx = _context(tournament, conf, now)
+    ctx = _context(tournament, conf, now, with_upcoming=not write)
     all_states: dict[str, dict[str, NotifiedItemState]] = {}
     for st in NotifiedItemState.objects.filter(tournament=tournament, channel="email"):
         all_states.setdefault(st.email, {})[st.item_key] = st

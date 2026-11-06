@@ -151,6 +151,16 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="outboundemail",
+            name="item_kind",
+            field=models.CharField(blank=True, max_length=40),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="item_key",
+            field=models.CharField(blank=True, max_length=255),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
             name="dedupe_key",
             field=models.CharField(blank=True, max_length=255, null=True, unique=True),
         ),

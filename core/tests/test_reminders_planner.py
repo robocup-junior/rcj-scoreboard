@@ -9,6 +9,7 @@ from core.tests.factories import TournamentFactory
 from core.tests.test_notifications_planner import (  # noqa: F401
     at,
     deliveries,
+    raw,
     set_rule,
     world,
 )
@@ -127,3 +128,41 @@ def test_a_shift_rule_changes_only_that_matchs_referees(world):  # noqa: F811
     rules = reminders.load_rules(world.tournament)
     assert reminders.resolve(rules, shift.target) == [{"before": 90}]
     assert reminders.resolve(rules, other.target) == [{"before": 30}]
+
+
+def test_a_reminder_row_names_its_item(world):  # noqa: F811
+    plan(world, at(8))
+    plan(world, at(13, 30))
+    row = deliveries("reminder").get()
+    assert row.item_kind == "match"
+    assert row.item_key == f"soccer.match:{world.match.pk}:{world.home.pk}"
+
+
+def test_the_dry_run_lists_one_upcoming_entry_per_future_point(world):  # noqa: F811
+    match_rule(world, [15, 10, 5])
+    plan(world, at(8))
+    (recipient,) = plan_tournament(world.tournament, at(9), dry_run=True)
+    assert [u.point for u in sorted(recipient.upcoming, key=lambda u: u.when)] == [
+        "m15",
+        "m10",
+        "m5",
+    ]
+    first = min(recipient.upcoming, key=lambda u: u.when)
+    assert first.item_kind == "match" and first.when == at(13, 45) and first.start == at(14, 0)
+    assert first.item_key == f"soccer.match:{world.match.pk}:{world.home.pk}"
+    # A real pass lists nothing and writes nothing extra; a dry run changes nothing.
+    assert not deliveries()
+    (later,) = plan_tournament(world.tournament, at(13, 46), dry_run=True)
+    assert [u.point for u in later.upcoming] == ["m10", "m5"]
+
+
+def test_a_held_change_says_until_when(world):  # noqa: F811
+    from soccer.models import Match
+
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(18, 0))
+    plan(world, at(8))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(19, 0))
+    plan(world, at(9))
+    (recipient,) = plan_tournament(world.tournament, at(9, 5), dry_run=True)
+    assert recipient.held_until == at(9, 10)
+    assert "collecting changes until" in recipient.held
