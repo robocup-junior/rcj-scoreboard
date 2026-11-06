@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block tournament_heading %}Mail &middot; sent log{% endblock %}
+{% block tournament_heading %}Outgoing mails{% endblock %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_log' slug=tournament.slug %}">Notification log</a>
