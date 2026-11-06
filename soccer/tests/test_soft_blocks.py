@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import IntegrityError, transaction
+from django.core.exceptions import ValidationError
 
 from core.tests.factories import make_event_block
 from soccer import schedule_problems as problems
@@ -57,8 +57,9 @@ def overlaps(start, block_start, block_end, minutes=40):
 def test_soft_is_a_valid_kind_with_no_grid_restart_and_not_one_per_day(tournament):
     soft(tournament, T(12), T(13))
     soft(tournament, T(12), T(13), name="Another")  # not the one-lunch-a-day rule
-    with pytest.raises(IntegrityError), transaction.atomic():
-        soft(tournament, T(14), T(15), grid_after="restart")
+    event = soft(tournament, T(14), T(15), grid_after="restart")
+    with pytest.raises(ValidationError):  # a grid restart belongs to the Avoid label
+        event.full_clean()
 
 
 # --- auto-place ---------------------------------------------------------------------------
@@ -306,4 +307,55 @@ def test_v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too(tournament, le
         1,
         1,
         0,
+    ]
+
+
+# --- the labels (CONCEPT3-1 a): Avoid and Try to avoid on any event --------------------------
+
+
+def test_a_lunch_labelled_avoid_behaves_like_a_blocked_period(tournament, league, stage):
+    open_field(tournament, end=T(10, 30))
+    make_event_block(
+        tournament=tournament,
+        name="Lunch",
+        kind="lunch",
+        labels=["avoid"],
+        grid_after="restart",
+        date=tournament.start_date,
+        starts_at=T(9, 40),
+        ends_at=T(10, 30),
+    )
+    matches, report = place(stage, 2)
+    assert starts(matches[1]) == [None]
+    assert [u.reason for u in report.unplaced] == [UnplacedReason.NO_VALID_SLOT]
+
+
+def test_a_lunch_labelled_try_to_avoid_is_used_only_with_a_warning(tournament, league, stage):
+    open_field(tournament, end=T(10, 30))
+    make_event_block(
+        tournament=tournament,
+        name="Lunch",
+        kind="lunch",
+        labels=["try_to_avoid"],
+        date=tournament.start_date,
+        starts_at=T(9, 40),
+        ends_at=T(10, 30),
+    )
+    matches, report = place(stage, 2)
+    assert all(start is not None for start in starts(*matches))
+    assert len([p for p in report.placed if p.warnings]) == 1
+
+
+def test_the_problem_scan_reads_labels_not_the_category(tournament, stage):
+    match = scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9, 10))
+    block = hard(tournament, T(9), T(9, 45))
+    assert [p.kind for p in problems.detect(tournament)] == [problems.BLOCKED_PERIOD]
+    block.labels = []  # untick Avoid: the category stays, nothing blocks any more
+    block.grid_after = ""
+    block.save()
+    assert problems.detect(tournament) == []
+    block.labels = ["try_to_avoid"]
+    block.save()
+    assert [(p.kind, p.match.pk) for p in problems.detect(tournament)] == [
+        (problems.SOFT_BLOCK, match.pk)
     ]

@@ -212,26 +212,6 @@ def test_the_same_field_at_the_same_time_stays_a_hard_stop(host_client, stage):
     assert other.scheduled_start is None
 
 
-def test_the_stage_board_shift_asks_for_red_then_saves(host_client, stage):
-    tournament, field, first, second = _double_booking(stage)
-    change_schedule(
-        [ScheduleChange(second, second.version, at(tournament, 9, 50), field)],
-    )
-    second.refresh_from_db()
-    _u, stage_url, _r = _urls(stage, second)
-    post = {"matches": [second.pk], f"version_{second.pk}": second.version, "minutes": "-40"}
-    response = host_client.post(stage_url, post)
-    assert response.status_code == 400
-    assert response.context["schedule_level"] == registry.RED
-    assert 'name="confirm_red"' in response.content.decode()
-    kinds = response.context["schedule_confirm_kinds"]
-    done = host_client.post(stage_url, {**post, "confirm_red": "1", "confirm_kinds": kinds})
-    assert done.status_code == 302
-    second.refresh_from_db()
-    assert second.scheduled_start == at(tournament, 9, 10)
-    assert first.pk
-
-
 def test_a_ripple_with_a_double_booking_applies_only_with_the_red_confirmation(host_client, stage):
     tournament, field, first, second = _double_booking(stage)
     change_schedule([ScheduleChange(second, second.version, at(tournament, 10), field)])

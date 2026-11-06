@@ -45,11 +45,6 @@
     <p class="cal-saved" role="status">Showing your saved calendar view.</p>
   {% endif %}
 
-  {% if paint %}
-    {% include "calendar/_paint.html" %}
-  {% elif paint_missing %}
-    <p class="cal-note" role="status">You can't change that table's Hours from here.</p>
-  {% endif %}
   {% if pick %}
     {% include "calendar/_pick.html" %}
   {% elif pick_missing %}
@@ -90,5 +85,4 @@
 </div>
 <script src="{% static 'js/auto-submit.js' %}" defer></script>
 <script src="{% static 'js/calendar.js' %}" defer></script>
-{% if paint %}<script src="{% static 'js/calendar_paint.js' %}" defer></script>{% endif %}
 {% endblock %}

@@ -50,6 +50,7 @@ from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
 from core.html_text import html_to_text
+from core.mail_models import TEST_MODE_REASON
 from core.mail_texts import ensure_mail_texts, render_preview
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
 from core.models import League, MailTemplate, OutboundEmail, Team
@@ -110,6 +111,12 @@ def send_outbound_email(
     send error it is reset so the next message starts on a fresh one. ``headers`` adds
     extra message headers (notification mail sets ``List-Unsubscribe``).
     """
+    if settings.MAIL_TEST_MODE:
+        # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
+        outbound_email.reason = TEST_MODE_REASON
+        outbound_email.save(update_fields=["reason"])
+        outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+        return
     # Every outgoing HTML mail carries a text part: derive one when the row has none.
     plain_body = outbound_email.plain_body or html_to_text(outbound_email.html_body)
     message = EmailMultiAlternatives(

@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 {% block tournament_heading %}{{ form_title }}{% endblock %}
 
 {% block tournament_content %}
@@ -13,6 +14,7 @@
     <div class="col-12 col-lg-8">
       {% include "tournament/_form_field.html" with field=form.name %}
       {% include "tournament/_form_field.html" with field=form.kind %}
+      {% include "tournament/_form_field.html" with field=form.labels %}
       <div class="row">
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.starts_at %}</div>
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.ends_at %}</div>
@@ -59,4 +61,5 @@
   a soft preference and a note has no effect. Rescue has no event awareness yet: its runs are only checked
   here, and a run counts as 12 minutes long.
 </p>
+{% if not event %}<script src="{% static 'js/event_labels.js' %}" defer></script>{% endif %}
 {% endblock %}

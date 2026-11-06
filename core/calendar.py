@@ -80,7 +80,6 @@ class CalendarContext:
     staff: object
     leagues: list  # leagues the caller may see the schedule of, after the league filter
     league_filter: object | None = None
-    paint: object | None = None  # a table whose playing times are being painted
     pick: object | None = None  # a match being placed: providers offer slots for it
     after_place: str = ""  # the page to come back to after a slot is chosen
     return_to: str = ""  # this page's own URL, for links that come back to it

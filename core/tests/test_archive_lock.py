@@ -20,6 +20,7 @@ outbox changes. Then the same write on the unarchived tournament is not locked.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from io import BytesIO
 
@@ -305,6 +306,7 @@ LOCKED = frozenset(
         "tournament:field_hours",
         "tournament:calendar_move",
         "tournament:calendar_swap",
+        "tournament:calendar_shift",
         "tournament:calendar_unplace",
         "tournament:calendar_event_move",
         "tournament:ical_link_create",
@@ -793,12 +795,12 @@ def _a_painted_range(world):
     from core.availability import digest
 
     return {
-        "field": world.field.pk,
+        "fields": [world.field.pk],
         "mode": "available",
         "dates": [world.tournament.start_date.isoformat()],
         "start": "20:00",
         "end": "21:00",
-        "digest": digest(world.field.availability.all()),
+        "digests": json.dumps({str(world.field.pk): digest(world.field.availability.all())}),
     }
 
 
@@ -815,7 +817,7 @@ VALID_WRITES = {
     "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
     "tournament:notification_settings": (
-        lambda w: {"reminders_enabled": "on", "reminder_lead_minutes": "30", "batch_minutes": "10"},
+        lambda w: {"reminders_enabled": "on", "batch_minutes": "10", "urgent_minutes": "60"},
         {},
     ),
     "soccer:match_result_json": (

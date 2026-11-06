@@ -18,8 +18,10 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import Field, Stage, TeamEvent, User
 from core.numbering import natural_name_key
+from core.team_event_models import AVOID, TRY_TO_AVOID
 from core.team_events import (
     field_event_spans,
+    labelled_events,
     staff_event_spans,
     team_event_spans,
     venue_events,
@@ -446,12 +448,12 @@ def _span(match) -> Interval:
     return (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
 
 
-def _load_blocks(tournament, tz, kind=TeamEvent.Kind.BLOCKED) -> list[Block]:
-    """The venue-level events of ``kind`` as grid blocks: one per league they apply to, or
-    one for every league."""
+def _load_blocks(tournament, tz, label=AVOID) -> list[Block]:
+    """The items labelled ``label`` (Avoid, Try to avoid) as grid blocks: one per league they
+    apply to, or one for every league."""
     blocks = []
-    for row, league_id in venue_events(tournament, [kind]):
-        if row.info_only and kind != TeamEvent.Kind.BLOCKED:
+    for row, league_id in labelled_events(tournament, label):
+        if row.info_only and label != AVOID:
             continue  # Info only never warns, so a soft block of that kind says nothing
         custom = row.custom_start
         blocks.append(
@@ -540,7 +542,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         field_events=field_event_spans(tournament),
         ref_events=staff_event_spans(tournament),
         blocks=_load_blocks(tournament, tz),
-        soft_blocks=_load_blocks(tournament, tz, TeamEvent.Kind.SOFT),
+        soft_blocks=_load_blocks(tournament, tz, TRY_TO_AVOID),
         lunches=[
             (league_id, row.starts_at.astimezone(tz), row.ends_at.astimezone(tz))
             for row, league_id in venue_events(tournament, [TeamEvent.Kind.LUNCH])

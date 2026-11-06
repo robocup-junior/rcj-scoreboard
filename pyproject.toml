@@ -73,6 +73,9 @@ USE_MANIFEST_STATIC = "0"
 # The shared-cache tripwire fires under DEBUG=False, but xdist workers need their own LocMem
 # counters or the rate-limit tests race. Never set this in production.
 ALLOW_PER_PROCESS_CACHE = "1"
+# Tests send mail through the locmem backend; test mode (the default) would skip the send.
+# Tests of test mode itself use override_settings(MAIL_TEST_MODE=True).
+RCJ_PRODUCTION = "1"
 
 [tool.coverage.run]
 source = ["core", "soccer", "rescue", "rcj_scoreboard"]
