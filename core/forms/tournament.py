@@ -1033,6 +1033,13 @@ class ScheduleTemplateForm(forms.ModelForm):
         "default_half_time_duration": "default_half_time_duration_minutes",
     }
 
+    #: The "Warnings" section of the page, in order (``templates/tournament/schedule_settings.html``).
+    WARNING_LABELS = {
+        "rest_threshold_minutes": "Rest between a team's matches",
+        "transition_minutes": "Transition between a team's other items",
+        "short_notice_minutes": "Short-notice warning",
+    }
+
     CONFLICT_RULE_FIELDS = (
         "conflict_rule_recorded",
         "conflict_rule_organization",
@@ -1107,6 +1114,9 @@ class ScheduleTemplateForm(forms.ModelForm):
                 self.data[name] = getattr(self.instance, name)
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
+        # Labels live here, not on the model: a verbose_name change would make a migration.
+        for name, label in self.WARNING_LABELS.items():
+            self.fields[name].label = label
 
     def _stored_minutes(self, attr):
         return round(getattr(self.instance, attr).total_seconds() / 60)
