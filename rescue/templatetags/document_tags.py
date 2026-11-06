@@ -85,7 +85,7 @@ def deadline_label_tag(deadline, config, tournament):
     own reading when their zone differs."""
     from rescue.deadlines import deadline_html
 
-    return deadline_html(deadline, bool(getattr(config, "deadline_aoe", False)), tournament)
+    return deadline_html(deadline, getattr(config, "deadline_zone", ""), tournament)
 
 
 @register.simple_tag(name="deadline_shortcuts")

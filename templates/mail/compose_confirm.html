@@ -7,7 +7,7 @@
   <span class="cur">Confirm</span>
 {% endblock %}
 
-{% block tournament_heading %}Confirm mass mail{% endblock %}
+{% block tournament_heading %}Confirm: {{ action_label|default:"Send now" }}{% endblock %}
 
 {% block tournament_content %}
 <div class="panel">
@@ -15,10 +15,11 @@
     <div class="panel-title">Send to {{ recipient_count }} recipient{{ recipient_count|pluralize }}?</div>
   </div>
   <div class="panel-body">
+    {% if action_text %}<p><strong>{{ action_text }}</strong></p>{% endif %}
     <p>
       This email goes to <strong>{{ recipient_count }}</strong> recipient{{ recipient_count|pluralize }}
       ({{ address_count }} distinct address{{ address_count|pluralize:"es" }}) across
-      <strong>{{ teams|length }}</strong> teams. It cannot be recalled once sent.
+      <strong>{{ teams|length }}</strong> team{{ teams|length|pluralize }}{% if others %} and {{ others }} other address{{ others|pluralize:"es" }}{% endif %}. It cannot be recalled once sent.
     </p>
     {% if skipped %}
       <p class="muted">{{ skipped }} selected team{{ skipped|pluralize }} ha{{ skipped|pluralize:"s,ve" }} no matching contact and will be skipped.</p>
@@ -39,7 +40,7 @@
       {% csrf_token %}
       {% for key, value in hidden_fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
       <input type="hidden" name="{{ confirm_field }}" value="{{ recipient_count }}">
-      <button type="submit" class="btn btn-primary">Send to {{ recipient_count }} recipient{{ recipient_count|pluralize }}</button>
+      <button type="submit" class="btn btn-primary">{{ action_label|default:"Send now" }} ({{ recipient_count }} recipient{{ recipient_count|pluralize }})</button>
       <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}" onclick="history.back(); return false;">Back to edit</a>
     </form>
   </div>

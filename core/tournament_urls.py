@@ -13,6 +13,7 @@ from core.views import (
     field,
     join,
     league,
+    outgoing_mails,
     referee,
     referee_calendar,
     referee_import,
@@ -439,8 +440,29 @@ urlpatterns = [
         name="mail_compose",
     ),
     path(
+        "mail/outgoing/",
+        outgoing_mails.OutgoingMailsView.as_view(),
+        name="mail_outgoing",
+    ),
+    path(
+        "mail/outgoing/act/",
+        outgoing_mails.OutgoingMailActionView.as_view(),
+        name="mail_outgoing_action",
+    ),
+    path(
+        "mail/drafts/",
+        outgoing_mails.MailDraftsView.as_view(),
+        name="mail_drafts",
+    ),
+    path(
+        "mail/drafts/<int:pk>/delete/",
+        outgoing_mails.MailDraftDeleteView.as_view(),
+        name="mail_draft_delete",
+    ),
+    # The two old log pages are gone; their addresses open Outgoing mails.
+    path(
         "mail/sent/",
-        mail_views.MailSentLogView.as_view(),
+        outgoing_mails.OutgoingRedirectView.as_view(),
         name="mail_sent_log",
     ),
     path(
@@ -460,7 +482,7 @@ urlpatterns = [
     ),
     path(
         "notifications/",
-        notification_views.NotificationLogView.as_view(),
+        outgoing_mails.OutgoingRedirectView.as_view(),
         name="notification_log",
     ),
     path(
@@ -482,6 +504,21 @@ urlpatterns = [
         "mail/templates/new/",
         mail_views.MailTemplateCreateView.as_view(),
         name="mail_template_create",
+    ),
+    path(
+        "mail/recipients/",
+        mail_views.MailRecipientsView.as_view(),
+        name="mail_recipients",
+    ),
+    path(
+        "mail/templates/save-text/",
+        mail_views.SaveAsSavedTextView.as_view(),
+        name="mail_template_save_text",
+    ),
+    path(
+        "mail/templates/save-as/",
+        mail_views.SaveAsTemplateView.as_view(),
+        name="mail_template_save_as",
     ),
     path(
         "mail/templates/<int:pk>/edit/",

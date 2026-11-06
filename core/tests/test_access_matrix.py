@@ -39,7 +39,7 @@ from PIL import Image
 from core.event_categories import add_category
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, TeamEvent
+from core.models import League, Mailing, TeamEvent
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -189,8 +189,12 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_delete",
         "tournament:stage_create_next",
         "materials:hub",
+        "materials:mail_texts",
+        "materials:reviewers",
         "materials:config",
         "materials:delete",
+        "materials:use_standard",
+        "materials:reset_item",
         "materials:item_files",
         "materials:team_portal_create",
         "materials:review_config",
@@ -352,10 +356,17 @@ CAPABILITIES = {
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_recipients": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_template_save_text": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_sent_log": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_outgoing": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_drafts": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_draft_delete": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_outgoing_action": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_detail": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_template_list": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_create": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
+    "tournament:mail_template_save_as": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_edit": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_delete": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     **{
@@ -428,9 +439,13 @@ CAPABILITIES = {
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "materials:hub": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "materials:mail_texts": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "materials:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_scores": CapabilityRule(Cap.DOCS_REVIEW, "league"),
     "materials:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:reset_item": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:use_standard": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:item_files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
@@ -836,6 +851,7 @@ class World:
     custom_item: object
     photo: object
     email: object
+    draft: object
     template: object
     rescue_field: object
     rescue_round: object
@@ -961,6 +977,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         custom_item=InspectionCustomItemFactory(tournament=tournament, league=so),
         photo=RobotPhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
+        draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
         rescue_field=RescueFieldFactory(tournament=tournament),
         rescue_round=RescueRoundFactory(tournament=tournament),
@@ -1011,6 +1028,7 @@ _PK_KINDS = [
     ("/referees/<int:pk>/", "referee"),
     ("/rounds/<int:pk>/", "rescue_round"),
     ("/mail/sent/<int:pk>/", "email"),
+    ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
     ("/modules/<int:pk>/", "module"),
     ("/inspection/items/<int:pk>/", "custom_item"),
@@ -1050,6 +1068,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "referee": world.referee,
             "rescue_round": world.rescue_round,
             "email": world.email,
+            "draft": world.draft,
             "template": world.template,
             "module": world.module,
             "custom_item": world.custom_item,

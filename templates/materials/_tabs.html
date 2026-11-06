@@ -1,0 +1,4 @@
+{# The tab bar of the materials area. Needs: tabs (rescue.materials.materials_tabs). #}
+<nav class="materials-tabs d-flex flex-wrap gap-2 mb-3" aria-label="Materials">
+  {% for tab in tabs %}<a class="btn btn-sm {% if tab.active %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}
+</nav>

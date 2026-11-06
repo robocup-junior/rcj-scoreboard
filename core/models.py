@@ -19,7 +19,7 @@ from django.utils.timezone import now
 from django_countries.fields import CountryField
 
 from core.affiliation import home_region, validate_organizations, validate_regions
-from core.audit import audit_register, audit_register_site
+from core.audit import audit_register, audit_register_site, audit_scope
 from core.regions import region_choices
 from core.roles import ROLES
 
@@ -1167,7 +1167,7 @@ audit_register_site(OrganizerRequest)
 from core.ical_models import (  # noqa: E402
     CalendarExportLink,
 )
-from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402, F401
 from core.models_volunteer import (  # noqa: E402
     Volunteer,
     VolunteerAssignment,
@@ -1187,6 +1187,10 @@ from core.shorturl import ShortLink  # noqa: E402, F401
 from core.team_event_models import EventCategory, TeamEvent  # noqa: E402, F401
 
 audit_register(NotificationSettings, tournament="tournament")
+audit_register(Mailing, tournament="tournament")
+# The send log is its own record: no automatic entries for every status change, but the
+# host's "Send now" / "Don't send" on Outgoing mails writes an entry by hand (``log_change``).
+audit_scope(OutboundEmail, tournament="tournament")
 audit_register(ReminderRule, tournament="tournament")
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])

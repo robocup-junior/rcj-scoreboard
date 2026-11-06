@@ -250,8 +250,9 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     scorer_client.get(progress_url(stage))
     # Includes reviewer rows (#402), the to-do engine's fixed load (#386) and one query for
     # the hand-in links to-do (R52), one for the team-overlap to-do (warning registry), one
-    # for the items without a rubric (P-M11) and one for withdrawn teams (P-D4).
-    with django_assert_max_num_queries(42):
+    # for the items without a rubric (P-M11), one for the items without a deadline (P-M6') and
+    # one for withdrawn teams (P-D4).
+    with django_assert_max_num_queries(43):
         scorer_client.get(progress_url(stage))
 
 
