@@ -135,9 +135,10 @@
         <div data-rem-levels></div>
         <div class="cal2-rem-editor">
           <div data-rem-now class="cal2-muted"></div>
-          {# SWAP: the integrator replaces these rows with templates/notifications/_reminder_rows.html + static/js/reminder_rows.js (same value/unit rows) #}
-          <div data-rem-rows></div>
-          <button type="button" class="btn btn-sm" data-rem-addrow>Add before&hellip;</button>
+          <div data-rem-rows>
+            {% include "notifications/_reminder_rows.html" with name="rem" rows=None units=rem_units label="Reminders" %}
+            {% include "notifications/_reminder_at_rows.html" with name="rem_at" times=None label="Reminders" %}
+          </div>
           <button type="button" class="btn btn-sm" data-rem-inherit>Back to inherited</button>
         </div>
       </div>
@@ -162,4 +163,5 @@
 {{ data|json_script:"cal-data" }}
 {{ page_state|json_script:"cal-state" }}
 <script src="{% static 'js/calendar_range.js' %}" defer></script>
+<script src="{% static 'js/reminder_rows.js' %}" defer></script>
 <script src="{% static 'js/calendar_app.js' %}" defer></script>

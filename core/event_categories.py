@@ -11,7 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from auditlog.models import LogEntry
-
 from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver

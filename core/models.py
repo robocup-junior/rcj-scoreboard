@@ -810,7 +810,7 @@ from core.notification_models import (  # noqa: E402, F401
     TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
-from core.team_event_models import EventCategory, TeamEvent  # noqa: E402, F401
+from core.team_event_models import EventCategory, TeamEvent  # noqa: E402
 
 audit_register(NotificationSettings, tournament="tournament")
 audit_register(Mailing, tournament="tournament")
