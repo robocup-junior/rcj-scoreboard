@@ -1232,11 +1232,11 @@ def change_lines(event: TeamEvent, tz) -> list[str]:
 def still_seen_by(event: TeamEvent) -> str:
     """Who still sees the published values: the kinds of people the published audience names."""
     a = (event.published_snapshot or {}).get("audience") or {}
-    if a.get("everyone"):
+    if a.get("everyone") and not a.get("teams_only"):
         return "Everyone"
     words = []
     kinds = {sec.get("kind") for sec in a.get("sections", ())} | (
-        {"teams"} if a.get("disciplines") else set()
+        {"teams"} if a.get("disciplines") or a.get("everyone") else set()
     )
     for kind, word in (("teams", "Teams"), ("referees", "Referees"), ("volunteers", "Volunteers")):
         if kind in kinds:

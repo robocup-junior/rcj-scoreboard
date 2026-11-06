@@ -29,11 +29,14 @@ def summary(apps, *, tournament_id: int, changes: dict, note: str, migration: st
     content_type = ContentType.objects.filter(app_label="core", model="tournament").first()
     if content_type is None:
         return None
+    # Activity names the object by ``object_repr``: the tournament's name, as a live entry has.
+    Tournament = apps.get_model("core", "Tournament")
+    name = Tournament.objects.filter(pk=tournament_id).values_list("name", flat=True).first()
     return LogEntry.objects.create(
         content_type=content_type,
         object_pk=str(tournament_id),
         object_id=tournament_id,
-        object_repr=str(tournament_id),
+        object_repr=name or str(tournament_id),
         action=UPDATE,
         changes=changes,
         additional_data={

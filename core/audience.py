@@ -19,6 +19,12 @@ the live list's lines, ``tree`` into the options with counts. Nothing here write
 Optional ``"contacts": {discipline: [kinds]}`` says which team contacts a whole discipline (or
 Everyone) tells; the default is both.
 
+Optional ``"teams_only": true`` marks an audience carried over from the old scope fields (core
+migration 0055, ``from_scope``, ``from_scope_ids``): there, nothing selected meant every team and
+a discipline meant its teams, never its referees and volunteers. Such an audience keeps reaching
+exactly that: its Everyone and whole disciplines expand to their teams only, and the tree shows it
+as the teams headings, so a save from the tree keeps what it showed.
+
 ``TeamEvent.audience`` is the source of who an event is for. The scope columns (disciplines,
 leagues, teams, staff referees, staff users) are written from it when the event is saved and stay
 as the record of who it named; readers of who is reached use ``resolve``, ``team_ids``,
@@ -56,6 +62,8 @@ def from_scope(*, disciplines=(), leagues=(), teams=(), referees=(), users=()) -
     audience = empty()
     audience["everyone"] = not (disciplines or league_rows or team_rows)
     audience["disciplines"] = sorted(set(disciplines))
+    if audience["everyone"] or audience["disciplines"]:
+        audience["teams_only"] = True  # the old fields' Everyone was every team (module docs)
     by_discipline: dict[str, dict] = {}
     for league in league_rows:
         by_discipline.setdefault(league.league_type, {"leagues": set(), "teams": set()})[
@@ -282,21 +290,26 @@ def resolve(
     # Expand "everyone" and whole disciplines into sections that cover everything.
     sections = list(a.get("sections", []))
     wanted = set(a.get("disciplines", []))
+    teams_only = bool(a.get("teams_only"))  # carried over from the old scope fields
     if a.get("everyone"):
         wanted |= set(by_discipline)
-        sections.append({"kind": "volunteers", "discipline": None, "all": True})
+        if not teams_only:
+            sections.append({"kind": "volunteers", "discipline": None, "all": True})
     kinds_of = a.get("contacts") or {}
     for discipline in sorted(wanted & set(by_discipline)):
-        sections += [
+        sections.append(
             {
                 "kind": "teams",
                 "discipline": discipline,
                 "all": True,
                 "contacts": list(kinds_of.get(discipline, DEFAULT_CONTACTS)),
-            },
-            {"kind": "referees", "discipline": discipline, "all": True},
-            {"kind": "volunteers", "discipline": discipline, "all": True},
-        ]
+            }
+        )
+        if not teams_only:
+            sections += [
+                {"kind": "referees", "discipline": discipline, "all": True},
+                {"kind": "volunteers", "discipline": discipline, "all": True},
+            ]
     for sec in sections:
         kind, discipline = sec.get("kind"), sec.get("discipline")
         if kind not in parts:
@@ -448,13 +461,20 @@ def tree(tournament) -> list[dict]:
 # --- The value encoding of the trees --------------------------------------------------------
 
 
-def to_values(audience: dict | None) -> list[str]:
-    """The tree's ticked values for an audience (see the module docstring)."""
+def to_values(audience: dict | None, disciplines=None) -> list[str]:
+    """The tree's ticked values for an audience (see the module docstring). ``disciplines``, the
+    tournament's, narrows the teams headings of an old-scope Everyone (``teams_only``)."""
     a = audience or empty()
     out: list[str] = []
-    if a.get("everyone"):
-        out.append("everyone")
-    out += [f"d:{d}" for d in a.get("disciplines", [])]
+    if a.get("teams_only"):
+        # Carried over from the old scope fields: their teams headings, not Everyone.
+        every = DISCIPLINES if disciplines is None else [d for d in DISCIPLINES if d in disciplines]
+        wide = every if a.get("everyone") else a.get("disciplines", [])
+        out += [f"s:teams:{d}" for d in wide]
+    else:
+        if a.get("everyone"):
+            out.append("everyone")
+        out += [f"d:{d}" for d in a.get("disciplines", [])]
     contacts: dict[str, list] = {d: list(k) for d, k in (a.get("contacts") or {}).items()}
     for sec in a.get("sections", []):
         kind, discipline = sec.get("kind"), sec.get("discipline")
@@ -866,11 +886,9 @@ def user_ids(event_or_audience, directory: Directory | None = None, tournament=N
 
 def _reaches_people(a: dict) -> bool:
     """Can the audience reach a referee, a volunteer or an account (not only teams)?"""
+    wide = not a.get("teams_only") and (a.get("everyone") or a.get("disciplines"))
     return bool(
-        a.get("everyone")
-        or a.get("disciplines")
-        or a.get("people")
-        or any(sec.get("kind") != "teams" for sec in a.get("sections", ()))
+        wide or a.get("people") or any(sec.get("kind") != "teams" for sec in a.get("sections", ()))
     )
 
 
@@ -955,6 +973,8 @@ def from_scope_ids(
     audience = empty()
     audience["everyone"] = not (disciplines or league_ids or team_ids)
     audience["disciplines"] = disciplines
+    if audience["everyone"] or disciplines:
+        audience["teams_only"] = True  # as in ``from_scope``
     by_discipline: dict[str, dict] = {}
     for league_id in league_ids:
         if league_id in directory.leagues:
