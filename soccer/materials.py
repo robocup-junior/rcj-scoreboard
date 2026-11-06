@@ -63,13 +63,16 @@ def _question(qid, qtype, title, **extra):
     return {"question_id": qid, "type": qtype, "title": title, "required": False, **extra}
 
 
-def blocks_for(kind: str, hand_in: str) -> list[dict]:
-    """The team-facing question tree for a material handed in as ``hand_in``."""
-    spec = CATALOGUE[kind]
+def blocks_for(kind: str, hand_in: str, label: str | None = None) -> list[dict]:
+    """The team-facing question tree for an item handed in as ``hand_in``. ``kind`` is the
+    item's template key (blank or unknown for an item made from scratch, which then needs
+    ``label``, its name)."""
+    spec = CATALOGUE.get(kind)
+    label = label or (spec.label if spec else "Item")
     if hand_in == "file":
-        questions = [_question("file", "file", f"{spec.label} (file)")]
+        questions = [_question("file", "file", f"{label} (file)")]
     elif hand_in == "link":
-        questions = [_question("link", "url", f"Link to your {spec.label.lower()}")]
+        questions = [_question("link", "url", f"Link to your {label.lower()}")]
     elif kind == "tdp":
         questions = [
             _question("electrical", "input", "Electrical design"),
@@ -78,33 +81,31 @@ def blocks_for(kind: str, hand_in: str) -> list[dict]:
             _question("open_source", "url", "Link to your open-source repository (optional)"),
         ]
     else:
-        questions = [_question("text", "input", f"{spec.label} (text)")]
-    return [{"block_id": "main", "title": spec.label, "questions": questions}]
+        questions = [_question("text", "input", f"{label} (text)")]
+    return [{"block_id": "main", "title": label, "questions": questions}]
 
 
 def deadline_shortcuts(tournament) -> list[dict]:
-    """The deadline buttons of a material: ``[{"key", "label", "value"}]`` with ``value`` as a
-    ``datetime-local`` string in the tournament's own time zone. "First day of the tournament"
-    is midnight at the start of its first day, "Two weeks before" the same moment 14 days
-    earlier, so teams hand in before the day they are reviewed or play."""
-    from datetime import datetime, time, timedelta
+    """The deadline buttons of an item: ``[{"key", "label", "value", "zone"}]``. Both give 23:59
+    "Anywhere on Earth" (UTC-12) on the day: ``value`` is that wall time as a ``datetime-local``
+    string and ``zone`` is ``"aoe"``, so a hand-in made any time on the day is on time for
+    every team. "First day of the tournament" is its first day, "Two weeks before" the day 14
+    days earlier."""
+    from datetime import timedelta
 
-    from core.models import tournament_tz
-
-    tz = tournament_tz(tournament)
-    first_day = datetime.combine(tournament.start_date, time(0, 0), tzinfo=tz)
-    two_weeks_before = datetime.combine(
-        tournament.start_date - timedelta(days=14), time(0, 0), tzinfo=tz
-    )
+    first_day = tournament.start_date
+    two_weeks_before = first_day - timedelta(days=14)
     return [
         {
             "key": "first_day",
             "label": "First day of the tournament",
-            "value": first_day.strftime("%Y-%m-%dT%H:%M"),
+            "value": f"{first_day:%Y-%m-%d}T23:59",
+            "zone": "aoe",
         },
         {
             "key": "two_weeks_before",
             "label": "Two weeks before",
-            "value": two_weeks_before.strftime("%Y-%m-%dT%H:%M"),
+            "value": f"{two_weeks_before:%Y-%m-%d}T23:59",
+            "zone": "aoe",
         },
     ]

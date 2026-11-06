@@ -34,7 +34,7 @@ def team():
 
 
 def _config(team, kind="poster"):
-    return DocumentConfig.objects.get(league=team.league, kind=kind)
+    return DocumentConfig.objects.get(league=team.league, template_key=kind)
 
 
 def _set(team, kind="poster", **fields):
@@ -53,7 +53,7 @@ def _url(team, kind="poster"):
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
             "token": token,
-            "kind": kind,
+            "item": _config(team, kind).pk,
         },
     )
 
@@ -146,7 +146,7 @@ def test_a_closed_form_is_read_only_and_says_when_it_closed(client, team):
     deadline = timezone.now().replace(year=2020, month=1, day=2, hour=3, minute=0)
     _set(team, "video", default_deadline=deadline, late_policy="closed")
     html = client.get(_url(team, "video")).content.decode()
-    assert "Submissions closed on 2020-01-02 12:00 (Asia/Tokyo)" in html
+    assert "Submissions closed on" in html and "Thu 2 Jan 12:00 Asia/Tokyo" in html
     assert 'name="link"' not in html
 
 
@@ -249,7 +249,7 @@ def test_a_staff_save_after_the_deadline_is_not_marked_late_but_its_version_is(c
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
             "token": "account",
-            "kind": "poster",
+            "item": _config(team, "poster").pk,
         },
     )
     client.post(url, {"file": _pdf("host.pdf", b"host")})
@@ -299,7 +299,7 @@ def _review_url(team, page, kind="poster", **extra):
         kwargs={
             "slug": team.league.tournament.slug,
             "abbrev": team.league.abbrev,
-            "kind": kind,
+            "item": _config(team, kind).pk,
             **extra,
         },
     )

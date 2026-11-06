@@ -1,8 +1,8 @@
-{# Shortcut buttons for a hand-in deadline input. Needs: tournament, input_id. They fill the input (tournament time); the date can still be changed by hand. #}
+{# Shortcut buttons for a hand-in deadline input. Needs: tournament, input_id. They fill the input with 23:59 Anywhere on Earth and set the zone picker; the date can still be changed by hand. #}
 {% load document_tags %}
 {% deadline_shortcuts tournament as shortcuts %}
 <div class="deadline-shortcuts mt-1" role="group" aria-label="Deadline shortcuts">
   {% for shortcut in shortcuts %}
-    <button type="button" class="btn btn-sm btn-outline-secondary" data-deadline-shortcut="{{ shortcut.key }}" data-value="{{ shortcut.value }}" onclick="var i=document.getElementById('{{ input_id|escapejs }}');i.value=this.dataset.value;i.dispatchEvent(new Event('change',{bubbles:true}));">{{ shortcut.label }}</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-deadline-shortcut="{{ shortcut.key }}" data-value="{{ shortcut.value }}" data-zone="{{ shortcut.zone }}" onclick="var i=document.getElementById('{{ input_id|escapejs }}');var z=document.getElementById('id_deadline_zone');if(z){z.value=this.dataset.zone;z.dispatchEvent(new Event('change',{bubbles:true}));}i.value=this.dataset.value;i.dispatchEvent(new Event('change',{bubbles:true}));">{{ shortcut.label }}</button>
   {% endfor %}
 </div>

@@ -22,6 +22,11 @@ class MailComposeForm(forms.Form):
         help_text="Teams without matching contacts are skipped. Each address receives one email per selected team.",
     )
     mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
+    #: Set when the text came from a saved text (hand-in link, reminder): the sent rows then
+    #: carry that mail type, and the Materials hub derives "sent" from them.
+    purpose = forms.ChoiceField(
+        required=False, choices=MailTemplate.Purpose.choices, widget=forms.HiddenInput
+    )
     subject = forms.CharField(max_length=255)
     html_body = forms.CharField(
         widget=forms.Textarea(

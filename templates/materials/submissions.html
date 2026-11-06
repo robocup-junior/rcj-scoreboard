@@ -1,0 +1,69 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz document_tags %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Hand-ins</span>
+{% endblock %}
+
+{% block tournament_heading %}Hand-ins by team{% endblock %}
+
+{% block tournament_content %}
+<p class="muted">One row per team and item, including the ones not handed in yet. Tick teams and mail them; nothing is sent from this page.</p>
+
+<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2" aria-label="Filter the hand-ins">
+  <div><label class="form-label" for="f-league">League</label>
+    <select class="form-select" id="f-league" name="league" multiple size="{{ leagues|length|default:1 }}">
+      {% for league in leagues %}<option value="{{ league.pk }}"{% if league.pk in selected_leagues %} selected{% endif %}>{{ league.abbrev }}</option>{% endfor %}
+    </select></div>
+  <div><label class="form-label" for="f-item">Item</label>
+    <select class="form-select" id="f-item" name="item"><option value="">All items</option>
+      {% for name in item_names %}<option value="{{ name }}"{% if name == item %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></div>
+  <div><label class="form-label" for="f-q">Team</label>
+    <input class="form-control" id="f-q" type="search" name="q" value="{{ q }}" placeholder="Search by name"></div>
+  <label class="d-block"><input type="checkbox" name="required" value="1"{% if required %} checked{% endif %}> Required items only</label>
+  {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+  <button type="submit" class="btn btn-outline-secondary">Filter</button>
+</form>
+
+<p class="d-flex flex-wrap gap-2" role="group" aria-label="Status">
+  <a class="pill {% if not status %}accent{% else %}mute{% endif %}" href="?{% for l in selected_leagues %}league={{ l }}&amp;{% endfor %}{% if item %}item={{ item|urlencode }}&amp;{% endif %}{% if required %}required=1&amp;{% endif %}{% if q %}q={{ q|urlencode }}{% endif %}">All {{ total }}</a>
+  {% for chip in chips %}
+    <a class="pill {% if chip.on %}accent{% else %}mute{% endif %}" href="?status={{ chip.key }}{% for l in selected_leagues %}&amp;league={{ l }}{% endfor %}{% if item %}&amp;item={{ item|urlencode }}{% endif %}{% if required %}&amp;required=1{% endif %}{% if q %}&amp;q={{ q|urlencode }}{% endif %}">{{ chip.label }} {{ chip.count }}</a>
+  {% endfor %}
+</p>
+
+<form method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}">
+  <div class="d-flex flex-wrap gap-2 mb-2">
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-select-all>Select all shown</button>
+    <button type="submit" class="btn btn-sm btn-primary">Mail the selected teams</button>
+  </div>
+  {% if rows %}
+  <div class="table-responsive">
+    <table class="table table-sm" aria-label="Hand-ins">
+      <thead><tr><th scope="col"><span class="visually-hidden">Mail</span></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Item</th><th scope="col">Status</th><th scope="col">Deadline</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" aria-label="Mail {{ row.team.name }}"></td>
+          <td>{{ row.team.name }}</td>
+          <td>{{ row.config.league.abbrev }}</td>
+          <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
+          <td>{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
+          <td class="muted">{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted">No rows match these filters.</p>
+  {% endif %}
+</form>
+<script>
+  document.querySelector("[data-select-all]").addEventListener("click", function () {
+    document.querySelectorAll('input[name="teams"]').forEach(function (box) { box.checked = true; });
+  });
+</script>
+{% endblock %}

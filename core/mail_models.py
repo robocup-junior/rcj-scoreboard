@@ -76,6 +76,8 @@ class OutboundEmail(models.Model):
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
+        HANDIN_LINK = "handin_link", "Hand-in link"
+        HANDIN_REMINDER = "handin_reminder", "Hand-in reminder"
 
     #: Kinds the notifier queues and sends (everything but composed mail).
     NOTIFICATION_KINDS = (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE, Kind.FOLLOW_CONFIRM)
@@ -217,8 +219,23 @@ class MailTemplate(models.Model):
     html_body = models.TextField()
     is_system = models.BooleanField(default=False)
 
+    class Purpose(models.TextChoices):
+        HANDIN_LINK = "handin_link", "Hand-in link"
+        HANDIN_REMINDER = "handin_reminder", "Hand-in reminder"
+
+    #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
+    #: that purpose opens in the editor prefilled. Blank for an ordinary template.
+    purpose = models.CharField(max_length=24, blank=True, default="", choices=Purpose.choices)
+
     class Meta:
         ordering = ["-is_system", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "purpose"],
+                condition=~models.Q(purpose=""),
+                name="mailtemplate_one_text_per_purpose",
+            )
+        ]
 
     def __str__(self):
         return self.name

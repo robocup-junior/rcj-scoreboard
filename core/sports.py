@@ -159,9 +159,9 @@ SPORTS: tuple[Sport, ...] = (
             Tool(
                 "Cabinet",
                 "📁",
-                "Files shared with leagues and teams: everything a team may need.",
-                "rescue:cabinet_browse",
-                ("rescue:cabinet_",),
+                "Files shared with everyone, with the soccer teams, leagues and teams.",
+                "materials:cabinet_browse",
+                ("materials:cabinet_", "rescue:cabinet_"),
                 Cap.TEAM_RESOURCES,
             ),
             Tool(

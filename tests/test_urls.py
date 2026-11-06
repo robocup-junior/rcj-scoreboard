@@ -109,13 +109,15 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {
         "materials:hub",
+        "materials:submissions",
         "materials:team_portal_create",
     },
     "CapabilityRequiredMixin(DOCS_REVIEW)": {
         "soccer:award_scores",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
-        "materials:league_setup",
+        "materials:delete",
+        "materials:item_files",
         "materials:review_assignments",
         "soccer:award_ranking_settings",
         "materials:review_config",
@@ -139,9 +141,12 @@ EXPECTED_GATES = {
         "rescue:team_portal_create",
     },
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
+        "materials:cabinet_browse",
         "rescue:cabinet_browse",
+        "rescue:cabinet_everyone",
         "rescue:cabinet_file",
         "rescue:cabinet_league",
+        "rescue:cabinet_sport",
         "rescue:cabinet_team",
         "rescue:survey_answer_file",
         "rescue:survey_answers",

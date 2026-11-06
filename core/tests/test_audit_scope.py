@@ -70,6 +70,7 @@ UNAUDITED = {
     "rescue.CabinetFile": "uploaded file store",
     "rescue.DocumentAnswerImage": "inline image upload; the answer change itself is logged",
     "rescue.TeamDocumentVersion": "a copy of each hand-in save; the document change itself is logged",
+    "rescue.MaterialsSeeded": "marker that the standard items were created once; the items are logged",
     "rescue.Survey": "not yet decided: survey setup",
     "rescue.SurveyAnswer": "team-authored answers",
     "rescue.SurveyFileAnswer": "team-authored upload",
@@ -80,6 +81,7 @@ UNAUDITED = {
 }
 #: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.
 UNLOGGED_LINKS = {
+    "rescue.DocumentConfig.linked_files": "derived from the description, which is audited",
     "soccer.Match.referees": "through soccer.MatchReferee, whose rows are audited",
     "core.User.groups": "Django groups are unused: access comes from memberships and grants",
     "core.User.user_permissions": "Django permissions are unused, as for groups",
