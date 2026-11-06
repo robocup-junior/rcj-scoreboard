@@ -384,7 +384,7 @@ def test_preview_never_writes_and_names_overlapping_matches(stage, host_client):
     assert response.status_code == 200
     body = response.json()
     assert not body["valid"]
-    assert body["overlaps"] == [{"number": blocker.number, "url": url(blocker)}]
+    assert body["overlaps"] == [{"code": blocker.code, "url": url(blocker)}]
     match.refresh_from_db()
     assert match.scheduled_start is None and match.version == 0
 
