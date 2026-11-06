@@ -1,6 +1,7 @@
-// The "Send a mail" screen: the template picker, "Save as template…", the audience tree, the
-// hand-in filter and the live recipients block. The tree compiles itself into the hidden
-// ``audience`` field (the shape of F §1); the server evaluates it and renders the recipients.
+// The "Send a mail" screen: the template picker, "Save as template…", the hand-in filter and the
+// live recipients block. The audience tree is the shared one (static/js/audience_tree.js, the
+// same as the event form); this script reads its ticked values, posts them with the hand-in
+// filter, and the server evaluates them and renders the recipients.
 (function () {
   "use strict";
 
@@ -80,113 +81,20 @@
     if (chosen) { saveText.hidden = false; saveText.textContent = 'Save as the saved text "' + chosen.name + '"'; }
   }
 
-  // ---- the audience tree --------------------------------------------------------------------
-  var tree = $("#audience-tree");
-  var nodes = $$("li", tree);
-  var box = function (li) { return li.querySelector(":scope > label > input[type=checkbox]"); };
-  var kids = function (li) {
-    var ul = li.querySelector(":scope > ul");
-    return ul ? Array.prototype.slice.call(ul.children).filter(function (c) { return c.tagName === "LI"; }) : [];
-  };
-  var terminals = function (li) {
-    var k = kids(li);
-    if (!k.length) { return [li]; }
-    return k.reduce(function (all, c) { return all.concat(terminals(c)); }, []);
-  };
-  var leafKey = function (li) { return li.dataset.leaf ? li.dataset.leaf + ":" + li.dataset.pk : ""; };
-  var setTerminal = function (li, on) {
-    box(li).checked = on;
-    var key = leafKey(li);
-    if (key) {  // a person is one value, wherever the tree lists them
-      nodes.forEach(function (other) { if (leafKey(other) === key) { box(other).checked = on; } });
-    }
-  };
-  var refresh = function () {
-    nodes.forEach(function (li) {
-      var t = terminals(li), on = t.filter(function (x) { return box(x).checked; }).length;
-      var b = box(li);
-      b.checked = on === t.length;
-      b.indeterminate = on > 0 && on < t.length;
+  // ---- the audience tree (the shared one) ----------------------------------------------------
+  // Its values: the ticked rows (``audience``) and the Members / Mentors kinds that are on
+  // (``audience__contacts``), in the encoding of core.audience.
+  var audienceValues = function () {
+    var out = [];
+    $$('[data-audience-tree] input[type="checkbox"][name="audience"]').forEach(function (b) {
+      if (b.checked && out.indexOf(b.value) < 0) { out.push(b.value); }
     });
+    $$('[data-audience-tree] input[name="audience__contacts"]').forEach(function (h) {
+      if (!h.disabled) { out.push(h.value); }
+    });
+    return out;
   };
-  tree.addEventListener("change", function (event) {
-    var b = event.target;
-    if (b.matches("[data-contact]")) { changed(); return; }
-    var li = b.closest("li");
-    terminals(li).forEach(function (t) { setTerminal(t, b.checked); });
-    refresh();
-    changed();
-  });
-
-  var compile = function () {
-    var sections = [], people = [];
-    var sectionObjects = {};
-    var section = function (li, d, kind) {
-      var key = kind + ":" + d;
-      if (!sectionObjects[key]) {
-        var contacts = $$("[data-contact]", li).filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.contact; });
-        sectionObjects[key] = { kind: kind, discipline: d || null, leagues: [], teams: [], people: [] };
-        if (kind === "teams") { sectionObjects[key].contacts = contacts; }
-        sections.push(sectionObjects[key]);
-      }
-      return sectionObjects[key];
-    };
-    $$('li[data-node="section"]', tree).forEach(function (li) {
-      var d = li.dataset.discipline, kind = li.dataset.kind, t = terminals(li);
-      var checked = t.filter(function (x) { return box(x).checked; });
-      if (!checked.length) { return; }
-      var s = section(li, d, kind);
-      if (checked.length === t.length) { s.all = true; return; }
-      kids(li).forEach(function (lg) {
-        var lt = terminals(lg), lc = lt.filter(function (x) { return box(x).checked; });
-        if (!lc.length) { return; }
-        if (lc.length === lt.length) { s.leagues.push(+lg.dataset.pk); return; }
-        lc.forEach(function (leaf) {
-          if (leaf.dataset.leaf === "team") { s.teams.push(+leaf.dataset.pk); }
-          else if (leaf.dataset.leaf === "referee" && s.people.indexOf(+leaf.dataset.pk) < 0) { s.people.push(+leaf.dataset.pk); }
-        });
-      });
-    });
-    $$("[data-person]").forEach(function (p) { if (p.checked) { people.push(+p.dataset.person); } });
-    return { sections: sections, people: people };
-  };
-
-  var apply = function (audience) {
-    var teamIds = [];
-    (audience.sections || []).forEach(function (s) {
-      var secs = $$('li[data-node="section"][data-kind="' + s.kind + '"]', tree).filter(function (li) {
-        return s.discipline === null || s.discipline === undefined ? true : li.dataset.discipline === (s.discipline || "");
-      });
-      if (s.discipline === null && s.kind !== "teams") { secs = secs.filter(function (li) { return li.dataset.discipline === ""; }); }
-      secs.forEach(function (li) {
-        if (s.all) { terminals(li).forEach(function (t) { setTerminal(t, true); }); }
-        (s.leagues || []).forEach(function (pk) {
-          kids(li).forEach(function (lg) { if (+lg.dataset.pk === pk) { terminals(lg).forEach(function (t) { setTerminal(t, true); }); } });
-        });
-        if (s.contacts) {
-          $$("[data-contact]", li).forEach(function (c) { c.checked = s.contacts.indexOf(c.dataset.contact) >= 0; });
-        }
-      });
-      (s.teams || []).forEach(function (pk) { teamIds.push(pk); });
-      (s.people || []).forEach(function (pk) {
-        nodes.forEach(function (li) { if (leafKey(li) === "referee:" + pk) { setTerminal(li, true); } });
-      });
-    });
-    nodes.forEach(function (li) { if (li.dataset.leaf === "team" && teamIds.indexOf(+li.dataset.pk) >= 0) { setTerminal(li, true); } });
-    (audience.people || []).forEach(function (pk) {
-      var p = $('[data-person="' + pk + '"]'); if (p) { p.checked = true; }
-    });
-    refresh();
-  };
-
-  var search = $("#people-search");
-  if (search) {
-    search.addEventListener("input", function () {
-      var q = search.value.toLowerCase();
-      $$("[data-person-row]").forEach(function (row) { row.hidden = q && row.textContent.toLowerCase().indexOf(q) < 0; });
-    });
-    $("#people-list").addEventListener("change", function () { changed(); });
-  }
+  var treeRoot = $("[data-audience-tree]");
 
   // ---- hand-in filter and the live recipients ------------------------------------------------
   var recipients = $("#recipients"), pending = null;
@@ -201,7 +109,7 @@
   var request = function (keepExcluded) {
     var data = new FormData();
     data.append("csrfmiddlewaretoken", csrf);
-    data.append("audience", $("#audience-json").value);
+    audienceValues().forEach(function (v) { data.append("audience", v); });
     data.append("handin", $('input[name="handin"]:checked').value);
     itemBoxes.forEach(function (b) { if (b.checked && !b.disabled) { data.append("items", b.value); } });
     (keepExcluded ? excluded() : (rule.excluded || []).map(String)).forEach(function (pk) { data.append("excluded", pk); });
@@ -210,7 +118,6 @@
       .then(function (html) { recipients.innerHTML = html; });
   };
   var changed = function () {
-    $("#audience-json").value = JSON.stringify(compile());
     syncItems();
     window.clearTimeout(pending);
     pending = window.setTimeout(function () { request(false); rule.excluded = []; }, 150);
@@ -221,10 +128,11 @@
     if (event.target.matches("[data-team-tick]")) { request(true); }
   });
   // The tick state survives a refresh through ``excluded``; the first refresh uses the rule's.
-  form.addEventListener("submit", function () { $("#audience-json").value = JSON.stringify(compile()); });
+  if (treeRoot) {
+    treeRoot.addEventListener("change", changed);
+    treeRoot.addEventListener("picklist:change", changed);
+  }
 
-  apply(rule.audience || {});
-  $("#audience-json").value = JSON.stringify(compile());
   syncItems();
   request(false);
 })();

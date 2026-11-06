@@ -73,9 +73,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
     ("materials:", _SOCCER),
-    # Field time windows, not referee ones (those are ``referee_availability_*``).
     ("tournament:field_", _FIELDS),
-    ("tournament:availability_", _FIELDS),
     ("soccer:inspection_", _INSPECTION),
     ("soccer:robot_", _INSPECTION),
     ("soccer:stage_", _LEAGUES),

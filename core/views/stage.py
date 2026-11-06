@@ -34,9 +34,10 @@ from soccer import stage_series as series
 from soccer import standings
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.format_suggestions import suggest_formats
+from soccer.intake import capacity as intake_capacity
 from soccer.intake import places_label
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, SoccerStageConfig
-from soccer.services import AutoSeedError, auto_seed_from_source, candidate_rows, capacity_for
+from soccer.services import AutoSeedError, auto_seed_from_source, candidate_rows
 from soccer.stage_plan import create_stage_plan
 
 
@@ -139,7 +140,7 @@ class _DefaultEntriesMixin:
             candidates = candidate_rows(stage_type, previous, rows)
             first, last = form.derived_places() or (1, None)
             wanted = SimpleNamespace(takes_from_place=first, takes_to_place=last)
-            capacity = capacity_for(
+            capacity = intake_capacity(
                 stage_type, form.cleaned_data.get("se_bracket_size"), wanted, candidates
             )
             enough = len(candidates) >= first - 1 + capacity

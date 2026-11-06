@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import enum
 from collections import Counter
 from dataclasses import dataclass, field
 
 from core.models import TIEBREAK_CRITERIA, League, Stage, StageEntry
 from soccer import ranking, standings
-from soccer.intake import places
+from soccer.intake import places, second_cut_for
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 from soccer.services.auto_seed import _detect_cut_tie, seed_candidates, target_capacity
 
@@ -43,6 +44,8 @@ class CutInfo:
     #: What separates the last qualifier from the first non-qualifier when it was not points,
     #: e.g. ``goals scored`` (#432); empty when points did, or nothing is cut.
     decided_by: str = ""
+    #: The last place the "left out" stages take, drawn as a second dotted line (or ``None``).
+    second_after: int | None = None
 
 
 @dataclass(frozen=True)
@@ -156,9 +159,10 @@ def _compute_cut(source, target, source_standings) -> CutInfo | None:
     if config.seed_source_stage_id != source.id or not _is_rank_ascending(source_standings):
         return None
     candidates = seed_candidates(target, source, source_standings)
-    return cut_at(
+    info = cut_at(
         candidates, target_capacity(target, source, candidates), offset=places(config)[0] - 1
     )
+    return dataclasses.replace(info, second_after=second_cut_for(source))
 
 
 def cut_at(rows: list[standings.Row], capacity: int, offset: int = 0) -> CutInfo:

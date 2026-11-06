@@ -67,3 +67,84 @@ def test_creating_the_award_line_makes_one_event_on_the_last_day(host_client, st
     assert event.starts_at.astimezone(tz).date() == started.end_date
     assert event.starts_at.astimezone(tz).time() == datetime.time(15, 0)
     assert event.ends_at - event.starts_at == datetime.timedelta(minutes=60)
+
+
+def test_the_award_ceremony_cuts_the_last_days_hours_once_and_later_moves_leave_them(started):
+    from auditlog.models import LogEntry
+
+    from core.hours import effective_windows
+    from core.tests.factories import FieldFactory
+    from soccer.models import FieldAvailability, FieldHoursDay
+
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    table = FieldFactory(tournament=started, name="Table 1")
+    other = FieldFactory(tournament=started, name="Table 2")
+    last = started.end_date
+    first = started.start_date
+    T = datetime.time
+    before_entries = LogEntry.objects.count()
+    created, errors = breaks_setup.create(started, {"award": "15:00"})
+    assert not errors and len(created) == 1
+    for field in (table, other):
+        assert effective_windows(field, last) == [(T(8, 30), T(15, 0))]
+        assert effective_windows(field, first) == [(T(8, 30), T(17, 0))]  # other days follow
+        assert FieldHoursDay.objects.filter(field=field, date=last).exists()
+        assert not FieldHoursDay.objects.filter(field=field, date=first).exists()
+    assert LogEntry.objects.count() > before_entries  # the rows and marks are logged
+    # Moving the ceremony later leaves the hours as they are.
+    event = created[0]
+    event.starts_at += datetime.timedelta(hours=1)
+    event.ends_at += datetime.timedelta(hours=1)
+    event.save()
+    assert effective_windows(table, last) == [(T(8, 30), T(15, 0))]
+    assert FieldAvailability.objects.filter(field=table, date=last).count() == 1
+
+
+def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
+    host_client, started
+):
+    from core.team_events import TeamEventNeedsConfirmation
+
+    day = started.start_date
+    tz = zoneinfo.ZoneInfo(started.timezone)
+    TeamEvent.objects.create(
+        tournament=started,
+        name="Blocked slot",
+        kind=TeamEvent.Kind.BLOCKED,
+        starts_at=datetime.datetime.combine(day, datetime.time(12, 0), tzinfo=tz),
+        ends_at=datetime.datetime.combine(day, datetime.time(13, 0), tzinfo=tz),
+        scheduling="avoid",
+    )
+    before = TeamEvent.objects.count()
+    with pytest.raises(TeamEventNeedsConfirmation):
+        breaks_setup.create(started, {"lunch": "12:00"})
+    assert TeamEvent.objects.count() == before
+    url = reverse("tournament:setup_breaks_add", kwargs={"slug": started.slug})
+    page = host_client.post(url, {"line": ["lunch"], "start__lunch": "12:00"})
+    html = page.content.decode()
+    assert page.status_code == 200 and "Add them anyway" in html and "Avoid period" in html
+    assert TeamEvent.objects.count() == before
+    done = host_client.post(
+        url, {"line": ["lunch"], "start__lunch": "12:00", "confirm_overlaps": "1"}
+    )
+    assert done.status_code == 302
+    assert TeamEvent.objects.filter(name="Lunch").count() == 3  # one per day, drafts
+    assert all(
+        e.external_ref["setup_line"]["line"] == "lunch"
+        for e in TeamEvent.objects.filter(name="Lunch")
+    )
+
+
+def test_without_overlaps_the_breaks_are_written_in_one_batch_as_drafts(started):
+    created, errors = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
+    assert not errors and len(created) == 4  # 3 lunches + the opening ceremony
+    assert not any(e.is_published for e in created) if hasattr(created[0], "is_published") else True
+    again, _ = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
+    assert again == []  # a re-run skips what is on the calendar already
+
+
+def test_each_line_has_an_open_form_link_with_its_prefill(host_client, started):
+    html = host_client.get(_calendar(started)).content.decode()
+    assert html.count("Open form") >= 4
+    assert "kind=lunch" in html and "name=Lunch" in html and "length=60" in html
+    assert f"date={started.start_date:%Y-%m-%d}" in html

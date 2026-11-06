@@ -413,3 +413,38 @@ def test_a_committee_sees_and_deletes_only_its_own_drafts(client, world):
         )
     )
     assert not Mailing.objects.filter(pk=own.pk).exists()
+
+
+def test_the_filters_are_pick_list_popovers(world):
+    page = html(world)
+    for field in ("team", "league", "category", "type", "status"):
+        assert f'id="f-{field}"' in page and f'name="{field}"' in page
+    assert "data-picklist" in page
+    # Teams are grouped under their league.
+    assert world.home.name in page and world.league.name in page
+    assert "<select" not in page.split('id="outgoing-filters"', 1)[1].split("</form>", 1)[0]
+
+
+def test_each_filter_takes_several_values(world):
+    stored(world, kind="reminder", to_email="r@example.test")
+    stored(world, kind="change", to_email="c@example.test")
+    stored(world, kind="compose", to_email="m@example.test")
+    page = world.client.get(world.url + "?type=reminder&type=change").content.decode()
+    assert "r@example.test" in page and "c@example.test" in page
+    assert "m@example.test" not in page
+    stored(world, status="error", to_email="f@example.test", send_after=None)
+    page = world.client.get(world.url + "?status=error&status=sent").content.decode()
+    assert "f@example.test" in page and "r@example.test" not in page
+    other = TeamFactory(league=world.league, name="Other FC")
+    page = world.client.get(f"{world.url}?team={world.home.pk}&team={other.pk}").content.decode()
+    assert page.count("checked") >= 2
+
+
+def test_the_old_log_kind_is_mapped_to_type(client, world):
+    url = reverse("tournament:mail_sent_log", kwargs={"slug": world.tournament.slug})
+    response = client.get(url + "?kind=reminder&kind=change&q=abc")
+    assert response.status_code == 302
+    assert response["Location"] == world.url + "?q=abc&type=reminder&type=change"
+    response = client.get(url + "?type=reminder&kind=change")
+    assert response["Location"] == world.url + "?type=reminder&type=change"
+    assert "kind" not in client.get(url + "?kind=reminder")["Location"]

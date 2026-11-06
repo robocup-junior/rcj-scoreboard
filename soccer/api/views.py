@@ -208,6 +208,15 @@ def _team_module_macs(team):
     return [by_robot.get(n, "") for n in range(1, profile.robots_per_team + 1)]
 
 
+def _checklist_payload(inspection):
+    """The checklist version an inspection was recorded against, or ``None`` (recorded before
+    checklists were pinned, or no inspection)."""
+    version = inspection.checklist_version if inspection is not None else None
+    if version is None:
+        return None
+    return {"name": version.checklist.name, "version": version.number}
+
+
 def _block_payload(match):
     """The pre-kick-off block as the app reads it (``blocked`` only when no robot can play)."""
     blocks = match_block(match)
@@ -254,6 +263,7 @@ def _match_payload(match):
                     "can_play": r.can_play,
                     "needs": [str(need) for need in r.needs],
                     "pregame_inspected": r.pregame_inspected,
+                    "checklist": _checklist_payload(r.inspection),
                 }
                 for r in clearance.robots
             ]

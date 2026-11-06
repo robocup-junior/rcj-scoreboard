@@ -27,30 +27,47 @@ class SubmissionRow:
     handed_in_at: object
 
 
+def teams_of_item(config, teams_by_league, soccer_teams):
+    """The soccer teams that hand ``config`` in: its league's, or (a row with no league) every
+    soccer team of its sport, or every soccer team for an item for everyone (P-M3)."""
+    if config.league_id:
+        return teams_by_league.get(config.league_id, [])
+    return soccer_teams
+
+
 def submission_rows(tournament) -> list[SubmissionRow]:
-    """Every (team, item) pair of the tournament's soccer leagues for items that are on:
-    handed in, late, or missing."""
+    """Every (team, item) pair of the tournament's soccer teams for items that are on:
+    handed in, late, or missing. Items with no league reach every soccer team."""
+    from django.db.models import F, Q
+
     configs = list(
         DocumentConfig.objects.filter(
+            Q(league__league_type=League.Type.SOCCER)
+            | Q(league__isnull=True, sport__in=["", League.Type.SOCCER]),
             tournament=tournament,
             enabled=True,
-            league__league_type=League.Type.SOCCER,
         )
         .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
         .select_related("league")
-        .order_by("league__order", "league__name", "order", "id")
+        .order_by(F("league__order").asc(nulls_first=True), "league__name", "order", "id")
     )
     teams = {}
-    for team in Team.objects.filter(league_id__in={c.league_id for c in configs}).order_by("name"):
+    soccer_teams = []
+    for team in (
+        Team.objects.filter(league__tournament=tournament, league__league_type=League.Type.SOCCER)
+        .select_related("league")
+        .order_by("name")
+    ):
         teams.setdefault(team.league_id, []).append(team)
+        soccer_teams.append(team)
     documents = {
         (d.config_id, d.profile.team_id): d
         for d in TeamDocument.objects.filter(config__in=configs).select_related("profile")
     }
     rows = []
     for config in configs:
-        for team in teams.get(config.league_id, []):
+        for team in teams_of_item(config, teams, soccer_teams):
             document = documents.get((config.pk, team.pk))
             if document is not None and document.submitted_at:
                 status = "late" if document.late else "submitted"
@@ -75,7 +92,7 @@ def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", s
     out = [
         r
         for r in rows
-        if (not leagues or r.config.league_id in leagues)
+        if (not leagues or r.team.league_id in leagues)
         and (item is None or r.config.name == item)
         and (not required_only or r.config.requirement == DocumentConfig.Requirement.REQUIRED)
         and (not query or query in r.team.name.lower())
@@ -103,7 +120,7 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
             query=get.get("q", ""),
             status=status,
         )
-        leagues = sorted({r.config.league for r in rows}, key=lambda lg: (lg.order, lg.name))
+        leagues = sorted({r.team.league for r in rows}, key=lambda lg: (lg.order, lg.name))
         from rescue.materials import materials_tabs
 
         ctx.update(

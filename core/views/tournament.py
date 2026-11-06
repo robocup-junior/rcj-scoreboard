@@ -397,6 +397,7 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = ScheduleTemplateForm
+    template_name = "tournament/schedule_settings.html"
     submit_label = "Save changes"
 
     def get_object(self, queryset=None):

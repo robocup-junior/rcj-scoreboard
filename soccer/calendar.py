@@ -301,20 +301,24 @@ class SoccerCalendar:
 
     def _windows(self, ctx) -> list[CalItem]:
         """The playing times of each table; outside them the lane reads as closed."""
-        dates = set(ctx.dates)
+        from core.hours import TournamentHours
+
+        fields = self._fields(ctx)
+        if not fields:
+            return []
+        hours = TournamentHours(ctx.tournament, fields)
         items = []
-        for field in self._fields(ctx):
-            for window in field.availability.all():
-                if window.date in dates:
+        for field in fields:
+            for day in ctx.dates:
+                for start, end in hours.windows(field, day):
                     items.append(
                         CalItem(
                             kind="window",
                             lane=f"field:{field.pk}",
-                            start=ctx.at(window.date, window.starts_at),
-                            end=ctx.at(window.date, window.ends_at),
+                            start=ctx.at(day, start),
+                            end=ctx.at(day, end),
                             label="",
                             source=self.key,
-                            obj_id=window.pk,
                         )
                     )
         return items

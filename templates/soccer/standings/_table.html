@@ -1,4 +1,4 @@
-{# One ranked table. `cut` (optional CutInfo) marks qualifiers and the first row below the cut. #}
+{# One ranked table. `cut` (optional CutInfo) marks qualifiers and the first row below the cut; `cut.second_after` adds a dotted line below the last place the "left out" stages take. #}
 {% if rows %}
   <div class="table-wrap">
   <table class="table standings">
@@ -15,6 +15,7 @@
         {% if not cut %}<tr>
         {% elif row.team.id in qual_ids %}<tr data-qualifies="true">
         {% elif row.rank == cut.capacity|add:"1" %}<tr data-qualifies="false" data-cut="true">
+        {% elif cut.second_after and row.rank == cut.second_after|add:"1" %}<tr data-qualifies="false" data-cut2="true">
         {% else %}<tr data-qualifies="false">{% endif %}
           <td class="mono st-rank">{{ row.place }}{% if row.shared %}<span title="Level with another team on {{ tie_phrase|default:'every tiebreak criterion' }}: they share this place" aria-label="shared place">=</span>{% endif %}{% if row.resolved_by_fallback %}
             <span class="st-tie" title="Level on {{ tie_phrase|default:'every tiebreak criterion' }}, so the place is shared; this team is listed after the one above by start number / seed / id" data-tie-note>listed by start no.</span>

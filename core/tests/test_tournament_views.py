@@ -327,7 +327,7 @@ class TestTournamentCreateView:
         kwargs = {"slug": created.slug, "abbrev": league.abbrev}
         urls = [
             reverse("tournament:field_create", kwargs=kwargs),
-            reverse("tournament:referee_edit", kwargs={"slug": created.slug, "pk": referee.pk}),
+            reverse("tournament:referee_detail", kwargs={"slug": created.slug, "pk": referee.pk}),
             reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
         ]
         for url in urls:
@@ -573,6 +573,33 @@ class TestScheduleSettingsView:
             datetime.timedelta(minutes=6),
             False,
         )
+
+    def test_the_three_warning_numbers_are_grouped_under_warnings_with_the_hours_note(
+        self, host_client, url
+    ):
+        html = host_client.get(url).content.decode()
+        names = (
+            "Rest between a team&#x27;s matches",
+            "Transition between a team&#x27;s other items",
+            "Short-notice warning",
+        )
+        warnings_at = html.index(">Warnings<")
+        positions = [html.index(f">{name}<") for name in names]
+        assert warnings_at < positions[0] < positions[1] < positions[2]
+        assert warnings_at < html.index("they never stop you") and html.count("never stop you") == 1
+        assert positions[2] < html.index("they never stop you")
+
+    def test_the_three_warning_numbers_save(self, host_client, tournament, url):
+        payload = _schedule_payload(
+            rest_threshold_minutes=25, transition_minutes=12, short_notice_minutes=90
+        )
+        assert host_client.post(url, payload).status_code == 302
+        template = ScheduleTemplate.objects.get(tournament=tournament)
+        assert (
+            template.rest_threshold_minutes,
+            template.transition_minutes,
+            template.short_notice_minutes,
+        ) == (25, 12, 90)
 
     def test_host_switches_the_conflict_rules_per_tournament(self, host_client, tournament, url):
         template = tournament.schedule_template

@@ -29,6 +29,10 @@ class MaterialSpec:
     #: Collected and reviewed (reviewed / not reviewed) but gives no number and never feeds the
     #: ranking (V4-16).
     unscored: bool = False
+    #: Who the item is for when it is added: ``"league"`` (a standard item of every league, with
+    #: a rubric template) or ``"everyone"`` (an unscored item for every team, added by hand in the
+    #: Everyone group; it has no rubric and is never part of "Use the standard items").
+    scope: str = "league"
 
 
 #: TDP and poster required, video optional, engineering journal review-only (not scored in
@@ -42,9 +46,24 @@ CATALOGUE: dict[str, MaterialSpec] = {
         MaterialSpec(
             "journal", "Engineering journal", "optional", "file", ("pdf",), 20, 0, False, 4, True
         ),
+        MaterialSpec(
+            "community_award",
+            "Community award vote",
+            "optional",
+            "form",
+            (),
+            None,
+            0,
+            False,
+            5,
+            True,
+            "everyone",
+        ),
     ]
 }
-KINDS = tuple(CATALOGUE)
+#: The standard league items: the templates with a rubric that "Use the standard items" adds.
+STANDARD: dict[str, MaterialSpec] = {k: v for k, v in CATALOGUE.items() if v.scope == "league"}
+KINDS = tuple(STANDARD)
 
 
 @cache

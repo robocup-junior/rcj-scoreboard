@@ -85,6 +85,7 @@ def row(robot, status, note=""):
         "can_play": status == "ok",
         "needs": needs.get(status, []),
         "pregame_inspected": None,
+        "checklist": None,
     }
 
 

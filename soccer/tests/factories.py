@@ -88,6 +88,14 @@ class RefereeFactory(factory.django.DjangoModelFactory):
     last_name = factory.Sequence(lambda n: f"Surname{n}")
 
 
+class FieldHoursDayFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.FieldHoursDay"
+
+    field = factory.SubFactory(FieldFactory)
+    date = factory.LazyAttribute(lambda o: o.field.tournament.start_date)
+
+
 class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
     """09:00-12:00 on the tournament's start date, in the tournament's timezone."""
 
@@ -252,6 +260,15 @@ class ModuleFactory(factory.django.DjangoModelFactory):
 
     tournament = factory.SubFactory(TournamentFactory)
     mac_address = factory.Sequence(lambda n: f"A1:B2:C3:D4:E5:{n % 100:02X}")
+
+
+class InspectionPointFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.InspectionPoint"
+
+    league = factory.SubFactory(LeagueFactory)
+    name = "Check-in"
+    moment = "check_in"
 
 
 class InspectionCustomItemFactory(factory.django.DjangoModelFactory):

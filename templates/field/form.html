@@ -1,10 +1,17 @@
 {% extends "crud/form.html" %}
-{% load static %}
+{% load static field_extras %}
 {% comment %}
-  Field create / edit (core.views.field). "Leagues that play here" groups the
+  The one page of a field (DET-1, core.views.field): create, and for an existing field the edit
+  form, read-only for someone who may not change it. "Leagues that play here" groups the
   Any-league / listed choice with the league checkboxes; static/js/field_leagues.js
   greys the checkboxes out while "Any league" is chosen.
 {% endcomment %}
+
+{% block tournament_actions %}
+  {% if object.pk and can_write_field %}
+    <a class="btn btn-outline-danger btn-sm" href="{% field_url 'delete' pk=object.pk %}">Delete</a>
+  {% endif %}
+{% endblock %}
 
 {% block form_fields %}
   {% include "tournament/_form_field.html" with field=form.name %}
@@ -36,5 +43,11 @@
 {% endblock %}
 
 {% block form_after %}
-<script src="{% static 'js/field_leagues.js' %}" defer></script>
+{% if object.pk %}
+<p class="mt-4 mb-0">
+  <span class="text-muted">Hours:</span> set on the calendar
+  &rarr; <a href="{% url 'tournament:calendar' slug=tournament.slug %}?tables={{ object.pk }}">Open {{ object.name }} on the calendar</a>
+</p>
+{% endif %}
+{% if not read_only %}<script src="{% static 'js/field_leagues.js' %}" defer></script>{% endif %}
 {% endblock %}

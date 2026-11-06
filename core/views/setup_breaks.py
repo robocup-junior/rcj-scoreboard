@@ -2,7 +2,7 @@
 
 from django.contrib import messages
 from django.db import transaction
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views import View
 
@@ -11,6 +11,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.nav import safe_next_url
 from core.roles import Cap
+from core.team_events import TeamEventNeedsConfirmation, summarise
 
 
 class SetupBreaksAddView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
@@ -29,8 +30,25 @@ class SetupBreaksAddView(TournamentLockedPostMixin, CapabilityRequiredMixin, Vie
         if not chosen:
             messages.info(request, "Nothing was ticked, so nothing was added.")
         else:
-            with transaction.atomic():
-                created, errors = breaks_setup.create(self.tournament, chosen, minutes)
+            confirm = request.POST.get("confirm_overlaps") == "1"
+            try:
+                with transaction.atomic():
+                    created, errors = breaks_setup.create(
+                        self.tournament, chosen, minutes, confirm=confirm
+                    )
+            except TeamEventNeedsConfirmation as exc:
+                return render(
+                    request,
+                    "calendar/breaks_confirm.html",
+                    {
+                        "tournament": self.tournament,
+                        "warnings": summarise(exc.warnings),
+                        "post": request.POST,
+                        "chosen": list(chosen),
+                        "cancel_url": safe_next_url(request)
+                        or reverse("tournament:calendar", kwargs={"slug": self.tournament.slug}),
+                    },
+                )
             for error in errors:
                 messages.error(request, error)
             if created:

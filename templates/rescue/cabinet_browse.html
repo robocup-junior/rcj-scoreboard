@@ -4,6 +4,7 @@
 {% block tournament_heading %}Cabinet &middot; {{ sport_label }}{% endblock %}
 
 {% block tournament_content %}
+{% if tabs %}{% include "materials/_tabs.html" %}{% endif %}
 {% if everyone_folder or sport_folder %}
 <div class="rescue-section-label">&#127760; Wider folders</div>
 <div class="rescue-card-grid">

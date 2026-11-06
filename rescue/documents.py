@@ -76,7 +76,19 @@ from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_port
 #: JSON declaring a ``run`` question is rejected by ``validate_blocks_shape``
 #: just like any other unknown type.
 DOCUMENT_QUESTION_TYPES = frozenset(
-    {"explanationOnly", "input", "select", "scale", "picture", "movie", "pdf", "zip", "file", "url"}
+    {
+        "explanationOnly",
+        "input",
+        "select",
+        "choice",
+        "scale",
+        "picture",
+        "movie",
+        "pdf",
+        "zip",
+        "file",
+        "url",
+    }
 )
 #: ``file`` takes the formats and size the material's config allows (soccer materials);
 #: the others keep their fixed per-type rules (Rescue).
@@ -116,6 +128,56 @@ def _require_rescue_league(league):
     if league.league_type != League.Type.RESCUE:
         raise Http404
     return league
+
+
+def _choice_shape_errors(qprefix, question):
+    """The shape errors of a ``choice`` question: a pick-one or pick-several question over a list
+    of options ``{key, label}`` (an imported team option also has ``team_id``). The list may be
+    empty while the host has not imported or typed the options yet."""
+    errors = []
+    options = question.get("options", [])
+    if not isinstance(options, list):
+        return [f"{qprefix}: 'options' must be an array."]
+    seen = set()
+    for k, option in enumerate(options):
+        if not isinstance(option, dict) or not option.get("key") or not option.get("label"):
+            errors.append(f"{qprefix}, option {k + 1}: requires non-empty 'key' and 'label'.")
+            continue
+        if option["key"] in seen:
+            errors.append(f"{qprefix}, option {k + 1}: duplicate key '{option['key']}'.")
+        seen.add(option["key"])
+        team_id = option.get("team_id")
+        if team_id is not None and (isinstance(team_id, bool) or not isinstance(team_id, int)):
+            errors.append(f"{qprefix}, option {k + 1}: 'team_id' must be a whole number.")
+    if "import" in question and not isinstance(question["import"], dict):
+        errors.append(f"{qprefix}: 'import' must be an object.")
+    max_choices = question.get("max_choices", 1)
+    if isinstance(max_choices, bool) or not isinstance(max_choices, int) or max_choices < 1:
+        errors.append(f"{qprefix}: 'max_choices' must be a whole number of at least 1.")
+    return errors
+
+
+def choice_options(question, team=None):
+    """The options of a ``choice`` question as ``team`` sees them: an option imported from the
+    team list (it has a ``team_id``) is left out for that team itself when the question says a
+    team cannot choose its own team. Options typed by hand are never left out."""
+    options = question.get("options") or []
+    if team is not None and question.get("exclude_own_team"):
+        return [o for o in options if o.get("team_id") != team.pk]
+    return list(options)
+
+
+def choice_keys(answer):
+    """The option keys a stored ``choice`` answer holds (always a list; blank gives ``[]``)."""
+    if isinstance(answer, list):
+        return [k for k in answer if k]
+    return [answer] if answer else []
+
+
+def choice_labels(question, answer):
+    """The labels of the options a stored ``choice`` answer picked, in the answer's order."""
+    labels = {o.get("key"): o.get("label") for o in question.get("options") or []}
+    return [labels.get(k, k) for k in choice_keys(answer)]
 
 
 def validate_blocks_shape(blocks):
@@ -234,6 +296,9 @@ def validate_blocks_shape(blocks):
                                 f"{qprefix}, option {k + 1}: requires non-empty 'key' and 'label'."
                             )
 
+            if qtype == "choice":
+                errors += _choice_shape_errors(qprefix, question)
+
             max_length = question.get("max_length")
             if max_length is not None and (not isinstance(max_length, int) or max_length <= 0):
                 errors.append(f"{qprefix}: 'max_length' must be a positive integer if set.")
@@ -293,9 +358,18 @@ class DocumentConfig(models.Model):
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="rescue_document_configs"
     )
+    #: Null for an item every team of the tournament (or of one sport) hands in (P-M3); then
+    #: ``sport`` says who ("" = everyone). Only unscored items are ever given a null league.
     league = models.ForeignKey(
-        "core.League", on_delete=models.CASCADE, related_name="document_configs"
+        "core.League",
+        on_delete=models.CASCADE,
+        related_name="document_configs",
+        null=True,
+        blank=True,
     )
+    #: Who hands a league-less item in: blank for everyone, else a league type ("soccer").
+    #: Unused (blank) on an item that has a league.
+    sport = models.CharField(max_length=16, blank=True, default="")
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.DOCUMENT)
     #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
     name = models.CharField(max_length=120, blank=True, default="")
@@ -356,7 +430,8 @@ class DocumentConfig(models.Model):
     DOCUMENT_NAME = "Document Submission"
 
     def __str__(self):
-        return f"{self.league} {(self.name or 'document').lower()} config"
+        who = self.league if self.league_id else self.scope_label
+        return f"{who} {(self.name or 'document').lower()} config"
 
     def save(self, *args, **kwargs):
         # Skips validation on Django's raw save() path; run the invariants
@@ -380,6 +455,13 @@ class DocumentConfig(models.Model):
         errors = validate_blocks_shape(self.blocks)
         if errors:
             raise ValidationError({"blocks": errors})
+
+    @property
+    def scope_label(self) -> str:
+        """Who hands the item in: its league, ``All soccer teams`` or ``Everyone``."""
+        if self.league_id:
+            return self.league.abbrev
+        return f"All {self.sport} teams" if self.sport else "Everyone"
 
     @property
     def is_unscored(self) -> bool:
@@ -412,6 +494,27 @@ def get_or_create_document_config(league, tournament=None, kind=DocumentConfig.K
         league=league, kind=kind, defaults={"tournament": tournament or league.tournament}
     )
     return config
+
+
+def items_for_team(team, *, on=False):
+    """The hand-in items of ``team`` (P-M3): its league's rows, the rows of its sport and the
+    rows for everyone (a row with no league). ``on`` keeps only items that are on (enabled and
+    not Off). Rescue's one ``document`` row is not an item and never comes back. This is the one
+    resolver: the portal, the to-do, the hand-in filter and ``missing_items`` read it."""
+    from django.db.models import Q
+
+    league = team.league
+    qs = DocumentConfig.objects.filter(
+        Q(league_id=league.pk)
+        | Q(
+            league__isnull=True,
+            tournament_id=league.tournament_id,
+            sport__in=["", league.league_type],
+        )
+    ).exclude(kind=DocumentConfig.Kind.DOCUMENT)
+    if on:
+        qs = qs.filter(enabled=True).exclude(requirement=DocumentConfig.Requirement.OFF)
+    return qs
 
 
 class TeamDocument(models.Model):
@@ -969,7 +1072,7 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
             "teams_url": reverse(
                 "rescue:document_config_teams", kwargs={"slug": self.tournament.slug}
             )
-            + f"?league={league.abbrev}",
+            + (f"?league={league.abbrev}" if league is not None else ""),
         }
 
 
@@ -1136,14 +1239,19 @@ def _render_blocks(config, document, errors=None, answers=None):
         questions = []
         for question in block.get("questions", []):
             qid = question["question_id"]
-            questions.append(
-                {
-                    **question,
-                    "answer": answers.get(qid, ""),
-                    "file": files_by_qid.get(qid),
-                    "errors": errors.get(qid) or [],
-                }
-            )
+            entry = {
+                **question,
+                "answer": answers.get(qid, ""),
+                "file": files_by_qid.get(qid),
+                "errors": errors.get(qid) or [],
+            }
+            if question.get("type") == "choice":
+                team = document.profile.team if document.profile_id else None
+                entry["options"] = choice_options(question, team)
+                entry["picked"] = choice_keys(entry["answer"])
+                entry["picked_labels"] = choice_labels(question, entry["answer"])
+                entry["pick_many"] = (question.get("max_choices") or 1) > 1
+            questions.append(entry)
         rendered.append({**block, "questions": questions})
     return rendered
 
@@ -1159,18 +1267,19 @@ def render_version_blocks(config, document, version):
         for question in block.get("questions", []):
             qid = question["question_id"]
             entry = version.file_for(qid)
-            questions.append(
-                {
-                    **question,
-                    "answer": version.answers.get(qid, ""),
-                    "file": (
-                        {"pk": live[qid].pk, "original_name": entry["original_name"]}
-                        if entry and qid in live
-                        else None
-                    ),
-                    "errors": [],
-                }
-            )
+            rendered = {
+                **question,
+                "answer": version.answers.get(qid, ""),
+                "file": (
+                    {"pk": live[qid].pk, "original_name": entry["original_name"]}
+                    if entry and qid in live
+                    else None
+                ),
+                "errors": [],
+            }
+            if question.get("type") == "choice":
+                rendered["picked_labels"] = choice_labels(question, rendered["answer"])
+            questions.append(rendered)
         blocks.append({**block, "questions": questions})
     return blocks
 
@@ -1239,6 +1348,28 @@ def _validate_answers(config, document, request):
                         errors[qid] = list(file_form.errors.get("file", ["Invalid file."]))
                 elif required and qid not in existing_file_qids:
                     errors[qid] = ["This file is required."]
+                continue
+
+            if qtype == "choice":
+                team = document.profile.team
+                valid = {o["key"] for o in choice_options(question, team)}
+                picked = list(dict.fromkeys(k for k in request.POST.getlist(qid) if k))
+                if not picked:
+                    answers.pop(qid, None)
+                    # With no option to choose from there is nothing to require.
+                    if required and valid:
+                        errors[qid] = ["This field is required."]
+                    continue
+                answers[qid] = picked
+                limit = question.get("max_choices") or 1
+                if any(k not in valid for k in picked):
+                    errors[qid] = ["Select a valid option."]
+                elif len(picked) > limit:
+                    errors[qid] = [
+                        "Pick one."
+                        if limit == 1
+                        else f"Pick at most {limit} (you picked {len(picked)})."
+                    ]
                 continue
 
             raw = (request.POST.get(qid) or "").strip()
@@ -1374,10 +1505,23 @@ class RescueDocumentFormView(TeamPortalMixin, View):
 
     def _config(self):
         if self.item == DocumentConfig.Kind.DOCUMENT:
-            lookup = {"kind": DocumentConfig.Kind.DOCUMENT}
+            config = get_object_or_404(
+                DocumentConfig,
+                league=self.team.league,
+                enabled=True,
+                kind=DocumentConfig.Kind.DOCUMENT,
+            )
         else:
-            lookup = {"pk": self.item}
-        config = get_object_or_404(DocumentConfig, league=self.team.league, enabled=True, **lookup)
+            # Anything of the team's own league (as before), and the wider items for its sport
+            # or for everyone (P-M3).
+            config = get_object_or_404(
+                DocumentConfig.objects.filter(
+                    models.Q(league=self.team.league)
+                    | models.Q(pk__in=items_for_team(self.team, on=True).values("pk")),
+                    enabled=True,
+                ),
+                pk=self.item if str(self.item).isdigit() else 0,
+            )
         if config.requirement == DocumentConfig.Requirement.OFF:
             raise Http404
         return config
@@ -1566,14 +1710,20 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
         from rescue.forms import RescueDocumentAnswerImageUploadForm
 
         item = self.kwargs.get("item", DocumentConfig.Kind.DOCUMENT)
-        lookup = (
-            {"kind": DocumentConfig.Kind.DOCUMENT}
-            if item == DocumentConfig.Kind.DOCUMENT
-            else {"pk": item}
-        )
-        config = DocumentConfig.objects.filter(
-            league=self.team.league, enabled=True, **lookup
-        ).first()
+        if item == DocumentConfig.Kind.DOCUMENT:
+            config = DocumentConfig.objects.filter(
+                league=self.team.league, enabled=True, kind=DocumentConfig.Kind.DOCUMENT
+            ).first()
+        else:
+            config = (
+                DocumentConfig.objects.filter(
+                    models.Q(league=self.team.league)
+                    | models.Q(pk__in=items_for_team(self.team, on=True).values("pk")),
+                    enabled=True,
+                )
+                .filter(pk=item if str(item).isdigit() else 0)
+                .first()
+            )
         if config is None:
             return JsonResponse({"error": "Document submission is not enabled."}, status=404)
         document, _created = TeamDocument.objects.get_or_create(profile=self.profile, config=config)

@@ -31,7 +31,6 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
-    FieldAvailability,
     Match,
 )
 from soccer.services import AutoSeedError, auto_seed_from_source
@@ -142,20 +141,6 @@ def test_field_edit_refuses_an_archive_that_commits_while_it_waits(host_client, 
     assert response.status_code == 423
     field.refresh_from_db()
     assert field.name == "Main Pitch"
-
-
-def test_availability_create_refuses_an_archive_that_commits_while_it_waits(host_client, league):
-    field = FieldFactory(tournament=league.tournament)
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk}
-    url = reverse("tournament:availability_create", kwargs=kwargs)
-    data = {
-        "date": league.tournament.start_date.isoformat(),
-        "starts_at": "09:00",
-        "ends_at": "12:00",
-    }
-    response = race(league.tournament, lambda: host_client.post(url, data))
-    assert response.status_code == 423
-    assert not FieldAvailability.objects.exists()
 
 
 def _raised(call):

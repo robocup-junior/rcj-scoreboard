@@ -1200,6 +1200,7 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 /* Standings table */
 .table.standings td.num, .table.standings th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .table.standings tbody tr[data-cut="true"] > td { border-top: 2px solid var(--accent); }
+.table.standings tbody tr[data-cut2="true"] > td { border-top: 2px dotted var(--accent); }
 .table.standings tbody tr[data-qualifies="false"] > td { color: var(--mute); }
 .panel-subhead {
   padding: 14px 14px 6px;
@@ -1825,6 +1826,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   }
   .table.standings > tbody > tr:last-child { border-bottom: 0; }
   .table.standings > tbody > tr[data-cut="true"] { border-top: 2px solid var(--accent); }
+  .table.standings > tbody > tr[data-cut2="true"] { border-top: 2px dotted var(--accent); }
   .table.standings > tbody > tr > td {
     border: 0;
     padding: 0;
@@ -2665,6 +2667,16 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .team-reach-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
 .team-reach-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 
+/* Fields page: the league chips of the "Add fields" form (static/js/field_rows.js). */
+.field-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.field-chip {
+  display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .7rem;
+  border: 1px solid var(--line-2, #bbb); border-radius: 99px; font-size: .85rem; cursor: pointer;
+}
+.field-chip.is-suggested { border: 1px dashed #198754; color: #198754; }
+.field-chip.is-ticked { border-style: solid; border-color: currentColor; font-weight: 600; }
+.field-will { font-size: .9rem; min-height: 1.3em; }
+
 /* The pick list (core.widgets.PickList, static/js/picklist.js): search, sticky headings, count. */
 .pl-tools { margin-bottom: 0.4rem; }
 .pl-search { max-width: 22rem; }
@@ -2702,3 +2714,10 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .pl-pop-panel[hidden] { display: none; }
 .pl-pop-panel .pl-search { max-width: none; }
 .pl-pop-foot { margin-top: 0.25rem; text-align: right; font-size: 0.85rem; }
+
+/* The audience tree (core.forms.audience.AudienceTree, static/js/audience_tree.js). */
+.audience-tree .aud-contacts { margin-left: 0.75rem; font-weight: 400; font-size: 0.8rem; white-space: nowrap; display: inline-flex; gap: 0.5rem; align-items: center; }
+.audience-tree .aud-contacts label { margin: 0; display: inline-flex; gap: 0.2rem; align-items: center; }
+.audience-tree .aud-contacts[data-inactive] { opacity: 0.45; }
+.audience-tree.aud-everyone [data-aud-main] .pl-group { opacity: 0.6; }
+.audience-tree .aud-live ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }

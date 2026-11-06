@@ -69,7 +69,7 @@ def soccer(tournament):
 
 
 def _setup_done(league):
-    """Fields, referees and teams in place; nothing else."""
+    """Referees and teams in place; nothing else."""
     field = FieldFactory(tournament=league.tournament)
     FieldAvailabilityFactory(field=field)
     referee = RefereeFactory(tournament=league.tournament)
@@ -99,10 +99,10 @@ def _report_all(stage):
 # --- setup -------------------------------------------------------------------------------
 
 
-def test_nothing_set_up_starts_with_fields(soccer):
+def test_nothing_set_up_starts_with_referees(soccer):
     items = _items(soccer)
     step = next_step(items, HOST)
-    assert step.step == "fields"
+    assert step.step == "referees"
     assert step.required
     # Setup falls due at the tournament's start, in its own zone.
     assert step.due == datetime.datetime.combine(
@@ -112,12 +112,14 @@ def test_nothing_set_up_starts_with_fields(soccer):
 
 def test_each_setup_item_flips_to_done(soccer):
     items = _items(soccer)
-    assert not any(_by_step(items, s).done for s in ("fields", "referees", "teams", "plan"))
+    assert not any(_by_step(items, s).done for s in ("referees", "teams", "plan"))
     _setup_done(soccer)
     StageFactory(league=soccer, stage_type="round_robin")
     items = _items(soccer)
-    for step in ("fields", "referees", "teams", "plan"):
+    for step in ("referees", "teams", "plan"):
         assert _by_step(items, step).done, step
+    # The Hours of the tables are set on the calendar: no per-league "fields" item (P-C8).
+    assert not [i for i in items if i.step == "fields"]
 
 
 def test_referees_per_match_zero_needs_no_referees(soccer):

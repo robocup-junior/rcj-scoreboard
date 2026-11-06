@@ -140,6 +140,7 @@ STEPS: tuple[Step, ...] = (
         pages=(
             "materials:hub",
             "materials:config",
+            "materials:config_wide",
             "materials:review_config",
             "materials:review_assignments",
         ),
@@ -152,6 +153,14 @@ STEPS: tuple[Step, ...] = (
         "What the app reminds people of on its own, and the least a team may be sent.",
         pages=("notification_settings",),
         side="Mail",
+    ),
+    Step(
+        "modules",
+        "Comms modules",
+        "Which communication module (by MAC address) belongs to which robot and team.",
+        pages=("setup_modules",),
+        needs=("leagues",),
+        side="Leagues",
     ),
 )
 BY_KEY = {step.key: step for step in STEPS}
@@ -431,7 +440,7 @@ def finish(tournament) -> None:
 
 # Per-league setup to-dos a wizard step covers (S20): the league item's last key part, and the
 # step that does the same job for every league at once.
-COVERED_LEAGUE_TODOS = {"fields": "tables", "teams": "teams", "plan": "stages"}
+COVERED_LEAGUE_TODOS = {"teams": "teams", "plan": "stages"}
 
 
 def covers_league_item(tournament, key: str) -> bool:

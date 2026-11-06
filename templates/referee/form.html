@@ -2,6 +2,17 @@
 {% load static form_extras %}
 {% block tournament_heading %}{{ form_title }}{% endblock %}
 
+{% block tournament_actions %}
+  {% if referee and "referees.manage" in caps %}
+    <a class="btn btn-outline-danger btn-sm"
+       href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
+  {% endif %}
+  {% if referee %}
+    <a class="btn btn-outline-secondary btn-sm ms-2"
+       href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
+  {% endif %}
+{% endblock %}
+
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/soccer_setup_forms.css' %}">
 <div class="soccer-setup">{{ block.super }}</div>
@@ -102,6 +113,7 @@
 {% endblock %}
 
 {% block form_after %}
+{% if referee %}{% include "referee/_page_extras.html" %}{% endif %}
 <script src="{% static 'js/referee_setup.js' %}" defer></script>
 <script src="{% static 'js/referee_conflict_filter.js' %}" defer></script>
 {% endblock %}

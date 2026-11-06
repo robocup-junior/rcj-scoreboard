@@ -57,6 +57,8 @@
                   {% for opt in question.options %}{% if opt.key == question.answer %}{{ opt.label }}{% endif %}{% endfor %}
                   {% if not question.answer %}<span class="muted">No answer.</span>{% endif %}
                 </div>
+              {% elif question.type == "choice" %}
+                <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No answer.</span>{% endfor %}</div>
               {% elif question.type == "url" %}
                 <div>{% if question.answer %}<a href="{{ question.answer }}" rel="noopener noreferrer nofollow" target="_blank">{{ question.answer }}</a>{% else %}&mdash;{% endif %}</div>
               {% elif question.type == "input" %}
@@ -80,6 +82,25 @@
                     <option value="{{ opt.key }}" {% if opt.key == question.answer %}selected{% endif %}>{{ opt.label }}</option>
                   {% endfor %}
                 </select>
+              {% elif question.type == "choice" %}
+                {% if not question.options %}
+                  <div class="muted">No options to choose from.</div>
+                {% elif question.pick_many %}
+                  {% for opt in question.options %}
+                    <div class="form-check">
+                      <input class="form-check-input" type="checkbox" name="{{ question.question_id }}" id="q-{{ question.question_id }}-{{ forloop.counter }}" value="{{ opt.key }}"{% if opt.key in question.picked %} checked{% endif %}>
+                      <label class="form-check-label" for="q-{{ question.question_id }}-{{ forloop.counter }}">{{ opt.label }}</label>
+                    </div>
+                  {% endfor %}
+                  <div class="form-text">Pick up to {{ question.max_choices }}.</div>
+                {% else %}
+                  <select name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-select">
+                    <option value="">Choose&hellip;</option>
+                    {% for opt in question.options %}
+                      <option value="{{ opt.key }}"{% if opt.key in question.picked %} selected{% endif %}>{{ opt.label }}</option>
+                    {% endfor %}
+                  </select>
+                {% endif %}
               {% elif question.type == "url" %}
                 <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="https://" value="{{ question.answer }}">
               {% elif question.type == "scale" %}

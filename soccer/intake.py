@@ -45,6 +45,25 @@ def places_label(config) -> str:
     return f"place {first}" if first == last else f"places {first}-{last}"
 
 
+def capacity(stage_type, se_bracket_size, config, available) -> int:
+    """How many teams a stage takes from its source: places ``first``-``last`` of ``config``
+    (the receiving stage's own setting; anything with ``takes_from_place`` / ``takes_to_place``
+    attributes, or ``None``). Without a last place a knockout takes its size and any other stage
+    every one of the ``available`` candidates from the first place on; a knockout never takes
+    more than its size.
+
+    The one capacity rule: auto-seed, the advance preview, the stage form and the series builder
+    all read it.
+    """
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM
+
+    first, last = places(config)
+    wanted = last - first + 1 if last is not None else None
+    if stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return min(se_bracket_size, wanted) if wanted else se_bracket_size
+    return wanted or max(len(available) - (first - 1), 0)
+
+
 def take(config, rows, capacity):
     """The slice of ranked ``rows`` a stage takes: ``capacity`` rows from the first place."""
     first = places(config)[0]
@@ -68,3 +87,19 @@ def cut_for(source) -> int | None:
         .first()
     )
     return receiver.takes_to_place if receiver else None
+
+
+def second_cut_for(source) -> int | None:
+    """The second (dotted) line on ``source``'s standings: the last place taken by the stages
+    that take "the teams the stage before left out", when that lies below the first line
+    (Finals 1-4, Consolation 5-8: after 8). ``None`` when no such stage exists."""
+    from soccer.models import SoccerStageConfig
+
+    first = cut_for(source)
+    left_out = SoccerStageConfig.objects.filter(
+        seed_source_stage=source, takes_left_out=True, takes_to_place__isnull=False
+    ).order_by("-takes_to_place", "stage__order")
+    config = left_out.first()
+    if first is None or config is None or config.takes_to_place <= first:
+        return None
+    return config.takes_to_place

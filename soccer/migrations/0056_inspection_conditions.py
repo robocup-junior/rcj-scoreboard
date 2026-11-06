@@ -47,7 +47,7 @@ def unclear_old_conditionals(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0057_takes_left_out'),
+        ('soccer', '0058_field_hours_day'),
         ("auditlog", "0017_add_actor_email"),
         ("contenttypes", "0002_remove_content_type_name"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

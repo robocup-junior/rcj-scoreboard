@@ -39,6 +39,7 @@ from core.models import Stage, StageEntry
 from soccer.fixtures import generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import plan_single_elim
+from soccer.intake import capacity as intake_capacity
 from soccer.models import (
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_ROUND_ROBIN,
@@ -257,7 +258,10 @@ def takes(row: Row, previous: Row | None) -> int | None:
         return None
     if row.kind == KNOCKOUT:
         if row.intake == BEST_N:
-            return _knockout_teams(row.size, third_for(row))
+            # What a knockout of this size takes: the one capacity rule, no places stored yet.
+            return intake_capacity(
+                STAGE_TYPE_SINGLE_ELIM, _knockout_teams(row.size, third_for(row)), None, ()
+            )
         return row.n * previous.groups
     if row.intake == GROUP_TOP and previous.kind == GROUPS and row.n:
         return row.n * previous.groups

@@ -113,7 +113,7 @@ def test_the_edit_form_prefills_and_shows_both_numbers_on_hover(host_client, tou
     referee = RefereeFactory(tournament=tournament, user=user)
     _worked_elsewhere(user, 2)
     _volunteer(user, tournament, 3)
-    url = reverse("tournament:referee_edit", kwargs={"slug": tournament.slug, "pk": referee.pk})
+    url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     html = host_client.get(url).content.decode()
     assert 'name="past_events"' in html and 'value="3"' in html
     assert "Worked in our system (played matches): 2" in html and "Volunteer ticked: 3" in html
