@@ -99,4 +99,7 @@ def test_a_team_downloads_everyone_and_its_sport_folder_but_not_another_sports(c
         url = _url("rescue:team_cabinet_file", tournament, file_pk=file.pk, **kwargs)
         response = client.get(url)
         assert response.status_code == status
-        response.close()
+        if response.streaming:
+            # Reading the file closes it inside the test client; an explicit close() would
+            # fire request_finished outside it and drop the PostgreSQL connection.
+            b"".join(response.streaming_content)

@@ -78,7 +78,8 @@ def test_two_planners_racing_queue_one_reminder():
     def run(_):
         try:
             barrier.wait()
-            return plan_tournament(tournament, dt.datetime(2030, 3, 14, 13, 40, tzinfo=dt.UTC))
+            # 13:46: the seeded match reminder 15 minutes before 14:00 is due (ReminderRule).
+            return plan_tournament(tournament, dt.datetime(2030, 3, 14, 13, 46, tzinfo=dt.UTC))
         finally:
             connections.close_all()
 
