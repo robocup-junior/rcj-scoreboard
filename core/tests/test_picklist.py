@@ -187,16 +187,16 @@ def test_rescue_team_lists_are_pick_lists(tour):
         assert "data-picklist" in html and "Rescuers" in html
 
 
-def test_team_event_and_add_events_lists_are_pick_lists(tour):
-    from core.forms.team_event import AddEventsForm, TeamEventForm
+def test_event_forms_offer_the_audience_tree_and_a_pick_list_of_tables(tour):
+    from core.forms.team_event import AddEventsForm, EditEventForm
 
     league = LeagueFactory(tournament=tour, name="Soccer Entry", abbrev="SE")
     TeamFactory(league=league, name="Alpha")
-    event = TeamEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
+    edit = EditEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
     add = AddEventsForm(tournament=tour, leagues=[league], can_global=True)
-    for form in (event, add):
-        assert isinstance(form.fields["teams"].widget, PickList)
-        html = str(form["teams"])
+    for form in (edit, add):
+        assert isinstance(form.fields["tables"].widget, PickList)
+        html = str(form["audience"])
         assert "data-picklist" in html and "Alpha" in html and "Soccer Entry (SE)" in html
 
 
