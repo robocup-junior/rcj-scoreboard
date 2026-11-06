@@ -63,8 +63,9 @@ EXEMPT_DATA_MIGRATIONS = {
         "records per stage what the tournament flag said or what was generated"
     ),
     "soccer/migrations/0041_slot_length.py": (
-        "folds the break into the slot length; every effective gap is unchanged. Its docstring "
-        "says it writes no audit entries"
+        "upstream in collected/2026-11, so never edited: it rewrites the stored slot lengths "
+        "(template, league and match durations plus the break), every effective gap unchanged; "
+        "kept exempt pending the user's OK (final round)"
     ),
     "rescue/migrations/0005_backfill_document_configs.py": "links rows to a config row, no value changes",
     "rescue/migrations/0011_items_are_rows.py": "renames material kinds into item rows, same settings",
@@ -72,7 +73,8 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0032_team_contacts.py": "contacts derived from the mentor and members text",
     "core/migrations/0037_stageround_paired_at.py": "a timestamp derived from created_at",
     "core/migrations/0055_teamevent_audience.py": (
-        "the audience mirrors the scope fields, which stay the source"
+        "re-encodes the scope fields as the audience; an old Everyone or discipline is marked "
+        "teams_only, so every event reaches whom it reached"
     ),
     "soccer/migrations/0040_robotphoto_slots.py": "the photo's day derived from its upload time",
     # Models auditlog does not watch.
