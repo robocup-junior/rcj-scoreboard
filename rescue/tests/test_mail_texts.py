@@ -1,5 +1,7 @@
 """P-M14: saved texts, compose by purpose, the confirm preview and the derived "sent"."""
 
+import json
+
 import pytest
 from django.core import mail
 from django.urls import reverse
@@ -43,6 +45,10 @@ def _hub(tournament):
     return reverse("materials:hub", kwargs={"slug": tournament.slug})
 
 
+def _texts(tournament):
+    return reverse("materials:mail_texts", kwargs={"slug": tournament.slug})
+
+
 def _compose(tournament):
     return reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
 
@@ -54,21 +60,20 @@ def test_ensure_mail_texts_creates_one_row_per_purpose_once(tournament):
     assert MailTemplate.objects.filter(tournament=tournament).exclude(purpose="").count() == 2
 
 
-def test_the_first_hub_visit_creates_the_texts_and_shows_a_preview(
+def test_the_first_mail_texts_visit_creates_the_texts_and_shows_a_preview(
     client, tournament, league, host
 ):
     _team(league, "Alpha")
-    html = client.get(_hub(tournament)).content.decode()
+    html = client.get(_texts(tournament)).content.decode()
     assert MailTemplate.objects.filter(tournament=tournament).exclude(purpose="").count() == 2
     assert "Mail texts" in html and "Hand-in link" in html and "Hi Alpha" in html
 
 
 def test_a_saved_text_is_edited_and_sanitized(client, tournament, league, host):
-    client.get(_hub(tournament))
+    client.get(_texts(tournament))
     client.post(
-        _hub(tournament),
+        _texts(tournament),
         {
-            "action": "save_text",
             "purpose": "handin_link",
             "subject": "Links for ${tournament_name}",
             "html_body": "<p>Go <script>x()</script>${portal_url}</p>",
@@ -88,7 +93,7 @@ def test_a_send_by_purpose_records_one_typed_row_per_team_and_the_hub_derives_se
     data = {
         "subject": form.initial["subject"],
         "html_body": form.initial["html_body"],
-        "teams": form.initial["teams"],
+        "teams": [alpha.pk, beta.pk],
         "purpose": "handin_link",
     }
     confirm = client.post(url, data)
@@ -104,7 +109,8 @@ def test_a_send_by_purpose_records_one_typed_row_per_team_and_the_hub_derives_se
     assert "1 added since" in html and "Send to the 1 new team" in html
     assert f"teams={gamma.pk}" in html
     again = client.get(url, {"purpose": "handin_link", "league": league.pk, "teams": [gamma.pk]})
-    assert again.context["form"].initial["teams"] == [gamma.pk]
+    sections = json.loads(again.context["rule_json"])["audience"]["sections"]
+    assert sections[0]["teams"] == [gamma.pk] and sections[0]["leagues"] == [league.pk]
 
 
 def test_the_template_list_marks_saved_texts(client, tournament, league, host):

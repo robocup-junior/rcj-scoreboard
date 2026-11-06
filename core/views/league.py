@@ -146,16 +146,6 @@ class LeagueCreateView(
                 from rescue.documents import sync_reviewer_rows
 
                 sync_reviewer_rows(self.tournament)
-                if self.object.league_type == League.Type.SOCCER:
-                    from rescue.materials import seed_standard_items
-
-                    seed_standard_items(self.object)
-                    messages.info(
-                        self.request,
-                        "League created with the standard hand-in items (team description paper, "
-                        "poster, video and engineering journal). Change, rename or delete them "
-                        "on the Team materials page.",
-                    )
         if self.object is not None and wizard.on_step(self.request, self.tournament, "leagues"):
             # In the wizard, a new league counts as the Leagues step's save: carry on, as
             # Continue does (W-14).

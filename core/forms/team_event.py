@@ -2,15 +2,16 @@
 call in ``core.team_events`` (tournament lock, archive re-check, audit)."""
 
 import datetime
+import json
 import zoneinfo
 
 from django import forms
-from django.db.models import Q
 
+from core.event_categories import categories_of, default_scheduling
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
-from core.team_event_models import AVOID, KIND_PRESET_LABELS, LABEL_VALUES, VENUE_KINDS, TeamEvent
+from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
 from core.widgets import SelectListMultiple
 
 
@@ -57,11 +58,15 @@ class _EventFormBase(forms.Form):
             if name in self.fields:
                 self.fields[name].tournament_timezone = self.tz
                 self.fields[name].help_text = f"Local time in {tournament.timezone}."
-        self.fields["field"].queryset = Field.objects.filter(tournament=tournament)
-        self.fields["field"].choices = [
-            ("", "No table"),
-            *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
-        ]
+        table_field = self.fields["tables"] if "tables" in self.fields else self.fields["field"]
+        table_field.queryset = Field.objects.filter(tournament=tournament)
+        if "tables" in self.fields:
+            table_field.label_from_instance = lambda f: f.name
+        else:
+            table_field.choices = [
+                ("", "No table"),
+                *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
+            ]
         from soccer.models import Referee
 
         self.fields["staff_referees"].queryset = Referee.objects.filter(
@@ -78,38 +83,35 @@ class _EventFormBase(forms.Form):
                 pk__in=[lg.pk for lg in leagues]
             )
 
-    def clean_reminder_lead_minutes(self):
-        value = self.cleaned_data.get("reminder_lead_minutes")
-        if value is not None and value > 24 * 60:
-            raise forms.ValidationError("At most a day (1440 minutes) before.")
-        return value
 
-
-_KIND_LABELS = {"blocked": "Avoid", "soft": "Try to avoid"}
-
-
-def _kind_choices(choices):
-    """Form-only labels for the two venue categories: the model's choice labels stay (no migration)."""
-    return [(value, _KIND_LABELS.get(value, label)) for value, label in choices]
+def _category_choices(tournament, *, venue=True, keep=None):
+    """The tournament's event categories (P-C2); ``keep`` stays offered when an edited event
+    carries a key that is no longer a category."""
+    rows = categories_of(tournament, for_events=True)
+    choices = [(c.key, c.label) for c in rows if venue or c.key not in VENUE_KINDS]
+    if keep and keep not in {k for k, _ in choices}:
+        choices.append((keep, keep.replace("_", " ").capitalize()))
+    return choices
 
 
 class TeamEventForm(_EventFormBase):
     name = forms.CharField(max_length=120)
     kind = forms.ChoiceField(
         label="Event category",
-        choices=_kind_choices(TeamEvent.Kind.choices),
+        choices=(),
         initial=TeamEvent.Kind.INTERVIEW,
     )
-    labels = forms.MultipleChoiceField(
-        label="Labels",
+    scheduling = forms.ChoiceField(
+        label="Scheduling",
         choices=[
-            (LABEL_VALUES[0], "Avoid: nothing is placed here"),
-            (LABEL_VALUES[1], "Try to avoid: placed only with a warning"),
+            ("", "Normal"),
+            ("try", "Try to avoid: matches are placed here only with a warning"),
+            ("avoid", "Avoid: nothing is placed here"),
+            ("info", "Info only: never warns, the scheduler ignores it"),
         ],
         required=False,
-        widget=forms.CheckboxSelectMultiple,
-        help_text="Any event can carry them. The categories Avoid and Try to avoid tick their "
-        "label for you when you add the event.",
+        widget=forms.RadioSelect,
+        help_text="The event category gives the default when you add the event.",
     )
     starts_at = TournamentDateTimeField()
     ends_at = TournamentDateTimeField()
@@ -118,11 +120,13 @@ class TeamEventForm(_EventFormBase):
         required=False,
         help_text="Free text, e.g. Room B. Leave empty when the event uses a table.",
     )
-    field = forms.ModelChoiceField(
+    tables = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
         required=False,
-        label="Table",
-        help_text="Only when the event holds a table that games use: it is then busy.",
+        label="Tables",
+        widget=SelectListMultiple,
+        help_text="Only when the event holds tables that games use: each is then busy. Events "
+        "rarely span tables.",
     )
     # The scope: any combination; nothing selected is the whole competition.
     disciplines = forms.MultipleChoiceField(
@@ -141,11 +145,6 @@ class TeamEventForm(_EventFormBase):
         required=False,
         label="Teams",
         help_text="One team, or a group of teams, besides the scope above.",
-    )
-    info_only = forms.BooleanField(
-        required=False,
-        label="Info only",
-        help_text="Never warns: matches that overlap it are not flagged and auto-place ignores it.",
     )
     grid_after = forms.ChoiceField(
         choices=TeamEvent.GridAfter.choices,
@@ -173,19 +172,14 @@ class TeamEventForm(_EventFormBase):
         label="Staff note",
         help_text="An extra label for staff only. Never shown to teams or the public.",
     )
-    visibility = forms.ChoiceField(
-        choices=TeamEvent.Visibility.choices,
-        initial=TeamEvent.Visibility.DRAFT,
-        help_text="Draft events block teams and tables but nobody outside staff sees them.",
+    public = forms.BooleanField(
+        required=False,
+        label="Also show on the public calendar",
+        help_text="And on the tournament home page. The event category gives the default; "
+        "who it is told is set by publishing.",
     )
     status = forms.ChoiceField(
         choices=TeamEvent.Status.choices, initial="scheduled", required=False
-    )
-    reminder_lead_minutes = forms.IntegerField(
-        required=False,
-        min_value=0,
-        label="Remind teams (minutes before)",
-        help_text="Leave empty for the tournament's default.",
     )
 
     def __init__(self, *args, tournament, leagues, can_global, event=None, **kwargs):
@@ -193,6 +187,12 @@ class TeamEventForm(_EventFormBase):
         self.can_global = can_global
         self.event = event
         self._setup_common(tournament, leagues)
+        self.fields["kind"].choices = _category_choices(
+            tournament, keep=event.kind if event else None
+        )
+        self.fields["kind"].widget.attrs["data-scheduling-defaults"] = json.dumps(
+            {c.key: c.default_scheduling for c in categories_of(tournament)}
+        )
         self.fields["leagues"].help_text = (
             "Every team of these leagues, including teams added later. Leagues you cannot "
             "schedule ask for a confirmation when you save."
@@ -228,13 +228,17 @@ class TeamEventForm(_EventFormBase):
                 "Choose a discipline, a league or teams: only hosts can add an event for the "
                 "whole competition.",
             )
-        labels = list(cleaned.get("labels") or [])
-        if self.event is None and not labels and kind in KIND_PRESET_LABELS:
-            labels = [
-                KIND_PRESET_LABELS[kind]
-            ]  # a new Avoid / Try to avoid category sets its label
-        cleaned["labels"] = labels
-        if AVOID not in labels:
+        if "public_present" not in self.data:
+            cleaned.pop("public", None)  # not asked: the category's default or what it has
+        if "scheduling" not in self.data:
+            # Not asked (an API call, a test): a new event takes its category's default, an
+            # edited one keeps what it has.
+            cleaned.pop("scheduling", None)
+        scheduling = cleaned.get("scheduling", getattr(self.event, "scheduling", None))
+        if scheduling is None:
+            scheduling = default_scheduling(self.tournament, kind)
+            cleaned["scheduling"] = scheduling
+        if scheduling != AVOID:
             cleaned["grid_after"] = ""
         elif not cleaned.get("grid_after"):
             self.add_error("grid_after", "Choose where the grid continues after this block.")
@@ -245,89 +249,141 @@ class TeamEventForm(_EventFormBase):
         elif ends and cleaned["custom_start"] < ends:
             self.add_error("custom_start", "The grid cannot restart before the block ends.")
         if kind in VENUE_KINDS:
-            cleaned["field"] = None
+            cleaned["tables"] = []
         return cleaned
 
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items()}
-        data["labels"] = list(data.get("labels") or [])
         data["disciplines"] = list(data.get("disciplines") or [])
         data["leagues"] = list(data.get("leagues") or [])
         data["teams"] = list(data.get("teams") or [])
         data["staff_referees"] = list(data.get("staff_referees") or [])
         data["staff_users"] = list(data.get("staff_users") or [])
-        data["field"] = data.get("field") or None
+        data["fields"] = list(data.pop("tables", None) or [])
         data["status"] = data.get("status") or TeamEvent.Status.SCHEDULED
         return data
 
 
-class SeriesForm(_EventFormBase):
-    name = forms.CharField(
-        max_length=100,
-        help_text="Each slot is named 'name: team', e.g. Interview: Team Alpha.",
-    )
-    kind = forms.ChoiceField(
-        label="Event category",
-        choices=_kind_choices([c for c in TeamEvent.Kind.choices if c[0] not in VENUE_KINDS]),
-        initial=TeamEvent.Kind.INTERVIEW,
-    )
-    leagues = forms.ModelMultipleChoiceField(
-        queryset=None,
-        required=False,
-        widget=forms.CheckboxSelectMultiple,
-        help_text="Every team of these leagues gets a slot.",
-    )
-    teams = _TeamChoice(
-        queryset=Team.objects.none(),
-        required=False,
-        help_text="Single teams, besides the leagues above.",
-    )
-    start = TournamentDateTimeField(label="First slot starts")
-    slot_minutes = forms.IntegerField(min_value=1, max_value=480, initial=15, label="Slot length")
-    gap_minutes = forms.IntegerField(
-        min_value=0, max_value=240, initial=0, label="Gap between slots"
-    )
-    place = forms.CharField(max_length=120, required=False)
-    field = forms.ModelChoiceField(queryset=Field.objects.none(), required=False, label="Table")
-    staff_referees = forms.ModelMultipleChoiceField(
-        queryset=None, required=False, label="Referees running it"
-    )
-    staff_users = forms.ModelMultipleChoiceField(
-        queryset=None, required=False, label="Other people running it"
-    )
-    staff = forms.CharField(max_length=200, required=False, label="Staff note")
-    reminder_lead_minutes = forms.IntegerField(
-        required=False, min_value=0, label="Remind teams (minutes before)"
-    )
+class AddEventsForm(_EventFormBase):
+    """The Add events screen (P-C16): one form for one event, several instances or a slot per
+    team. There are no Day, Start or End fields: the "When" choice places the items, and they
+    are dragged on the calendar under the form (``items_json`` carries them back)."""
 
-    def __init__(self, *args, tournament, leagues, **kwargs):
+    WHEN = [
+        ("once", "Once"),
+        ("multiple", "Multiple times"),
+        ("per_team", "One slot per team"),
+    ]
+
+    name = TeamEventForm.base_fields["name"]
+    kind = TeamEventForm.base_fields["kind"]
+    scheduling = TeamEventForm.base_fields["scheduling"]
+    public = TeamEventForm.base_fields["public"]
+    tables = TeamEventForm.base_fields["tables"]
+    place = TeamEventForm.base_fields["place"]
+    disciplines = TeamEventForm.base_fields["disciplines"]
+    leagues = TeamEventForm.base_fields["leagues"]
+    teams = TeamEventForm.base_fields["teams"]
+    staff_referees = TeamEventForm.base_fields["staff_referees"]
+    staff_users = TeamEventForm.base_fields["staff_users"]
+    staff = TeamEventForm.base_fields["staff"]
+    grid_after = forms.ChoiceField(
+        choices=[
+            ("restart", "Restart the grid at the end of the block"),
+            ("keep", "Keep the day's rhythm"),
+        ],
+        required=False,
+        initial="restart",
+        label="After an Avoid",
+        help_text="Avoid only: where the slot grid continues once it ends.",
+    )
+    when = forms.ChoiceField(label="When", choices=WHEN, initial="once", widget=forms.RadioSelect)
+    length = forms.IntegerField(
+        label="Length", min_value=1, max_value=480, initial=60, help_text="Minutes."
+    )
+    instances = forms.IntegerField(
+        label="Instances", min_value=1, max_value=60, initial=2, required=False
+    )
+    skip_teams = forms.CharField(required=False, widget=forms.HiddenInput)
+    items_json = forms.CharField(required=False, widget=forms.HiddenInput)
+
+    def __init__(self, *args, tournament, leagues, can_global, **kwargs):
         super().__init__(*args, **kwargs)
+        self.can_global = can_global
+        self.event = None
         self._setup_common(tournament, leagues)
+        self.fields["kind"].choices = _category_choices(tournament)
+        self.fields["kind"].widget.attrs["data-scheduling-defaults"] = json.dumps(
+            {c.key: c.default_scheduling for c in categories_of(tournament)}
+        )
         self.fields["staff_referees"].widget = forms.SelectMultiple()
         self.fields["staff_users"].widget = forms.SelectMultiple()
-        self.initial.setdefault(
-            "start",
-            datetime.datetime.combine(tournament.start_date, datetime.time(9), tzinfo=self.tz),
+        self.fields["leagues"].help_text = (
+            "Every team of these leagues, including teams added later. Leagues you cannot "
+            "schedule ask for a confirmation when you save."
         )
+        # SWAP (P-V5a / P-C20): the scope fields are today's pick lists; the audience tree
+        # replaces them once those merge.
+        self.items = []
 
     def clean(self):
         cleaned = super().clean()
         if (
-            "teams" not in self.errors
+            not self.can_global
+            and "teams" not in self.errors
             and "leagues" not in self.errors
             and not cleaned.get("leagues")
             and not cleaned.get("teams")
+            and not cleaned.get("disciplines")
         ):
-            self.add_error("leagues", "Choose the leagues or teams that get a slot.")
+            self.add_error(
+                "leagues",
+                "Choose a discipline, a league or teams: only hosts can add an event for the "
+                "whole competition.",
+            )
+        if cleaned.get("when") == "multiple" and not cleaned.get("instances"):
+            self.add_error("instances", "How many instances?")
+        if cleaned.get("kind") in VENUE_KINDS:
+            cleaned["tables"] = []
+        raw = cleaned.get("items_json") or ""
+        try:
+            parsed = json.loads(raw) if raw else []
+        except ValueError:
+            parsed = []
+        from core import event_plan
+
+        try:
+            self.items = event_plan.items_from_json(self.tournament, parsed)
+        except event_plan.PlanError as exc:
+            self.add_error(None, str(exc))
+        if not self.items and not self.errors:
+            self.add_error(
+                None,
+                "Nothing is placed yet: use Place the events, then adjust them on the calendar.",
+            )
         return cleaned
 
-    def team_list(self) -> list:
-        """The chosen teams plus every team of the chosen leagues, in league then name order."""
-        ids = {t.pk for t in self.cleaned_data.get("teams") or []}
-        league_ids = [lg.pk for lg in self.cleaned_data.get("leagues") or []]
-        query = Q(pk__in=ids) | Q(league_id__in=league_ids)
-        return list(
-            Team.objects.filter(query, league__tournament=self.tournament)
-            .select_related("league")
-            .order_by("league__order", "league__abbrev", "name", "pk")
+    def batch_data(self) -> dict:
+        """The part of the batch every item shares, in the shape ``save_team_events`` wants."""
+        c = self.cleaned_data
+        data = {
+            "name": c["name"],
+            "kind": c["kind"],
+            "place": c.get("place", ""),
+            "staff": c.get("staff", ""),
+            "disciplines": list(c.get("disciplines") or []),
+            "leagues": list(c.get("leagues") or []),
+            "teams": list(c.get("teams") or []),
+            "staff_referees": list(c.get("staff_referees") or []),
+            "staff_users": list(c.get("staff_users") or []),
+        }
+        if "scheduling" in self.data:
+            data["scheduling"] = c.get("scheduling", "")
+        else:
+            data["scheduling"] = default_scheduling(self.tournament, c["kind"])
+        data["grid_after"] = (
+            (c.get("grid_after") or "restart") if data["scheduling"] == AVOID else ""
         )
+        if "public_present" in self.data:
+            data["public"] = bool(c.get("public"))
+        return data

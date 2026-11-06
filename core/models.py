@@ -1130,7 +1130,7 @@ from core.notification_models import (  # noqa: E402, F401
     TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
-from core.team_event_models import TeamEvent  # noqa: E402
+from core.team_event_models import EventCategory, TeamEvent  # noqa: E402, F401
 
 audit_register(NotificationSettings, tournament="tournament")
 audit_register(Mailing, tournament="tournament")
@@ -1148,7 +1148,7 @@ audit_register(
 audit_register(
     TeamEvent,
     tournament="tournament",
-    m2m_fields={"leagues", "teams", "staff_referees", "staff_users"},
+    m2m_fields={"leagues", "teams", "staff_referees", "staff_users", "fields"},
 )
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")

@@ -43,12 +43,12 @@ def _grid_url(tournament):
 
 def _json_url(match):
     slug = match.stage.league.tournament.slug
-    return reverse("soccer:match_result_json", kwargs={"slug": slug, "code": match.code})
+    return reverse("soccer:match_result_json", kwargs={"slug": slug, "number": match.number})
 
 
 def _edit_url(match):
     slug = match.stage.league.tournament.slug
-    return reverse("soccer:match_edit", kwargs={"slug": slug, "code": match.code})
+    return reverse("soccer:match_edit", kwargs={"slug": slug, "number": match.number})
 
 
 def _post(client, match, body):
@@ -592,8 +592,8 @@ def test_jump_get_known_code_opens_match(scorer_client, tournament, match):
 @pytest.mark.parametrize(
     "code,message",
     [
-        ("NOPE#1:01", "No match with code 'NOPE#1:01' in this tournament."),
-        ("   ", "Enter a match code."),
+        ("NOPE#1:01", "There is no match NOPE#1:01 in this tournament."),
+        ("   ", "Enter a match number."),
     ],
 )
 def test_jump_get_miss_returns_to_next_with_message(scorer_client, tournament, code, message):
@@ -618,7 +618,7 @@ def test_jump_get_ignores_other_tournaments_matches(scorer_client, tournament):
     response = _jump(scorer_client, tournament, code=foreign.code)
 
     assert response["Location"] == _grid_url(tournament)
-    assert _message_texts(response) == [f"No match with code {foreign.code!r} in this tournament."]
+    assert _message_texts(response) == [f"There is no match {foreign.code} in this tournament."]
 
 
 def _topbar_of(response):
@@ -641,7 +641,7 @@ def test_topbar_jump_form_for_scorers_in_a_tournament(scorer_client, tournament)
     assert 'method="get"' in topbar
     assert 'name="code"' in topbar
     assert f'name="next" value="{dashboard}"' in topbar
-    assert 'aria-label="Match code"' in topbar
+    assert 'aria-label="Match number"' in topbar
     assert "coming soon" not in topbar
 
 
@@ -719,7 +719,7 @@ def test_js_locked_row_is_not_reenabled_by_release():
 
 
 def _entry_row_url(tournament, code):
-    return reverse("soccer:match_entry_row", kwargs={"slug": tournament.slug, "code": code})
+    return reverse("soccer:match_entry_row", kwargs={"slug": tournament.slug, "ref": code})
 
 
 def _row(client, match):

@@ -104,9 +104,12 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
             status=status,
         )
         leagues = sorted({r.config.league for r in rows}, key=lambda lg: (lg.order, lg.name))
+        from rescue.materials import materials_tabs
+
         ctx.update(
             {
                 "tournament": self.tournament,
+                "tabs": materials_tabs(self.tournament, "submissions"),
                 "rows": shown,
                 "chips": [
                     {

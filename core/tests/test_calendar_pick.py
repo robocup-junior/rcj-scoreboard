@@ -22,7 +22,9 @@ def cal(tournament, **query):
 
 
 def form_url(tournament, match, **query):
-    base = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code})
+    base = reverse(
+        "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number}
+    )
     return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 

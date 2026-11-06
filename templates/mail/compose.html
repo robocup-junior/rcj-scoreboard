@@ -3,54 +3,164 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Compose</span>
+  <span class="cur">Send a mail</span>
 {% endblock %}
 
-{% block tournament_heading %}Compose mail{% endblock %}
+{% block tournament_heading %}{% if draft %}Draft &middot; saved {{ draft.updated_at|date:"D H:i" }}{% if draft_saved_by %} by {{ draft_saved_by }}{% endif %}{% else %}Send a mail{% endif %}{% endblock %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing mails</a>
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}">Drafts</a>
 {% endblock %}
 
 {% block tournament_content %}
-<div class="panel mb-3">
-  <div class="panel-head">
-    <div class="panel-title">Start from a template</div>
-  </div>
-  <div class="panel-body">
-    {% if templates %}
-      <div class="d-flex flex-wrap gap-2">
-        {% for t in templates %}
-          <a class="btn btn-sm btn-outline-secondary"
-             href="?template={{ t.pk }}">
-            {{ t.name }}{% if t.is_system %} <span class="pill mute">system</span>{% endif %}
-          </a>
-        {% endfor %}
-      </div>
-    {% else %}
-      <p class="muted mb-0">No templates yet — write the subject and body below directly.</p>
-    {% endif %}
-  </div>
-</div>
+<style>
+  .mail-tree ul { list-style: none; padding-left: 1.25rem; margin: 0; }
+  .mail-tree > ul { padding-left: 0; }
+  .mail-tree li { margin: .1rem 0; }
+  .mail-tree .via { opacity: .55; }
+  .mail-tree-box { max-height: 20rem; overflow: auto; border: 1px solid var(--line-2); border-radius: 6px; padding: .5rem; }
+  .compose-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; }
+  @media (max-width: 900px) { .compose-grid { grid-template-columns: 1fr; } }
+  .recipients-table .gone { opacity: .5; }
+</style>
+<form method="post" id="compose-form" novalidate
+      data-templates='{{ templates_json|escape }}'
+      data-rule='{{ rule_json|escape }}'
+      data-recipients-url="{% url 'tournament:mail_recipients' slug=tournament.slug %}"
+      data-save-template-url="{% url 'tournament:mail_template_save_as' slug=tournament.slug %}"
+      data-save-text-url="{% url 'tournament:mail_template_save_text' slug=tournament.slug %}">
+  {% csrf_token %}
+  {% include "_error_summary.html" %}
+  {{ form.purpose }}
+  <input type="hidden" name="audience" id="audience-json" value="{}">
+  <input type="hidden" name="teams_shown" value="1">
+  {% if draft %}<input type="hidden" name="draft" value="{{ draft.pk }}">{% endif %}
 
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">New email</div>
+  <div class="compose-grid">
+    <div>
+      <section class="panel mb-3" aria-labelledby="text-title">
+        <div class="panel-head"><div class="panel-title" id="text-title">Text</div></div>
+        <div class="panel-body">
+          <label class="form-label" for="template-pick">Template</label>
+          <select class="form-select mb-2" id="template-pick">
+            <option value="">None</option>
+            {% for group in template_groups %}
+              <optgroup label="{{ group.label }}">
+                {% for t in group.templates %}<option value="{{ t.pk }}">{{ t.name }}</option>{% endfor %}
+              </optgroup>
+            {% endfor %}
+          </select>
+          {% include "tournament/_form_field.html" with field=form.subject %}
+          {% include "tournament/_form_field.html" with field=form.html_body %}
+          <p class="muted mb-2">Variables: <code>${team_name}</code> <code>${league_name}</code> <code>${tournament_name}</code> <code>${deadline}</code> <code>${portal_url}</code></p>
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="save-as-template">Save as template…</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="save-as-text" hidden>Save as the saved text</button>
+            <a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Manage templates &rarr;</a>
+          </div>
+          <div id="template-name-box" class="mt-2" hidden>
+            <label class="form-label" for="template-name">Name of the template</label>
+            <input class="form-control mb-2" id="template-name" maxlength="120">
+            <button type="button" class="btn btn-sm btn-primary" id="template-name-save">Save the template</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="template-name-cancel">Cancel</button>
+          </div>
+          <p class="mb-0 mt-2" id="template-status" role="status" aria-live="polite"></p>
+          <details class="mt-2"><summary>Plain-text version</summary>
+            {% include "tournament/_form_field.html" with field=form.plain_body %}
+          </details>
+        </div>
+      </section>
+
+      <section class="panel mb-3" aria-labelledby="who-title">
+        <div class="panel-head"><div class="panel-title" id="who-title">Who gets it</div></div>
+        <div class="panel-body">
+          <div class="mail-tree mail-tree-box" id="audience-tree" role="group" aria-label="Who gets this mail">
+            <ul>
+              {% for d in tree.disciplines %}
+              <li data-node="discipline" data-key="{{ d.key }}"><label><input type="checkbox"> <strong>{{ d.label }}</strong></label>
+                <ul>
+                  {% for sec in d.sections %}
+                  <li data-node="section" data-kind="{{ sec.kind }}" data-discipline="{{ d.key }}"><label><input type="checkbox"> {{ sec.label }}</label>
+                    {% if sec.contacts %}<span class="muted">for:
+                      <label><input type="checkbox" data-contact="member" checked> Members</label>
+                      <label><input type="checkbox" data-contact="mentor" checked> Mentors</label></span>{% endif %}
+                    <ul>
+                      {% for lg in sec.leagues %}
+                      <li data-node="league" data-pk="{{ lg.pk }}"><label><input type="checkbox"> {{ lg.label }}{% if lg.count is not None %} <span class="muted">&middot; {{ lg.count }}</span>{% endif %}</label>
+                        <ul>
+                          {% for leaf in lg.leaves %}
+                          <li data-node="leaf" data-leaf="{{ leaf.kind }}" data-pk="{{ leaf.pk }}"><label><input type="checkbox"> {{ leaf.label }}</label></li>
+                          {% endfor %}
+                        </ul>
+                      </li>
+                      {% endfor %}
+                    </ul>
+                  </li>
+                  {% endfor %}
+                </ul>
+              </li>
+              {% endfor %}
+              {% if tree.general_volunteers %}
+              <li data-node="section" data-kind="volunteers" data-discipline=""><label><input type="checkbox"> General volunteers (no league)</label></li>
+              {% endif %}
+            </ul>
+          </div>
+
+          {% if tree.people %}
+          <h3 class="h6 mt-3">Additionally include these people</h3>
+          <input class="form-control mb-1" type="search" id="people-search" placeholder="Search" aria-label="Search people">
+          <div class="mail-tree-box" id="people-list">
+            {% for person in tree.people %}
+              <label class="d-block" data-person-row><input type="checkbox" data-person="{{ person.pk }}"> {{ person.label }} <span class="muted">{{ person.email }}</span></label>
+            {% endfor %}
+          </div>
+          {% endif %}
+
+          <fieldset class="mt-3">
+            <legend class="h6">Hand-in status <span class="muted">(narrows teams only)</span></legend>
+            <label class="d-block"><input type="radio" name="handin" value="any"{% if handin == "any" %} checked{% endif %}> Any</label>
+            <label class="d-block"><input type="radio" name="handin" value="missing"{% if handin == "missing" %} checked{% endif %}> Still has to hand in</label>
+            <div class="ms-4" id="handin-items">
+              {% for name in handin_items %}<label class="d-inline-block me-2"><input type="checkbox" name="items" value="{{ name }}"{% if name in handin_checked %} checked{% endif %}> {{ name }}</label>{% endfor %}
+            </div>
+            <label class="d-block"><input type="radio" name="handin" value="complete"{% if handin == "complete" %} checked{% endif %}> Handed in everything</label>
+          </fieldset>
+        </div>
+      </section>
+    </div>
+
+    <div>
+      <section class="panel mb-3" aria-labelledby="rec-title">
+        <div class="panel-head"><div class="panel-title" id="rec-title">Recipients</div></div>
+        <div class="panel-body" id="recipients" aria-live="polite"><p class="muted mb-0">Pick who gets it on the left.</p></div>
+      </section>
+
+      <section class="panel mb-3" aria-labelledby="send-title">
+        <div class="panel-head"><div class="panel-title" id="send-title">Send</div></div>
+        <div class="panel-body">
+          <p class="muted">Times in {{ tz_name }}.</p>
+          <p><button type="submit" name="action" value="send_now" class="btn btn-primary">Send now</button></p>
+          <div class="mb-2">
+            <label class="form-label" for="send-at-fixed">At</label>
+            <input class="form-control mb-1" type="datetime-local" id="send-at-fixed" name="send_at_fixed">
+            <button type="submit" name="action" value="send_fixed" class="btn btn-outline-secondary">Send to these recipients at…</button>
+            <div class="muted">The list is fixed now. A team that hands in later still gets it.</div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="send-at-rule">At</label>
+            <input class="form-control mb-1" type="datetime-local" id="send-at-rule" name="send_at_rule">
+            <button type="submit" name="action" value="send_rule" class="btn btn-outline-secondary">Send to everyone who matches at…</button>
+            <div class="muted">The list is worked out again at that time, so teams that hand in before then are left out.</div>
+          </div>
+          <p class="mb-0"><button type="submit" name="action" value="save_draft" class="btn btn-outline-secondary">Save as draft</button></p>
+        </div>
+      </section>
+    </div>
   </div>
-  <form method="post" class="panel-body" novalidate>
-    {% csrf_token %}
-    {% include "_error_summary.html" %}
-    {{ form.purpose }}
-    {% include "tournament/_form_field.html" with field=form.subject %}
-    {% include "tournament/_form_field.html" with field=form.html_body %}
-    {% include "tournament/_form_field.html" with field=form.plain_body %}
-    {% include "tournament/_form_field.html" with field=form.teams %}
-    {% include "tournament/_form_field.html" with field=form.mentors_only %}
-    <button type="submit" class="btn btn-primary">Send</button>
-  </form>
-</div>
+</form>
 <link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
 <script src="{% static 'js/quill.min.js' %}"></script>
 <script src="{% static 'js/rich_text_editor.js' %}"></script>
+<script src="{% static 'js/mail_compose.js' %}" defer></script>
 {% endblock %}

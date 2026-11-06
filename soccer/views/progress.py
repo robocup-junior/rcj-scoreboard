@@ -74,6 +74,7 @@ def _row(match):
     has_result = match.home_goals is not None and match.away_goals is not None
     return {
         "code": match.code,
+        "number": match.number,
         "status": match.status,
         "status_display": match.status_label,
         "home_label": match.home_label,

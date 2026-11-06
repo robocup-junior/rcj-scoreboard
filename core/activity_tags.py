@@ -190,9 +190,14 @@ TAGS: dict[str, Tags] = {
         leagues=("leagues__id",),
         teams=("teams__id",),
         referees=("staff_referees__id",),
-        fields=("field_id",),
-        on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id"}),
-        links={"leagues": "league_ids", "teams": "team_ids", "staff_referees": "referee_ids"},
+        fields=("fields__id",),
+        on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id", "fields__id"}),
+        links={
+            "leagues": "league_ids",
+            "teams": "team_ids",
+            "staff_referees": "referee_ids",
+            "fields": "field_ids",
+        },
     ),
     # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
     "core.VolunteerRequest": Tags(

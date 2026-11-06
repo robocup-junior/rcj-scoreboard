@@ -1,6 +1,7 @@
 """Outgoing mails: the one page for what will go out and what went out (P-N11)."""
 
 import datetime as dt
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -360,9 +361,10 @@ def test_the_drafts_page_lists_who_saved_what_with_open_and_delete(world):
 def test_open_puts_the_draft_back_in_the_editor(world):
     draft = a_draft(world)
     compose = reverse("tournament:mail_compose", kwargs={"slug": world.tournament.slug})
-    form = world.client.get(compose, {"draft": draft.pk}).context["form"]
-    assert form.initial["subject"] == "Poster reminder"
-    assert list(form.initial["teams"]) == [world.home.pk]
+    response = world.client.get(compose, {"draft": draft.pk})
+    assert response.context["form"].initial["subject"] == "Poster reminder"
+    sections = json.loads(response.context["rule_json"])["audience"]["sections"]
+    assert sections[0]["kind"] == "teams" and sections[0]["teams"] == [world.home.pk]
 
 
 def test_delete_asks_in_red_first_and_the_draft_is_gone_after(world):

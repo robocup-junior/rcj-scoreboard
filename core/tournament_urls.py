@@ -15,6 +15,7 @@ from core.views import (
     league,
     outgoing_mails,
     referee,
+    referee_calendar,
     referee_import,
     setup_breaks,
     setup_inspection,
@@ -236,21 +237,6 @@ referee_patterns = [
         referee.RefereeConflictDeleteView.as_view(),
         name="referee_conflict_delete",
     ),
-    path(
-        "<int:pk>/availability/new/",
-        referee.RefereeAvailabilityCreateView.as_view(),
-        name="referee_availability_create",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        referee.RefereeAvailabilityUpdateView.as_view(),
-        name="referee_availability_edit",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        referee.RefereeAvailabilityDeleteView.as_view(),
-        name="referee_availability_delete",
-    ),
 ]
 
 volunteer_patterns = [
@@ -347,6 +333,16 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
+    path(
+        "calendar/referees/",
+        referee_calendar.RefereeCalendarView.as_view(),
+        name="calendar_referees",
+    ),
+    path(
+        "calendar/referees/paint/",
+        referee_calendar.RefereePaintView.as_view(),
+        name="calendar_referees_paint",
+    ),
     path("calendar/data/", calendar_api.CalendarDataView.as_view(), name="calendar_data"),
     path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
     path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
@@ -357,6 +353,17 @@ urlpatterns = [
         "calendar/event-move/",
         calendar_api.CalendarEventMoveView.as_view(),
         name="calendar_event_move",
+    ),
+    path("calendar/events/plan/", calendar_api.EventPlanView.as_view(), name="event_plan"),
+    path(
+        "calendar/events/probe/",
+        calendar_api.EventProbeMarksView.as_view(),
+        name="event_probe",
+    ),
+    path(
+        "calendar/reminders/",
+        calendar_api.CalendarRemindersView.as_view(),
+        name="calendar_reminders",
     ),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
@@ -370,9 +377,18 @@ urlpatterns = [
         ical_views.ICalLinkRevokeView.as_view(),
         name="ical_link_revoke",
     ),
+    path(
+        "event-categories/",
+        team_event.EventCategoriesView.as_view(),
+        name="event_categories",
+    ),
+    path(
+        "event-categories/<int:pk>/delete/",
+        team_event.EventCategoryDeleteView.as_view(),
+        name="event_category_delete",
+    ),
     path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
-    path("team-events/series/", team_event.TeamEventSeriesView.as_view(), name="team_event_series"),
     path(
         "team-events/publish/",
         team_event.TeamEventPublishView.as_view(),
@@ -483,6 +499,21 @@ urlpatterns = [
         "mail/templates/new/",
         mail_views.MailTemplateCreateView.as_view(),
         name="mail_template_create",
+    ),
+    path(
+        "mail/recipients/",
+        mail_views.MailRecipientsView.as_view(),
+        name="mail_recipients",
+    ),
+    path(
+        "mail/templates/save-text/",
+        mail_views.SaveAsSavedTextView.as_view(),
+        name="mail_template_save_text",
+    ),
+    path(
+        "mail/templates/save-as/",
+        mail_views.SaveAsTemplateView.as_view(),
+        name="mail_template_save_as",
     ),
     path(
         "mail/templates/<int:pk>/edit/",

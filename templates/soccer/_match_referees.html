@@ -21,7 +21,7 @@
             {% for warning in item.warnings %}
               <span class="text-warning small">⚠ {{ warning }}</span>
             {% endfor %}
-            <form method="post" class="d-inline" action="{% url 'soccer:match_referee_pin' slug=tournament.slug code=match.code mr_pk=item.mr.pk %}">
+            <form method="post" class="d-inline" action="{% url 'soccer:match_referee_pin' slug=tournament.slug number=match.number mr_pk=item.mr.pk %}">
               {% csrf_token %}
               {% if item.mr.pinned %}
                 <span class="badge text-bg-secondary" title="The referee planner keeps this assignment, even when it re-plans.">Pinned</span>
@@ -31,7 +31,7 @@
                 <button type="submit" class="btn btn-sm btn-outline-secondary" title="Keep this assignment when the referee planner re-plans.">Pin</button>
               {% endif %}
             </form>
-            <form method="post" class="d-inline" action="{% url 'soccer:match_referee_remove' slug=tournament.slug code=match.code mr_pk=item.mr.pk %}">
+            <form method="post" class="d-inline" action="{% url 'soccer:match_referee_remove' slug=tournament.slug number=match.number mr_pk=item.mr.pk %}">
               {% csrf_token %}
               <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
             </form>
@@ -42,7 +42,7 @@
       <p class="text-muted mb-3">No referees assigned yet.</p>
     {% endif %}
 
-    <form method="post" class="d-flex flex-wrap gap-2 align-items-end" action="{% url 'soccer:match_referee_assign' slug=tournament.slug code=match.code %}">
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end" action="{% url 'soccer:match_referee_assign' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
       <div>
         <label class="form-label small mb-0">Referee</label>

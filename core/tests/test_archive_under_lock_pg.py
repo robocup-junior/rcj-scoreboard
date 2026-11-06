@@ -208,7 +208,7 @@ def test_stage_entry_withdraw_refuses_an_archive_that_commits_while_it_waits(hos
 
 
 def _soccer_url(name, match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code}
+    kwargs = {"slug": match.stage.league.tournament.slug, "number": match.number}
     return reverse(f"soccer:{name}", kwargs=kwargs)
 
 

@@ -163,6 +163,7 @@ def reconcile_actual_modules(match, actual_modules):
                     "reason": reason,
                     "match_id": match.pk,
                     "match_code": match.code,
+                    "match_number": match.number,
                     "side": side,
                     "team_id": getattr(team, "pk", None),
                     "robot": row["robot"],
@@ -184,6 +185,7 @@ def try_reconcile_actual_modules(match, submission, actual_modules):
                 "reason": "skipped_reconciliation_exception",
                 "match_id": match.pk,
                 "match_code": match.code,
+                "match_number": match.number,
                 "submission_id": submission.pk,
             },
         )

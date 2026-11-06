@@ -16,7 +16,7 @@
             <span class="cal2-muted">{{ row.detail }}</span>
           </span>
           <span class="cal2-where">{{ row.where }}</span>
-          <span class="cal2-scope">{% if row.kind == "event" %}<span class="cal2-sb">{{ row.selected_scope }}</span>{% if row.data.draft %} <span class="cal2-pill">draft</span>{% endif %}{% if row.data.info %} <span class="cal2-pill">info only</span>{% endif %}{% if row.data.conflicts %} <span class="cal2-pill warn">{{ row.data.conflicts }} conflict{{ row.data.conflicts|pluralize }}</span>{% endif %}{% else %}{{ row.league }}{% if row.data.pending %} <span class="cal2-pill">to be paired</span>{% endif %}{% endif %}</span>
+          <span class="cal2-scope">{% if row.kind == "event" %}<span class="cal2-sb">{{ row.selected_scope }}</span>{% if row.data.draft %} <span class="cal2-pill">draft</span>{% elif row.data.pub == "changed" %} <span class="cal2-pill warn">changed since published</span>{% endif %}{% if row.data.info %} <span class="cal2-pill">info only</span>{% endif %}{% if row.data.conflicts %} <span class="cal2-pill warn">{{ row.data.conflicts }} conflict{{ row.data.conflicts|pluralize }}</span>{% endif %}{% else %}{{ row.league }}{% if row.data.pending %} <span class="cal2-pill">to be paired</span>{% endif %}{% endif %}</span>
         </li>
       {% endfor %}
     </ul>

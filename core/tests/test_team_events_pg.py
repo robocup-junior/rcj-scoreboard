@@ -4,6 +4,8 @@ The main thread holds the tournament row lock; the writer in a second thread mus
 behind it, then refuse an archive that committed meanwhile. Synced on ``pg_locks``.
 """
 
+import json
+
 import pytest
 from django.db import connection
 from django.urls import reverse
@@ -25,29 +27,47 @@ def test_event_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
     payload = {
         "name": "Interview",
         "kind": "interview",
-        "starts_at": f"{day}T10:00",
-        "ends_at": f"{day}T10:15",
+        "when": "once",
+        "length": 15,
         "place": "Room B",
         "teams": [team.pk],
-        "visibility": "draft",
+        "items_json": json.dumps(
+            [{"start": f"{day}T10:00", "end": f"{day}T10:15", "tables": [], "place": "Room B"}]
+        ),
     }
     response = race(tournament, lambda: host_client.post(url, payload))
     assert response.status_code == 423
     assert not TeamEvent.objects.exists()
 
 
-def test_publish_and_series_refuse_a_late_archive(host_client, tournament, league):
+def test_adding_several_events_refuses_a_late_archive(host_client, tournament, league):
     team = TeamFactory(league=league)
     day = tournament.start_date.isoformat()
-    url = reverse("tournament:team_event_series", kwargs={"slug": tournament.slug})
+    url = reverse("tournament:team_event_create", kwargs={"slug": tournament.slug})
     payload = {
         "name": "Interview",
         "kind": "interview",
-        "start": f"{day}T10:00",
-        "slot_minutes": 15,
-        "gap_minutes": 0,
+        "when": "per_team",
+        "length": 15,
         "teams": [team.pk],
-        "create": "1",
+        "items_json": json.dumps(
+            [
+                {
+                    "start": f"{day}T10:00",
+                    "end": f"{day}T10:15",
+                    "tables": [],
+                    "place": "Room B",
+                    "team": team.pk,
+                },
+                {
+                    "start": f"{day}T10:15",
+                    "end": f"{day}T10:30",
+                    "tables": [],
+                    "place": "Room B",
+                    "team": team.pk,
+                },
+            ]
+        ),
     }
     response = race(tournament, lambda: host_client.post(url, payload))
     assert response.status_code == 423
