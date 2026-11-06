@@ -496,17 +496,12 @@ def test_first_swiss_stage_checks_rounds_against_the_league_teams(
         assert "at most 3 rounds" in response.content.decode()
 
 
-@pytest.mark.parametrize("default", [True, False])
-def test_new_knockout_stage_form_starts_from_the_tournament_default(host_client, league, default):
-    league.tournament.has_third_place_match = default
-    league.tournament.save(update_fields=["has_third_place_match"])
+def test_new_knockout_stage_form_starts_with_the_third_place_tick_on(host_client, league):
     response = host_client.get(_url("stage_create", league))
-    assert response.context["form"].initial["third_place_match"] is default
+    assert response.context["form"].initial["third_place_match"] is True
 
 
-def test_edit_form_shows_the_stage_choice_not_the_tournament_default(host_client, league):
-    league.tournament.has_third_place_match = True
-    league.tournament.save(update_fields=["has_third_place_match"])
+def test_edit_form_shows_the_stages_own_third_place_choice(host_client, league):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfigFactory(stage=stage, se_bracket_size=4, third_place_match=False)
     response = host_client.get(_url("stage_edit", league, stage))
@@ -665,3 +660,35 @@ def test_source_and_cut_are_locked_once_the_receiving_stage_has_matches(host_cli
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.seed_source_stage == swiss
     assert finals.soccer_config.takes_to_place == 4
+
+
+# -- nothing is suggested after a stage that plays the final (H-N56 a) ----------------------------
+
+
+def _knockout(league, size, **config):
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=size, **config)
+    return stage
+
+
+def test_add_stage_after_a_final_starts_blank(host_client, league):
+    _knockout(league, 2)
+    form = host_client.get(_url("stage_create", league)).context["form"]
+    assert form.initial["stage_type"] == "" and form.initial["name"] == ""
+    assert form.fields["stage_type"].choices[0] == ("", "Choose a type")
+
+
+def test_add_stage_after_semi_finals_keeps_its_default(host_client, league):
+    _knockout(league, 4)
+    form = host_client.get(_url("stage_create", league)).context["form"]
+    assert form.initial.get("stage_type") != "" and form.initial["name"]
+
+
+def test_next_stage_after_a_final_suggests_nothing_but_keeps_the_source(host_client, league):
+    final = _knockout(league, 2)
+    report_match(MatchFactory(stage=final), 2, 0)
+    response = host_client.get(_url("stage_create_next", league, final))
+    assert response.status_code == 200, _errors(response)
+    form = response.context["form"]
+    assert form.initial["name"] == "" and form.initial["stage_type"] == ""
+    assert form.initial["seed_source_stage"] == final.pk

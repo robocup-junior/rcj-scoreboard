@@ -40,6 +40,9 @@ class CatalogLeague:
     table_type: str = ""  # "1v1" / "2v2" (soccer)
     inspection_category: str = ""  # a LeagueInspectionProfile.Category value
     robots_per_team: int | None = None
+    #: Goals credited for a bye (soccer): a standard league's 10:0, a SuperTeam league's 3:0.
+    #: The points of a bye are the win points.
+    bye_home_goals: int = 10
     aliases: tuple[str, ...] = ()  # retired names that are still recognised
     subleague: str = ""  # a RescueLeagueConfig.Subleague value (rescue)
     # Names hosts and events use for the same league. Shown on the picker only: they are not
@@ -100,6 +103,16 @@ SOCCER_LEAGUES = (
             "1:1 Lightweight",
         ),
         also_called=("1vs1 Lightweight", "1vs1 Infrared"),
+    ),
+    # SuperTeam (CONCEPT3-4 a, MISC-1 a): a soccer league like the others, except that a bye is a
+    # 3:0 win (still the win points). The code is a placeholder, like the others.
+    CatalogLeague(
+        key="soccer_superteam",
+        name="Soccer SuperTeam",
+        abbrev="SST",
+        league_type="soccer",
+        bye_home_goals=3,
+        also_called=("SuperTeam",),
     ),
 )
 

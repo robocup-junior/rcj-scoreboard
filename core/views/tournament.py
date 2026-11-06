@@ -295,6 +295,7 @@ class TournamentUpdateView(
 ):
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
+    template_name = "tournament/edit.html"
     submit_label = "Save changes"
     integrity_error_field = "slug"
     integrity_error_message = "A tournament with this slug already exists. Try a different slug."

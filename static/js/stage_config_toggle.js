@@ -17,11 +17,12 @@
         el.disabled = !matches;
       });
     });
-    // A lone final has no semi-finals to lose, and final and third place always plays for third.
+    // The Final with the tick is a final and a small final (the 2 winners and the 2 losers of the
+    // semi-finals before it), so the tick is offered for every knockout.
     const size = document.querySelector("[name=se_bracket_size]");
     const row = document.querySelector("[data-third-place-row]");
     if (size && row) {
-      row.hidden = size.disabled || size.value === "2" || size.value === "final_third";
+      row.hidden = size.disabled;
       // The checkbox means something else in a page playoff: the play-off loser's match.
       const help = row.querySelector(".form-text");
       if (help) {

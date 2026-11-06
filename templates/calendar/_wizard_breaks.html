@@ -7,6 +7,7 @@
   <form method="post" action="{% url 'tournament:setup_breaks_add' slug=tournament.slug %}" class="p-3">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ return_to }}">
+    {% include "_hours_note.html" %}
     <p class="text-muted">Tick what the competition has and check the start time and length. The events land on the calendar, where you can move them, change their scope or draw more by dragging in the Events lane. A line that is already on the calendar is marked and left alone.</p>
     <ul class="list-unstyled mb-2">
       {% for line in breaks_lines %}

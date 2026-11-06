@@ -39,9 +39,7 @@
       <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
     {% endif %}
 
-    {% for field in form %}
-      {% include "tournament/_form_field.html" with field=field %}
-    {% endfor %}
+    {% include "tournament/_settings_fields.html" %}
 
     <div class="d-flex gap-2">
       <button type="submit" name="approve" class="btn btn-primary">Approve and create</button>
