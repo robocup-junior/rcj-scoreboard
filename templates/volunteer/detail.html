@@ -18,7 +18,7 @@
   Age: {{ volunteer.age|default:"—" }}<br>
   Country: {{ volunteer.country.name }}<br>
   English: {{ volunteer.get_english_proficiency_display }}<br>
-  League: {% if volunteer.league_type %}{{ volunteer.get_league_type_display }}{% else %}—{% endif %}<br>
+  Disciplines: {% for d in volunteer.discipline_list %}{{ d|capfirst }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}<br>
   Email: {{ volunteer.email }}<br>
   {% if volunteer.user %}Login account: <code>{{ volunteer.user.email }}</code>{% endif %}
 </p>

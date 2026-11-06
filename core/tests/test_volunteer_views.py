@@ -376,7 +376,7 @@ def test_create_writes_profile_preferences_and_assignments(host_client, tourname
             "english_proficiency": "native",
             "notes": "",
             "preferences": "Maze judge, else referee",
-            "league_type": "rescue",
+            "disciplines": ["rescue"],
             "experience": [vocabulary["event"].pk],
             "assigned_roles": [vocabulary["maze"].pk],
         },

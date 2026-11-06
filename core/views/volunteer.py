@@ -53,6 +53,7 @@ from core.forms.volunteer import (
 )
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
+from core.models_volunteer import in_discipline
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import ROLES, Cap
 from core.views.team_import import failure_reason
@@ -172,7 +173,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
                 | Q(external_id__iexact=query)
             )
         if filters["league_type"] in League.Type.values:
-            qs = qs.filter(league_type=filters["league_type"])
+            qs = in_discipline(qs, filters["league_type"])
         elif filters["league_type"] == "none":
             qs = qs.filter(league_type="")
         if filters["role"]:
@@ -301,7 +302,7 @@ def assignment_stats(tournament, sport="") -> dict:
     leagues = tournament.leagues.all()
     options = sport_options(tournament, sport)
     if sport:
-        volunteers = volunteers.filter(league_type=sport)
+        volunteers = in_discipline(volunteers, sport)
         leagues = leagues.filter(league_type=sport)
     held = assigned_tokens(tournament, volunteers)
     per_volunteer = [len(tokens) for tokens in held.values()]
@@ -352,7 +353,7 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
         rows = self.tournament.volunteers.filter(pk__in=row_pks)
         if not self.is_host:
-            rows = rows.filter(league_type=self.sport)
+            rows = in_discipline(rows, self.sport)
         volunteers = list(rows)
         if not volunteers:
             return self.respond(request, "Nothing to save.", ok=False)
@@ -408,8 +409,8 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         """
         posted = self.request.POST
         if volunteer.league_type != league_type:
-            volunteer.league_type = league_type
-            volunteer.save(update_fields=["league_type"])
+            volunteer.set_disciplines([league_type])
+            volunteer.save(update_fields=["league_type", "disciplines"])
         # Absent means "no roles": clearing the last one must actually clear it.
         wanted = (held - self.editable) | (
             set(posted.getlist(f"row_roles_{volunteer.pk}")) & self.editable
@@ -472,6 +473,8 @@ class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
             form.add_error("assigned_roles", exc)
             return self.form_invalid(form)
         _notify(self.request, [(self.object, granted)])
+        if warning := form.discipline_warning():
+            messages.warning(self.request, warning)
         return redirect(self.get_success_url())
 
     def get_success_url(self):

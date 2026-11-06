@@ -14,7 +14,7 @@
 
   <h3 class="h6 mt-4">Preferences</h3>
   {% include "tournament/_form_field.html" with field=form.preferences %}
-  {% include "tournament/_form_field.html" with field=form.league_type %}
+  {% include "tournament/_form_field.html" with field=form.disciplines %}
 
   <h3 class="h6 mt-4">Assigned roles</h3>
   {% with role_groups=form.assigned_role_groups %}

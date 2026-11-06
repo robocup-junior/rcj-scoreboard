@@ -209,7 +209,29 @@ class Volunteer(models.Model):
         default="",
         help_text="The sport they help with; the volunteer list sorts and filters by it.",
     )
+    disciplines = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text=(
+            "Every sport they help with, comma separated (first = ``league_type``). Empty means "
+            "just ``league_type``; read it through ``discipline_list``."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def discipline_list(self) -> list[str]:
+        """The sports they help with; ``league_type`` alone when ``disciplines`` is empty."""
+        listed = [d for d in self.disciplines.split(",") if d]
+        return listed or ([self.league_type] if self.league_type else [])
+
+    def set_disciplines(self, keys) -> None:
+        """Set the list (the first is the primary ``league_type``); the caller saves
+        ``league_type`` and ``disciplines``."""
+        keys = list(dict.fromkeys(k for k in keys if k))
+        self.league_type = keys[0] if keys else ""
+        self.disciplines = ",".join(keys) if len(keys) > 1 else ""
 
     class Meta:
         ordering = ["last_name", "first_name", "id"]
@@ -331,3 +353,10 @@ def _validate_volunteer_experience_invariant(sender, instance, action, pk_set, r
         names = ", ".join(str(e) for e in events.order_by("-year", "name"))
     if names:
         raise ValueError(f"Cannot link volunteer experience across tournaments: {names}")
+
+
+def in_discipline(queryset, sport: str):
+    """Volunteers who help with ``sport`` (their primary ``league_type`` or any listed one)."""
+    return queryset.filter(
+        models.Q(league_type=sport) | models.Q(disciplines__contains=sport)
+    )
