@@ -302,7 +302,7 @@
   }
   /* An event is drawn as a band across the tables of the leagues in its scope (P-C4): a team's
      event more lightly, an info-only one not at all, and one that holds a table has its own block. */
-  const hasBand = (e) => !e.info && e.table == null && (e.tables || []).length > 0;
+  const hasBand = (e) => !e.info && !(e.held || []).length && (e.tables || []).length > 0;
   function bandRuns(e, cols) { // runs of neighbouring columns the event covers
     const runs = []; let cur = null;
     for (const c of cols) {
@@ -386,11 +386,13 @@
         h('div', {}, e.name, h('small', {}, scopeText(e.scope)))));
       }
     }
-    for (const { e, seg } of events) { // a table an event holds: a blocked range on its column
-      const c = e.table != null ? colOf(e.table) : null;
-      if (!c || c.col) continue;
-      body.append(h('div', { class: 'cal2-blk', title: TBL[c.id].name + ': ' + e.name,
-        style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : ''));
+    for (const { e, seg } of events) { // the tables an event holds: a blocked range on each column
+      for (const t of (e.held || [])) {
+        const c = colOf(t);
+        if (!c || c.col) continue;
+        body.append(h('div', { class: 'cal2-blk', title: TBL[c.id].name + ': ' + e.name,
+          style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : ''));
+      }
     }
     const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
     for (const { e, seg } of (LW ? events : [])) {

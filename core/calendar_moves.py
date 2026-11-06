@@ -33,7 +33,7 @@ def event_data(event: TeamEvent, *, starts_at, ends_at) -> dict:
         "starts_at": starts_at,
         "ends_at": ends_at,
         "place": event.place,
-        "field": event.field,
+        "fields": list(event.fields.all()),
         "staff": event.staff,
         "visibility": event.visibility,
         "status": event.status,
@@ -57,7 +57,7 @@ def event_marks(event: TeamEvent, days, *, minutes_from, minutes_to, step=5) -> 
     duration = event.ends_at - event.starts_at
     data = event_data(event, starts_at=event.starts_at, ends_at=event.ends_at)
     base = _probe(tournament, data, key=None, exclude_pk=event.pk)
-    if not base.team_ids and base.field_id is None:
+    if not base.team_ids and not base.field_ids:
         return {"marks": []}
     probes, starts = [], {}
     for day in days:
@@ -76,7 +76,7 @@ def event_marks(event: TeamEvent, days, *, minutes_from, minutes_to, step=5) -> 
                     starts_at=start,
                     ends_at=start + duration,
                     team_ids=base.team_ids,
-                    field_id=base.field_id,
+                    field_ids=base.field_ids,
                     exclude_pk=event.pk,
                     staff_referee_ids=base.staff_referee_ids,
                     staff_user_ids=base.staff_user_ids,

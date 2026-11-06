@@ -155,14 +155,12 @@ class TeamEvent(models.Model):
         blank=True,
         help_text="Free text, e.g. 'Room B'. Leave empty when the event uses a table.",
     )
-    field = models.ForeignKey(
+    fields = models.ManyToManyField(
         Field,
-        null=True,
         blank=True,
-        on_delete=models.SET_NULL,
         related_name="team_events",
-        help_text="Only for an event that uses a table games are played on: that table is "
-        "then busy for the event's time.",
+        help_text="Tables the event holds: each is busy for the event's time. Events rarely "
+        "span tables.",
     )
     # The scope. Any combination; all three empty means the whole competition.
     disciplines = models.CharField(
@@ -335,11 +333,24 @@ class TeamEvent(models.Model):
         return self.visibility == self.Visibility.DRAFT
 
     @property
+    def held_fields(self) -> list:
+        """The tables it holds, by name (reads the prefetch cache when there is one)."""
+        from core.numbering import natural_name_key
+
+        if not self.pk:
+            return []
+        return sorted(self.fields.all(), key=natural_name_key)
+
+    @property
+    def field_ids(self) -> frozenset:
+        return frozenset(f.pk for f in self.held_fields)
+
+    @property
     def place_label(self) -> str:
-        """Where it is: the free-text place, else the table's name."""
+        """Where it is: the free-text place, else the names of its tables."""
         if self.place:
             return self.place
-        return self.field.name if self.field_id else ""
+        return ", ".join(f.name for f in self.held_fields)
 
     # --- Scope -------------------------------------------------------------------------
 

@@ -389,7 +389,8 @@ class CalendarData:
                     if start.date() == end.date()
                     else end.strftime("%Y-%m-%d %H:%M"),
                     "segments": self.segments(event.starts_at, event.ends_at),
-                    "table": event.field_id,
+                    "held": sorted(event.field_ids),
+                    "table": min(event.field_ids) if event.field_ids else None,
                     "tables": band_tables,
                     "place": event.place,
                     "teamCount": len(members.get(event.pk, ())),

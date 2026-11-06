@@ -35,7 +35,10 @@ def event(tournament, *, teams=(), leagues=(), hour=10, **fields):
         "place": "Room B",
         "staff": SECRET,
     }
+    tables = [fields.pop("field")] if fields.get("field") else []
+    fields.pop("field", None)
     row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
+    row.fields.set(tables)
     row.teams.set(teams)
     row.leagues.set(leagues)
     return row

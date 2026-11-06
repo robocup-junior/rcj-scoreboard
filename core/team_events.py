@@ -47,6 +47,7 @@ TEAM_RUN = "team_run"
 TEAM_EVENT = "team_event"
 FIELD_GAME = "field_game"
 FIELD_EVENT = "field_event"
+MANY_TABLES = "many_tables"
 STAFF_GAME = "staff_game"
 STAFF_REFEREEING = "staff_refereeing"
 STAFF_EVENT = "staff_event"
@@ -81,7 +82,7 @@ class Probe:
     starts_at: datetime.datetime
     ends_at: datetime.datetime
     team_ids: frozenset[int]
-    field_id: int | None = None
+    field_ids: frozenset[int] = frozenset()
     exclude_pk: int | None = None
     #: The people running the event: linked referees (``Referee`` pks) and accounts (user pks).
     staff_referee_ids: frozenset[int] = frozenset()
@@ -368,14 +369,15 @@ def field_event_spans(
     tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
     """``{field id: [(start, end, event name), ...]}``: tables held by a scheduled event."""
-    qs = _blocking(tournament, start, end).filter(field__isnull=False)
+    qs = _blocking(tournament, start, end).filter(fields__isnull=False)
     if field_ids is not None:
-        qs = qs.filter(field_id__in=list(field_ids))
+        qs = qs.filter(fields__in=list(field_ids))
     spans: dict[int, list] = defaultdict(list)
     for field_id, starts_at, ends_at, name in qs.values_list(
-        "field_id", "starts_at", "ends_at", "name"
+        "fields", "starts_at", "ends_at", "name"
     ):
-        spans[field_id].append((starts_at, ends_at, name))
+        if field_ids is None or field_id in set(field_ids):
+            spans[field_id].append((starts_at, ends_at, name))
     for field_spans in spans.values():
         field_spans.sort()
     return dict(spans)
@@ -519,7 +521,7 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
     lo = min(p.starts_at for p in probes)
     hi = max(p.ends_at for p in probes)
     team_ids = set().union(*(p.team_ids for p in probes))
-    field_ids = {p.field_id for p in probes if p.field_id is not None}
+    field_ids = set().union(*(p.field_ids for p in probes))
     people = staff_people(
         tournament,
         set().union(*(p.staff_referee_ids for p in probes)),
@@ -590,9 +592,9 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
         ).values_list("match_id", "referee_id"):
             assigned[match_id].add(referee_id)
     events = list(
-        _blocking(tournament, lo, hi)
-        .prefetch_related("teams", "leagues", "staff_referees", "staff_users")
-        .select_related("field")
+        _blocking(tournament, lo, hi).prefetch_related(
+            "teams", "leagues", "staff_referees", "staff_users", "fields"
+        )
     )
     members = audiences(events)
 
@@ -609,9 +611,9 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
                 probe.team_ids & {match.home_team_id, match.away_team_id}, key=names.get
             ):
                 out.append(EventWarning(TEAM_GAME, f"{names[team_id]} plays {label}"))
-            if probe.field_id is not None and match.field_id == probe.field_id:
+            if match.field_id is not None and match.field_id in probe.field_ids:
                 out.append(
-                    EventWarning(FIELD_GAME, f"{field_names[probe.field_id]} is used by {label}")
+                    EventWarning(FIELD_GAME, f"{field_names[match.field_id]} is used by {label}")
                 )
             for person in crew:
                 if person.referee_id in assigned.get(match.pk, ()):
@@ -650,10 +652,8 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
             label = f"{event.name} at {_span_label(event.starts_at, event.ends_at, tz)}"
             for team_id in sorted(probe.team_ids & members[event.pk], key=names.get):
                 out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
-            if probe.field_id is not None and event.field_id == probe.field_id:
-                out.append(
-                    EventWarning(FIELD_EVENT, f"{field_names[probe.field_id]} is held by {label}")
-                )
+            for shared in sorted(probe.field_ids & event.field_ids, key=field_names.get):
+                out.append(EventWarning(FIELD_EVENT, f"{field_names[shared]} is held by {label}"))
             referee_ids = {r.pk for r in event.staff_referees.all()}
             user_ids = {u.pk for u in event.staff_users.all()}
             for person in crew:
@@ -673,7 +673,7 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
             starts_at=event.starts_at,
             ends_at=event.ends_at,
             team_ids=frozenset(members[event.pk] if event.warns else ()),
-            field_id=event.field_id,
+            field_ids=event.field_ids,
             exclude_pk=event.pk,
             staff_referee_ids=frozenset(r.pk for r in event.staff_referees.all()),
             staff_user_ids=frozenset(u.pk for u in event.staff_users.all()),
@@ -698,7 +698,7 @@ def summarise(warnings: list[EventWarning], limit: int = WARNING_LIMIT) -> list[
 
 # --- Validation ------------------------------------------------------------------------
 
-_LINKS = ("leagues", "teams", "staff_referees", "staff_users")
+_LINKS = ("leagues", "teams", "staff_referees", "staff_users", "fields")
 
 
 def _check(tournament, data, *, event=None) -> list[str]:
@@ -709,8 +709,8 @@ def _check(tournament, data, *, event=None) -> list[str]:
         errors.append("Enter a start and an end time.")
     elif ends <= starts:
         errors.append("The event must end after it starts.")
-    pitch = data.get("field")
-    if pitch is not None and pitch.tournament_id != tournament.pk:
+    pitches = list(data.get("fields", ()))
+    if any(p.tournament_id != tournament.pk for p in pitches):
         errors.append("Choose a table of this tournament.")
     for name, label in (("leagues", "league"), ("teams", "team")):
         for row in data.get(name, ()):
@@ -736,7 +736,7 @@ def _check(tournament, data, *, event=None) -> list[str]:
         errors += _lunch_clash(tournament, data, event)
     visibility = data.get("visibility", TeamEvent.Visibility.DRAFT)
     shown = visibility != TeamEvent.Visibility.DRAFT and kind not in VENUE_KINDS
-    if shown and not data.get("place") and pitch is None:
+    if shown and not data.get("place") and not pitches:
         errors.append("Give a place or a table before showing the event to teams.")
     return errors
 
@@ -784,6 +784,14 @@ def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
     return []
 
 
+def table_warnings(data) -> list[EventWarning]:
+    """Several tables: an event rarely spans tables, so say so (asks for the confirmation)."""
+    count = len(list(data.get("fields", ())))
+    if count > 1:
+        return [EventWarning(MANY_TABLES, f"Events rarely span tables: this one holds {count}.")]
+    return []
+
+
 def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
     ids = set()
     if data.get("kind") not in VENUE_KINDS and data.get("scheduling") != "info":
@@ -793,13 +801,13 @@ def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
             league_ids=[league.pk for league in data.get("leagues", ())],
             team_ids=[team.pk for team in data.get("teams", ())],
         )
-    pitch = data.get("field")
+    pitches = list(data.get("fields", ()))
     return Probe(
         key=key,
         starts_at=data["starts_at"],
         ends_at=data["ends_at"],
         team_ids=frozenset(ids),
-        field_id=pitch.pk if pitch else None,
+        field_ids=frozenset(p.pk for p in pitches),
         exclude_pk=exclude_pk,
         staff_referee_ids=frozenset(r.pk for r in data.get("staff_referees", ())),
         staff_user_ids=frozenset(u.pk for u in data.get("staff_users", ())),
@@ -813,7 +821,6 @@ _PLAIN = (
     "starts_at",
     "ends_at",
     "place",
-    "field",
     "staff",
     "visibility",
     "status",
@@ -856,6 +863,7 @@ def save_team_event(
             probe = _probe(tournament, data, key="one", exclude_pk=event.pk if event else None)
             warnings = overlap_warnings(tournament, [probe])["one"]
             warnings += date_warnings(tournament, data["starts_at"], data["ends_at"])
+        warnings += table_warnings(data)
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         creating = event is None
@@ -917,7 +925,7 @@ def set_visibility(tournament, events: Iterable[TeamEvent], visibility: str) -> 
         errors = []
         if visibility != TeamEvent.Visibility.DRAFT:
             for row in rows:
-                if not row.is_venue and not row.place and row.field_id is None:
+                if not row.is_venue and not row.place and not row.field_ids:
                     errors.append(f"{row.name}: no place or table yet.")
         if errors:
             raise TeamEventError(errors)
@@ -972,7 +980,7 @@ def plan_series(
             starts_at=s,
             ends_at=e,
             team_ids=frozenset({team.pk}),
-            field_id=field.pk if field else None,
+            field_ids=frozenset([field.pk]) if field else frozenset(),
             staff_referee_ids=frozenset(r.pk for r in staff_referees),
             staff_user_ids=frozenset(u.pk for u in staff_users),
         )
@@ -1034,7 +1042,6 @@ def create_series(
                 starts_at=slot_start,
                 ends_at=slot_end,
                 place=place,
-                field=field,
                 staff=staff,
                 reminder_lead_minutes=reminder_lead_minutes,
                 series=series,
@@ -1042,6 +1049,8 @@ def create_series(
             event.full_clean(exclude=["external_ref"])
             event.save()
             event.teams.set([team])
+            if field is not None:
+                event.fields.set([field])
             if staff_referees:
                 event.staff_referees.set(staff_referees)
             if staff_users:
@@ -1094,7 +1103,7 @@ def events_for_team(team, *, public: bool, include_venue: bool = False):
         scope_q(team=team),
         tournament_id=team.league.tournament_id,
         visibility__in=levels,
-    ).select_related("field")
+    ).prefetch_related("fields")
     if not include_venue:
         rows = rows.exclude(kind__in=VENUE_KINDS)
     if public:
@@ -1128,8 +1137,7 @@ def calendar_events(tournament, *, league=None, team=None, discipline=None, star
     if end is not None:
         rows = rows.filter(starts_at__lt=end)
     return (
-        rows.select_related("field")
-        .prefetch_related("leagues", "teams__league")
+        rows.prefetch_related("leagues", "teams__league", "fields")
         .distinct()
         .order_by("starts_at", "pk")
     )
@@ -1143,7 +1151,7 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
     who = Q(staff_referees__in=list(referee_ids))
     if user is not None and user.is_authenticated:
         who |= Q(staff_users=user)
-    rows = TeamEvent.objects.filter(who, tournament=tournament).select_related("field")
+    rows = TeamEvent.objects.filter(who, tournament=tournament).prefetch_related("fields")
     if not include_draft:
         rows = rows.exclude(visibility=TeamEvent.Visibility.DRAFT)
     return rows.prefetch_related("leagues", "teams").distinct().order_by("starts_at", "pk")
@@ -1158,8 +1166,7 @@ def public_events(tournament):
             status=TeamEvent.Status.SCHEDULED,
         )
         .exclude(kind__in=VENUE_KINDS)
-        .select_related("field")
-        .prefetch_related("leagues", "teams")
+        .prefetch_related("leagues", "teams", "fields")
         .order_by("starts_at", "pk")
     )
 

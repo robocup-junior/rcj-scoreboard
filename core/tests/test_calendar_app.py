@@ -31,6 +31,7 @@ def data_of(response):
 
 
 def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields):
+    table = fields.pop("field", None)
     row = TeamEvent.objects.create(
         tournament=tournament,
         disciplines=disciplines,
@@ -46,6 +47,8 @@ def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields
     )
     row.teams.set(teams)
     row.leagues.set(leagues)
+    if table:
+        row.fields.set([table])
     return row
 
 

@@ -162,8 +162,7 @@ class CalendarMarksView(_Api):
             raise _BadRequest("Name an event.")
         event = (
             self.tournament.team_events.filter(pk=int(raw))
-            .select_related("field")
-            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users")
+            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users", "fields")
             .first()
         )
         if event is None:
@@ -406,8 +405,7 @@ class CalendarEventMoveView(_Api):
         raw = str(body.get("event", ""))
         event = (
             self.tournament.team_events.filter(pk=int(raw))
-            .select_related("field")
-            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users")
+            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users", "fields")
             .first()
             if raw.isdigit()
             else None

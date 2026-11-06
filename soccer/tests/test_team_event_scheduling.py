@@ -37,9 +37,10 @@ def event(tournament, start, end, *, teams=(), leagues=(), field=None, name="Int
         starts_at=at(tournament, *start),
         ends_at=at(tournament, *end),
         place="" if field else "Room B",
-        field=field,
         **kwargs,
     )
+    if field:
+        row.fields.set([field])
     row.teams.set(teams)
     row.leagues.set(leagues)
     return row

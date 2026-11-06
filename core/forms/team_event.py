@@ -59,11 +59,15 @@ class _EventFormBase(forms.Form):
             if name in self.fields:
                 self.fields[name].tournament_timezone = self.tz
                 self.fields[name].help_text = f"Local time in {tournament.timezone}."
-        self.fields["field"].queryset = Field.objects.filter(tournament=tournament)
-        self.fields["field"].choices = [
-            ("", "No table"),
-            *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
-        ]
+        table_field = self.fields["tables"] if "tables" in self.fields else self.fields["field"]
+        table_field.queryset = Field.objects.filter(tournament=tournament)
+        if "tables" in self.fields:
+            table_field.label_from_instance = lambda f: f.name
+        else:
+            table_field.choices = [
+                ("", "No table"),
+                *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
+            ]
         from soccer.models import Referee
 
         self.fields["staff_referees"].queryset = Referee.objects.filter(
@@ -123,11 +127,13 @@ class TeamEventForm(_EventFormBase):
         required=False,
         help_text="Free text, e.g. Room B. Leave empty when the event uses a table.",
     )
-    field = forms.ModelChoiceField(
+    tables = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
         required=False,
-        label="Table",
-        help_text="Only when the event holds a table that games use: it is then busy.",
+        label="Tables",
+        widget=SelectListMultiple,
+        help_text="Only when the event holds tables that games use: each is then busy. Events "
+        "rarely span tables.",
     )
     # The scope: any combination; nothing selected is the whole competition.
     disciplines = forms.MultipleChoiceField(
@@ -253,7 +259,7 @@ class TeamEventForm(_EventFormBase):
         elif ends and cleaned["custom_start"] < ends:
             self.add_error("custom_start", "The grid cannot restart before the block ends.")
         if kind in VENUE_KINDS:
-            cleaned["field"] = None
+            cleaned["tables"] = []
         return cleaned
 
     def service_data(self) -> dict:
@@ -263,7 +269,7 @@ class TeamEventForm(_EventFormBase):
         data["teams"] = list(data.get("teams") or [])
         data["staff_referees"] = list(data.get("staff_referees") or [])
         data["staff_users"] = list(data.get("staff_users") or [])
-        data["field"] = data.get("field") or None
+        data["fields"] = list(data.pop("tables", None) or [])
         data["status"] = data.get("status") or TeamEvent.Status.SCHEDULED
         return data
 

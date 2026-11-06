@@ -67,8 +67,8 @@ class _EventAccessMixin(CapabilityRequiredMixin):
         return can_edit_event(self.staff, event, editable=self.editable_leagues)
 
     def event_queryset(self):
-        return self.tournament.team_events.select_related("field").prefetch_related(
-            "leagues", "teams__league", "staff_referees", "staff_users"
+        return self.tournament.team_events.prefetch_related(
+            "leagues", "teams__league", "staff_referees", "staff_users", "fields"
         )
 
 
@@ -135,7 +135,7 @@ class _EventFormView(_EventAccessMixin, TemplateView):
             "starts_at": event.starts_at,
             "ends_at": event.ends_at,
             "place": event.place,
-            "field": event.field_id,
+            "tables": list(event.fields.all()),
             "disciplines": event.discipline_list,
             "leagues": list(event.leagues.all()),
             "teams": list(event.teams.all()),
@@ -425,7 +425,7 @@ class TeamEventSeriesView(_EventAccessMixin, TemplateView):
 
 def _publishable(event) -> bool:
     """Somewhere (a place or a table) and not cancelled (the service checks the same)."""
-    return bool(event.is_venue or event.place or event.field_id) and not event.is_cancelled
+    return bool(event.is_venue or event.place or event.field_ids) and not event.is_cancelled
 
 
 class TeamEventPublishView(_EventAccessMixin, TemplateView):

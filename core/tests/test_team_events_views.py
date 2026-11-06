@@ -162,10 +162,10 @@ def test_a_table_event_holds_its_table(host_client, tournament, team):
     table = FieldFactory(tournament=tournament)
     host_client.post(
         url("team_event_create", tournament),
-        payload(tournament, teams=[team.pk], field=table.pk, place=""),
+        payload(tournament, teams=[team.pk], tables=[table.pk], place=""),
     )
     saved = TeamEvent.objects.get()
-    assert saved.field == table and saved.place_label == table.name
+    assert list(saved.fields.all()) == [table] and saved.place_label == table.name
 
 
 # --- list ------------------------------------------------------------------------------

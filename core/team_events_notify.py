@@ -104,8 +104,7 @@ def team_event_items(tournament) -> list[Item]:
         )
         # Venue-level events (lunch, blocked periods, soft blocks, notes) were never announced.
         .exclude(kind__in=VENUE_KINDS)
-        .select_related("field")
-        .prefetch_related("teams", "leagues", "staff_referees", "staff_users")
+        .prefetch_related("teams", "leagues", "staff_referees", "staff_users", "fields")
     )
     if not events:
         return []

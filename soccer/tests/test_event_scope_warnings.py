@@ -72,7 +72,7 @@ def data(tournament, **extra):
         "starts_at": at(tournament, 10),
         "ends_at": at(tournament, 10, 15),
         "place": "Hall",
-        "field": None,
+        "fields": [],
         "disciplines": [],
         "leagues": [],
         "teams": [],
