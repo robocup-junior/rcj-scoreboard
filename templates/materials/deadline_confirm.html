@@ -12,7 +12,7 @@
 <div class="alert alert-danger" role="alert">
   <p class="mb-1"><strong>Replaces {{ replaced|length }} deadline{{ replaced|length|pluralize }}:</strong></p>
   <ul class="mb-0">
-    {% for entry in replaced %}<li>{{ entry.config.name }} ({{ entry.config.league.abbrev }}) {{ entry.old }} &rarr; {{ entry.new }}</li>{% endfor %}
+    {% for entry in replaced %}<li>{{ entry.config.name }} ({{ entry.config.scope_label }}) {{ entry.old }} &rarr; {{ entry.new }}</li>{% endfor %}
   </ul>
 </div>
 <form method="post">{% csrf_token %}
