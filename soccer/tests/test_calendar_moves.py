@@ -620,7 +620,9 @@ def test_unplace_with_a_stale_version_is_a_conflict(host_client, w):
 
 
 def test_unplacing_a_faded_match_asks_first(host_client, w, league):
-    other = StageFactory(league=league, name="Other", order=7)
+    # Always after ``w.stage``: the factory's order counts up over the whole test run, so a fixed
+    # number can collide with it (unique per league) in a long-lived worker.
+    other = StageFactory(league=league, name="Other", order=w.stage.order + 1)
     m = play(other, w.t, (10, 0), w.f1, w.teams["E"], w.teams["F"])
     asked = post(host_client, api("calendar_unplace", w.t), unplace_payload(m, stage=w.stage.pk))
     assert asked.status_code == 409 and asked.json()["needs_confirm"] and asked.json()["faded"]
