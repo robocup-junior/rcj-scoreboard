@@ -14,8 +14,6 @@ VALID = {
     "reminder_lead_minutes": "30",
     "changes_enabled": "on",
     "batch_minutes": "10",
-    "quiet_start": "22:00",
-    "quiet_end": "07:00",
 }
 
 
@@ -70,18 +68,11 @@ def test_enabling_is_refused_without_a_base_url(host_client):
         {"reminder_lead_minutes": "4"},
         {"reminder_lead_minutes": "241"},
         {"batch_minutes": "61"},
-        {"quiet_end": ""},
     ],
 )
-def test_ranges_and_quiet_hours_are_validated(host_client, bad):
+def test_ranges_are_validated(host_client, bad):
     response = host_client.post(host_client.url, {**VALID, **bad})
     assert response.status_code == 400
-
-
-def test_both_quiet_times_empty_means_no_quiet_hours(host_client):
-    host_client.post(host_client.url, {**VALID, "quiet_start": "", "quiet_end": ""})
-    conf = NotificationSettings.objects.get()
-    assert conf.quiet_start is None and conf.quiet_end is None
 
 
 def test_a_non_host_is_refused(client):

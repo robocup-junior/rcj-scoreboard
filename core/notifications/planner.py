@@ -12,10 +12,9 @@ Rules, in the order they run for one recipient:
    sets ``pending_since``; a difference that goes away again (a change and its revert)
    clears it, so nothing is sent. Items that have started or finished produce nothing.
 3. **Reminders** go out at ``start - lead`` (until the start), once per start time, ignoring
-   quiet hours and caps. A pending change to the same item is merged into the reminder.
+   caps. A pending change to the same item is merged into the reminder.
 4. **Change notices** are batched: due once the oldest pending change is ``batch_minutes``
-   old, or at once when an item is about to start (urgent). A non-urgent notice waits out
-   quiet hours, and a recipient at ``NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR`` keeps their
+   old, or at once when an item is about to start (urgent). A recipient at ``NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR`` keeps their
    changes pending for the next window. One message lists every pending item's final state.
 
 Nothing is planned for archived tournaments, switched-off tournaments, draft stages (the
@@ -67,21 +66,6 @@ def fmt_when(value, tz: ZoneInfo) -> str:
     if value is None:
         return "no time yet"
     return value.astimezone(tz).strftime("%a %d %b %H:%M")
-
-
-def in_quiet_hours(conf: NotificationSettings, tz: ZoneInfo, now) -> bool:
-    if conf.quiet_start is None or conf.quiet_end is None:
-        return False
-    at = now.astimezone(tz).time()
-    if conf.quiet_start <= conf.quiet_end:
-        return conf.quiet_start <= at < conf.quiet_end
-    return at >= conf.quiet_start or at < conf.quiet_end
-
-
-def next_quiet_end(conf: NotificationSettings, tz: ZoneInfo, now):
-    local = now.astimezone(tz)
-    day = local.date() if local.time() < conf.quiet_end else local.date() + datetime.timedelta(1)
-    return datetime.datetime.combine(day, conf.quiet_end, tzinfo=tz)
 
 
 LEAD = "lead"  # the point key of the one reminder of ``reminder_lead_minutes``
@@ -357,8 +341,6 @@ def plan_recipient(
     elif pending:
         oldest = min(st.pending_since for st in pending)
         horizon = lead + batch
-        quiet = in_quiet_hours(conf, tz, now)
-        quiet_end = next_quiet_end(conf, tz, now) if quiet else None
 
         def start_of(st):
             fp = st.current_fp or st.notified_fp or {}
@@ -368,13 +350,11 @@ def plan_recipient(
             start = start_of(st)
             if start is None:
                 return False
-            return start - now <= horizon or (quiet and start <= quiet_end + horizon)
+            return start - now <= horizon
 
         is_urgent = any(urgent(st) for st in pending)
         if not is_urgent and now < oldest + batch:
             plan.held = f"collecting changes until {fmt_when(oldest + batch, tz)}"
-        elif quiet and not is_urgent:
-            plan.held = f"quiet hours: held until {fmt_when(quiet_end, tz)}"
         elif (
             ctx.changes_last_hour.get(aud.email, 0)
             >= settings.NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR

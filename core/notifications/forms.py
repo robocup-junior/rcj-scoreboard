@@ -5,18 +5,6 @@ from core.models import NotificationSettings
 
 
 class NotificationSettingsForm(forms.ModelForm):
-    quiet_start = forms.TimeField(
-        required=False,
-        label="Quiet hours start",
-        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
-        help_text="Tournament time. Leave both quiet-hours fields empty for no quiet hours.",
-    )
-    quiet_end = forms.TimeField(
-        required=False,
-        label="Quiet hours end",
-        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
-    )
-
     class Meta:
         model = NotificationSettings
         fields = [
@@ -25,8 +13,6 @@ class NotificationSettingsForm(forms.ModelForm):
             "reminder_lead_minutes",
             "changes_enabled",
             "batch_minutes",
-            "quiet_start",
-            "quiet_end",
             "public_follow_enabled",
             "reply_to",
         ]
@@ -45,8 +31,6 @@ class NotificationSettingsForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
-        if bool(data.get("quiet_start")) != bool(data.get("quiet_end")):
-            self.add_error("quiet_end", "Set both quiet-hours times, or neither.")
         if data.get("enabled") and not settings.PUBLIC_BASE_URL:
             self.add_error(
                 "enabled",

@@ -11,7 +11,6 @@ Who runs ``manage.py send_due_notifications`` is not decided (loop container, ho
 task queue); the models and the command do not depend on it.
 """
 
-import datetime
 import secrets
 
 from django.conf import settings
@@ -49,13 +48,6 @@ class NotificationSettings(models.Model):
             "reverted inside the window sends nothing (0-60)."
         ),
     )
-    quiet_start = models.TimeField(
-        null=True,
-        blank=True,
-        default=datetime.time(22, 0),
-        help_text="Change notices for later matches wait until quiet hours end (tournament time).",
-    )
-    quiet_end = models.TimeField(null=True, blank=True, default=datetime.time(7, 0))
     public_follow_enabled = models.BooleanField(
         default=False,
         verbose_name="Let visitors follow a team by email",
@@ -86,13 +78,6 @@ class NotificationSettings(models.Model):
             models.CheckConstraint(
                 condition=models.Q(batch_minutes__lte=60),
                 name="core_notificationsettings_batch_0_60",
-            ),
-            models.CheckConstraint(
-                condition=(
-                    models.Q(quiet_start__isnull=True, quiet_end__isnull=True)
-                    | models.Q(quiet_start__isnull=False, quiet_end__isnull=False)
-                ),
-                name="core_notificationsettings_quiet_both_or_none",
             ),
         ]
 

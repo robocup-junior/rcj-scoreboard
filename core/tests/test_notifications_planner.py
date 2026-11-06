@@ -1,7 +1,6 @@
 """Reminders and change notices (#184, PR 3). The planner takes ``now`` as an argument."""
 
 import datetime as dt
-from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import connection
@@ -56,8 +55,6 @@ def world():
     conf = NotificationSettings.objects.create(
         tournament=tournament,
         enabled=True,
-        quiet_start=dt.time(22, 0),
-        quiet_end=dt.time(7, 0),
         reminder_lead_minutes=30,
         batch_minutes=10,
     )
@@ -333,52 +330,27 @@ def test_team_messages_never_carry_referee_names_contacts_or_tokens(world):
         assert "token" not in blob.lower()
 
 
-# --- quiet hours -----------------------------------------------------------------------------------
+# --- late changes ------------------------------------------------------------------------------------
 
 
-def test_a_late_change_to_a_morning_match_waits_for_quiet_hours_to_end(world):
+def test_a_late_change_sends_at_the_end_of_the_batching_window(world):
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(10, 0, day=1))
     plan(world, at(20))
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(11, 0, day=1))
     plan(world, at(23, 0))
-    plan(world, at(23, 30))
     assert not deliveries("change")
-    plan(world, at(6, 59, day=1))
+    plan(world, at(23, 9))
     assert not deliveries("change")
-    plan(world, at(7, 0, day=1))
+    plan(world, at(23, 10))
     assert deliveries("change").count() == 1
 
 
-def test_an_urgent_late_change_goes_out_in_quiet_hours(world):
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(7, 15, day=1))
+def test_an_urgent_change_goes_out_before_the_batching_window_ends(world):
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 15))
     plan(world, at(20))
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(7, 30, day=1))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 30))
     plan(world, at(23, 0))
     assert deliveries("change").count() == 1
-
-
-def test_reminders_ignore_quiet_hours(world):
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(6, 30, day=1))
-    plan(world, at(20))
-    plan(world, at(6, 0, day=1))
-    assert deliveries("reminder").count() == 1
-
-
-def test_quiet_hours_follow_the_tournament_time_zone_across_a_dst_change(world):
-    # Europe/Berlin leaves summer time on the last Sunday of October.
-    tournament = world.tournament
-    tournament.timezone = "Europe/Berlin"
-    tournament.save()
-    berlin = ZoneInfo("Europe/Berlin")
-    from core.notifications.planner import in_quiet_hours, next_quiet_end
-
-    before = dt.datetime(2030, 10, 26, 23, 0, tzinfo=berlin)  # CEST
-    after = dt.datetime(2030, 10, 27, 23, 0, tzinfo=berlin)  # CET
-    for moment in (before, after):
-        assert in_quiet_hours(world.conf, berlin, moment)
-        end = next_quiet_end(world.conf, berlin, moment)
-        assert end.astimezone(berlin).time() == dt.time(7, 0)
-    assert not in_quiet_hours(world.conf, berlin, dt.datetime(2030, 10, 27, 12, 0, tzinfo=berlin))
 
 
 # --- the per-recipient cap ----------------------------------------------------------------------------
