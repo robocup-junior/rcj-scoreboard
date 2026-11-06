@@ -293,6 +293,7 @@ TAGS: dict[str, Tags] = {
         contextual=True,
         write_context="soccer.activity_context:condition_context",
     ),
+    "soccer.InspectionPoint": Tags(SETUP, leagues=("league_id",)),
     "soccer.InspectionChecklist": _none(SETUP, "a checklist is shared by the leagues that pick it"),
     "soccer.InspectionChecklistItem": _none(SETUP, "an item of a shared checklist"),
     "soccer.InspectionChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),

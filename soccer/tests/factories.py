@@ -250,6 +250,15 @@ class ModuleFactory(factory.django.DjangoModelFactory):
     mac_address = factory.Sequence(lambda n: f"A1:B2:C3:D4:E5:{n % 100:02X}")
 
 
+class InspectionPointFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.InspectionPoint"
+
+    league = factory.SubFactory(LeagueFactory)
+    name = "Check-in"
+    moment = "check_in"
+
+
 class InspectionCustomItemFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "soccer.InspectionCustomItem"
