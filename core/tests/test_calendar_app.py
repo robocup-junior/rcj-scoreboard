@@ -120,7 +120,9 @@ def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
     data = data_of(host_client.get(page(w.t)))
     assert len(data["days"]) == 6
     html = host_client.get(page(w.t)).content.decode()
-    assert html.count("data-day-btn=") == 7 and "Whole event" in html  # six days and the whole event
+    assert (
+        html.count("data-day-btn=") == 7 and "Whole event" in html
+    )  # six days and the whole event
 
 
 def test_grid_lines_follow_each_leagues_slot_length(host_client, w):

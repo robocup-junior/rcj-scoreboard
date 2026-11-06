@@ -56,7 +56,7 @@
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
     <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
-    <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events.</span>
+    <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events. Shift-click selects everything between two items.</span>
     <span class="cal2-muted cal2-hint">A click selects one; Enter or a double click opens it.</span>
     <span class="cal2-bulk" data-bulk-actions>
       {# Step 8 hook: publishing actions register here (window.RCJCalendar.addBulkAction) #}
@@ -130,4 +130,5 @@
 </div>
 {{ data|json_script:"cal-data" }}
 {{ page_state|json_script:"cal-state" }}
+<script src="{% static 'js/calendar_range.js' %}" defer></script>
 <script src="{% static 'js/calendar_app.js' %}" defer></script>

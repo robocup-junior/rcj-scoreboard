@@ -471,10 +471,11 @@
     const open = () => { if (url) location.href = url + (url.includes('?') ? '&' : '?') + 'next=' + encodeURIComponent(location.pathname + location.search); };
     el.addEventListener('click', (x) => {
       if (S.area) return;
-      if (x.shiftKey || x.ctrlKey || x.metaKey) { toggleSel(key); return; }
+      if (x.shiftKey && S.anchor && S.anchor !== key) { selectRange(S.anchor, key); refreshSel(); return; } // never clears
+      if (x.ctrlKey || x.metaKey || x.shiftKey) { S.anchor = key; toggleSel(key); return; }
       // A plain click selects just this one (CAL-12 a); Enter or a double click opens it.
       if (S.sel.size === 1 && S.sel.has(key)) return;
-      S.sel.clear(); S.sel.add(key); refreshSel();
+      S.anchor = key; S.sel.clear(); S.sel.add(key); refreshSel();
     });
     el.addEventListener('dblclick', (x) => { if (!S.area && openable) { x.preventDefault(); open(); } });
     el.addEventListener('keydown', (x) => {
@@ -486,6 +487,28 @@
   /* ---- selection ---- */
   function selection() {
     return [...S.sel].map((k) => { const [kind, id] = k.split(':'); return { key: k, kind, id: +id, item: kind === 'event' ? EVENT[id] : MATCH[k] }; }).filter((s) => s.item);
+  }
+  /* ---- shift-click range (P-C21): see calendar_range.js ---- */
+  function layoutOf(key) {
+    const R = window.CalendarRange, tabs = sliceTables(), days = shownDays();
+    const dayIx = (d) => days.findIndex((x) => x.date === d);
+    const colIx = (t) => tabs.findIndex((x) => x.id === t);
+    if (key.startsWith('event:')) {
+      const e = EVENT[+key.split(':')[1]], seg = e && e.segments[0];
+      if (!seg || dayIx(seg.day) < 0) return null;
+      const held = (e.held || []).map(colIx).filter((i) => i >= 0);
+      return { key, pos: R.position(dayIx(seg.day), held.length ? Math.min(...held) : -1, tabs.length), start: seg.start, end: seg.end };
+    }
+    const m = MATCH[key];
+    if (!m || m.day == null || dayIx(m.day) < 0 || colIx(m.table) < 0) return null;
+    return { key, pos: R.position(dayIx(m.day), colIx(m.table), tabs.length), start: m.start, end: m.start + m.dur };
+  }
+  function selectRange(fromKey, toKey) {
+    const a = layoutOf(fromKey), b = layoutOf(toKey);
+    if (!a || !b) { S.sel.add(toKey); return; }
+    const items = selectable().map(layoutOf).filter(Boolean);
+    for (const k of window.CalendarRange.rangeBetween(a, b, items)) S.sel.add(k);
+    S.sel.add(toKey);
   }
   function toggleSel(key) { S.sel.has(key) ? S.sel.delete(key) : S.sel.add(key); refreshSel(); }
   function selectable() {
