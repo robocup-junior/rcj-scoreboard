@@ -32,7 +32,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     StageScopedMixin,
 )
-from core.models import Stage, StageEntry, StageRound
+from core.models import Stage, StageEntry, StageRound, tournament_tz
 from core.roles import Cap
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import Match
@@ -55,6 +55,7 @@ from soccer.views.fixture_preview import parse_edits
 from soccer.views.fixtures import build_plan
 from soccer.views.progress import rerunnable_count, stage_match_sections, unplaced_count
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
+from soccer.withdrawals import open_matches_of
 
 TIE_TEMPLATE = "stage_entry/populate_from_source_confirm.html"
 
@@ -466,7 +467,49 @@ class _EntryStatusView(_EntryPageMixin, View):
 
 
 class StageEntryWithdrawView(_EntryStatusView):
+    """GET asks first and lists the team's open matches; POST withdraws (nothing else changes).
+
+    Withdrawing forfeits, moves and cancels nothing: the page says what the organizer may do
+    about each open match, and an urgent to-do stays until none is left (ISS-6, ISS-7).
+    """
+
     target_status = StageEntry.Status.WITHDRAWN
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "stage_entry/withdraw_confirm.html"
+
+    def get(self, request, *args, **kwargs):
+        entry = get_object_or_404(self.stage.entries.select_related("team"), pk=kwargs["eid"])
+        if entry.status != StageEntry.Status.ACTIVE:
+            messages.info(
+                request, f"{entry.team.name} is already {entry.get_status_display().lower()}."
+            )
+            return redirect(self.list_url())
+        tz = tournament_tz(self.tournament)
+        rows = [
+            {
+                "match": match,
+                "when": match.scheduled_start.astimezone(tz) if match.scheduled_start else None,
+                "url": reverse(
+                    "soccer:match_edit",
+                    kwargs={"slug": self.tournament.slug, "number": match.number},
+                ),
+            }
+            for match in open_matches_of(entry.team_id, self.stage)
+        ]
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.scope_context(),
+                "breadcrumbs": self.entry_breadcrumbs("Withdraw"),
+                "entry": entry,
+                "open_matches": rows,
+                "calendar_url": reverse(
+                    "tournament:calendar", kwargs={"slug": self.tournament.slug}
+                ),
+                "cancel_url": self.list_url(),
+            },
+        )
 
 
 class StageEntryActivateView(_EntryStatusView):
