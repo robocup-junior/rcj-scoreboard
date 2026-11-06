@@ -1,9 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block tournament_heading %}Mail &middot; sent log{% endblock %}
+{% block tournament_heading %}Outgoing mails{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_log' slug=tournament.slug %}">Notification log</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_log' slug=tournament.slug %}">Outgoing mails: reminders and notices</a>
   {% if "tournament.settings" in nav_caps %}<a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Notifications</a>{% endif %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
   <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Compose</a>
@@ -22,7 +22,7 @@
       </select>
     </div>
     <div>
-      <label class="form-label" for="filter-kind">Kind</label>
+      <label class="form-label" for="filter-kind">Mail type</label>
       <select id="filter-kind" name="kind" class="form-select">
         <option value="">All mail</option>
         {% for value, label in kinds %}
