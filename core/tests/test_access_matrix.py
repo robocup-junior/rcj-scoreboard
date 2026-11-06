@@ -662,6 +662,17 @@ EXCEPTIONS: dict[str, Rule] = {
         "tournament (Q11, referees_may_decide_requests is on by default); other volunteers are "
         "tested in test_volunteer_request_views.py",
     ),
+    "tournament:volunteer_peer_roles": Rule(
+        lambda c, w: (
+            c.referee_linked
+            or any(
+                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
+                for sport in (SOCCER, RESCUE)
+            )
+        ),
+        "hosts, a committee, or a referee of the tournament (referees_may_decide_requests is on "
+        "by default); other volunteers and the take-back rule are tested in test_volunteer_peers.py",
+    ),
     "tournament:volunteer_request": Rule(
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
         "the tournament is public and not archived, or the caller already is its referee "
