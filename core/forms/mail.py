@@ -1,7 +1,9 @@
 """Mail compose form and the tournament-scoped template CRUD form."""
 
 from django import forms
+from django.urls import reverse
 
+from core.forms.audience import AudienceField
 from core.mail_models import MailTemplate
 from core.models import Team
 from core.richtext import sanitize_host_html
@@ -22,6 +24,9 @@ class MailComposeForm(forms.Form):
         label="Recipients",
         help_text="Teams without matching contacts are skipped. Each address receives one email per selected team.",
     )
+    #: The shared "who is it for" tree (P-M15b). Optional: a mail to nobody is refused when it
+    #: is sent ("Nobody would get this mail"), the live list shows it before.
+    audience = AudienceField(required=False, label="Who gets it")
     mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
     #: Set when the text came from a saved text (hand-in link, reminder): the sent rows then
     #: carry that mail type, and the Materials hub derives "sent" from them.
@@ -51,14 +56,26 @@ class MailComposeForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
-        # The compose screen posts ``audience`` (the tree) and a table of ticked teams; a post
-        # without it is the older team-list form, which needs at least one team.
-        if self.data and "audience" not in self.data and not cleaned.get("teams"):
+        # The compose screen posts ``audience`` (the tree, absent when nothing is ticked) and
+        # ``teams_shown``; a post with neither is the older team-list form, which needs at least
+        # one team.
+        if (
+            self.data
+            and "audience" not in self.data
+            and "teams_shown" not in self.data
+            and not cleaned.get("teams")
+        ):
             self.add_error("teams", "Pick at least one team.")
         return cleaned
 
-    def __init__(self, *args, teams, **kwargs):
+    def __init__(self, *args, teams, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if tournament is not None:
+            self.fields["audience"].bind(
+                tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
+            )
+        else:
+            del self.fields["audience"]
         self.fields["teams"].queryset = (
             teams.select_related("league")
             .prefetch_related("contacts")

@@ -384,12 +384,33 @@ class MailComposeView(_MailScopeMixin, View):
         return drafts.first()
 
     def _team_audience(self, team_ids=(), league=None) -> dict:
-        section = {"kind": "teams", "discipline": None, "leagues": [], "teams": []}
+        """The audience of these teams (and of a league's whole team list): one teams section per
+        discipline, so the shared tree can tick them."""
+        from core.models import Team
+
+        by_discipline: dict[str, dict] = {}
         if league is not None:
-            section["leagues"] = [league.pk]
-            section["discipline"] = league.league_type
-        section["teams"] = list(team_ids)
-        return {"sections": [section]}
+            by_discipline[league.league_type] = {"leagues": [league.pk], "teams": []}
+        for team in Team.objects.filter(
+            pk__in=list(team_ids), league__tournament=self.tournament
+        ).select_related("league"):
+            section = by_discipline.setdefault(
+                team.league.league_type, {"leagues": [], "teams": []}
+            )
+            section["teams"].append(team.pk)
+        return {
+            "sections": [
+                {
+                    "kind": "teams",
+                    "discipline": discipline,
+                    "all": False,
+                    "leagues": sorted(part["leagues"]),
+                    "teams": sorted(part["teams"]),
+                    "contacts": ["member", "mentor"],
+                }
+                for discipline, part in sorted(by_discipline.items())
+            ]
+        }
 
     def _purpose_initial(self, request, purpose):
         """``?purpose=handin_link&league=<pk>[&teams=<pk>...]``: the tournament's saved text of
@@ -441,10 +462,9 @@ class MailComposeView(_MailScopeMixin, View):
     def _context(self, form, *, initial=None, draft=None):
         import json
 
-        from core.mail_recipients import audience_tree, handin_item_names
+        from core.mail_recipients import handin_item_names
 
         initial = initial if initial is not None else {}
-        scope = self._scope()
         if not self.tournament.is_archived:
             ensure_mail_texts(self.tournament)  # the saved texts are always in the picker
         groups = template_groups(self.tournament)
@@ -470,12 +490,6 @@ class MailComposeView(_MailScopeMixin, View):
                     for t in g["templates"]
                 }
             ),
-            "tree": audience_tree(
-                self.tournament,
-                league_ids=scope["leagues"],
-                sports=self.mail_sports(),
-                everything=self.staff.everything,
-            ),
             "rule_json": json.dumps(rule),
             "handin_items": handin_item_names(self.tournament),
             "handin": rule["handin"],
@@ -494,7 +508,10 @@ class MailComposeView(_MailScopeMixin, View):
         initial = self._initial(request)
         form = MailComposeForm(
             teams=self.mail_teams(),
-            initial={k: v for k, v in initial.items() if k in ("subject", "html_body", "purpose")},
+            tournament=self.tournament,
+            initial={
+                k: v for k, v in initial.items() if k in ("subject", "html_body", "purpose", "audience")
+            },
         )
         return render(
             request,
@@ -539,8 +556,8 @@ class MailComposeView(_MailScopeMixin, View):
         (``{(team pk, address): team}`` for the teams)."""
         from core.mail_recipients import rule_from_post
 
-        if "audience" in request.POST:
-            rule = rule_from_post(request.POST)
+        if "audience" in request.POST or "teams_shown" in request.POST:
+            rule = rule_from_post(request.POST, self.tournament)
             rule["scope"] = self._scope()
             shown = request.POST.get("teams_shown") and True
             if shown:
@@ -596,13 +613,15 @@ class MailComposeView(_MailScopeMixin, View):
         return None
 
     def _rerender(self, request, form, status=400):
+        from core.mail_recipients import rule_from_post
+
         return render(
             request,
             self.template_name,
             self._context(
                 form,
                 initial={
-                    "audience": _json_or_empty(request.POST.get("audience")),
+                    "audience": rule_from_post(request.POST, self.tournament)["audience"],
                     "handin": request.POST.get("handin") or "any",
                     "items": request.POST.getlist("items"),
                 },
@@ -612,7 +631,7 @@ class MailComposeView(_MailScopeMixin, View):
         )
 
     def post(self, request, *args, **kwargs):
-        form = MailComposeForm(request.POST, teams=self.mail_teams())
+        form = MailComposeForm(request.POST, teams=self.mail_teams(), tournament=self.tournament)
         if not form.is_valid():
             return self._rerender(request, form)
         action = request.POST.get("action") or "send_now"
@@ -823,16 +842,6 @@ class MailComposeView(_MailScopeMixin, View):
         return outbound
 
 
-def _json_or_empty(raw):
-    import json
-
-    try:
-        value = json.loads(raw or "{}")
-    except ValueError:
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
 def tournament_tz_of(tournament):
     from core.models import tournament_tz
 
@@ -848,7 +857,7 @@ class MailRecipientsView(_MailScopeMixin, View):
     def post(self, request, *args, **kwargs):
         from core.mail_recipients import evaluate, rule_from_post
 
-        rule = rule_from_post(request.POST)
+        rule = rule_from_post(request.POST, self.tournament)
         excluded = {int(v) for v in request.POST.getlist("excluded") if v.isdigit()}
         scope = {
             "leagues": list(self.mail_leagues().values_list("pk", flat=True)),
