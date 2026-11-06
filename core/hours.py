@@ -1,0 +1,143 @@
+"""The hours of a table: stored windows when a day is decided, else the live default (P-C7).
+
+The rule, in one place (FIELDS-3 b):
+
+* A day is **decided** for a table when it has a ``FieldHoursDay`` mark or any stored
+  ``FieldAvailability`` window. A decided day's hours are exactly its stored windows; a mark
+  with no windows is a closed day.
+* Any other day follows the **default**: the union of the daily windows
+  (``League.time_window()``, which falls back to the tournament's) of the leagues that may use
+  the table (``Field.usable_by``: the leagues the table lists, or every league when it lists
+  none). With no league at all it is the tournament's window. Overlapping or touching windows
+  are merged.
+* **Placement clip.** A match of league L is only placed inside
+  ``effective_windows(table, day) ∩ league_window(L, day)``; a table painted open beyond every
+  league's hours therefore never widens a league. A league without any hours is not clipped.
+
+Times are naive wall-clock ``datetime.time`` values in the tournament's time zone, like
+``FieldAvailability``. ``TournamentHours`` reads a whole tournament in four queries for the
+pages and the scheduler; ``effective_windows`` is the one-off form.
+"""
+
+from __future__ import annotations
+
+import datetime
+from collections import defaultdict
+from typing import NamedTuple
+
+from core.availability import Window, digest, merge
+
+#: ``None`` = no limit (the league has no hours and neither has its tournament).
+LeagueWindow = list[Window] | None
+
+
+def league_window(league, day: datetime.date | None = None) -> LeagueWindow:
+    """The league's playing window on ``day``: its own daily hours, else the tournament's, else
+    ``None`` (no limit). There are no per-day league hours yet, so ``day`` is for the day they
+    will arrive."""
+    window = league.time_window()
+    return None if window is None else [(window.starts_at, window.ends_at)]
+
+
+def intersect(a, b) -> list[Window]:
+    """The parts where both lists of windows are open."""
+    out: list[Window] = []
+    for a_start, a_end in merge(a):
+        for b_start, b_end in merge(b):
+            start, end = max(a_start, b_start), min(a_end, b_end)
+            if start < end:
+                out.append((start, end))
+    return merge(out)
+
+
+def tournament_days(tournament) -> list[datetime.date]:
+    n = (tournament.end_date - tournament.start_date).days + 1
+    return [tournament.start_date + datetime.timedelta(days=i) for i in range(n)]
+
+
+class TournamentHours:
+    """The hours of the tables of one tournament (or of ``fields``), read once."""
+
+    def __init__(self, tournament, fields=None):
+        from core.models import Field, League
+        from soccer.models import FieldAvailability, FieldHoursDay
+
+        self.tournament = tournament
+        self.fields = list(tournament.fields.all() if fields is None else fields)
+        ids = [f.pk for f in self.fields]
+        self.leagues = {lg.pk: lg for lg in League.objects.filter(tournament=tournament)}
+        listed = defaultdict(set)
+        for field_id, league_id in Field.leagues.through.objects.filter(
+            field_id__in=ids
+        ).values_list("field_id", "league_id"):
+            listed[field_id].add(league_id)
+        self._listed = listed
+        self._rows: dict[tuple[int, datetime.date], list[Window]] = defaultdict(list)
+        for field_id, day, start, end in FieldAvailability.objects.filter(
+            field_id__in=ids
+        ).values_list("field_id", "date", "starts_at", "ends_at"):
+            self._rows[(field_id, day)].append((start, end))
+        self._marks = set(
+            FieldHoursDay.objects.filter(field_id__in=ids).values_list("field_id", "date")
+        )
+
+    # -- the three parts of the rule ---------------------------------------------------
+
+    def decided(self, field, day) -> bool:
+        return (field.pk, day) in self._marks or (field.pk, day) in self._rows
+
+    def decided_days(self, field) -> set[datetime.date]:
+        return {d for f, d in self._rows if f == field.pk} | {
+            d for f, d in self._marks if f == field.pk
+        }
+
+    def league_ids(self, field) -> list[int]:
+        """The leagues that may use ``field`` (``Field.usable_by``, per field)."""
+        listed = self._listed.get(field.pk)
+        return sorted(listed) if listed else sorted(self.leagues)
+
+    def default(self, field, day) -> list[Window]:
+        if not self.tournament.start_date <= day <= self.tournament.end_date:
+            return []  # the default only exists on the tournament's own days
+        leagues = [self.leagues[pk] for pk in self.league_ids(field)]
+        if not leagues:
+            window = self.tournament.time_window()
+            return [] if window is None else [(window.starts_at, window.ends_at)]
+        spans = []
+        for league in leagues:
+            spans += league_window(league, day) or []
+        return merge(spans)
+
+    def windows(self, field, day) -> list[Window]:
+        """The hours of ``field`` on ``day``."""
+        if self.decided(field, day):
+            return merge(self._rows.get((field.pk, day), []))
+        return self.default(field, day)
+
+    def placement(self, field, league, day) -> list[Window]:
+        """Where a match of ``league`` may be placed on ``field`` on ``day``."""
+        windows = self.windows(field, day)
+        limit = league_window(league, day)
+        return windows if limit is None else intersect(windows, limit)
+
+    def digest(self, field) -> str:
+        """A stable hash of the hours of ``field`` on every tournament day (and decided day
+        outside them): what the page showed, so a paint on stale hours is refused."""
+        days = {*tournament_days(self.tournament)}
+        days |= self.decided_days(field)
+        rows = [
+            _Row(day, start, end) for day in sorted(days) for start, end in self.windows(field, day)
+        ]
+        return digest(rows)
+
+
+class _Row(NamedTuple):
+    date: datetime.date
+    starts_at: datetime.time
+    ends_at: datetime.time
+
+
+def effective_windows(field, day: datetime.date, *, hours: TournamentHours | None = None):
+    """The hours of ``field`` on ``day`` (four queries; pass ``hours`` to reuse a reading)."""
+    hours = hours or TournamentHours(field.tournament, [field])
+    return hours.windows(field, day)
