@@ -10,7 +10,7 @@
   {% block topbar_crumbs_extra %}{% endblock %}
 {% endblock %}
 
-{% block content %}
+{% block content %}{# Every page of a tournament shows times in the tournament's own zone, never UTC (CON-17/18). #}{% timezone tournament.timezone|default:None %}
   {# The first day: date and time boxes open their picker there (datetime_open_month.js). #}
   <span hidden data-tournament-start="{{ tournament.start_date|date:'Y-m-d' }}"></span>
   <div class="main-head">
@@ -40,4 +40,4 @@
     {% wizard_bar %}
     {% block tournament_content %}{% endblock %}
   </div>
-{% endblock %}
+{% endtimezone %}{% endblock %}

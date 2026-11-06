@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz document_tags %}
+{% load tz document_tags picklist_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -14,9 +14,7 @@
 
 <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2" aria-label="Filter the hand-ins">
   <div><label class="form-label" for="f-league">League</label>
-    <select class="form-select" id="f-league" name="league" multiple size="{{ leagues|length|default:1 }}">
-      {% for league in leagues %}<option value="{{ league.pk }}"{% if league.pk in selected_leagues %} selected{% endif %}>{{ league.abbrev }}</option>{% endfor %}
-    </select></div>
+    {% picklist "league" leagues|league_choices selected=selected_leagues popover="Leagues" noun="leagues selected" id="f-league" %}</div>
   <div><label class="form-label" for="f-item">Item</label>
     <select class="form-select" id="f-item" name="item"><option value="">All items</option>
       {% for name in item_names %}<option value="{{ name }}"{% if name == item %} selected{% endif %}>{{ name }}</option>{% endfor %}

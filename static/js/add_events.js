@@ -18,9 +18,11 @@
   const checked = (n) => [...form.querySelectorAll('[name="' + n + '"]')].filter((x) => x.checked).map((x) => x.value);
   const audienceValues = () => [...new Set([...form.querySelectorAll('[data-audience-tree] input[type="checkbox"][name="audience"]')].filter((x) => x.checked).map((x) => x.value)
     .concat([...form.querySelectorAll('input[data-aud-contact]')].filter((x) => !x.disabled).map((x) => x.value)))];
+  // The event categories are a pick list of checkboxes; the first ticked one gives the defaults.
+  const kindValue = () => checked('categories')[0] || '';
   const mode = () => (checked('when')[0] || 'once');
   function body() {
-    const b = { mode: mode(), name: field('name').value, kind: field('kind').value, length: val('length'), instances: val('instances'),
+    const b = { mode: mode(), name: field('name').value, kind: kindValue(), categories: checked('categories'), length: val('length'), instances: val('instances'),
       tables: vals('tables'), place: field('place').value, audience: audienceValues(),
       skip: [...skip], scheduling: checked('scheduling')[0] || '' };
     if (useDrag) { b.day = day0; b.start = start0; }
@@ -90,8 +92,8 @@
     for (const el of $$('[data-when-field="instances"]')) el.hidden = m !== 'multiple';
     const teams = $('[data-slot-teams]'); if (teams) teams.hidden = m !== 'per_team';
   }
-  for (const n of ['name', 'kind', 'length', 'instances', 'place']) if (field(n)) field(n).addEventListener('input', () => { syncMode(); schedule(); });
-  if (field('kind')) field('kind').addEventListener('change', () => { syncMode(); schedule(); });
+  for (const n of ['name', 'length', 'instances', 'place']) if (field(n)) field(n).addEventListener('input', () => { syncMode(); schedule(); });
+  form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { syncMode(); schedule(); } });
   for (const n of ['when', 'scheduling']) $$('[name="' + n + '"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
   field('tables').addEventListener('change', () => { skip.clear(); schedule(); });
   const tree = $('[data-audience-tree]');
@@ -115,19 +117,19 @@
   let touched = { audience: edit, public: edit }; // an event being edited keeps what it has
   const publicBox = form.querySelector('input[type=checkbox][name=public]');
   function fromLines() {
-    const c = CAT[field('kind').value];
+    const c = CAT[kindValue()];
     if (!c) return;
     const s = $('[data-from-scheduling]'); if (s) s.textContent = 'from ' + c.label + ' (category default: ' + c.schedulingLabel + ')';
     const p = $('[data-from-public]'); if (p) p.textContent = 'from ' + c.label + ' (category default: ' + (c.public ? 'public' : 'not public') + ')';
   }
   function presetFromCategory() {
-    const c = CAT[field('kind').value];
+    const c = CAT[kindValue()];
     if (!c) return;
     if (publicBox && !touched.public) publicBox.checked = !!c.public;
     if (tree && !touched.audience && window.RCJAudienceTree) window.RCJAudienceTree.set(tree, c.who);
   }
   if (publicBox) publicBox.addEventListener('change', () => { touched.public = true; });
   if (tree) tree.addEventListener('change', (e) => { if (e.isTrusted) touched.audience = true; });
-  if (field('kind')) field('kind').addEventListener('change', () => { fromLines(); presetFromCategory(); });
+  form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { fromLines(); presetFromCategory(); } });
   fromLines();
 })();

@@ -54,8 +54,13 @@
     var box = event.target;
     if (box.type !== "checkbox" || !box.form || !saved.has(box.form)) return;
     if (!box.checked) {
-      var ok = window.confirm("Take " + box.dataset.roleLabel + " away from " + box.dataset.person + "?");
-      if (!ok) { box.checked = true; return; }
+      // The role stays ticked until the person says yes (an in-page question, never a browser pop-up).
+      box.checked = true;
+      window.rcjConfirm("Take " + box.dataset.roleLabel + " away from " + box.dataset.person + "?", function () {
+        box.checked = false;
+        save(box.form);
+      }, "Take " + box.dataset.roleLabel + " away");
+      return;
     }
     save(box.form);
   });

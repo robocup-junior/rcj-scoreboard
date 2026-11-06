@@ -19,7 +19,7 @@
     </form>
     {% if row.qual_overridden %}
       <form method="post" action="{{ qualify_url }}"
-            data-confirm="Reset {{ row.team.name }} to the computed cut ({% if row.qual_computed %}qualified{% else %}not qualified{% endif %})? The mark you set and its reason are removed, and Advance pre-ticks by the computed cut again.">
+            data-confirm-label="Reset to the computed cut" data-confirm="Reset {{ row.team.name }} to the computed cut ({% if row.qual_computed %}qualified{% else %}not qualified{% endif %})? The mark you set and its reason are removed, and Advance pre-ticks by the computed cut again.">
         <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
         <input type="hidden" name="team" value="{{ row.team.pk }}">
         <button type="submit" name="action" value="reset" class="btn btn-sm">Reset to computed</button>
