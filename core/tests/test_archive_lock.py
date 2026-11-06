@@ -119,6 +119,7 @@ READ_ONLY = frozenset(
         "rescue:document_answer_image",
         "rescue:cabinet_browse",
         "materials:cabinet_browse",
+        "materials:submissions",
         "rescue:cabinet_file",
         "rescue:survey_answer_file",
         "rescue:reservation_bookings",

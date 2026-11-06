@@ -9,6 +9,7 @@
 {% block tournament_heading %}Team materials{% endblock %}
 
 {% block tournament_content %}
+<p><a href="{% url 'materials:submissions' slug=tournament.slug %}">Hand-ins by team</a> (who has handed in what, and mail the ones who have not)</p>
 <p class="muted">Per league: the hand-in items teams hand in (required, optional or off), how, by when, and how many points the rubric is worth. Every league starts with the standard items (team description paper and poster required, video optional, engineering journal reviewed but not scored) as rows you can change, rename, delete or add to.</p>
 {% if rows %}
   {% for row in rows %}

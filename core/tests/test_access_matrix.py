@@ -389,6 +389,7 @@ CAPABILITIES = {
     "soccer:award_scores": CapabilityRule(Cap.DOCS_REVIEW, "league"),
     "materials:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:item_files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),

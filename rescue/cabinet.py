@@ -443,7 +443,7 @@ class CabinetServeView(CabinetCapabilityMixin, View):
 # ---------------------------------------------------------------------------
 
 
-def DocumentConfig_for_team(team):  # noqa: N802 - reads like the model it filters
+def _items_on_for(team):
     """The items of the team's league that are on: what a file is "Used by" for this team."""
     from rescue.documents import DocumentConfig
 
@@ -478,7 +478,7 @@ class TeamCabinetView(TeamPortalMixin, View):
             .prefetch_related(
                 Prefetch(
                     "linked_by_items",
-                    queryset=DocumentConfig_for_team(self.team),
+                    queryset=_items_on_for(self.team),
                     to_attr="team_items",
                 )
             )

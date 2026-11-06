@@ -338,6 +338,12 @@ class MailComposeView(_MailScopeMixin, View):
     def _initial(self, request):
         if request.GET.get("handin"):
             return self._handin_initial(request)
+        if request.GET.getlist("teams"):
+            # ``?teams=``: the hand-in filter page's "Mail the selected teams".
+            wanted = {int(v) for v in request.GET.getlist("teams") if v.isdigit()}
+            return {
+                "teams": list(self.mail_teams().filter(pk__in=wanted).values_list("pk", flat=True))
+            }
         template_id = request.GET.get("template")
         if not template_id:
             return {}
