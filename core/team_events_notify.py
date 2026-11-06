@@ -141,7 +141,6 @@ def team_event_items(tournament) -> list[Item]:
                     cancelled=event.is_cancelled,
                     extra={"kind_label": event.get_kind_display()},
                     lead_minutes=event.reminder_lead_minutes,
-                    public=event.visibility == TeamEvent.Visibility.PUBLIC,
                     category=event.kind,
                     league_id=league_of.get(team_id),
                     team_id=team_id,

@@ -13,7 +13,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.ical import links
-from core.models import NotificationSettings, OutboundEmail, Stage, TeamContact
+from core.models import NotificationSettings, OutboundEmail, ReminderRule, Stage, TeamContact
 from core.notifications import optin as optins
 from core.notifications.items import soccer_team_items
 from core.notifications.planner import plan_tournament
@@ -55,9 +55,12 @@ def world(public_tournament):
     ScheduleTemplate.objects.get_or_create(
         tournament=t, defaults={"default_match_duration": dt.timedelta(minutes=20)}
     )
-    NotificationSettings.objects.create(
-        tournament=t, enabled=True, batch_minutes=10, reminder_lead_minutes=30
-    )
+    NotificationSettings.objects.create(tournament=t, enabled=True, batch_minutes=10)
+    # One reminder 30 minutes before (the old single lead time), as reminder rules.
+    for rule in ReminderRule.objects.filter(tournament=t, category__in=["match", "shift"]):
+        rule.reminders, rule.minimum = [{"before": 30}], []
+        rule.save()
+    ReminderRule.objects.create(tournament=t, reminders=[{"before": 30}])
     league = LeagueFactory(tournament=t, abbrev="SO", name="Soccer")
     stage = StageFactory(league=league, name="Swiss", status="open")
     mine = TeamFactory(league=league, name="Mine")
@@ -223,15 +226,16 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
     # Staff: the working values, marked.
     staff_up = host_client.get(league_page).context["upcoming_matches"]
     assert [(x.scheduled_start, x.field) for x in staff_up] == [(at(16), world.t5)]
+    # The stage schedule page sends everyone to the fixtures calendar (P-C11), banner included.
     page = host_client.get(
         reverse(
             "soccer:stage_schedule",
             kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
-        )
+        ),
+        follow=True,
     )
     html = page.content.decode()
-    assert "1 match has unpublished changes" in html and 'data-publish-state="changed"' in html
-    assert page.context["rows"][0]["match"].scheduled_start == at(16)
+    assert "1 match has unpublished changes" in html
     table = host_client.get(
         reverse(
             "soccer:stage_publish",

@@ -539,7 +539,11 @@ def test_the_publish_table_shows_the_tournament_local_time_with_a_zone_label(hos
 
 def test_the_schedule_page_links_to_publish(host_client, world):
     world.match(1, home_team=world.mine, away_team=world.rival)
-    html = host_client.get(url("stage_schedule", world)).content.decode()
+    # The stage schedule page is gone (P-C11): it redirects to the fixtures calendar, and the
+    # stage's Publish button is on the progress page (the fixtures page shows the
+    # "unpublished changes" banner with its link when there are any).
+    assert host_client.get(url("stage_schedule", world)).status_code == 302
+    html = host_client.get(url("stage_progress", world)).content.decode()
     assert url("stage_publish", world) in html
 
 

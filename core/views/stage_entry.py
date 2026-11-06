@@ -161,6 +161,12 @@ class _FixturesPageMixin:
         if self.can_edit_inline():
             ctx["source_status"] = source_status(self.stage)
         ctx["fx"] = self.fixtures_page()
+        if ctx["fx"] is not None and not public:
+            # The stage schedule page now redirects here (P-C11): its "unpublished changes"
+            # banner with the publish link comes along.
+            from soccer import publishing
+
+            ctx["changes_count"] = publishing.changed_count(self.tournament, stage=self.stage)
         if self.can_edit_inline():
             formset = bulk_formset or self.build_bulk_formset()
             by_pk = {form.instance.pk: form for form in formset}
