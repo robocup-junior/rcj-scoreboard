@@ -7,6 +7,7 @@ from core.ical import views as ical_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
+    audience,
     calendar,
     calendar_api,
     catigoal_import,
@@ -19,6 +20,7 @@ from core.views import (
     referee_import,
     setup_breaks,
     setup_inspection,
+    setup_reminders,
     setup_wizard,
     staff,
     stage,
@@ -32,9 +34,6 @@ from core.views import (
     tournament,
     volunteer,
     volunteer_request,
-)
-from core.views import (
-    field_hours as field_hours_views,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -96,29 +95,9 @@ stage_patterns = [
 field_patterns = [
     path("", field.FieldListView.as_view(), name="field_list"),
     path("new/", field.FieldCreateView.as_view(), name="field_create"),
-    path(
-        "fill-availability/",
-        field.FieldFillAvailabilityView.as_view(),
-        name="field_fill_availability",
-    ),
     path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
     path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
     path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),
-    path(
-        "<int:pk>/availability/new/",
-        field.AvailabilityCreateView.as_view(),
-        name="availability_create",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        field.AvailabilityUpdateView.as_view(),
-        name="availability_edit",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        field.AvailabilityDeleteView.as_view(),
-        name="availability_delete",
-    ),
 ]
 
 # Every field of the tournament, not one league's (the league's own pages are above).
@@ -129,21 +108,6 @@ tournament_field_patterns = [
     path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
     path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
     path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
-    path(
-        "<int:pk>/availability/new/",
-        field.TournamentAvailabilityCreateView.as_view(),
-        name="field_availability_create_all",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        field.TournamentAvailabilityUpdateView.as_view(),
-        name="field_availability_edit_all",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        field.TournamentAvailabilityDeleteView.as_view(),
-        name="field_availability_delete_all",
-    ),
 ]
 
 league_patterns = [
@@ -303,6 +267,7 @@ urlpatterns = [
     path(
         "setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"
     ),
+    path("setup/reminders/", setup_reminders.SetupRemindersView.as_view(), name="setup_reminders"),
     path("setup/breaks/add/", setup_breaks.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
     # The addresses of the old wizard's pages, now steps inside the normal pages.
     path("setup/leagues/", setup_wizard.SetupLeaguesRedirect.as_view(), name="setup_leagues"),
@@ -365,6 +330,7 @@ urlpatterns = [
         calendar_api.CalendarRemindersView.as_view(),
         name="calendar_reminders",
     ),
+    path("audience/preview/", audience.AudiencePreviewView.as_view(), name="audience_preview"),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
     path(
@@ -395,6 +361,11 @@ urlpatterns = [
         name="team_event_publish",
     ),
     path(
+        "team-events/<int:pk>/discard/",
+        team_event.TeamEventDiscardView.as_view(),
+        name="team_event_discard",
+    ),
+    path(
         "team-events/<int:pk>/edit/",
         team_event.TeamEventUpdateView.as_view(),
         name="team_event_edit",
@@ -415,7 +386,6 @@ urlpatterns = [
         name="team_event_people",
     ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
-    path("fields/hours/", field_hours_views.FieldHoursView.as_view(), name="field_hours"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),

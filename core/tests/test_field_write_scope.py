@@ -79,13 +79,10 @@ def _form(*leagues, **extra):
 
 
 def _write_urls(tournament, field):
-    window = FieldAvailabilityFactory(field=field)
+    FieldAvailabilityFactory(field=field)
     return [
         _url("field_edit_all", tournament, field),
         _url("field_delete_all", tournament, field),
-        _url("field_availability_create_all", tournament, field),
-        _url("field_availability_edit_all", tournament, field, window),
-        _url("field_availability_delete_all", tournament, field, window),
     ]
 
 
@@ -123,9 +120,12 @@ def test_committee_writes_a_field_serving_only_its_own_leagues(
 ):
     field = _field(tournament, soccer_league)
     for url in _write_urls(tournament, field):
-        assert soccer_client.get(url).status_code == 200, url
+        # The delete page opens; the old edit URL redirects to the field's one page.
+        assert soccer_client.get(url).status_code in (200, 302), url
+    page = soccer_client.get(_url("field_detail_all", tournament, field))
+    assert page.status_code == 200 and not page.context["read_only"]
     response = soccer_client.post(
-        _url("field_edit_all", tournament, field), _form(soccer_league, name="Table 7")
+        _url("field_detail_all", tournament, field), _form(soccer_league, name="Table 7")
     )
     assert response.status_code == 302
     field.refresh_from_db()
@@ -138,8 +138,15 @@ def test_each_committee_controls_its_own_sport_only(
     soccer_client, rescue_client, tournament, soccer_league, rescue_league
 ):
     field = _field(tournament, rescue_league)
-    assert rescue_client.get(_url("field_edit_all", tournament, field)).status_code == 200
+    page = rescue_client.get(_url("field_detail_all", tournament, field))
+    assert page.status_code == 200 and not page.context["read_only"]
+    assert rescue_client.get(_url("field_edit_all", tournament, field)).status_code == 302
+    # The other sport's committee reads the same page, read-only, and may not save it.
+    page = soccer_client.get(_url("field_detail_all", tournament, field))
+    assert page.status_code == 200 and page.context["read_only"]
     assert soccer_client.get(_url("field_edit_all", tournament, field)).status_code == 403
+    response = soccer_client.post(_url("field_detail_all", tournament, field), _form(rescue_league))
+    assert response.status_code == 403
 
 
 def test_a_committee_cannot_move_a_field_into_a_league_it_lacks(
@@ -169,7 +176,7 @@ def test_the_form_offers_only_the_leagues_the_caller_controls(
     soccer_client, tournament, soccer_league, rescue_league
 ):
     field = _field(tournament, soccer_league)
-    for url in (_url("field_create_all", tournament), _url("field_edit_all", tournament, field)):
+    for url in (_url("field_create_all", tournament), _url("field_detail_all", tournament, field)):
         queryset = soccer_client.get(url).context["form"].fields["leagues"].queryset
         assert list(queryset) == [soccer_league]
 
@@ -216,9 +223,10 @@ def test_lists_show_every_field_but_actions_only_where_writable(
     detail = soccer_client.get(_url("field_detail_all", tournament, theirs))
     assert detail.status_code == 200
     assert _url("field_edit_all", tournament, theirs) not in detail.content.decode()
-    assert _url("field_availability_create_all", tournament, theirs) not in detail.content.decode()
     mine_detail = soccer_client.get(_url("field_detail_all", tournament, mine))
-    assert _url("field_edit_all", tournament, mine) in mine_detail.content.decode()
+    assert not mine_detail.context["read_only"]
+    assert _url("field_delete_all", tournament, mine) in mine_detail.content.decode()
+    assert _url("field_delete_all", tournament, theirs) not in detail.content.decode()
 
 
 def _league_url(name, tournament, league, field=None, window=None):
@@ -240,12 +248,10 @@ def test_league_page_refuses_a_field_reaching_a_league_the_caller_lacks(
         else _field(tournament)
     )
     window = FieldAvailabilityFactory(field=field)
-    for name in ("field_edit", "field_delete", "availability_create"):
+    for name in ("field_edit", "field_delete"):
         url = _league_url(name, tournament, soccer_league, field)
         assert soccer_client.get(url).status_code == 403, name
         assert soccer_client.post(url, _form(soccer_league)).status_code == 403, name
-    url = _league_url("availability_edit", tournament, soccer_league, field, window)
-    assert soccer_client.get(url).status_code == 403
     assert Field.objects.filter(pk=field.pk).exists()
     assert FieldAvailability.objects.filter(pk=window.pk).exists()
     page = soccer_client.get(_league_url("field_list", tournament, soccer_league)).content.decode()
@@ -258,7 +264,7 @@ def test_league_page_committee_writes_its_own_field_and_the_form_limits_leagues(
     soccer_client, tournament, soccer_league, rescue_league
 ):
     field = _field(tournament, soccer_league)
-    url = _league_url("field_edit", tournament, soccer_league, field)
+    url = _league_url("field_detail", tournament, soccer_league, field)
     queryset = soccer_client.get(url).context["form"].fields["leagues"].queryset
     assert list(queryset) == [soccer_league]
     response = soccer_client.post(url, _form(soccer_league, rescue_league))

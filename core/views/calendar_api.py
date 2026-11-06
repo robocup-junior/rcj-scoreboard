@@ -31,7 +31,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import Field
+from core.models import Field, Team
 from core.roles import Cap
 from core.team_event_models import TeamEvent
 from core.team_events import (
@@ -589,6 +589,14 @@ class CalendarRemindersView(_Api):
     def level(self, raw) -> dict:
         raw = raw if isinstance(raw, dict) else {}
         kind = raw.get("type")
+        if kind == "team":
+            team = Team.objects.filter(
+                pk=raw.get("team") if str(raw.get("team")).isdigit() else 0,
+                league__tournament=self.tournament,
+            ).first()
+            if team is None:
+                raise _BadRequest("Choose a team of this tournament.")
+            return {"type": "team", "team": team.pk}
         if kind == "league":
             league = self.tournament.leagues.filter(pk=raw.get("league")).first()
             if league is None:
@@ -609,7 +617,12 @@ class CalendarRemindersView(_Api):
             return ""
         if level["type"] in ("discipline", "tournament"):
             return "Only hosts can set reminders for a discipline or the whole tournament."
-        leagues = {s.league_id for s in sel} if level["type"] == "items" else {level["league"]}
+        if level["type"] == "team":
+            leagues = {Team.objects.get(pk=level["team"]).league_id}
+        elif level["type"] == "items":
+            leagues = {s.league_id for s in sel}
+        else:
+            leagues = {level["league"]}
         by_id = {lg.pk: lg for lg in self.tournament.leagues.all()}
         for league_id in leagues:
             if league_id is None or Cap.SCHEDULE_EDIT not in self.staff.caps(by_id[league_id]):
@@ -623,6 +636,9 @@ class CalendarRemindersView(_Api):
         verb = body.get("verb", "replace")
         try:
             minutes = reminders_describe.parse_minutes(body.get("rows"))
+            at = reminders_describe.parse_at(
+                body.get("rows"), zoneinfo.ZoneInfo(self.tournament.timezone)
+            )
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
         if why := self.allowed(level, sel):
@@ -633,18 +649,18 @@ class CalendarRemindersView(_Api):
             return _json(
                 {
                     "bullets": reminders_describe.describe_change(
-                        self.tournament, level, sel, verb, minutes
+                        self.tournament, level, sel, verb, minutes, at
                     )
                 }
             )
         if self.tournament.is_archived:
             return archived_response(request, self.tournament)
-        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes)
+        bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes, at)
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 written = reminders_describe.apply(
-                    self.tournament, level, sel, verb, minutes, user=request.user
+                    self.tournament, level, sel, verb, minutes, user=request.user, at=at
                 )
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
@@ -706,5 +722,9 @@ class EventProbeMarksView(_PlanBase):
         except event_plan.PlanError as exc:
             raise _BadRequest(str(exc)) from exc
         scope = event_plan.form_scope(params, self.tournament)
-        rows = event_plan.marks(self.tournament, items, scope) if items else []
+        rows = (
+            event_plan.marks(self.tournament, items, scope, exclude_pk=params.exclude_event)
+            if items
+            else []
+        )
         return _json({"items": event_plan.as_json(self.tournament, items, rows)})

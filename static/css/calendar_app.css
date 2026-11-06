@@ -60,6 +60,8 @@
 .cal2-col.coll { background: repeating-linear-gradient(0deg, var(--surface-2) 0 4px, transparent 4px 8px); }
 .cal2-open { position: absolute; background: rgba(60, 170, 90, .12); pointer-events: none; }
 .cal2-closed { position: absolute; background: rgba(120, 110, 105, .13); pointer-events: none; }
+.cal2-m.problem { outline: 2px solid #c0392b; outline-offset: -2px; }
+.cal2-blk-link { pointer-events: auto !important; cursor: pointer; }
 .cal2-blk { position: absolute; z-index: 2; background: repeating-linear-gradient(45deg, rgba(120,120,120,.45) 0 3px, transparent 3px 6px); border: 1px solid rgba(120,120,120,.6); font-size: .6rem; overflow: hidden; pointer-events: none; padding: 0 2px; }
 .cal2-band { position: absolute; z-index: 1; pointer-events: none; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; font-weight: 700;
   background: hsl(var(--eh) var(--es) 50% / .2); border-top: 1px solid hsl(var(--eh) var(--es) 40% / .8); border-bottom: 1px solid hsl(var(--eh) var(--es) 40% / .8); color: hsl(var(--eh) var(--es) 30%); }

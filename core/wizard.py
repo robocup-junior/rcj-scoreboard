@@ -431,7 +431,7 @@ def finish(tournament) -> None:
 
 # Per-league setup to-dos a wizard step covers (S20): the league item's last key part, and the
 # step that does the same job for every league at once.
-COVERED_LEAGUE_TODOS = {"fields": "tables", "teams": "teams", "plan": "stages"}
+COVERED_LEAGUE_TODOS = {"teams": "teams", "plan": "stages"}
 
 
 def covers_league_item(tournament, key: str) -> bool:

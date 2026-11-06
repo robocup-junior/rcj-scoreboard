@@ -35,10 +35,11 @@
 
   form.addEventListener("change", function (event) {
     var field = event.target;
+    if (field.closest("[data-pl-popover]")) return; // a pick list applies when it closes
     if (field.tagName === "SELECT" || isSearch(field)) submit(field);
   });
   form.addEventListener("keydown", function (event) {
-    if (event.key === "Enter" && isSearch(event.target)) {
+    if (event.key === "Enter" && isSearch(event.target) && !event.target.closest("[data-pl-popover]")) {
       event.preventDefault();
       submit(event.target);
     }

@@ -65,6 +65,35 @@ def filter_referees(tournament, *, league_ids=(), experience="any", q="", only=N
     return out
 
 
+def referee_choices(tournament) -> list:
+    """Choices for the referee pick list: the active referees grouped by league (a referee under
+    every league they are eligible for), those eligible for none under "No league"."""
+    from core.widgets import PickGroup, league_group
+    from soccer.models import Referee
+
+    rows = list(
+        Referee.objects.filter(tournament=tournament, active=True)
+        .prefetch_related("league_eligibilities")
+        .order_by("last_name", "first_name", "pk")
+    )
+    by_league: dict[int, list] = {}
+    nowhere = []
+    for referee in rows:
+        ids = {e.league_id for e in referee.league_eligibilities.all()}
+        for league_id in ids:
+            by_league.setdefault(league_id, []).append(referee)
+        if not ids:
+            nowhere.append(referee)
+    groups = [
+        (league_group(league), [(r.pk, rname(r)) for r in by_league[league.pk]])
+        for league in tournament.leagues.order_by("order", "abbrev")
+        if league.pk in by_league
+    ]
+    if nowhere:
+        groups.append((PickGroup("No league"), [(r.pk, rname(r)) for r in nowhere]))
+    return groups
+
+
 def rname(referee) -> str:
     return f"{referee.first_name} {referee.last_name}".strip()
 
@@ -174,6 +203,7 @@ def availability_blocks(referees, day, tz, *, on_shift=None) -> list[dict]:
                 "start": a,
                 "end": b,
                 "count": len(here),
+                "ids": [r.pk for r in here],
                 "names": [rname(r) for r in here],
                 "on_shift": sorted(rname(r) for r in busy),
             }
@@ -204,9 +234,12 @@ def build_data(
     q="",
     only=None,
     may_paint=False,
+    per_url="",
 ):
     """The calendar page's data with referees as the columns (``tables``) and their shifts as
-    items in them, or, for ``count``, one pseudo column and a block per constant count."""
+    items in them, or, for ``count``, one pseudo column and a block per constant count.
+    ``per_url`` is the Per referee page with the current filters: a count block links to it with
+    ``&referee=`` for each referee it counts."""
     from core.calendar_page import build_calendar_data
 
     data = build_calendar_data(tournament, staff)
@@ -221,6 +254,7 @@ def build_data(
         by_match.setdefault(match_id, []).append(referee_id)
     base_matches = {m["id"]: m for m in data["matches"] if m["kind"] == "match"}
     shifts_by_ref: dict[int, list[Window]] = {r.pk: [] for r in referees}
+    by_referee = {r.pk: r for r in referees}
     shifts = []
     for match_id, referee_ids in by_match.items():
         m = base_matches.get(match_id)
@@ -236,6 +270,7 @@ def build_data(
                     "edit": False,
                     "url": None,
                     "pending": False,
+                    "problem": _shift_problem(by_referee[rid], m, tz),
                 }
             )
     out = {**data, "unplaced": [], "personMode": True, "mode": mode}
@@ -257,7 +292,7 @@ def build_data(
         events = []
         for day in days:
             for block in availability_blocks(referees, day, tz, on_shift=shifts_by_ref):
-                events.append(_block_event(day, block, len(events)))
+                events.append(_block_event(day, block, len(events), per_url))
         out["events"] = events
         out["canPaint"] = False
     else:
@@ -285,11 +320,32 @@ def build_data(
     return out
 
 
-def _block_event(day, block, index) -> dict:
-    """A count block as a calendar item holding the one column of its day."""
+def _shift_problem(referee, match, tz) -> str:
+    """The existing availability warning for a shift outside the referee's hours (what "Keep the
+    shift" leaves behind), else an empty string. A referee with no hours at all is not judged."""
+    rows = list(referee.availability.all())
+    if not rows:
+        return ""
+    day = datetime.date.fromisoformat(match["day"]) if isinstance(match["day"], str) else None
+    if day is None:
+        return ""
+    start, end = match["start"], match["start"] + match["dur"]
+    if any(s <= start and end <= e for s, e in day_windows(rows, day, tz)):
+        return ""
+    from soccer import warnings
+
+    return warnings.sentence(warnings.REFEREE_OVERLAP, referee=rname(referee))
+
+
+def _block_event(day, block, index, per_url="") -> dict:
+    """A count block as a calendar item holding the one column of its day. Hovering lists "15
+    available · 2 on a shift: <names>"; clicking opens the Per referee view of those referees."""
     title = f"{block['count']} available"
     if block["on_shift"]:
-        title += f" · {len(block['on_shift'])} on a shift"
+        title += f" · {len(block['on_shift'])} on a shift: {', '.join(block['on_shift'])}"
+    url = None
+    if per_url and block["ids"]:
+        url = per_url + "".join(f"&referee={pk}" for pk in block["ids"])
     return {
         "id": -(index + 1),
         "name": str(block["count"]),
@@ -316,5 +372,5 @@ def _block_event(day, block, index) -> dict:
         "teamCount": 0,
         "conflicts": 0,
         "edit": False,
-        "url": None,
+        "url": url,
     }

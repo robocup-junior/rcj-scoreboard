@@ -208,6 +208,7 @@ TAGS: dict[str, Tags] = {
     ),
     # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
+    "core.EventCategory": _none(SETUP, "a category of calendar items is tournament-wide"),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
@@ -240,6 +241,7 @@ TAGS: dict[str, Tags] = {
     "soccer.LeagueInspectionProfile": Tags(SETUP, leagues=("league_id",)),
     "soccer.SoccerStageConfig": Tags(SETUP, leagues=("stage__league_id",)),
     "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
+    "soccer.FieldHoursDay": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
     "soccer.Referee": Tags(SETUP, referees=("pk",)),
     "soccer.RefereeAvailability": Tags(SETUP, referees=("referee_id",)),
     "soccer.RefereePlanSettings": _none(SETUP, "planner weights are tournament-wide"),

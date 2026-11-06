@@ -432,6 +432,12 @@ def import_context(kind: str, *, source: str = "import"):
     return audit_context(additional_data={"source": source, "import": kind})
 
 
+def seed_context(kind: str):
+    """Mark every entry written inside the block as written by the system seeding ``kind`` (the
+    rows a tournament starts with, e.g. ``"event_categories"``): ``source`` is ``system``."""
+    return audit_context(additional_data={"source": "system", "seed": kind})
+
+
 def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | None = None):
     """Hand-written ``LogEntry`` for writes that skip the auditlog signals."""
     extra = extra or {}

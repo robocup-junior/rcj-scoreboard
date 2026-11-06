@@ -59,6 +59,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
         "tournament:team_event_cancel",
+        "tournament:team_event_discard",
         "tournament:team_event_delete",
         "tournament:team_event_edit",
     },
@@ -226,6 +227,7 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:audience_preview",
         "tournament:calendar_referees",
         "tournament:calendar",
         "tournament:calendar_data",
@@ -306,14 +308,6 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
         "tournament:calendar_paint",
-        "tournament:field_hours",
-        "tournament:availability_create",
-        "tournament:availability_delete",
-        "tournament:availability_edit",
-        "tournament:field_availability_create_all",
-        "tournament:field_fill_availability",
-        "tournament:field_availability_delete_all",
-        "tournament:field_availability_edit_all",
         "tournament:field_create",
         "tournament:field_create_all",
         "tournament:field_names_all",
@@ -363,6 +357,7 @@ EXPECTED_GATES = {
         "tournament:setup_breaks_add",
         "tournament:setup_inspection",
         "tournament:notification_reminders",
+        "tournament:setup_reminders",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",

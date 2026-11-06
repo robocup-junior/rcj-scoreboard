@@ -35,6 +35,28 @@ class FieldAvailability(models.Model):
         return f"{self.field} {self.date} {self.starts_at}-{self.ends_at}"
 
 
+class FieldHoursDay(models.Model):
+    """The mark "this table's hours on this day are decided": only its stored windows count.
+
+    Without a mark (and without windows) a day follows the live default of ``core.hours``: the
+    union of the daily hours of the leagues that may use the table. With the mark and no
+    windows the table is closed that day.
+    """
+
+    field = models.ForeignKey("core.Field", on_delete=models.CASCADE, related_name="hours_days")
+    date = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["field", "date"]
+        constraints = [
+            models.UniqueConstraint(fields=["field", "date"], name="soccer_fieldhoursday_uniq")
+        ]
+
+    def __str__(self):
+        return f"{self.field} {self.date} (hours decided)"
+
+
 class ScheduleTemplate(models.Model):
     """Per-tournament scheduling defaults, auto-created with the Tournament."""
 
@@ -155,6 +177,16 @@ class ScheduleTemplate(models.Model):
         help_text=(
             "When off, auto-placement (#26) does not run for this "
             "tournament — hosts assign slots and referees manually."
+        ),
+    )
+
+    last_match_number = models.PositiveIntegerField(
+        default=0,
+        editable=False,
+        help_text=(
+            "The highest match number ever given out in this tournament. Counts up only, so a "
+            "deleted match's number is never handed out again (soccer.match_numbers). Not "
+            "audited: like Match.version it changes on every new match."
         ),
     )
 

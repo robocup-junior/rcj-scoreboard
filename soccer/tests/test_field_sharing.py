@@ -233,7 +233,7 @@ def test_creating_a_field_for_other_leagues_returns_to_next(host_client, league,
 
 def test_edit_form_warns_that_unticking_hides_the_field_here(host_client, league, vis):
     table = _shared_table(league, vis)
-    html = host_client.get(_url("field_edit", league, table)).content.decode()
+    html = host_client.get(_url("field_detail", league, table)).content.decode()
     assert "Unticking IR takes this field off IR&#x27;s Fields page" in html
 
 
@@ -301,7 +301,7 @@ def test_redirect_message_is_singular_for_one_league(host_client, league, vis):
 
 def test_edit_help_on_an_any_league_field_explains_only_these_leagues(host_client, league):
     table = FieldFactory(tournament=league.tournament, name="Any 1")
-    html = host_client.get(_url("field_edit", league, table)).content.decode()
+    html = host_client.get(_url("field_detail", league, table)).content.decode()
     assert "Unticking IR" not in html
     assert "Choosing Only the leagues ticked below without IR takes this field off" in html
 
@@ -310,18 +310,6 @@ def test_delete_pages_warn_that_a_multi_league_field_is_shared(host_client, leag
     table = _shared_table(league, vis)
     warning = host_client.get(_url("field_delete", league, table)).context["confirm_warning"]
     assert "This field is shared by IR, VIS. Deleting it removes it for all of them." in warning
-    window = table.availability.get()
-    url = reverse(
-        "tournament:availability_delete",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": table.pk,
-            "aid": window.pk,
-        },
-    )
-    warning = host_client.get(url).context["confirm_warning"]
-    assert "This field is shared by IR, VIS." in warning
     table.leagues.set([league])
     assert (
         "shared"
@@ -344,5 +332,5 @@ def test_form_lists_same_sport_leagues_and_hides_others_behind_a_disclosure(
     table = Field.objects.get(name="Table 1")
     assert set(table.leagues.all()) == {league, rescue}
     # Saved other-sport selections are visible and editable: the disclosure opens.
-    html = host_client.get(_url("field_edit", league, table)).content.decode()
+    html = host_client.get(_url("field_detail", league, table)).content.decode()
     assert '<details class="mt-1" open>' in html

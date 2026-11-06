@@ -1,21 +1,15 @@
 """Create soccer tables in numbered batches (#310 W4).
 
 Plain ``Field`` rows with a table type and the leagues of that type, the same as the field form
-makes them, numbered on from the highest number in use. The shared "Soccer playing times"
-availability profile of the fields plan (#377 C) is not built yet: until it exists, a batch can
-be given the leagues' daily hours on every tournament day (``fill_window_availability``), which
-is what "Fill availability from time window" does per league.
+makes them, numbered on from the highest number in use. A new table has no hours of its own: it
+follows the hours of its leagues until someone paints them on the calendar (``core.hours``).
 """
 
-import datetime
 import re
 
-from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 
-from core.audit import created_changes, log_bulk
 from core.models import Field
-from soccer.models import FieldAvailability
 
 
 def next_numbers(tournament, prefix: str, count: int) -> list[int]:
@@ -54,36 +48,6 @@ def create_table_batch(
             table.leagues.set(leagues)
         tables.append(table)
     return tables
-
-
-def fill_window_availability(tournament, fields, *, actor=None) -> int:
-    """Give each of ``fields`` the daily hours of the leagues it serves on every tournament day.
-
-    A field's window runs from the earliest start to the latest end of its leagues' time windows
-    (each a league's own, else the tournament's), or is the tournament's own when it lists no
-    league. Nothing is made for a field without a window. Returns the windows created.
-    """
-    days = [
-        tournament.start_date + datetime.timedelta(days=n)
-        for n in range((tournament.end_date - tournament.start_date).days + 1)
-    ]
-    created = []
-    for field in fields:
-        leagues = list(field.leagues.all())
-        sources = [lg.time_window() for lg in leagues] if leagues else [tournament.time_window()]
-        windows = [w for w in sources if w is not None]
-        if not windows:
-            continue
-        starts_at = min(w.starts_at for w in windows)
-        ends_at = max(w.ends_at for w in windows)
-        taken = set(field.availability.values_list("date", flat=True))
-        created += FieldAvailability.objects.bulk_create(
-            FieldAvailability(field=field, date=day, starts_at=starts_at, ends_at=ends_at)
-            for day in days
-            if day not in taken
-        )
-    log_bulk(created, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
-    return len(created)
 
 
 # -- the names editor (wizard step "Fields and tables", and the tournament Fields page) ----------
@@ -190,6 +154,26 @@ def save_names(
             field.leagues.set(serves)
         made.append(field)
     return renamed, made
+
+
+def add_fields(tournament, *, prefix: str, count: int, table_type: str, leagues) -> list[Field]:
+    """Create ``count`` fields "<prefix> N" of ``table_type`` for ``leagues`` (none: any league),
+    numbered on from the highest number in use ("Add fields", FIELDS-2). Raises ``NamesError``
+    for a name that is not valid. The caller holds the tournament lock in its transaction."""
+    leagues = list(leagues)
+    made = []
+    for name in numbered_names(tournament, prefix, count):
+        _check(name, derive_short_name(name))
+        field = Field.objects.create(
+            tournament=tournament,
+            name=name,
+            short_name=derive_short_name(name),
+            table_type=table_type,
+        )
+        if leagues:
+            field.leagues.set(leagues)
+        made.append(field)
+    return made
 
 
 def _claim(final: dict, name: str, pk) -> None:
