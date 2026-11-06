@@ -55,11 +55,20 @@ def test_enabling_records_who_and_is_audited(host_client):
 
 
 @override_settings(PUBLIC_BASE_URL="")
-def test_enabling_is_refused_without_a_base_url(host_client):
-    response = host_client.post(host_client.url, {**VALID, "enabled": "on"})
-    assert response.status_code == 400
-    assert b"PUBLIC_BASE_URL" in response.content
+def test_enabling_without_a_base_url_saves_after_a_red_confirmation(host_client):
+    first = host_client.post(host_client.url, {**VALID, "enabled": "on"})
+    assert first.status_code == 200  # never a form error: the confirmation says what happens
+    assert b"alert-danger" in first.content and b"PUBLIC_BASE_URL is not set" in first.content
     assert not NotificationSettings.objects.exists()
+    second = host_client.post(host_client.url, {**VALID, "enabled": "on", "confirm_enable": "0"})
+    assert second.status_code == 302
+    assert NotificationSettings.objects.get().enabled
+
+
+@override_settings(PUBLIC_BASE_URL="https://x.example.test")
+def test_the_confirmation_has_no_red_line_when_the_base_url_is_set(host_client):
+    first = host_client.post(host_client.url, {**VALID, "enabled": "on"})
+    assert b"base-url-missing" not in first.content
 
 
 @pytest.mark.parametrize(

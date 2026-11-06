@@ -187,6 +187,7 @@ def test_without_a_base_url_nothing_is_sent_and_rows_stay_queued(tourney):
     result = outbox.drain()
     delivery.refresh_from_db()
     assert result.blocked == "no PUBLIC_BASE_URL" and delivery.status == "queued"
+    assert delivery.reason == "PUBLIC_BASE_URL is not set."  # marked, so the host sees why
 
 
 def test_dry_run_writes_and_sends_nothing(tourney):

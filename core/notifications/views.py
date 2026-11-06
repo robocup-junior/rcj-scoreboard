@@ -86,6 +86,7 @@ class NotificationSettingsView(
                     {
                         **self.get_context_data(form=form),
                         "counts": counts,
+                        "base_url_missing": not settings.PUBLIC_BASE_URL,
                         "confirm_field": CONFIRM_FIELD,
                         "hidden_fields": [
                             (key, value)

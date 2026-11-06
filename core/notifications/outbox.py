@@ -226,6 +226,10 @@ def drain(now=None, *, dry_run: bool = False) -> DrainResult:
     result = DrainResult()
     if not settings.PUBLIC_BASE_URL:
         result.blocked = "no PUBLIC_BASE_URL"
+        if not dry_run:  # say why they wait: the Outgoing mails page shows this reason
+            _outbox().filter(status=Status.QUEUED, send_after__lte=now).update(
+                reason="PUBLIC_BASE_URL is not set."
+            )
         return result
     if not dry_run:
         result.requeued_stale = _requeue_stale(now)

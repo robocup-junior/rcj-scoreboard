@@ -8,6 +8,13 @@
   {{ counts.welcomes }} {{ counts.welcomes|pluralize:"was,were" }} signed up by a host and get a welcome email now, with a one-click opt-out.
   From then on they get reminders and change notices. Emails are tracked for sending and opening, and say so.
 </div>
+{% if base_url_missing %}
+<div class="alert alert-danger" id="base-url-missing">
+  <strong>This server has no <code>PUBLIC_BASE_URL</code>,</strong> so the links in the emails cannot be built.
+  You can switch notifications on anyway: every mail then waits in the outbox, marked
+  &ldquo;PUBLIC_BASE_URL is not set&rdquo;, and goes out once whoever runs the server has set it.
+</div>
+{% endif %}
 <form method="post" novalidate>
   {% csrf_token %}
   {% for key, value in hidden_fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
