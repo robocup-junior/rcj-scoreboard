@@ -43,12 +43,12 @@ def _grid_url(tournament):
 
 def _json_url(match):
     slug = match.stage.league.tournament.slug
-    return reverse("soccer:match_result_json", kwargs={"slug": slug, "code": match.code})
+    return reverse("soccer:match_result_json", kwargs={"slug": slug, "number": match.number})
 
 
 def _edit_url(match):
     slug = match.stage.league.tournament.slug
-    return reverse("soccer:match_edit", kwargs={"slug": slug, "code": match.code})
+    return reverse("soccer:match_edit", kwargs={"slug": slug, "number": match.number})
 
 
 def _post(client, match, body):

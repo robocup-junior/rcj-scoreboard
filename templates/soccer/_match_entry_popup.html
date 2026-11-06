@@ -2,7 +2,7 @@
 {% include "soccer/_match_results_entry_row.html" %}
 {% if m.row_state == "enterable" %}
   <form id="{{ refapp_prefix }}{{ m.code }}" method="post" hidden
-        action="{% url 'soccer:match_referee_app' slug=tournament.slug code=m.code %}">
+        action="{% url 'soccer:match_referee_app' slug=tournament.slug number=m.number %}">
     {% csrf_token %}
   </form>
 {% endif %}

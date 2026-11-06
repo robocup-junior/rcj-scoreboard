@@ -363,7 +363,7 @@ class TestPost:
         assert "Understaffed · 1 match" in body
         assert "1 of 2 referees" in body
         assign = reverse(
-            "soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code}
+            "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number}
         )
         assert f'href="{assign}">Assign referees</a>' in body
 

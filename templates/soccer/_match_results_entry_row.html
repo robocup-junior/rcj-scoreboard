@@ -3,8 +3,8 @@
 {# Needs `m` (annotated by MatchResultsEntryView), `tournament` and `display_tz`. #}
 {% if m.row_state == "enterable" %}
   <form class="mre-row is-unscored" data-code="{{ m.code }}"
-        data-submit-url="{% url 'soccer:match_result_json' slug=tournament.slug code=m.code %}"
-        data-edit-url="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">
+        data-submit-url="{% url 'soccer:match_result_json' slug=tournament.slug number=m.number %}"
+        data-edit-url="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">
     {% csrf_token %}
     <div class="mre-team mre-team-home">{{ m.home_team.name }}{% if m.home_inspection and m.home_inspection != "ok" %}<span class="inspection-marker inspection-{{ m.home_inspection }}" title="Home robots not cleared for this match day ({{ m.home_inspection }})" aria-label="Home robots {{ m.home_inspection }}">⚠</span>{% endif %}</div>
     <div class="mre-score">

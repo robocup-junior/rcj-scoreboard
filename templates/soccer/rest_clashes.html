@@ -44,7 +44,7 @@
           </table>
         </div>
       {% else %}
-        <div class="panel-empty">{{ clash.message|default:"No slot found." }} <a href="{% url 'soccer:match_schedule' slug=tournament.slug code=m.code %}">Schedule it by hand</a>.</div>
+        <div class="panel-empty">{{ clash.message|default:"No slot found." }} <a href="{% url 'soccer:match_schedule' slug=tournament.slug number=m.number %}">Schedule it by hand</a>.</div>
       {% endif %}
       {% endwith %}
     {% empty %}
