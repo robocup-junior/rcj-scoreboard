@@ -303,6 +303,14 @@ class Mailing(models.Model):
     def __str__(self):
         return f"{self.subject} ({self.status})"
 
+    @property
+    def who(self) -> str:
+        """Who gets it, in words: the frozen list, or the rule that is checked when it goes."""
+        if self.fixed:
+            count = len(self.fixed_recipients or [])
+            return f"{count} recipient{'s' if count != 1 else ''} (fixed)"
+        return "everyone who matches (checked again when it is sent)"
+
     def hold(self, *, actor=None) -> bool:
         """ "Don't send": a scheduled Mailing becomes a draft. It has no rows yet, so nothing
         else is removed. Returns False (and changes nothing) when it was not scheduled."""

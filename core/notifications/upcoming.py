@@ -131,10 +131,7 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
 def mailing_rows(mailings, tz) -> list[MailRow]:
     rows = []
     for mailing in mailings:
-        if mailing.fixed:
-            who = f"{len(mailing.fixed_recipients)} recipients (fixed)"
-        else:
-            who = "everyone who matches (checked again when it is sent)"
+        who = mailing.who
         rows.append(
             MailRow(
                 source=MAILING,
