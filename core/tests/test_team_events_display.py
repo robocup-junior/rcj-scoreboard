@@ -59,9 +59,8 @@ def test_team_schedule_shows_teams_and_public_events_in_time_order(tournament, l
     ]
     assert sorted(r.title for r in rows) == ["Early", "Late"]
     assert all(r.venue == "Room B" and r.stage == "Interview" for r in rows)
-    # Two levels only: published events are on the team's page and the public page alike.
     public = titles(team_schedule(team, public=True))
-    assert "Early" in public and "Late" in public and "Hidden" not in public
+    assert "Early" in public and "Late" not in public and "Hidden" not in public
 
 
 def test_cancelled_event_is_marked_for_teams_and_absent_publicly(tournament, team):

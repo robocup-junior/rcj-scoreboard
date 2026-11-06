@@ -9,6 +9,7 @@ import pytest
 from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from core.ical import blocks as ical_blocks
 from core.ical import team as ical_team
@@ -138,7 +139,9 @@ def _event(w, *, visibility):
         starts_at=START,
         ends_at=START + dt.timedelta(minutes=15),
         place="Room B",
-        visibility=visibility,
+        # Published and ticked Public (lane C2's publish state); internal is a draft.
+        published_at=timezone.now() if visibility == "published" else None,
+        public=visibility == "published",
     )
     row.teams.add(w["mine"])
     row.staff_referees.add(w["referee"])

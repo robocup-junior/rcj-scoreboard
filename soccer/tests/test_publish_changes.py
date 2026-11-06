@@ -57,10 +57,10 @@ def world(public_tournament):
     )
     NotificationSettings.objects.create(tournament=t, enabled=True, batch_minutes=10)
     # One reminder 30 minutes before (the old single lead time), as reminder rules.
-    for rule in ReminderRule.objects.filter(tournament=t, category__in=["match", "shift"]):
+    # The seed's match, shift and wildcard rows ("" is everything else, already 30 minutes).
+    for rule in ReminderRule.objects.filter(tournament=t, category__in=["match", "shift", ""]):
         rule.reminders, rule.minimum = [{"before": 30}], []
         rule.save()
-    ReminderRule.objects.create(tournament=t, reminders=[{"before": 30}])
     league = LeagueFactory(tournament=t, abbrev="SO", name="Soccer")
     stage = StageFactory(league=league, name="Swiss", status="open")
     mine = TeamFactory(league=league, name="Mine")
@@ -397,8 +397,7 @@ def test_the_todo_item_links_the_changes_to_the_publish_table(world):
     todo = item()
     assert todo.title == "Publish 1 change in SO \u00b7 Swiss"
     assert todo.url == (
-        reverse("tournament:calendar", kwargs={"slug": world.t.slug})
-        + f"?stage={world.stage.pk}"
+        reverse("tournament:calendar", kwargs={"slug": world.t.slug}) + f"?stage={world.stage.pk}"
     )
     publishing.publish_changes(world.t)
     assert item() is None

@@ -170,14 +170,14 @@ def test_cancelling_gives_one_cancellation_line_and_no_reminder(world):
     assert not deliveries("reminder")
 
 
-def test_other_teams_do_not_hear_of_a_published_event_that_is_not_theirs(world):
+def test_other_teams_and_followers_of_a_teams_only_event(world):
     other = TeamFactory(league=LeagueFactory(tournament=world.tournament), name="Beta")
     other.contacts.create(email="b@example.test", kind="mentor")
     optins.record_optin(world.tournament, "b@example.test", source="host")
     make(world)
     items = team_event_items(world.tournament)
     assert {i.scope for i in items} == {("team", world.team.pk)}
-    assert all(i.public for i in items)  # published is the only level: followers hear too
+    assert all(not i.public for i in items)
     plan(world, at(8))
     plan(world, at(13, 30))
     assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
