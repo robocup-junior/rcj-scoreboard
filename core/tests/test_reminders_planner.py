@@ -58,6 +58,17 @@ def test_a_match_gets_three_reminders_at_15_10_and_5_minutes(world):  # noqa: F8
     assert len(set(keys)) == 3
 
 
+def test_a_reminder_already_past_due_when_the_pass_runs_is_still_sent_once(world):  # noqa: F811
+    # A reminder 4 hours before the match, and the first pass that sees it runs 3 hours before.
+    set_plan(world, offsets={"match": [240]})
+    plan(world, at(8))
+    plan(world, at(11, 0))
+    assert deliveries("reminder").count() == 1
+    plan(world, at(11, 5))
+    plan(world, at(13, 0))
+    assert deliveries("reminder").count() == 1
+
+
 def test_reminders_that_fall_due_together_go_out_once(world):  # noqa: F811
     set_plan(world, offsets=default_offsets())
     plan(world, at(8))

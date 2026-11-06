@@ -346,9 +346,9 @@ def test_a_late_change_sends_at_the_end_of_the_batching_window(world):
 
 
 def test_an_urgent_change_goes_out_before_the_batching_window_ends(world):
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 15))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 35))
     plan(world, at(20))
-    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 30))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 40))
     plan(world, at(23, 0))
     assert deliveries("change").count() == 1
 
