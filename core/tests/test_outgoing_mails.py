@@ -432,8 +432,8 @@ def test_each_filter_takes_several_values(world):
     page = world.client.get(world.url + "?type=reminder&type=change").content.decode()
     assert "r@example.test" in page and "c@example.test" in page
     assert "m@example.test" not in page
-    stored(world, status="failed", to_email="f@example.test", send_after=None)
-    page = world.client.get(world.url + "?status=failed&status=sent").content.decode()
+    stored(world, status="error", to_email="f@example.test", send_after=None)
+    page = world.client.get(world.url + "?status=error&status=sent").content.decode()
     assert "f@example.test" in page and "r@example.test" not in page
     other = TeamFactory(league=world.league, name="Other FC")
     page = world.client.get(f"{world.url}?team={world.home.pk}&team={other.pk}").content.decode()
