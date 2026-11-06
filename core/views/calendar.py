@@ -28,7 +28,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk
 from core.availability import diff, paint
 from core.calendar import CalendarContext, build_calendar
-from core.calendar_component import app_page_context
+from core.calendar_component import Slice, app_page_context
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.hours import TournamentHours, tournament_days
 from core.mixins import CapabilityRequiredMixin
@@ -215,6 +215,15 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             return self.app_context(**kwargs)
         return self.classic_context(**kwargs)
 
+    def table_slice(self):
+        """``?tables=3`` (the field page's link): Hours mode with only those tables shown, and the
+        "Full calendar" switch to get everything back. ``None`` for the plain page."""
+        raw = self.request.GET.get("tables", "")
+        ids = tuple(int(x) for x in raw.split(",") if x.strip().isdigit())
+        if not ids:
+            return None
+        return Slice(tables=ids, events_lane=False, paint=True, toggle=True)
+
     def app_context(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         in_wizard = wizard.on_step(self.request, self.tournament, "breaks")
@@ -225,6 +234,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
                 self.request.GET,
                 self.request.get_full_path(),
                 compact=in_wizard,
+                slice=self.table_slice(),
             )
         )
         if in_wizard and Cap.TOURNAMENT_SETTINGS in self.staff.caps(None):

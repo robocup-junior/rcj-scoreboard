@@ -33,9 +33,6 @@ from core.views import (
     volunteer,
     volunteer_request,
 )
-from core.views import (
-    field_hours as field_hours_views,
-)
 from soccer.views import autoplace, fixtures, swiss
 
 app_name = "tournament"
@@ -96,29 +93,9 @@ stage_patterns = [
 field_patterns = [
     path("", field.FieldListView.as_view(), name="field_list"),
     path("new/", field.FieldCreateView.as_view(), name="field_create"),
-    path(
-        "fill-availability/",
-        field.FieldFillAvailabilityView.as_view(),
-        name="field_fill_availability",
-    ),
     path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
     path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
     path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),
-    path(
-        "<int:pk>/availability/new/",
-        field.AvailabilityCreateView.as_view(),
-        name="availability_create",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        field.AvailabilityUpdateView.as_view(),
-        name="availability_edit",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        field.AvailabilityDeleteView.as_view(),
-        name="availability_delete",
-    ),
 ]
 
 # Every field of the tournament, not one league's (the league's own pages are above).
@@ -129,21 +106,6 @@ tournament_field_patterns = [
     path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
     path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
     path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
-    path(
-        "<int:pk>/availability/new/",
-        field.TournamentAvailabilityCreateView.as_view(),
-        name="field_availability_create_all",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        field.TournamentAvailabilityUpdateView.as_view(),
-        name="field_availability_edit_all",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        field.TournamentAvailabilityDeleteView.as_view(),
-        name="field_availability_delete_all",
-    ),
 ]
 
 league_patterns = [
@@ -415,7 +377,6 @@ urlpatterns = [
         name="team_event_people",
     ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
-    path("fields/hours/", field_hours_views.FieldHoursView.as_view(), name="field_hours"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),

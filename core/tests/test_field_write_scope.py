@@ -79,13 +79,10 @@ def _form(*leagues, **extra):
 
 
 def _write_urls(tournament, field):
-    window = FieldAvailabilityFactory(field=field)
+    FieldAvailabilityFactory(field=field)
     return [
         _url("field_edit_all", tournament, field),
         _url("field_delete_all", tournament, field),
-        _url("field_availability_create_all", tournament, field),
-        _url("field_availability_edit_all", tournament, field, window),
-        _url("field_availability_delete_all", tournament, field, window),
     ]
 
 
@@ -216,7 +213,6 @@ def test_lists_show_every_field_but_actions_only_where_writable(
     detail = soccer_client.get(_url("field_detail_all", tournament, theirs))
     assert detail.status_code == 200
     assert _url("field_edit_all", tournament, theirs) not in detail.content.decode()
-    assert _url("field_availability_create_all", tournament, theirs) not in detail.content.decode()
     mine_detail = soccer_client.get(_url("field_detail_all", tournament, mine))
     assert _url("field_edit_all", tournament, mine) in mine_detail.content.decode()
 
@@ -240,12 +236,10 @@ def test_league_page_refuses_a_field_reaching_a_league_the_caller_lacks(
         else _field(tournament)
     )
     window = FieldAvailabilityFactory(field=field)
-    for name in ("field_edit", "field_delete", "availability_create"):
+    for name in ("field_edit", "field_delete"):
         url = _league_url(name, tournament, soccer_league, field)
         assert soccer_client.get(url).status_code == 403, name
         assert soccer_client.post(url, _form(soccer_league)).status_code == 403, name
-    url = _league_url("availability_edit", tournament, soccer_league, field, window)
-    assert soccer_client.get(url).status_code == 403
     assert Field.objects.filter(pk=field.pk).exists()
     assert FieldAvailability.objects.filter(pk=window.pk).exists()
     page = soccer_client.get(_league_url("field_list", tournament, soccer_league)).content.decode()

@@ -65,7 +65,7 @@ def test_a_scorekeeper_sees_only_their_items(client_for, soccer):
 def test_a_committee_sees_the_rest_muted_with_ask_a_host(client_for, soccer):
     body = client_for("soccer.committee").get(_league_url(soccer)).content.decode()
     assert "Add the teams" in body
-    assert "Fields with availability" in body
+    assert "Referees with availability" in body
     assert "Ask a host" in body
 
 
@@ -389,10 +389,10 @@ def test_the_bottom_bar_offers_the_next_step_bottom_right(host_client, soccer):
     body = host_client.get(_league_url(soccer)).content.decode()
     bar = _bar(body)
     assert bar.count("btn-primary") == 1
-    assert "Fields with availability" in bar
+    assert "Referees with availability" in bar
     # Dismissing the first step moves Next on to the following one.
-    _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer, "fields"))
-    assert "Fields with availability" not in _bar(
+    _post(host_client, "todo_dismiss", soccer.tournament, key="tournament:referees")
+    assert "Referees with availability" not in _bar(
         host_client.get(_league_url(soccer)).content.decode()
     )
 

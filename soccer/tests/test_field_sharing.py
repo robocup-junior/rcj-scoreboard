@@ -310,18 +310,6 @@ def test_delete_pages_warn_that_a_multi_league_field_is_shared(host_client, leag
     table = _shared_table(league, vis)
     warning = host_client.get(_url("field_delete", league, table)).context["confirm_warning"]
     assert "This field is shared by IR, VIS. Deleting it removes it for all of them." in warning
-    window = table.availability.get()
-    url = reverse(
-        "tournament:availability_delete",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": table.pk,
-            "aid": window.pk,
-        },
-    )
-    warning = host_client.get(url).context["confirm_warning"]
-    assert "This field is shared by IR, VIS." in warning
     table.leagues.set([league])
     assert (
         "shared"
