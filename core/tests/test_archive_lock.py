@@ -167,6 +167,7 @@ LOCKED = frozenset(
         "tournament:setup_move",
         "tournament:stage_series",
         "tournament:join_settings",
+        "tournament:join_warning_done",
         "tournament:setup_breaks_add",
         "tournament:setup_inspection",
         "tournament:notification_reminders",

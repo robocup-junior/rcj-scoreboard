@@ -404,6 +404,11 @@ urlpatterns = [
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("staff/join-settings/", staff.JoinSettingsView.as_view(), name="join_settings"),
+    path(
+        "staff/join-warning-done/",
+        staff.JoinWarningDoneView.as_view(),
+        name="join_warning_done",
+    ),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(

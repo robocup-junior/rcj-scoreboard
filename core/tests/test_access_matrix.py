@@ -317,6 +317,7 @@ CAPABILITIES = {
     "tournament:field_names_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:field_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_availability_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),

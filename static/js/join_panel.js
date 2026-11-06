@@ -1,0 +1,77 @@
+// Volunteer Accounts, "What this means right now": recompute the sentences, the red warning and
+// the grey note as the Approvals switches are ticked, before anything is saved. The words come
+// from the server (core.volunteer_requests.SENTENCES, embedded as #join-model), so they exist
+// once; this file only repeats the rules of core.volunteer_requests.join_summary.
+(function () {
+  "use strict";
+
+  var box = document.querySelector("[data-join-box]");
+  var modelEl = document.getElementById("join-model");
+  var form = document.querySelector("form[data-join-settings]");
+  if (!box || !modelEl || !form) return;
+  var model = JSON.parse(modelEl.textContent);
+  var S = model.sentences;
+
+  function on(name) {
+    var el = form.querySelector('input[name="' + name + '"]');
+    return !!(el && el.checked);
+  }
+  function fill(text, vars) {
+    return text.replace(/\{(\w+)\}/g, function (_, k) { return vars[k] === undefined ? "" : vars[k]; });
+  }
+
+  function compute() {
+    var v2v = on("volunteers_may_decide_requests");
+    var accept = on("accept_volunteer_requests");
+    var show = on("show_join_link_to_members");
+    var formOpen = accept && model.is_public && !model.is_archived;
+    var live = model.links.filter(function (l) { return l.live; });
+    var lines = [
+      v2v ? S.v2v_on : S.v2v_off,
+      on("referees_may_decide_requests") ? S.referees_on : S.referees_off,
+      formOpen ? S.form_on : accept ? S.form_private : S.form_off,
+    ];
+    live.forEach(function (l) {
+      if (l.at_once) lines.push(fill(S.link_at_once, { link: l.label, roles: l.roles }));
+      else if (l.has_roles) lines.push(fill(S.link_waits, { link: l.label, roles: l.roles }));
+      else lines.push(fill(S.link_waits_no_roles, { link: l.label }));
+    });
+    if (!live.length) lines.push(S.links_none);
+    lines.push(show ? (live.length ? S.shown_on : S.shown_on_no_link) : S.shown_off);
+
+    var waitSource = formOpen || live.some(function (l) { return !l.at_once; });
+    var direct = show && live.some(function (l) { return l.at_once; });
+    var warning = "", note = "";
+    if (v2v && !waitSource && !direct) {
+      warning = S.warning;
+      var hidden = live.filter(function (l) { return l.at_once; }).map(function (l) { return l.label; });
+      if (hidden.length) warning += " " + fill(S.warning_hidden_link, { links: hidden.join(", ") });
+    } else if (!v2v && !waitSource && !direct) {
+      note = S.note;
+    }
+    return { lines: lines, warning: warning, note: note };
+  }
+
+  var warningBox = box.querySelector("[data-join-warning]");
+  var warningText = box.querySelector("[data-join-warning-text]");
+  var noteEl = box.querySelector("[data-join-note]");
+  var list = box.querySelector("[data-join-lines]");
+
+  function render() {
+    var out = compute();
+    list.replaceChildren.apply(list, out.lines.map(function (t) {
+      var li = document.createElement("li");
+      li.textContent = t;
+      return li;
+    }));
+    warningText.textContent = out.warning;
+    warningBox.hidden = !out.warning;
+    // "Mark as done" belongs to the saved state: hide it while switches are changed unsaved.
+    var done = warningBox.querySelector("[data-join-done]");
+    if (done) done.hidden = true;
+    noteEl.textContent = out.note;
+    noteEl.hidden = !out.note;
+  }
+
+  form.addEventListener("change", render);
+})();

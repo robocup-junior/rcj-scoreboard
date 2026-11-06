@@ -21,13 +21,14 @@ from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import assignable_keys, default_role_keys_for
 from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import RegionAdmin, StaffGrant, TournamentMembership
+from core.models import RegionAdmin, StaffGrant, TodoDismissal, TournamentMembership
 from core.nav import safe_next_url
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, Cap, Role, Sport
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
 from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
+from core.volunteer_requests import SENTENCES, _role_names, join_summary
 from core.widgets import PickGroup
 
 HOST_OPTION = "host"
@@ -226,7 +227,33 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             entry["ticks"] = link_role_ticks(
                 tournament, self.request.user, entry["link"], allowed=allowed
             )
+        raw_links = list(tournament.join_links.all())
+        summary = join_summary(tournament, raw_links)
+        dismissed = (
+            bool(summary["warning"])
+            and TodoDismissal.objects.filter(
+                tournament=tournament, key=summary["dismissed_key"]
+            ).exists()
+        )
+        model = {
+            "sentences": SENTENCES,
+            "is_public": tournament.is_public,
+            "is_archived": tournament.is_archived,
+            "links": [
+                {
+                    "label": lk.label,
+                    "live": lk.active and not lk.is_revoked,
+                    "at_once": lk.approves_at_once,
+                    "has_roles": bool(lk.role_keys),
+                    "roles": _role_names(lk),
+                }
+                for lk in raw_links
+            ],
+        }
         return {
+            "summary": summary,
+            "summary_dismissed": dismissed,
+            "join_model": model,
             "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
             "tournament": tournament,
@@ -431,4 +458,31 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         messages.success(request, "Saved how people join.")
+        return redirect(safe_next_url(request) or self.url("tournament:staff_roles"))
+
+
+class JoinWarningDoneView(CapabilityRequiredMixin, View):
+    """POST: mark the "volunteers cannot pass the link on" warning as done, like a to-do.
+
+    The key names the exact state (switches and links), so the warning comes back when any of
+    them changes.
+    """
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        summary = join_summary(tournament, list(tournament.join_links.all()))
+        if request.POST.get("key") != summary["dismissed_key"] or not summary["warning"]:
+            messages.info(request, "That warning has changed. Check it again.")
+        else:
+            TodoDismissal.objects.get_or_create(
+                tournament=tournament,
+                key=summary["dismissed_key"],
+                defaults={"dismissed_by": request.user},
+            )
+            messages.success(
+                request, "Marked as done. It comes back if the switches or links change."
+            )
         return redirect(safe_next_url(request) or self.url("tournament:staff_roles"))
