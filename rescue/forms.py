@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.models import Stage, Team, tournament_tz
-from core.widgets import SelectListCheckboxes, SelectListMultiple
+from core.widgets import PickList, team_league_group
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
     RESCUE_MAZE_COGNITIVE_RING_COLORS,
@@ -786,7 +786,7 @@ class RescueScheduleGeneratorForm(forms.Form):
     """Configuration for the bulk schedule generator (Bulk Registration ->
     Generator tab in the source CMS)."""
 
-    teams = forms.ModelMultipleChoiceField(queryset=Team.objects.none(), widget=SelectListMultiple)
+    teams = forms.ModelMultipleChoiceField(queryset=Team.objects.none(), widget=PickList)
     rounds = forms.ModelMultipleChoiceField(queryset=RescueRound.objects.none())
     fields_ = forms.ModelMultipleChoiceField(queryset=RescueField.objects.none(), label="Fields")
     maps = forms.ModelMultipleChoiceField(queryset=RescueMap.objects.none(), required=False)
@@ -1207,9 +1207,11 @@ class RescueSurveyBuilderForm(forms.ModelForm):
             leagues = leagues.filter(pk__in=[league.pk for league in allowed_leagues])
         self.fields["leagues"].queryset = leagues.order_by("abbrev")
         self.fields["leagues"].required = False
-        self.fields["teams"].widget = SelectListCheckboxes()
-        self.fields["teams"].queryset = Team.objects.filter(league__in=leagues).order_by(
-            "league__abbrev", "name"
+        self.fields["teams"].widget = PickList(group_by=team_league_group)
+        self.fields["teams"].queryset = (
+            Team.objects.filter(league__in=leagues)
+            .select_related("league")
+            .order_by("league__abbrev", "name")
         )
         self.fields["teams"].required = False
         if self.instance.pk and not self.is_bound:

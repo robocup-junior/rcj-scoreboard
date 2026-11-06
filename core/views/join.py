@@ -38,7 +38,7 @@ from core.models import (
 from core.nav import safe_next_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap
-from core.widgets import SelectListCheckboxes
+from core.widgets import PickList
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
 
@@ -116,7 +116,7 @@ class JoinForm(forms.Form):
     last_name = forms.CharField(max_length=100)
     leagues = forms.ModelMultipleChoiceField(
         queryset=None,
-        widget=SelectListCheckboxes,
+        widget=PickList,
         required=False,  # ``clean`` asks for one here or under "Want to referee"
         label="Can referee",
         help_text="Every league you are able to referee. The planner only gives you these.",

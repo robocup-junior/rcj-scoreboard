@@ -1,20 +1,194 @@
-"""Team and region pickers that opt in to ``static/js/select-list.js``.
+"""The pick list: the one multi-select of the app (``static/js/picklist.js``).
 
-The script adds a search box, keeps ticked items on top and shows an "N selected" count.
-Without JavaScript the plain list is unchanged.
+Server side it is a ``CheckboxSelectMultiple`` with groups, so the POST shape stays
+``name=1&name=2`` and every view keeps ``getlist`` / ``cleaned_data``. Groups may nest two
+levels deep (discipline, league). Ticking never reorders: the order is the order of the
+choices. The script adds search, sticky headings with "n of m", the count and Clear; without
+it the grouped checkbox list still works.
+
+Choices
+    flat ``[(value, label), ...]``; grouped ``[(PickGroup("Soccer Entry (SE)"), [(value, label),
+    ...]), ...]`` (a plain string works as a group label too); nested groups are a group whose
+    list holds further ``(PickGroup, [...])`` pairs. A model field's choices can be grouped
+    without touching the queryset by passing ``group_by`` (see :class:`PickList`).
+
+Group modes (one per widget)
+    ``group="all"``    the heading tick ticks every shown row of its group (filters).
+    ``group="value"``  the heading is itself a value: a checkbox named like the widget with
+                       ``PickGroup.value``; its rows are greyed "via <heading>" and stay stored.
 """
 
 from django import forms
 
-
-class SelectListCheckboxes(forms.CheckboxSelectMultiple):
-    """Checkbox group whose wrapper carries ``data-select-list``."""
-
-    template_name = "widgets/select_list_checkboxes.html"
+GROUP_ALL = "all"
+GROUP_VALUE = "value"
 
 
-class SelectListMultiple(forms.SelectMultiple):
-    """``<select multiple>`` that carries ``data-select-list``."""
+class PickGroup(str):
+    """A group heading: the label, plus the stored ``value`` in group mode ``value``."""
 
-    def __init__(self, attrs=None, choices=()):
-        super().__init__(attrs={**(attrs or {}), "data-select-list": True}, choices=choices)
+    value: str | None
+
+    def __new__(cls, label, value=None):
+        obj = super().__new__(cls, label)
+        obj.value = None if value is None else str(value)
+        return obj
+
+    def __reduce__(self):
+        return (PickGroup, (str(self), self.value))
+
+
+def _as_path(group):
+    if group is None or group == "":
+        return ()
+    if isinstance(group, (list, tuple)):
+        return tuple(g if isinstance(g, PickGroup) else PickGroup(g) for g in group)
+    return (group if isinstance(group, PickGroup) else PickGroup(group),)
+
+
+class PickList(forms.CheckboxSelectMultiple):
+    """Searchable, grouped checkbox list. See the module docstring.
+
+    ``group``        ``"all"`` (default) or ``"value"``.
+    ``group_by``     optional ``callable(instance) -> PickGroup | str | (outer, inner) | None``
+                     for choices that are model instances (``ModelMultipleChoiceField``).
+    ``first_group``  a group label that is listed first (the others keep their order).
+    ``option_attrs`` extra attributes put on every checkbox, e.g. ``{"data-team": ""}``.
+    ``noun``         what the footer counts ("selected" by default; "teams selected").
+    ``rows``         visible rows before the list scrolls (default 12).
+    """
+
+    template_name = "widgets/picklist.html"
+    allow_multiple_selected = True
+
+    def __init__(
+        self,
+        attrs=None,
+        choices=(),
+        *,
+        group=GROUP_ALL,
+        group_by=None,
+        first_group=None,
+        option_attrs=None,
+        noun="selected",
+        rows=12,
+        search_label="Search",
+    ):
+        super().__init__(attrs, choices)
+        if group not in (GROUP_ALL, GROUP_VALUE):
+            raise ValueError(f"group must be 'all' or 'value', not {group!r}")
+        self.group = group
+        self.group_by = group_by
+        self.first_group = first_group
+        self.option_attrs = dict(option_attrs or {})
+        self.noun = noun
+        self.rows = rows
+        self.search_label = search_label
+
+    def __deepcopy__(self, memo):
+        obj = super().__deepcopy__(memo)
+        obj.option_attrs = dict(self.option_attrs)
+        return obj
+
+    # -- building the tree -------------------------------------------------------------
+
+    def _walk(self, choices, path):
+        """Yield ``(path, value, label)`` for every row, flattening nested groups."""
+        for value, label in choices:
+            if isinstance(label, (list, tuple)):
+                yield from self._walk(label, (*path, *_as_path(value)))
+                continue
+            row_path = path
+            if self.group_by is not None and hasattr(value, "instance"):
+                row_path = (*path, *_as_path(self.group_by(value.instance)))
+            yield row_path, value, label
+
+    def tree(self, name, selected, attrs=None):
+        """Nodes of the list: ``{"option": opt}`` rows and ``{"group": ...}`` headings."""
+        attrs = attrs or {}
+        selected = {str(v) for v in selected}
+        root: list = []
+        groups: dict[tuple, dict] = {}
+        for index, (path, value, label) in enumerate(self._walk(self.choices, ())):
+            raw = value.value if hasattr(value, "instance") else value
+            option = self.create_option(
+                name,
+                value,
+                label,
+                str(raw) in selected,
+                index,
+                attrs={**attrs, **self.option_attrs},
+            )
+            siblings = root
+            for depth in range(len(path)):
+                key = tuple(str(g) for g in path[: depth + 1])
+                node = groups.get(key)
+                if node is None:
+                    heading = path[depth]
+                    node = {
+                        "group": str(heading),
+                        "value": heading.value,
+                        "depth": depth,
+                        "children": [],
+                        "total": 0,
+                        "ticked": 0,
+                        "checked": heading.value is not None and heading.value in selected,
+                        "id": f"{attrs.get('id') or 'pl_' + name}_g{len(groups)}",
+                    }
+                    groups[key] = node
+                    siblings.append(node)
+                node["total"] += 1
+                node["ticked"] += 1 if option["selected"] else 0
+                siblings = node["children"]
+            siblings.append({"option": option})
+        if self.first_group is not None:
+            root.sort(key=lambda n: 0 if n.get("group") == self.first_group else 1)
+        if self.group == GROUP_VALUE:
+            self._mark_covered(root, None)
+        return root
+
+    def _mark_covered(self, nodes, via):
+        """Rows under a ticked group are shown as covered ("via <heading>")."""
+        for node in nodes:
+            node["via"] = via
+            if "group" in node:
+                inner = node["group"] if node["checked"] and via is None else via
+                self._mark_covered(node["children"], inner)
+
+    def optgroups(self, name, value, attrs=None):
+        """The flat option list (kept for code that iterates a widget's options)."""
+        flat = []
+
+        def collect(nodes):
+            for n in nodes:
+                if "option" in n:
+                    flat.append(n["option"])
+                else:
+                    collect(n["children"])
+
+        collect(self.tree(name, value or [], attrs))
+        return [(None, flat, 0)]
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        widget = context["widget"]
+        widget["tree"] = self.tree(name, value or [], widget["attrs"])
+        widget["group_mode"] = self.group
+        widget["noun"] = self.noun
+        widget["rows"] = self.rows
+        widget["search_label"] = self.search_label
+        return context
+
+
+def league_group(league) -> PickGroup:
+    """Heading for a league: the full name with its code, "Soccer Entry (SE)"."""
+    return PickGroup(f"{league.name} ({league.abbrev})", value=f"league:{league.pk}")
+
+
+def team_league_group(team) -> PickGroup:
+    """``group_by`` for a list of teams: one group per league (needs ``select_related("league")``)."""
+    return league_group(team.league)
+
+
+def league_label(league) -> str:
+    return f"{league.name} ({league.abbrev})"
