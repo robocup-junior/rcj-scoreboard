@@ -240,7 +240,8 @@ CAPABILITIES = {
     ),
     "tournament:event_category_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:team_event_series": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:event_plan": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:event_probe": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_publish": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     # Anyone who may schedule some league may change an event (the one for the whole competition:
     # hosts only; a league they cannot schedule asks for a confirmation), tested in

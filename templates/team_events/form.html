@@ -38,7 +38,6 @@
     <div class="col-12 col-lg-4">
       {% include "tournament/_form_field.html" with field=form.public %}<input type="hidden" name="public_present" value="1">
       {% if event %}{% include "tournament/_form_field.html" with field=form.status %}{% else %}{{ form.status }}{% endif %}
-      {% include "tournament/_form_field.html" with field=form.reminder_lead_minutes %}
       {% include "tournament/_form_field.html" with field=form.staff_referees %}
       {% include "tournament/_form_field.html" with field=form.staff_users %}
       {% include "tournament/_form_field.html" with field=form.staff %}

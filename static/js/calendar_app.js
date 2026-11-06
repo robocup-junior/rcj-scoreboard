@@ -315,6 +315,47 @@
 
   /* ---- rendering the grid ---- */
   const host = () => $('[data-calendar-host]');
+  /* ---- the proposed layer (P-C16): events the Add events screen will create, drawn hatched on the
+     real calendar. They have negative ids, can be dragged (time and table) and resized (bottom
+     edge) and are never saved by the calendar: the form owns them (see add_events.js). Items:
+     {id, name, day, start, end, tables: [ids], level: 'ok'|'amber'|'red', reasons: []}. ---- */
+  const PROP = { items: [] };
+  const propChanged = () => window.dispatchEvent(new CustomEvent('rcj-proposed-change', { detail: { items: PROP.items.map((i) => Object.assign({}, i)) } }));
+  function drawProposed(body, day, cols) {
+    const colOf = (id) => cols.find((c) => c.id === id);
+    for (const p of PROP.items.filter((i) => i.day === day.date)) {
+      const cs = (p.tables || []).map(colOf).filter((c) => c && !c.col);
+      const spots = cs.length ? cs.map((c) => ({ x: c.x, w: c.w, c })) : [{ x: 2, w: Math.max(LW - 4, 60), c: null }];
+      for (const sp of spots) {
+        const rs = h('i', { class: 'cal2-prop-rs', title: 'Drag to change the length' });
+        const el = h('div', { class: 'cal2-prop ' + (p.level || 'ok'), role: 'group', 'data-prop': p.id, tabindex: '0',
+          title: p.name + ' · ' + hhmm(p.start) + '-' + hhmm(p.end) + (p.reasons && p.reasons.length ? ' · ' + p.reasons.join('; ') : ''),
+          style: 'left:' + sp.x + 'px;width:' + sp.w + 'px;top:' + Y(p.start) + 'px;height:' + Math.max(8, (p.end - p.start) * PXM - 1) + 'px' },
+        h('b', {}, p.name), h('span', { class: 'tm' }, hhmm(p.start) + '-' + hhmm(p.end)), rs);
+        el.addEventListener('mousedown', (x) => startPropDrag(x, p, body, cols, el === rs ? 'resize' : x.target === rs ? 'resize' : 'move'));
+        body.append(el);
+      }
+    }
+  }
+  function startPropDrag(e, p, body, cols, mode) {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const r = body.getBoundingClientRect(), y0 = e.clientY, s0 = p.start, e0 = p.end, dur = p.end - p.start;
+    let moved = false;
+    const mm = (x) => {
+      const dm = Math.round((x.clientY - y0) / PXM / 5) * 5;
+      if (Math.abs(x.clientY - y0) > 2) moved = true;
+      if (mode === 'resize') p.end = Math.max(p.start + 5, Math.min(D.to, e0 + dm));
+      else {
+        p.start = Math.max(D.from, Math.min(D.to - dur, s0 + dm)); p.end = p.start + dur;
+        const col = cols.find((c) => !c.col && x.clientX - r.left >= c.x && x.clientX - r.left < c.x + c.w);
+        if (col && (p.tables || []).length === 1) p.tables = [col.id];
+      }
+      renderGrid();
+    };
+    const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); if (moved) propChanged(); };
+    addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+  }
   let G = null; // geometry of the last render
   function renderGrid() {
     const el = host();
@@ -375,6 +416,7 @@
       }
     }
     const colOf = (id) => cols.find((c) => c.id === id);
+    drawProposed(body, day, cols);
     const events = D.events.map((e) => ({ e, seg: e.segments.find((s) => s.day === day.date) }))
       .filter((x) => x.seg && eventState(x.e) !== 'hide');
     for (const { e, seg } of events) { // a band across the tables of the event's scope
@@ -827,12 +869,16 @@
   /* ---- drawing a new event in the Events lane; selecting an area ---- */
   function startDraw(e, body, day) {
     if (e.button !== 0 || !D.canAdd || D.archived || S.view !== 'calendar') return;
+    if (root.dataset.noDraw) return; // the Add events screen draws its own proposed items
     const r = body.getBoundingClientRect();
-    if (e.clientX - r.left >= LW || e.target.closest('.cal2-ev')) return;
+    if (e.target.closest('.cal2-ev, .cal2-m, .cal2-gb, .cal2-prop, .cal2-band, .cal2-blk')) return;
+    const px = e.clientX - r.left;
+    const col = px >= LW && G ? G.cols.find((c) => !c.col && px >= c.x && px < c.x + c.w) : null; // CAL-A b: a drag on a table
+    if (px >= LW && !col) return;
     e.preventDefault();
     const rowAt = (cy) => D.from + Math.round((cy - r.top) / PXM);
     const a0 = rowAt(e.clientY); let a1 = a0;
-    const band = h('div', { class: 'cal2-drawsel', style: 'width:' + (LW - 4) + 'px' }); body.append(band);
+    const band = h('div', { class: 'cal2-drawsel', style: col ? 'left:' + col.x + 'px;width:' + col.w + 'px' : 'width:' + (LW - 4) + 'px' }); body.append(band);
     const upd = () => { const s = Math.min(a0, a1), z = Math.max(a0, a1); band.style.top = Y(s) + 'px'; band.style.height = Math.max(6, (z - s) * PXM) + 'px'; };
     upd();
     const mm = (x) => { a1 = clamp(rowAt(x.clientY), D.from, D.to); upd(); };
@@ -848,6 +894,7 @@
       }
       const p = new URLSearchParams({ date: day.date, start: hhmm(s), end: hhmm(Math.min(z, 1439)), next: location.pathname + location.search });
       if (league) p.append('leagues', league.id);
+      if (col) p.append('tables', col.id); // exactly that table, nothing spans several
       location.href = D.urls.eventNew + '?' + p;
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
@@ -1174,6 +1221,10 @@
       refreshSel();
     },
     selection, reload, data: () => D, stage: STAGE, unplace,
+    /* The Add events screen's proposed layer (P-C16). */
+    setProposed(items) { PROP.items = items.map((i) => Object.assign({ tables: [], level: 'ok', reasons: [] }, i)); if (S.view === 'calendar') renderGrid(); },
+    proposed: () => PROP.items.map((i) => Object.assign({}, i)),
+    showDay(date) { if (S.day !== 'tour' && date && D.days.some((d) => d.date === date)) { S.day = date; syncDayTabs(); renderAll(); } },
     /* The stage page's fixture cards start a drag of a match (placed or not) onto the grid. */
     dragMatch(e, key, el) {
       const m = MATCH[key];

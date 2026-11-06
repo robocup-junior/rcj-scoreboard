@@ -226,11 +226,6 @@ class TeamEvent(models.Model):
         "category gives the default.",
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SCHEDULED)
-    reminder_lead_minutes = models.PositiveSmallIntegerField(
-        null=True,
-        blank=True,
-        help_text="Minutes before the start that teams are reminded. Empty: the tournament's default.",
-    )
     series = models.CharField(max_length=36, blank=True, db_index=True)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

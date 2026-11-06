@@ -37,7 +37,6 @@ def event_data(event: TeamEvent, *, starts_at, ends_at) -> dict:
         "staff": event.staff,
         "public": event.public,
         "status": event.status,
-        "reminder_lead_minutes": event.reminder_lead_minutes,
         "scheduling": event.scheduling,
         "grid_after": event.grid_after,
         "custom_start": custom,

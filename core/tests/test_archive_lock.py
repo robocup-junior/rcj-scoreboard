@@ -298,7 +298,6 @@ LOCKED = frozenset(
         "tournament:team_event_cancel",
         "tournament:team_event_delete",
         "tournament:team_event_people",
-        "tournament:team_event_series",
         "tournament:team_event_publish",
         "soccer:match_schedule",
         "soccer:stage_schedule",
@@ -311,6 +310,8 @@ LOCKED = frozenset(
 ALLOWED = {
     "tournament:archive": "the archive switch itself: a host must be able to unarchive",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
+    "tournament:event_plan": "computes where events would go; writes nothing",
+    "tournament:event_probe": "computes the warnings of proposed events; writes nothing",
 }
 
 # What each root-mounted route does to an archived tournament's data.

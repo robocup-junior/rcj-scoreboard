@@ -59,10 +59,13 @@ def make(w, *, published=True, public=False, lead=None, hour=14, **fields):
         staff=SECRET,
         published_at=timezone.now() if published else None,
         public=public,
-        reminder_lead_minutes=lead,
         **fields,
     )
     row.teams.set([w.team])
+    if lead is not None:  # the event's own reminders are an item rule
+        ReminderRule.objects.create(
+            tournament=w.tournament, item_key=f"event:{row.pk}", reminders=[{"before": lead}]
+        )
     return row
 
 

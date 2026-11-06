@@ -53,6 +53,15 @@ STAFF_GAME = "staff_game"
 STAFF_REFEREEING = "staff_refereeing"
 STAFF_EVENT = "staff_event"
 OUTSIDE_DATES = "outside_dates"
+TEAM_TRANSITION = "team_transition"
+AVOID_BAND = "avoid_band"
+TRY_BAND = "try_band"
+#: Warnings that are red on the Add events screen (the table or place is taken, or an Avoid
+#: period); everything else is amber.
+RED_KINDS = frozenset({FIELD_GAME, FIELD_EVENT, AVOID_BAND})
+#: Minutes a team needs between two of its items unless the schedule template says otherwise
+#: (``ScheduleTemplate.transition_minutes``, P-S16a).
+DEFAULT_TRANSITION_MINUTES = 15
 
 
 class TeamEventError(Exception):
@@ -88,6 +97,8 @@ class Probe:
     #: The people running the event: linked referees (``Referee`` pks) and accounts (user pks).
     staff_referee_ids: frozenset[int] = frozenset()
     staff_user_ids: frozenset[int] = frozenset()
+    #: Clear time a team needs around this slot (its other items may not come closer).
+    transition: datetime.timedelta = datetime.timedelta()
 
 
 # --- Who an event is for ---------------------------------------------------------------
@@ -519,8 +530,8 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
     if not probes:
         return result
     tz = zoneinfo.ZoneInfo(tournament.timezone)
-    lo = min(p.starts_at for p in probes)
-    hi = max(p.ends_at for p in probes)
+    lo = min(p.starts_at - p.transition for p in probes)
+    hi = max(p.ends_at + p.transition for p in probes)
     team_ids = set().union(*(p.team_ids for p in probes))
     field_ids = set().union(*(p.field_ids for p in probes))
     people = staff_people(
@@ -606,6 +617,25 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
             start = match.scheduled_start
             end = start + effective_match_duration(match)
             if not _clash(probe.starts_at, probe.ends_at, start, end):
+                pad = probe.transition
+                close = probe.team_ids & {match.home_team_id, match.away_team_id}
+                if pad and close and _clash(probe.starts_at - pad, probe.ends_at + pad, start, end):
+                    after = start >= probe.ends_at
+                    gap = int(
+                        (
+                            (start - probe.ends_at) if after else (probe.starts_at - end)
+                        ).total_seconds()
+                        // 60
+                    )
+                    for team_id in sorted(close, key=names.get):
+                        out.append(
+                            EventWarning(
+                                TEAM_TRANSITION,
+                                f"{names[team_id]} has {match.code} at {_span_label(start, end, tz)}, "
+                                f"{gap} min {'after' if after else 'before'} this slot "
+                                f"(transition {int(pad.total_seconds() // 60)} min)",
+                            )
+                        )
                 continue
             label = f"{match.code} at {_span_label(start, end, tz)}"
             for team_id in sorted(
@@ -821,7 +851,7 @@ _PLAIN = (
     "staff",
     "public",
     "status",
-    "reminder_lead_minutes",
+    "series",
     "scheduling",
     "grid_after",
     "custom_start",
@@ -863,26 +893,157 @@ def save_team_event(
         warnings += table_warnings(data)
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
-        creating = event is None
-        if creating:
-            event = TeamEvent(tournament=tournament)
-        for name in _PLAIN:
-            if name in data:
-                setattr(event, name, data[name])
-        if "disciplines" in data:
-            event.disciplines = ",".join(data["disciplines"])
-        event.scheduling_chosen = "scheduling" in data
-        event.public_chosen = "public" in data
-        event.full_clean(exclude=["series", "external_ref"])
-        event.save()
-        _set_links(event, data, creating=creating)
-        if warnings:
-            log_change(
-                event,
-                action=LogEntry.Action.UPDATE,
-                changes={"confirmed_overlap": ["", _confirmation_note(warnings)]},
+        return _write_event(tournament, data, event, warnings)
+
+
+def _write_event(tournament, data, event, warnings) -> TeamEvent:
+    """Write one event (under the lock, checked) and log a confirmed warning on it."""
+    creating = event is None
+    if creating:
+        event = TeamEvent(tournament=tournament)
+    for name in _PLAIN:
+        if name in data:
+            setattr(event, name, data[name])
+    if "disciplines" in data:
+        event.disciplines = ",".join(data["disciplines"])
+    event.scheduling_chosen = "scheduling" in data
+    event.public_chosen = "public" in data
+    event.full_clean(exclude=["series", "external_ref"])
+    event.save()
+    _set_links(event, data, creating=creating)
+    if warnings:
+        log_change(
+            event,
+            action=LogEntry.Action.UPDATE,
+            changes={"confirmed_overlap": ["", _confirmation_note(warnings)]},
+        )
+    return event
+
+
+def transition_of(tournament) -> datetime.timedelta:
+    """The clear time a team needs between two of its items (``transition_minutes`` of the
+    schedule template once P-S16a is in; 15 minutes until then)."""
+    template = getattr(tournament, "schedule_template", None)
+    minutes = getattr(template, "transition_minutes", None) or DEFAULT_TRANSITION_MINUTES
+    return datetime.timedelta(minutes=minutes)
+
+
+def band_warnings(tournament, items: list[dict], league_ids_of) -> dict[object, list[EventWarning]]:
+    """``{key: warnings}``: an item inside an Avoid period (red) or a Try to avoid period (amber)
+    that applies to a league of the item. ``items`` carry ``key``, ``starts_at``, ``ends_at``;
+    ``league_ids_of(item)`` the leagues it is for."""
+    from core.team_event_models import AVOID, TRY_TO_AVOID
+
+    bands = [
+        (AVOID_BAND, "Avoid period", e, lg) for e, lg in labelled_events(tournament, AVOID)
+    ] + [
+        (TRY_BAND, "Try to avoid period", e, lg)
+        for e, lg in labelled_events(tournament, TRY_TO_AVOID)
+    ]
+    found: dict[object, list[EventWarning]] = {item["key"]: [] for item in items}
+    for item in items:
+        mine = league_ids_of(item)
+        for kind, word, band, league_id in bands:
+            if league_id is not None and league_id not in mine:
+                continue
+            if _clash(item["starts_at"], item["ends_at"], band.starts_at, band.ends_at):
+                text = f"Inside the {word} {band.name}"
+                if EventWarning(kind, text) not in found[item["key"]]:
+                    found[item["key"]].append(EventWarning(kind, text))
+    return found
+
+
+def probe_items(tournament, form_data: dict, items: list[dict]):
+    """The warnings of a batch of proposed items, per item index: the overlap check (games, runs,
+    events, tables, people) with the transition time, plus the Avoid and Try to avoid periods.
+
+    ``form_data`` is the shared form (name, kind, scope lists ...); an item is
+    ``{"start", "end", "tables": [Field], "place", "team": Team | None}``."""
+    transition = transition_of(tournament)
+    probes, band_items, scopes = [], [], {}
+    for i, item in enumerate(items):
+        data = {
+            **form_data,
+            "starts_at": item["start"],
+            "ends_at": item["end"],
+            "fields": item.get("tables", []),
+        }
+        if item.get("team") is not None:
+            data["teams"] = [item["team"]]
+            data["leagues"], data["disciplines"] = [], []
+        probe = _probe(tournament, data, key=i)
+        probes.append(
+            Probe(
+                key=i,
+                starts_at=probe.starts_at,
+                ends_at=probe.ends_at,
+                team_ids=probe.team_ids,
+                field_ids=probe.field_ids,
+                staff_referee_ids=probe.staff_referee_ids,
+                staff_user_ids=probe.staff_user_ids,
+                transition=transition,
             )
-        return event
+        )
+        band_items.append({"key": i, "starts_at": item["start"], "ends_at": item["end"]})
+        scopes[i] = scope_league_ids_of_data(tournament, data)
+    found = overlap_warnings(tournament, probes)
+    bands = band_warnings(tournament, band_items, lambda it: scopes[it["key"]])
+    return {i: found[i] + bands[i] for i in found}
+
+
+def save_team_events(
+    tournament: Tournament, form_data: dict, items: list[dict], *, confirm: bool = False
+) -> list[TeamEvent]:
+    """The one write path of the Add events screen (and of a drag, a series, the Breaks step):
+    create one draft event per item under one lock, with one overlap check for the whole batch.
+
+    Raises ``TeamEventNeedsConfirmation`` listing every warning once unless ``confirm``;
+    ``TeamEventError`` for a hard error. Nothing is written then ("Cancel writes none").
+    Items of one batch share a ``series`` id when there are several."""
+    if not items:
+        raise TeamEventError(["There is nothing to add."])
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        datas = []
+        for item in items:
+            data = {
+                **form_data,
+                "starts_at": item["start"],
+                "ends_at": item["end"],
+                "fields": list(item.get("tables", form_data.get("fields", []))),
+            }
+            if item.get("place") is not None:
+                data["place"] = item["place"]
+            if item.get("name"):
+                data["name"] = item["name"]
+            elif item.get("team") is not None:
+                data["name"] = f"{form_data.get('name', 'Event')}: {item['team'].name}"[:120]
+            if item.get("team") is not None:
+                data["teams"] = [item["team"]]
+                data["leagues"], data["disciplines"] = [], []
+            if errors := _check(tournament, data):
+                raise TeamEventError(errors)
+            datas.append(data)
+        flat = probe_items(tournament, form_data, items)
+        warnings: list[EventWarning] = []
+        for i in sorted(flat):
+            warnings += [w for w in flat[i] if w not in warnings]
+        for data in datas:
+            warnings += [w for w in table_warnings(data) if w not in warnings]
+            warnings += [
+                w
+                for w in date_warnings(tournament, data["starts_at"], data["ends_at"])
+                if w not in warnings
+            ]
+        if warnings and not confirm:
+            raise TeamEventNeedsConfirmation(warnings)
+        series = str(uuid.uuid4()) if len(datas) > 1 else ""
+        created = []
+        for data in datas:
+            if series:
+                data["series"] = series
+            created.append(_write_event(tournament, data, None, warnings))
+        return created
 
 
 def _set_links(event, data, *, creating):
@@ -1000,7 +1161,6 @@ def create_series(
     staff: str = "",
     staff_referees=(),
     staff_users=(),
-    reminder_lead_minutes=None,
     confirm: bool = False,
 ) -> list[TeamEvent]:
     """Create one draft event per team, sharing a ``series`` id. All or none."""
@@ -1039,7 +1199,6 @@ def create_series(
                 ends_at=slot_end,
                 place=place,
                 staff=staff,
-                reminder_lead_minutes=reminder_lead_minutes,
                 series=series,
             )
             event.full_clean(exclude=["external_ref"])

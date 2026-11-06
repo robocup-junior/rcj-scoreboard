@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, make_event_block
+from tests.helpers import as_add_events
 
 pytestmark = pytest.mark.django_db
 
@@ -42,23 +43,39 @@ def test_the_create_form_is_prefilled_from_the_picked_range(host_client, tournam
         create_url(tournament, date=tournament.start_date, start="10:00", end="11:00", kind="info")
     )
     form = page.context["form"]
-    starts, ends = form.initial["starts_at"], form.initial["ends_at"]
-    assert (starts.date(), starts.strftime("%H:%M")) == (tournament.start_date, "10:00")
-    assert ends.strftime("%H:%M") == "11:00"
-    assert form.initial["kind"] == "info"
+    assert form.initial["length"] == 60 and form.initial["kind"] == "info"
+    assert page.context["prefill"] == {"day": tournament.start_date.isoformat(), "start": "10:00"}
+    html = page.content.decode()
+    assert f'data-prefill-day="{tournament.start_date.isoformat()}"' in html
+
+
+def test_a_drag_on_a_table_prefills_exactly_that_table(host_client, tournament):
+    from core.tests.factories import FieldFactory
+
+    table = FieldFactory(tournament=tournament)
+    page = host_client.get(
+        create_url(
+            tournament, date=tournament.start_date, start="14:00", end="14:30", tables=table.pk
+        )
+    )
+    assert page.context["form"].initial["tables"] == [str(table.pk)]
+    assert page.context["form"].initial["length"] == 30
 
 
 def test_saving_goes_back_to_the_calendar(host_client, tournament):
     back = reverse("tournament:calendar", kwargs={"slug": tournament.slug}) + "?view=day"
     response = host_client.post(
         create_url(tournament, next=back),
-        {
-            "name": "Photo",
-            "starts_at": f"{tournament.start_date.isoformat()}T11:00",
-            "ends_at": f"{tournament.start_date.isoformat()}T11:15",
-            "kind": "info",
-            "grid_after": "",
-        },
+        as_add_events(
+            {
+                "name": "Photo",
+                "starts_at": f"{tournament.start_date.isoformat()}T11:00",
+                "ends_at": f"{tournament.start_date.isoformat()}T11:15",
+                "kind": "info",
+                "grid_after": "",
+                "disciplines": ["soccer"],
+            }
+        ),
     )
     assert response.status_code == 302
     assert response["Location"] == back

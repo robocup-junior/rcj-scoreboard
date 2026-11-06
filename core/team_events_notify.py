@@ -10,7 +10,7 @@ the whole competition, as of now):
 * a time or place change, a cancellation, a team added or removed and a newly published event
   all reach people as #184's "new / changed / no longer" lines, batched and revert-suppressed
   by the planner, so a first publish of 150 interview slots is one message per contact.
-* the reminders are the event's own ``reminder_lead_minutes`` when set, else the reminder
+* the reminders are the event's own item rule (``event:<pk>``) when it has one, else the reminder
   rules of its event category (``core.reminders``; an item rule ``event:<pk>`` adds fixed
   times); the wording reads "Interview in 15 minutes, Room B".
 * the people running an event (its linked referees, and referees linked to its accounts) get
@@ -168,7 +168,6 @@ def team_event_items(tournament) -> list[Item]:
                     finished=event.ends_at < now,
                     cancelled=event.is_cancelled,
                     extra={"kind_label": event.get_kind_display()},
-                    lead_minutes=event.reminder_lead_minutes,
                     public=event.public,
                     category=event.kind,
                     discipline=discipline,

@@ -26,7 +26,7 @@ from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.views import View
 
-from core import reminders_describe
+from core import event_plan, reminders_describe
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
@@ -649,3 +649,62 @@ class CalendarRemindersView(_Api):
         except reminders_describe.PanelError as exc:
             raise _BadRequest(str(exc)) from exc
         return _json({"ok": True, "written": written, "bullets": bullets})
+
+
+class _PlanBase(_Api):
+    required_caps = Cap.SCHEDULE_EDIT
+    allow_when_archived = True  # it only computes; saving the events refuses an archived event
+
+    def read(self):
+        body = self.body()
+        try:
+            params = event_plan.parse(self.tournament, body)
+        except event_plan.PlanError as exc:
+            raise _BadRequest(str(exc)) from exc
+        return body, params
+
+
+class EventPlanView(_PlanBase):
+    """Add events: the proposed items of the form's "When" choice, with their warnings (POST)."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        _, params = self.read()
+        try:
+            items = event_plan.place(self.tournament, params)
+        except event_plan.PlanError as exc:
+            raise _BadRequest(str(exc)) from exc
+        scope = event_plan.form_scope(params, self.tournament)
+        rows = event_plan.marks(self.tournament, items, scope) if items else []
+        teams = (
+            [
+                {"id": t.pk, "name": t.name, "league": t.league.abbrev}
+                for t in event_plan.scope_teams(self.tournament, params)
+            ]
+            if params.mode == "per_team"
+            else []
+        )
+        return _json(
+            {
+                "items": event_plan.as_json(self.tournament, items, rows),
+                "teams": teams,
+                "skipped": len(params.skip),
+            }
+        )
+
+
+class EventProbeMarksView(_PlanBase):
+    """Add events: red and amber marks and reasons for items the user moved or resized (POST)."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        body, params = self.read()
+        try:
+            items = event_plan.items_from_json(self.tournament, body.get("items") or [])
+        except event_plan.PlanError as exc:
+            raise _BadRequest(str(exc)) from exc
+        scope = event_plan.form_scope(params, self.tournament)
+        rows = event_plan.marks(self.tournament, items, scope) if items else []
+        return _json({"items": event_plan.as_json(self.tournament, items, rows)})

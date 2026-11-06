@@ -469,7 +469,6 @@ class CalendarData:
             "eventEditTemplate": self._url("tournament:team_event_edit", pk=0).replace(
                 "/0/", "/{id}/"
             ),
-            "series": self._url("tournament:team_event_series"),
             "paint": self._url("tournament:calendar_paint"),
             "publishDrafts": self._url("tournament:team_event_publish"),
             "reminders": self._url("tournament:calendar_reminders"),

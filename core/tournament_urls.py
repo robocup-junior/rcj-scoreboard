@@ -305,6 +305,12 @@ urlpatterns = [
         calendar_api.CalendarEventMoveView.as_view(),
         name="calendar_event_move",
     ),
+    path("calendar/events/plan/", calendar_api.EventPlanView.as_view(), name="event_plan"),
+    path(
+        "calendar/events/probe/",
+        calendar_api.EventProbeMarksView.as_view(),
+        name="event_probe",
+    ),
     path(
         "calendar/reminders/",
         calendar_api.CalendarRemindersView.as_view(),
@@ -334,7 +340,6 @@ urlpatterns = [
     ),
     path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
-    path("team-events/series/", team_event.TeamEventSeriesView.as_view(), name="team_event_series"),
     path(
         "team-events/publish/",
         team_event.TeamEventPublishView.as_view(),

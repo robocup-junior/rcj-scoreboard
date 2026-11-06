@@ -159,3 +159,11 @@
 .cal2-rem-n { width: 5rem; }
 .cal2-rem-sel ul { margin: .3rem 0; padding-left: 1.1rem; font-size: .9rem; }
 .cal2-error { color: var(--bs-danger, #b00020); }
+
+/* The proposed layer of the Add events screen (P-C16): hatched, never saved by the calendar */
+.cal2-prop { position: absolute; box-sizing: border-box; overflow: hidden; border: 2px dashed #5b6b8a; border-radius: 4px; cursor: grab; z-index: 5;
+  background: repeating-linear-gradient(45deg, rgba(91,107,138,.18) 0 6px, rgba(91,107,138,.06) 6px 12px); font-size: .75rem; padding: 1px 3px; }
+.cal2-prop.amber { border-color: var(--warn, #b26a00); background: repeating-linear-gradient(45deg, rgba(240,173,0,.30) 0 6px, rgba(240,173,0,.10) 6px 12px); }
+.cal2-prop.red { border-color: var(--bad, #b00020); background: repeating-linear-gradient(45deg, rgba(176,0,32,.28) 0 6px, rgba(176,0,32,.08) 6px 12px); }
+.cal2-prop .tm { margin-left: .3rem; opacity: .75; }
+.cal2-prop-rs { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
