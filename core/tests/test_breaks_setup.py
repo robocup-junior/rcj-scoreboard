@@ -100,6 +100,24 @@ def test_the_award_ceremony_cuts_the_last_days_hours_once_and_later_moves_leave_
     assert FieldAvailability.objects.filter(field=table, date=last).count() == 1
 
 
+def test_the_ceremony_cut_keeps_a_day_decided_by_rows_alone_closed(started):
+    # A table whose last day has rows only after the ceremony and no mark: the cut empties the
+    # day and marks it, so it stays closed instead of falling back to the default hours.
+    from core.hours import effective_windows
+    from core.tests.factories import FieldFactory
+    from soccer.models import FieldAvailability, FieldHoursDay
+
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    table = FieldFactory(tournament=started, name="Table 1")
+    last = started.end_date
+    T = datetime.time
+    FieldAvailability.objects.create(field=table, date=last, starts_at=T(16), ends_at=T(17))
+    created, errors = breaks_setup.create(started, {"award": "15:00"})
+    assert not errors and len(created) == 1
+    assert FieldHoursDay.objects.filter(field=table, date=last).exists()
+    assert effective_windows(table, last) == []
+
+
 def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
     host_client, started
 ):

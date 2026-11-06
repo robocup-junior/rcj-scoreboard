@@ -206,6 +206,20 @@ def test_painting_a_whole_day_closed_keeps_it_closed(host_client, tournament, se
     assert effective_windows(table, day) == []
 
 
+def test_a_day_decided_by_its_rows_alone_stays_closed_when_painted_empty(
+    host_client, tournament, se, day
+):
+    # Rows written without a mark (a copy, a replay) decide the day; painting away its last
+    # hour marks it, so it stays closed instead of falling back to the default.
+    table = FieldFactory(tournament=tournament)
+    FieldAvailabilityFactory(field=table, date=day, starts_at=T(9), ends_at=T(10))
+    assert not FieldHoursDay.objects.filter(field=table, date=day).exists()
+    _paint(host_client, tournament, table, start="09:00", end="10:00")
+    assert _stored(table, day) == []
+    assert FieldHoursDay.objects.filter(field=table, date=day).exists()
+    assert effective_windows(table, day) == []
+
+
 def test_seeding_is_audited_and_undo_returns_the_day_to_the_default(
     host_client, tournament, se, day
 ):

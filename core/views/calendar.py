@@ -445,15 +445,17 @@ class _PaintWriter(View):
         return hours.windows(field, day) if hours.decided(field, day) else None
 
     def _seed(self, fields, dates, hours, actor):
-        """Mark every not yet decided day to be painted and give it the default hours as rows."""
+        """Mark every day to be painted and give a not yet decided one the default hours as rows.
+        A day decided by its rows alone is marked too, so painting away its last hour leaves it
+        closed instead of falling back to the default."""
         from soccer.models import FieldAvailability, FieldHoursDay
 
         rows = []
         for field in fields:
             for day in dates:
+                FieldHoursDay.objects.get_or_create(field=field, date=day)
                 if hours.decided(field, day):
                     continue
-                FieldHoursDay.objects.get_or_create(field=field, date=day)
                 rows += [
                     FieldAvailability(field=field, date=day, starts_at=start, ends_at=end)
                     for start, end in hours.default(field, day)

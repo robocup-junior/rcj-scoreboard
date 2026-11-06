@@ -295,6 +295,8 @@ def cut_hours(tournament, day, at: datetime.time) -> int:
         if clipped == current:
             continue
         changed += 1
+        # Marked first: a day decided by its rows alone stays decided when the cut empties it.
+        FieldHoursDay.objects.get_or_create(field=field, date=day)
         if hours.decided(field, day):
             rows = list(FieldAvailability.objects.filter(field=field, date=day))
             change = diff(rows, clipped)
@@ -308,7 +310,6 @@ def cut_hours(tournament, day, at: datetime.time) -> int:
             for row in change.delete:
                 row.delete()
         else:
-            FieldHoursDay.objects.get_or_create(field=field, date=day)
             new_rows += [
                 FieldAvailability(field=field, date=day, starts_at=a, ends_at=b) for a, b in clipped
             ]
