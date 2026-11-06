@@ -22,7 +22,8 @@
     const size = document.querySelector("[name=se_bracket_size]");
     const row = document.querySelector("[data-third-place-row]");
     if (size && row) {
-      row.hidden = size.disabled;
+      // A stage that plays one round (value "round:N") never plays a third-place match.
+      row.hidden = size.disabled || size.value.startsWith("round:");
       // The checkbox means something else in a page playoff: the play-off loser's match.
       const help = row.querySelector(".form-text");
       if (help) {

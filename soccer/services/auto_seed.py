@@ -360,7 +360,7 @@ def _resolve_selection(target, source, rows, selected_team_ids):
                 f"{len(ids)} teams are ticked but the knockout takes {config.se_bracket_size}: "
                 f"untick {len(ids) - config.se_bracket_size}."
             )
-        if problem := team_count_problem(config.knockout_format, len(ids)):
+        if problem := team_count_problem(config.knockout_format, len(ids), config.se_bracket_size):
             raise AutoSeedError(problem)
     by_team = {row.team.pk: row for row in rows}
     ranked = [

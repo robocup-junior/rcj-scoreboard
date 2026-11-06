@@ -21,6 +21,7 @@ from core.todo import (
     TodoSport,
 )
 from soccer.models import (
+    KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
     FieldAvailability,
     LeagueInspectionProfile,
@@ -528,6 +529,25 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             )
         # Otherwise there is no step yet: it is not offered until Advance could run.
 
+    if (
+        config is not None
+        and config.knockout_format == KNOCKOUT_SINGLE_ROUND
+        and summary is not None
+        and summary.is_complete
+    ):
+        for place, names in _shared_places(stage):
+            add(
+                f"shared_place_{place}",
+                8,
+                title=f"{_join_names(names)} share place {place}: set the places by hand",
+                hint=f"{stage.name} could not tell them apart: they were level in the stage before.",
+                url=reverse("soccer:stage_standings", kwargs=kw),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=None,
+                done=False,
+            )
+
     if stage is stages[-1]:
         complete = summary is not None and summary.is_complete
         # Done once the last stage is complete and its ranking can be computed (#373):
@@ -556,6 +576,21 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             waits_for=f"{stage.name} is over",
         )
     return out
+
+
+def _join_names(names) -> str:
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 2 else names)
+
+
+def _shared_places(stage) -> list[tuple[int, list[str]]]:
+    """``[(place, [team names])]`` for each place several teams of a finished ranking hold."""
+    from soccer.ranking import stage_ranking
+
+    by_place: dict[int, list[str]] = {}
+    for row in stage_ranking(stage):
+        if row.shared and row.place is not None:
+            by_place.setdefault(row.place, []).append(row.team.name)
+    return [(place, names) for place, names in sorted(by_place.items()) if len(names) > 1]
 
 
 def _seeded_from(target: Stage, source: Stage) -> bool:

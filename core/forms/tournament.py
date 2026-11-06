@@ -29,6 +29,7 @@ from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
+    KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -582,8 +583,9 @@ class StageForm(forms.ModelForm):
         required=False,
         label="Knockout starts with",
         help_text=(
-            "The first round of the knockout. Byes fill any gap. A page playoff takes 3 teams, "
-            "or 4 with a third-place match; final and third place takes exactly 4."
+            "What the stage plays. A bracket plays through to the final and byes fill any gap; "
+            "Semi-finals, Quarter-finals and Round of 16 play that round only and take exactly "
+            "that many teams. A page playoff takes 3 teams, or 4 with a third-place match."
         ),
     )
     third_place_match = forms.BooleanField(
@@ -769,6 +771,8 @@ class StageForm(forms.ModelForm):
             cleaned["knockout_format"], cleaned[field] = knockout_format, size
             if knockout_format == KNOCKOUT_FINAL_THIRD:
                 cleaned["third_place_match"] = True  # the format is a final plus a third place
+            elif knockout_format == KNOCKOUT_SINGLE_ROUND:
+                cleaned["third_place_match"] = False  # one round, nothing else
         return cleaned
 
     def check_entry_count(self, entry_count):
