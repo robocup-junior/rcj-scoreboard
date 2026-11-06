@@ -80,23 +80,37 @@ from rescue.documents import (
 )
 from rescue.portal import get_or_create_team_profile
 
-#: The material kind the current review request is about. The review views are mounted twice
-#: (Rescue's ``rescue:document_review_*``, kind ``document``; soccer's ``materials:review_*``,
-#: one per material kind) and read it through :func:`_document_blocks` and its siblings, so one
-#: set of views serves every material. Set per request by :class:`MaterialKindMixin`.
-_KIND: ContextVar[str] = ContextVar("review_material_kind", default="document")
+#: The item the current review request is about: ``"document"`` for Rescue's one document, or
+#: the pk of a soccer hand-in item. The review views are mounted twice (Rescue's
+#: ``rescue:document_review_*``; soccer's ``materials:review_*``, one set per item) and read it
+#: through :func:`_document_blocks` and its siblings, so one set of views serves every item. Set
+#: per request by :class:`MaterialKindMixin`.
+_KIND: ContextVar = ContextVar("review_material_item", default="document")
 
 
-def current_kind() -> str:
+def current_kind():
+    """``"document"`` (Rescue) or the current soccer item's pk."""
     return _KIND.get()
 
 
+def _is_document() -> bool:
+    return current_kind() == DocumentConfig.Kind.DOCUMENT
+
+
+def config_filter(prefix="config") -> dict:
+    """ORM filter selecting the current item's config through ``prefix`` (``config`` for a
+    block or submission, ``review_block__config`` for an assignment)."""
+    if _is_document():
+        return {f"{prefix}__kind": DocumentConfig.Kind.DOCUMENT}
+    return {f"{prefix}__pk": current_kind()}
+
+
 class MaterialKindMixin:
-    """Put first among a review view's bases: the ``kind`` URL kwarg (default ``document``)
-    is the material every helper below reads while the request runs."""
+    """Put first among a review view's bases: the ``item`` URL kwarg (default ``document``)
+    is the item every helper below reads while the request runs."""
 
     def dispatch(self, request, *args, **kwargs):
-        token = _KIND.set(kwargs.get("kind", DocumentConfig.Kind.DOCUMENT))
+        token = _KIND.set(kwargs.get("item", DocumentConfig.Kind.DOCUMENT))
         try:
             return super().dispatch(request, *args, **kwargs)
         finally:
@@ -104,35 +118,37 @@ class MaterialKindMixin:
 
 
 def _require_review_league(league):
-    """Rescue leagues review their ``document``; soccer leagues review a material kind."""
-    kind = current_kind()
-    is_document = kind == DocumentConfig.Kind.DOCUMENT
-    if is_document != (league.league_type == League.Type.RESCUE):
+    """Rescue leagues review their ``document``; soccer leagues review a hand-in item."""
+    if _is_document() != (league.league_type == League.Type.RESCUE):
         raise Http404
-    if not is_document and kind not in DocumentConfig.Kind.values:
+    if (
+        not _is_document()
+        and not DocumentConfig.objects.filter(
+            league=league, pk=current_kind(), kind=DocumentConfig.Kind.ITEM
+        ).exists()
+    ):
         raise Http404
     return league
 
 
-def review_path(page, tournament, league, *, kind=None, **extra):
+def review_path(page, tournament, league, *, item=None, **extra):
     """URL of a review page (``config``, ``assignments``, ``status``, ``queue``, ``team``,
-    ``file``) of ``kind`` (default: the current request's material)."""
-    kind = kind or current_kind()
+    ``file``) of ``item`` (default: the current request's item)."""
+    item = item or current_kind()
     kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, **extra}
-    if kind == DocumentConfig.Kind.DOCUMENT:
+    if item == DocumentConfig.Kind.DOCUMENT:
         return reverse(f"rescue:document_review_{page}", kwargs=kwargs)
-    return reverse(f"materials:review_{page}", kwargs={**kwargs, "kind": kind})
+    return reverse(f"materials:review_{page}", kwargs={**kwargs, "item": item})
 
 
 def _current_config(league):
-    """The league's config of the current material. Rescue's ``document`` is created on first
-    use as always; a soccer material must already be set up: creating an empty disabled one
-    here would make "Set up the standard materials" skip it and leave it without a rubric
-    (V4-4)."""
-    kind = current_kind()
-    if kind == DocumentConfig.Kind.DOCUMENT:
-        return get_or_create_document_config(league, kind=kind)
-    config = document_config_for(league, kind)
+    """The league's config of the current item. Rescue's ``document`` is created on first
+    use as always; a soccer item must already exist."""
+    if _is_document():
+        return get_or_create_document_config(league, kind=DocumentConfig.Kind.DOCUMENT)
+    config = DocumentConfig.objects.filter(
+        league=league, pk=current_kind(), kind=DocumentConfig.Kind.ITEM
+    ).first()
     if config is None:
         raise Http404
     return config
@@ -140,18 +156,18 @@ def _current_config(league):
 
 def _document_blocks(league):
     """The rubric blocks of the league's current material (Rescue: its ``document``)."""
-    return ReviewBlock.objects.filter(league=league, config__kind=current_kind())
+    return ReviewBlock.objects.filter(league=league, **config_filter())
 
 
 def _league_documents(league):
     """The league's submissions of the current material (see :func:`_document_blocks`)."""
-    return TeamDocument.objects.filter(profile__team__league=league, config__kind=current_kind())
+    return TeamDocument.objects.filter(profile__team__league=league, **config_filter())
 
 
 def _material_assignments(league):
     """The current material's reviewer assignments in ``league``."""
     return ReviewAssignment.objects.filter(
-        review_block__league=league, review_block__config__kind=current_kind()
+        review_block__league=league, **config_filter("review_block__config")
     )
 
 
@@ -800,7 +816,7 @@ class RescueReviewAssignmentView(
         return {
             "tournament": self.tournament,
             "league": league,
-            "material": current_kind() != DocumentConfig.Kind.DOCUMENT,
+            "material": not _is_document(),
             "blocks": list(_document_blocks(league)),
             "reviewers": list(
                 DocumentReviewer.objects.filter(league=league).select_related("user")
@@ -1034,7 +1050,7 @@ def _assigned_block_ids(user, league, team=None):
 def _conflicts(user, league, teams=None) -> dict[int, list[str]]:
     """Conflicts of interest of ``user`` with the league's teams for the current material.
     Rescue's ``document`` keeps its behaviour: no conflict rules apply to it."""
-    if current_kind() == DocumentConfig.Kind.DOCUMENT:
+    if _is_document():
         return {}
     return conflict_reasons(user, league, teams)
 
@@ -1352,7 +1368,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         # The team's submission, read-only, for reviewers whose assignments
         # cover this team (hosts always) -- the same flattening the team
         # portal uses, so answers render identically.
-        config = document_config_for(league, current_kind())
+        config = _current_config(league)
         answer_blocks = (
             _render_blocks(config, document)
             if config is not None and _covers_team(allowed_block_ids)
@@ -1419,7 +1435,7 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
             pk=kwargs["file_pk"],
             document__profile__team_id=kwargs["team_pk"],
             document__profile__team__league=league,
-            document__config__kind=current_kind(),
+            **config_filter("document__config"),
         )
         team = document_file.document.profile.team
         if not self.can_configure_docs() and not _covers_team(

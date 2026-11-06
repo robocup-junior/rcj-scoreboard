@@ -814,9 +814,6 @@ class Team(models.Model):
             "shown publicly."
         ),
     )
-    # The team's own match reminders, minutes before each match (S16, S26). ``None``: the
-    # tournament's. The tournament's minimum set is added on top (``core.reminders``).
-    reminder_minutes = models.JSONField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1183,12 +1180,14 @@ from core.notification_models import (  # noqa: E402, F401
     NotificationSettings,
     NotifiedItemState,
     NotifierStatus,
+    ReminderRule,
     TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
 from core.team_event_models import TeamEvent  # noqa: E402
 
 audit_register(NotificationSettings, tournament="tournament")
+audit_register(ReminderRule, tournament="tournament")
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
 # The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,

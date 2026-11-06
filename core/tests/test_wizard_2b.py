@@ -286,7 +286,7 @@ def test_the_hand_in_step_is_the_materials_page_with_a_guide_and_the_bar(host_cl
         "Send the links",
     ):
         assert part in html
-    assert "Standard materials to set up" in html  # the page's own offer is still there
+    assert "Add item" in html  # the page's own item rows are still there (lane M: no offer)
 
 
 def test_the_guide_links_each_set_up_material_to_its_rubric_and_reviewers(
@@ -294,14 +294,18 @@ def test_the_guide_links_each_set_up_material_to_its_rubric_and_reviewers(
 ):
     _sv, _ = two
     url = reverse("materials:hub", kwargs={"slug": started.slug})
-    host_client.post(url, {"deadline": ""})
     _at(started, "handin")
-    html = host_client.get(url).content.decode()
+    html = host_client.get(url).content.decode()  # the first visit seeds the standard items
+    from rescue.documents import DocumentConfig
+
+    item = DocumentConfig.objects.get(
+        league__tournament=started, league__abbrev="SV", template_key="tdp"
+    )
     config = reverse(
-        "materials:config", kwargs={"slug": started.slug, "abbrev": "SV", "kind": "tdp"}
+        "materials:config", kwargs={"slug": started.slug, "abbrev": "SV", "pk": item.pk}
     )
     reviewers = reverse(
-        "materials:review_config", kwargs={"slug": started.slug, "abbrev": "SV", "kind": "tdp"}
+        "materials:review_config", kwargs={"slug": started.slug, "abbrev": "SV", "item": item.pk}
     )
     assert config in html and reviewers in html
     assert "no deadline" in html

@@ -9,7 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.models import NotificationSettings, OutboundEmail, TeamEvent
+from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
 from core.team_events import set_cancelled
@@ -31,9 +31,9 @@ def world():
     tournament = TournamentFactory(
         timezone="UTC", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 16)
     )
-    NotificationSettings.objects.create(
-        tournament=tournament, enabled=True, reminder_lead_minutes=30, batch_minutes=10
-    )
+    NotificationSettings.objects.create(tournament=tournament, enabled=True, batch_minutes=10)
+    # The old tournament lead time: a wildcard rule, everything 30 minutes before.
+    ReminderRule.objects.create(tournament=tournament, reminders=[{"before": 30}])
     league = LeagueFactory(tournament=tournament, abbrev="SO")
     team = TeamFactory(league=league, name="Alpha")
     team.contacts.create(email="a@example.test", kind="mentor")

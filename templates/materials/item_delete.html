@@ -1,0 +1,23 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Delete {{ config.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}Delete {{ config.name }} &middot; {{ league.abbrev }}{% endblock %}
+
+{% block tournament_content %}
+<div class="alert alert-danger" role="alert">
+  <p class="mb-1"><strong>You are about to delete the item {{ config.name }} from {{ league.abbrev }}.</strong> This cannot be undone.</p>
+  <ul class="mb-1">
+    <li>{{ handed_in }} hand-in{{ handed_in|pluralize }} from teams {% if handed_in %}and their files {% endif %}go with it, including {{ versions }} saved version{{ versions|pluralize }}.</li>
+    <li>{{ review_blocks }} rubric block{{ review_blocks|pluralize }}, with every score and review given for them, go with it.</li>
+  </ul>
+  <p class="mb-0">To keep all of this and only hide the item from teams, set its requirement to Off instead.</p>
+</div>
+<form method="post">{% csrf_token %}
+  <button type="submit" class="btn btn-danger">Delete {{ config.name }}</button>
+  <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+</form>
+{% endblock %}
