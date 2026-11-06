@@ -61,7 +61,10 @@ def _accept_legacy_kind(form):
     """A post that names one ``kind`` (links, older callers) is read as one ticked category."""
     if form.is_bound and "categories" not in form.data and form.data.get("kind"):
         form.data = form.data.copy()
-        form.data.setlist("categories", [form.data["kind"]])
+        if hasattr(form.data, "setlist"):
+            form.data.setlist("categories", [form.data["kind"]])
+        else:
+            form.data["categories"] = [form.data["kind"]]
 
 
 def _set_categories(form, cleaned):

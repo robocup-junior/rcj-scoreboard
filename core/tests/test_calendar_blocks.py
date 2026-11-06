@@ -43,7 +43,7 @@ def test_the_create_form_is_prefilled_from_the_picked_range(host_client, tournam
         create_url(tournament, date=tournament.start_date, start="10:00", end="11:00", kind="info")
     )
     form = page.context["form"]
-    assert form.initial["length"] == 60 and form.initial["kind"] == "info"
+    assert form.initial["length"] == 60 and form.initial["categories"] == ["info"]
     assert page.context["prefill"] == {"day": tournament.start_date.isoformat(), "start": "10:00"}
     html = page.content.decode()
     assert f'data-prefill-day="{tournament.start_date.isoformat()}"' in html

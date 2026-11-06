@@ -1,5 +1,7 @@
 """P-C2: event categories: the seed, the first category as the kind, the categories view."""
 
+import re
+
 import pytest
 from django.urls import reverse
 
@@ -193,7 +195,8 @@ def test_the_event_form_offers_the_tournament_categories(host_client, tournament
     cats.add_category(tournament, "Jury walk")
     page = host_client.get(url("team_event_create", tournament))
     assert b'value="jury_walk"' in page.content
-    assert b'value="match"' not in page.content.split(b'name="kind"')[1].split(b"</select>")[0]
+    boxes = re.findall(rb'<input[^>]*name="categories"[^>]*>', page.content)
+    assert boxes and not any(b'value="match"' in box for box in boxes)
 
 
 def test_the_calendar_data_carries_the_colour_of_the_first_category(host_client, tournament):

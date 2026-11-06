@@ -108,8 +108,10 @@ def test_scheduling_is_a_segment_with_info_only_first_and_names_its_category(
     host_client, tournament, briefing
 ):
     html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
+    segment = html[html.index("data-scheduling-segment") :]  # the categories list has labels too
     order = [
-        html.index(f">{word}</label>") for word in ("Info only", "Normal", "Try to avoid", "Avoid")
+        segment.index(f">{word}</label>")
+        for word in ("Info only", "Normal", "Try to avoid", "Avoid")
     ]
     assert order == sorted(order)
     assert "data-from-scheduling" in html and "data-from-public" in html
@@ -369,7 +371,7 @@ def test_add_events_prefills_from_the_query(host_client, tournament):
         + f"?name=Award+ceremony&categories=ceremony,award&length=45&table={table.pk}&day={tournament.start_date.isoformat()}"
     )
     initial = page.context["form"].initial
-    assert initial["name"] == "Award ceremony" and initial["kind"] == "ceremony"
+    assert initial["name"] == "Award ceremony" and initial["categories"] == ["ceremony", "award"]
     assert initial["length"] == 45 and initial["tables"] == [str(table.pk)]
     assert page.context["prefill"]["day"] == tournament.start_date.isoformat()
     assert 'value="Award ceremony"' in page.content.decode()

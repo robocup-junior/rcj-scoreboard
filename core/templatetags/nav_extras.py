@@ -21,3 +21,34 @@ def url_back_here(context, viewname, **kwargs):
     """
     url = reverse(viewname, kwargs=kwargs)
     return f"{url}?next={urlencode(context['request'].get_full_path())}"
+
+
+class _TournamentTimezoneNode(template.Node):
+    def __init__(self, nodelist):
+        self.nodelist = nodelist
+
+    def render(self, context):
+        import zoneinfo
+
+        from django.utils import timezone as dj_timezone
+
+        tournament = context.get("tournament")
+        name = getattr(tournament, "timezone", None)
+        try:
+            tz = zoneinfo.ZoneInfo(name) if name else None
+        except zoneinfo.ZoneInfoNotFoundError, ValueError, OSError:
+            tz = None  # a bad zone name never breaks a page: fall back to the default zone
+        if tz is None:
+            return self.nodelist.render(context)
+        with dj_timezone.override(tz):
+            return self.nodelist.render(context)
+
+
+@register.tag("tournament_timezone")
+def tournament_timezone(parser, token):
+    """``{% tournament_timezone %}...{% end_tournament_timezone %}``: show every time in the
+    tournament's own zone (CON-17/18), never UTC. Unlike ``{% timezone %}`` a missing or unknown
+    zone falls back to the default instead of raising."""
+    nodelist = parser.parse(("end_tournament_timezone",))
+    parser.delete_first_token()
+    return _TournamentTimezoneNode(nodelist)
