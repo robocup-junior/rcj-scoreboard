@@ -14,7 +14,7 @@
     <div class="col-12 col-lg-8">
       {% include "tournament/_form_field.html" with field=form.name %}
       {% include "tournament/_form_field.html" with field=form.kind %}
-      {% include "tournament/_form_field.html" with field=form.labels %}
+      {% include "tournament/_form_field.html" with field=form.scheduling %}
       <div class="row">
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.starts_at %}</div>
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.ends_at %}</div>
@@ -30,7 +30,6 @@
         {% include "tournament/_form_field.html" with field=form.leagues %}
         {% include "tournament/_form_field.html" with field=form.teams %}
       </fieldset>
-      {% include "tournament/_form_field.html" with field=form.info_only %}
       <div class="row">
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.grid_after %}</div>
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.custom_start %}</div>

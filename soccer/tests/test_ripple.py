@@ -274,7 +274,7 @@ def test_an_info_only_event_gives_no_warning(stage, chain):
         starts_at=datetime.time(9, 25),
         ends_at=datetime.time(9, 50),
     )
-    event.info_only = True
+    event.scheduling = "info"
     event.save()
     assert _event_rows(ripple.preview(stage, _select(chain[:1]), 25)) == []
 

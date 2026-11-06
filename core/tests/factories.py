@@ -249,7 +249,6 @@ def make_event_block(**kwargs):
         ends_at=at(kwargs.pop("ends_at")),
         custom_start=at(custom) if custom else None,
         visibility="public" if public and kind != "soft" else "draft",
-        info_only=kind == "info",
         **kwargs,
     )
     if leagues:

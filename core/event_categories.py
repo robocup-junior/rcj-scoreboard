@@ -96,6 +96,15 @@ def label_map(tournament) -> dict[str, str]:
     return {c.key: c.label for c in categories_of(tournament)}
 
 
+def default_scheduling(tournament, key: str) -> str:
+    """The scheduling a new item of category ``key`` starts from."""
+    for c in categories_of(tournament):
+        if c.key == key:
+            return c.default_scheduling
+    seed = SEED_BY_KEY.get(key)
+    return seed.scheduling if seed else ""
+
+
 def attach_labels(tournament, events):
     """Hand every event the tournament's label map, so ``get_kind_display`` costs no query."""
     labels = label_map(tournament)

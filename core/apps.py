@@ -10,8 +10,10 @@ class CoreConfig(AppConfig):
         from core.audit import connect_set_null_logging
 
         connect_set_null_logging()
-        from core import event_categories  # noqa: F401  (seeds a new tournament's categories)
-        from core import team_events_calendar  # noqa: F401  (registers the events provider)
+        from core import (
+            event_categories,  # noqa: F401  (seeds a new tournament's categories)
+            team_events_calendar,  # noqa: F401  (registers the events provider)
+        )
 
         # Register notification hooks only when the I dependency is installed.
         with contextlib.suppress(ImportError):

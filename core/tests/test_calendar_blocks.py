@@ -63,7 +63,7 @@ def test_saving_goes_back_to_the_calendar(host_client, tournament):
     )
     assert response.status_code == 302
     assert response["Location"] == back
-    assert TeamEvent.objects.filter(name="Photo", kind="info", info_only=True).exists()
+    assert TeamEvent.objects.filter(name="Photo", kind="info", scheduling="info").exists()
 
 
 def test_a_foreign_next_is_ignored(host_client, tournament):

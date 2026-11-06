@@ -110,12 +110,10 @@ def test_database_refuses_inconsistent_events(tournament, kwargs):
 @pytest.mark.parametrize(
     "kwargs, field",
     [
-        pytest.param({"labels": ["avoid"]}, "grid_after", id="avoid-needs-grid-after"),
+        pytest.param({"scheduling": "avoid"}, "grid_after", id="avoid-needs-grid-after"),
         pytest.param({"grid_after": "restart"}, "grid_after", id="only-avoid-has-grid-after"),
-        pytest.param(
-            {"labels": ["try_to_avoid"], "grid_after": "keep"}, "grid_after", id="tta-has-none"
-        ),
-        pytest.param({"labels": ["bogus"]}, "labels", id="unknown-label"),
+        pytest.param({"scheduling": "try", "grid_after": "keep"}, "grid_after", id="tta-has-none"),
+        pytest.param({"scheduling": "bogus"}, "scheduling", id="unknown-scheduling"),
     ],
 )
 def test_clean_refuses_a_grid_restart_without_the_avoid_label(tournament, kwargs, field):
@@ -137,7 +135,7 @@ def test_any_event_can_carry_the_avoid_label_with_a_restart(tournament):
         tournament=tournament,
         name="Lunch",
         kind="lunch",
-        labels=["avoid"],
+        scheduling="avoid",
         grid_after="restart",
         starts_at=stamp(tournament, 12),
         ends_at=stamp(tournament, 13),
@@ -148,7 +146,7 @@ def test_any_event_can_carry_the_avoid_label_with_a_restart(tournament):
 
 def test_a_new_old_category_sets_its_label_unless_labels_were_chosen(tournament):
     plain = make(tournament, kind="blocked", grid_after="restart")
-    assert plain.labels == ["avoid"]
+    assert plain.scheduling == "avoid"
     chosen = TeamEvent(
         tournament=tournament,
         name="x",
@@ -156,9 +154,9 @@ def test_a_new_old_category_sets_its_label_unless_labels_were_chosen(tournament)
         starts_at=stamp(tournament, 9),
         ends_at=stamp(tournament, 10),
     )
-    chosen.labels_chosen = True
+    chosen.scheduling_chosen = True
     chosen.save()
-    assert chosen.labels == []
+    assert chosen.scheduling == ""
 
 
 def test_clean_refuses_an_unknown_discipline(tournament):
@@ -176,7 +174,7 @@ def test_clean_refuses_an_unknown_discipline(tournament):
 
 def test_venue_kinds_never_warn_and_info_only_does_not_either(tournament):
     assert make(tournament).warns
-    assert not make(tournament, info_only=True).warns
+    assert not make(tournament, scheduling="info").warns
     for kind, grid in (("lunch", ""), ("soft", ""), ("info", ""), ("blocked", "keep")):
         assert not make(tournament, kind=kind, grid_after=grid).warns
 
@@ -337,7 +335,7 @@ def test_events_for_team_follow_the_scope_and_visibility(tournament, soccer_leag
 
 def test_the_form_has_the_scope_picker_with_select_lists(host_client, tournament, world):
     html = host_client.get(url("team_event_create", tournament)).content.decode()
-    for name in ("disciplines", "leagues", "teams", "info_only"):
+    for name in ("disciplines", "leagues", "teams", "scheduling"):
         assert f'name="{name}"' in html
     assert html.count("data-select-list") >= 2  # leagues and teams
     assert 'value="soccer"' in html and 'value="onstage"' in html
@@ -373,10 +371,10 @@ def test_a_host_saves_each_kind_of_scope(host_client, tournament, soccer_league,
 def test_info_only_and_the_blocked_grid_fields_are_saved(host_client, tournament):
     create = url("team_event_create", tournament)
     assert (
-        host_client.post(create, payload(tournament, name="Note", info_only="on")).status_code
+        host_client.post(create, payload(tournament, name="Note", scheduling="info")).status_code
         == 302
     )
-    assert TeamEvent.objects.get(name="Note").info_only
+    assert TeamEvent.objects.get(name="Note").is_info
     blocked = payload(
         tournament,
         name="Photo",
@@ -484,6 +482,6 @@ def test_the_separate_event_blocks_page_is_gone(host_client, tournament):
 
 def test_the_events_list_shows_scope_and_info_only(host_client, tournament, soccer_league, world):
     make(tournament, name="Opening")
-    make(tournament, name="SOC briefing", leagues=[soccer_league], info_only=True)
+    make(tournament, name="SOC briefing", leagues=[soccer_league], scheduling="info")
     html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
     assert ">ALL<" in html and ">SOC<" in html and "info only" in html

@@ -28,7 +28,7 @@ from django.utils import timezone
 from core.archive import lock_tournament
 from core.audit import log_change
 from core.models import Field, Team, TeamContact, Tournament
-from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
+from core.team_event_models import VENUE_KINDS, TeamEvent
 
 Span = tuple[datetime.datetime, datetime.datetime]
 
@@ -204,10 +204,10 @@ def venue_events(tournament, kinds, *, day_range=None) -> list[tuple[TeamEvent, 
     return found
 
 
-def labelled_events(tournament, label) -> list[tuple[TeamEvent, int | None]]:
-    """Like ``venue_events``, for every scheduled event carrying ``label`` (Avoid, Try to
-    avoid), whatever its category. ``try_to_avoid`` leaves out items that are also Avoid. An
-    item scoped to single teams only has no league to block, so it adds no entry."""
+def labelled_events(tournament, scheduling) -> list[tuple[TeamEvent, int | None]]:
+    """Like ``venue_events``, for every scheduled event whose scheduling is ``scheduling``
+    (``avoid`` or ``try``), whatever its category. An item scoped to single teams only has no
+    league to block, so it adds no entry."""
     rows = (
         TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED)
         .prefetch_related("leagues")
@@ -216,7 +216,7 @@ def labelled_events(tournament, label) -> list[tuple[TeamEvent, int | None]]:
     leagues = list(tournament.leagues.all())
     found = []
     for event in rows:
-        if label not in (event.labels or ()) or (label != AVOID and event.is_avoid):
+        if event.scheduling != scheduling:
             continue
         ids = scope_league_ids(event, leagues)
         for league_id in [None] if ids is None else sorted(ids):
@@ -295,9 +295,11 @@ def scope_league_ids_of_data(tournament, data: dict) -> set[int]:
 def _blocking(tournament, start, end):
     """Scheduled events that keep teams, tables and people busy. "Info only" events and the
     venue-level kinds (read by ``venue_events``) never do."""
-    qs = TeamEvent.objects.filter(
-        tournament=tournament, status=TeamEvent.Status.SCHEDULED, info_only=False
-    ).exclude(kind__in=VENUE_KINDS)
+    qs = (
+        TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED)
+        .exclude(scheduling="info")
+        .exclude(kind__in=VENUE_KINDS)
+    )
     if start is not None:
         qs = qs.filter(ends_at__gt=start)
     if end is not None:
@@ -677,7 +679,7 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
             staff_user_ids=frozenset(u.pk for u in event.staff_users.all()),
         )
         for event in events
-        if not event.is_cancelled and not event.info_only and not event.is_venue
+        if not event.is_cancelled and not event.is_info and not event.is_venue
     ]
     return {key: len(found) for key, found in overlap_warnings(tournament, probes).items()}
 
@@ -784,7 +786,7 @@ def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
 
 def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
     ids = set()
-    if data.get("kind") not in VENUE_KINDS and not data.get("info_only"):
+    if data.get("kind") not in VENUE_KINDS and data.get("scheduling") != "info":
         ids = scope_team_ids(
             _team_rows([tournament.pk]),
             disciplines=data.get("disciplines", ()),
@@ -816,8 +818,7 @@ _PLAIN = (
     "visibility",
     "status",
     "reminder_lead_minutes",
-    "info_only",
-    "labels",
+    "scheduling",
     "grid_after",
     "custom_start",
 )
@@ -865,10 +866,7 @@ def save_team_event(
                 setattr(event, name, data[name])
         if "disciplines" in data:
             event.disciplines = ",".join(data["disciplines"])
-        event.labels_chosen = "labels" in data
-        event.apply_preset_labels()
-        if event.kind == TeamEvent.Kind.INFO:
-            event.info_only = True
+        event.scheduling_chosen = "scheduling" in data
         event.full_clean(exclude=["series", "external_ref"])
         event.save()
         _set_links(event, data, creating=creating)
@@ -1208,7 +1206,7 @@ def write_imported_event(
             external_ref=new_ref,
             # An imported entry that names no league and no team would otherwise be read as
             # an event for the whole competition: it stays a note until a host sets its scope.
-            info_only=not (leagues or teams),
+            scheduling="" if (leagues or teams) else "info",
         )
         event.leagues.set(leagues)
         event.teams.set(teams)

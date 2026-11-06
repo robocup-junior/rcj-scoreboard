@@ -2,16 +2,17 @@
 call in ``core.team_events`` (tournament lock, archive re-check, audit)."""
 
 import datetime
+import json
 import zoneinfo
 
 from django import forms
 from django.db.models import Q
 
+from core.event_categories import categories_of, default_scheduling
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
-from core.event_categories import categories_of
 from core.numbering import natural_name_key
-from core.team_event_models import AVOID, KIND_PRESET_LABELS, LABEL_VALUES, VENUE_KINDS, TeamEvent
+from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
 from core.widgets import SelectListMultiple
 
 
@@ -103,16 +104,17 @@ class TeamEventForm(_EventFormBase):
         choices=(),
         initial=TeamEvent.Kind.INTERVIEW,
     )
-    labels = forms.MultipleChoiceField(
-        label="Labels",
+    scheduling = forms.ChoiceField(
+        label="Scheduling",
         choices=[
-            (LABEL_VALUES[0], "Avoid: nothing is placed here"),
-            (LABEL_VALUES[1], "Try to avoid: placed only with a warning"),
+            ("", "Normal"),
+            ("try", "Try to avoid: matches are placed here only with a warning"),
+            ("avoid", "Avoid: nothing is placed here"),
+            ("info", "Info only: never warns, the scheduler ignores it"),
         ],
         required=False,
-        widget=forms.CheckboxSelectMultiple,
-        help_text="Any event can carry them. The categories Avoid and Try to avoid tick their "
-        "label for you when you add the event.",
+        widget=forms.RadioSelect,
+        help_text="The event category gives the default when you add the event.",
     )
     starts_at = TournamentDateTimeField()
     ends_at = TournamentDateTimeField()
@@ -144,11 +146,6 @@ class TeamEventForm(_EventFormBase):
         required=False,
         label="Teams",
         help_text="One team, or a group of teams, besides the scope above.",
-    )
-    info_only = forms.BooleanField(
-        required=False,
-        label="Info only",
-        help_text="Never warns: matches that overlap it are not flagged and auto-place ignores it.",
     )
     grid_after = forms.ChoiceField(
         choices=TeamEvent.GridAfter.choices,
@@ -199,6 +196,9 @@ class TeamEventForm(_EventFormBase):
         self.fields["kind"].choices = _category_choices(
             tournament, keep=event.kind if event else None
         )
+        self.fields["kind"].widget.attrs["data-scheduling-defaults"] = json.dumps(
+            {c.key: c.default_scheduling for c in categories_of(tournament)}
+        )
         self.fields["leagues"].help_text = (
             "Every team of these leagues, including teams added later. Leagues you cannot "
             "schedule ask for a confirmation when you save."
@@ -234,13 +234,15 @@ class TeamEventForm(_EventFormBase):
                 "Choose a discipline, a league or teams: only hosts can add an event for the "
                 "whole competition.",
             )
-        labels = list(cleaned.get("labels") or [])
-        if self.event is None and not labels and kind in KIND_PRESET_LABELS:
-            labels = [
-                KIND_PRESET_LABELS[kind]
-            ]  # a new Avoid / Try to avoid category sets its label
-        cleaned["labels"] = labels
-        if AVOID not in labels:
+        if "scheduling" not in self.data:
+            # Not asked (an API call, a test): a new event takes its category's default, an
+            # edited one keeps what it has.
+            cleaned.pop("scheduling", None)
+        scheduling = cleaned.get("scheduling", getattr(self.event, "scheduling", None))
+        if scheduling is None:
+            scheduling = default_scheduling(self.tournament, kind)
+            cleaned["scheduling"] = scheduling
+        if scheduling != AVOID:
             cleaned["grid_after"] = ""
         elif not cleaned.get("grid_after"):
             self.add_error("grid_after", "Choose where the grid continues after this block.")
@@ -256,7 +258,6 @@ class TeamEventForm(_EventFormBase):
 
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items()}
-        data["labels"] = list(data.get("labels") or [])
         data["disciplines"] = list(data.get("disciplines") or [])
         data["leagues"] = list(data.get("leagues") or [])
         data["teams"] = list(data.get("teams") or [])

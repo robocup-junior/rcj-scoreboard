@@ -219,8 +219,8 @@ def test_v3_11_the_problem_scan_ignores_an_info_only_soft_block(tournament, stag
     scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9, 10))
     block = soft(tournament, T(9), T(9, 45))
     assert [p.kind for p in problems.detect(tournament)] == [problems.SOFT_BLOCK]
-    block.info_only = True
-    block.save(update_fields=["info_only"])
+    block.scheduling = "info"
+    block.save(update_fields=["scheduling"])
     assert problems.detect(tournament) == []
 
 
@@ -319,7 +319,7 @@ def test_a_lunch_labelled_avoid_behaves_like_a_blocked_period(tournament, league
         tournament=tournament,
         name="Lunch",
         kind="lunch",
-        labels=["avoid"],
+        scheduling="avoid",
         grid_after="restart",
         date=tournament.start_date,
         starts_at=T(9, 40),
@@ -336,7 +336,7 @@ def test_a_lunch_labelled_try_to_avoid_is_used_only_with_a_warning(tournament, l
         tournament=tournament,
         name="Lunch",
         kind="lunch",
-        labels=["try_to_avoid"],
+        scheduling="try",
         date=tournament.start_date,
         starts_at=T(9, 40),
         ends_at=T(10, 30),
@@ -350,11 +350,11 @@ def test_the_problem_scan_reads_labels_not_the_category(tournament, stage):
     match = scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9, 10))
     block = hard(tournament, T(9), T(9, 45))
     assert [p.kind for p in problems.detect(tournament)] == [problems.BLOCKED_PERIOD]
-    block.labels = []  # untick Avoid: the category stays, nothing blocks any more
+    block.scheduling = ""  # untick Avoid: the category stays, nothing blocks any more
     block.grid_after = ""
     block.save()
     assert problems.detect(tournament) == []
-    block.labels = ["try_to_avoid"]
+    block.scheduling = "try"
     block.save()
     assert [(p.kind, p.match.pk) for p in problems.detect(tournament)] == [
         (problems.SOFT_BLOCK, match.pk)

@@ -19,7 +19,6 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
 from core import event_categories as cats
-
 from core.archive import TournamentArchived
 from core.forms.team_event import SeriesForm, TeamEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
@@ -140,8 +139,7 @@ class _EventFormView(_EventAccessMixin, TemplateView):
             "disciplines": event.discipline_list,
             "leagues": list(event.leagues.all()),
             "teams": list(event.teams.all()),
-            "info_only": event.info_only,
-            "labels": list(event.labels or ()),
+            "scheduling": event.scheduling,
             "grid_after": event.grid_after,
             "custom_start": event.custom_start,
             "staff_referees": list(event.staff_referees.all()),

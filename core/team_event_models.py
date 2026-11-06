@@ -45,18 +45,15 @@ KIND_VALUES = [
 VENUE_KINDS = frozenset({"blocked", "lunch", "soft", "info"})
 
 
-#: Labels any calendar item can carry (CONCEPT3-1 a). ``avoid``: auto-place puts nothing here.
-#: ``try_to_avoid``: placed here only with a warning. An item with both counts as ``avoid``.
+#: Scheduling values (see ``SCHEDULING_VALUES``): ``avoid``: auto-place puts nothing here;
+#: ``try``: placed here only with a warning; ``info``: never warns, auto-place ignores it.
 AVOID = "avoid"
-TRY_TO_AVOID = "try_to_avoid"
-LABEL_VALUES = (AVOID, TRY_TO_AVOID)
-#: The two old categories are presets: creating one sets its label (the user may untick it).
-KIND_PRESET_LABELS = {"blocked": AVOID, "soft": TRY_TO_AVOID}
+TRY_TO_AVOID = "try"
+INFO = "info"
+#: The old Avoid / Try to avoid / Info categories are presets: a new item of one gets its value
+#: from its category's ``default_scheduling`` (these seeds when the category row is missing).
+KIND_PRESET_SCHEDULING = {"blocked": AVOID, "soft": TRY_TO_AVOID, "info": INFO}
 
-
-#: What an item does to the scheduler (P-C3' fills the item side; a category's default uses it
-#: now): ``info`` never warns, ``""`` is Normal, ``try`` is placed over only with a warning,
-#: ``avoid`` is never placed over.
 SCHEDULING_VALUES = ("info", "", "try", "avoid")
 SCHEDULING_CHOICES = [
     ("info", "Info only"),
@@ -187,21 +184,20 @@ class TeamEvent(models.Model):
         related_name="team_events",
         help_text="One team, or a group of teams, besides the scope above.",
     )
-    labels = models.JSONField(
-        default=list,
+    scheduling = models.CharField(
+        max_length=5,
+        choices=SCHEDULING_CHOICES,
         blank=True,
-        help_text="Avoid (nothing is placed here) and Try to avoid (placed only with a warning).",
-    )
-    info_only = models.BooleanField(
-        default=False,
-        help_text="Info only: the event never warns and auto-place ignores it.",
+        default="",
+        help_text="Normal, Try to avoid (placed over only with a warning), Avoid (nothing is "
+        "placed here) or Info only (never warns). The category gives the default.",
     )
     grid_after = models.CharField(
         max_length=10,
         choices=GridAfter.choices,
         blank=True,
         default="",
-        help_text="Items labelled Avoid only: where the slot grid continues once the block ends.",
+        help_text="Items set to Avoid only: where the slot grid continues once the block ends.",
     )
     custom_start = models.DateTimeField(
         null=True,
@@ -240,8 +236,8 @@ class TeamEvent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    #: Set by the writer when the labels were chosen, so a preset category does not add its own.
-    labels_chosen = False
+    #: Set by the writer when the scheduling was chosen, so the category's default is not applied.
+    scheduling_chosen = False
 
     class Meta:
         ordering = ["starts_at", "id"]
@@ -279,17 +275,17 @@ class TeamEvent(models.Model):
             ),
         ]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._loaded_kind = self.kind
+
     def __str__(self):
         return f"{self.name} ({self.starts_at:%Y-%m-%d %H:%M})"
 
     def save(self, *args, **kwargs):
-        self.apply_preset_labels()
+        self.apply_default_scheduling()
         self.sync_categories()
         super().save(*args, **kwargs)
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._loaded_kind = self.kind
 
     def sync_categories(self):
         """``kind`` is the first category. If code changed ``kind`` since the row was loaded the
@@ -305,13 +301,18 @@ class TeamEvent(models.Model):
         self.categories = keys
         self._loaded_kind = self.kind
 
-    def apply_preset_labels(self):
-        """A new item of an old category (Avoid, Try to avoid) gets its label, unless the
-        labels were chosen."""
-        if self._state.adding and not self.labels and not self.labels_chosen:
-            preset = KIND_PRESET_LABELS.get(self.kind)
-            if preset:
-                self.labels = [preset]
+    def apply_default_scheduling(self):
+        """A new item whose scheduling was not chosen gets its first category's default."""
+        if self._state.adding and not self.scheduling and not self.scheduling_chosen:
+            keys = self.categories or [self.kind]
+            row = (
+                EventCategory.objects.filter(tournament_id=self.tournament_id, key=keys[0])
+                .values_list("default_scheduling", flat=True)
+                .first()
+            )
+            if row is None:
+                row = KIND_PRESET_SCHEDULING.get(keys[0], "")
+            self.scheduling = row
 
     def get_kind_display(self) -> str:
         """The label of the first event category. Loops attach the tournament's labels once
@@ -348,12 +349,15 @@ class TeamEvent(models.Model):
 
     @property
     def is_avoid(self) -> bool:
-        return AVOID in (self.labels or ())
+        return self.scheduling == AVOID
 
     @property
     def is_try_to_avoid(self) -> bool:
-        """Try to avoid, and not also Avoid (which is the stricter one)."""
-        return TRY_TO_AVOID in (self.labels or ()) and not self.is_avoid
+        return self.scheduling == TRY_TO_AVOID
+
+    @property
+    def is_info(self) -> bool:
+        return self.scheduling == INFO
 
     @property
     def is_venue(self) -> bool:
@@ -363,7 +367,7 @@ class TeamEvent(models.Model):
     def warns(self) -> bool:
         """Does the event warn (and does auto-place avoid it) for its teams' matches? Venue
         kinds have their own league-wide handling; "info only" never warns."""
-        return not self.info_only and not self.is_venue
+        return not self.is_info and not self.is_venue
 
     @property
     def is_competition_wide(self) -> bool:
@@ -376,13 +380,13 @@ class TeamEvent(models.Model):
         known = {d.value for d in self.Discipline}
         if any(d not in known for d in self.discipline_list):
             errors["disciplines"] = "Unknown discipline."
-        if any(label not in LABEL_VALUES for label in self.labels):
-            errors["labels"] = "Unknown label."
+        if self.scheduling not in SCHEDULING_VALUES:
+            errors["scheduling"] = "Unknown scheduling."
         if self.is_avoid:
             if not self.grid_after:
                 errors["grid_after"] = "Choose where the grid continues after this block."
         elif self.grid_after:
-            errors["grid_after"] = "Only items labelled Avoid have a grid restart."
+            errors["grid_after"] = "Only items set to Avoid have a grid restart."
         if self.grid_after == self.GridAfter.CUSTOM:
             if self.custom_start is None:
                 errors["custom_start"] = "Enter the time the grid restarts."

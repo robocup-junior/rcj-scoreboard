@@ -127,9 +127,9 @@ def test_a_whole_competition_event_warns_for_every_match(tournament, world):
 
 
 def test_info_only_never_warns_and_does_not_count_as_a_conflict(tournament, world):
-    assert warned_matches(tournament, info_only=True) == set()
+    assert warned_matches(tournament, scheduling="info") == set()
     event = TeamEvent.objects.get(name="Briefing")
-    assert event.info_only
+    assert event.is_info
     assert conflict_count(tournament, [event]).get(event.pk, 0) == 0
     loud = save_team_event(tournament, data(tournament, name="Loud"), confirm=True)
     assert conflict_count(tournament, [loud])[loud.pk] > 0
@@ -147,7 +147,7 @@ def test_the_problems_scan_flags_a_match_in_the_scope_amber(tournament, world):
 
 
 def test_the_problems_scan_ignores_info_only_events(tournament, world):
-    save_team_event(tournament, data(tournament, info_only=True), confirm=True)
+    save_team_event(tournament, data(tournament, scheduling="info"), confirm=True)
     assert not [
         p
         for p in schedule_problems.detect(tournament)
@@ -182,7 +182,7 @@ def test_auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one(tournamen
     autoplace_stage(other_stage, n_referees_per_match=0)
     assert Match.objects.get(pk=ours.pk).scheduled_start == at(tournament, 9, 50)
     assert Match.objects.get(pk=theirs.pk).scheduled_start == at(tournament, 9)
-    league_event.info_only = True
+    league_event.scheduling = "info"
     league_event.save()
     again = pending_match(stage)
     autoplace_stage(stage, n_referees_per_match=0)
