@@ -32,8 +32,13 @@ def test_field_detail_shows_the_type(host_client, league):
         "tournament:field_detail",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk},
     )
-    assert b"Table type:" in host_client.get(url).content
-    assert b">2v2</span>" in host_client.get(url).content
+    import re
+
+    html = host_client.get(url).content.decode()
+    # The field page is the edit form: the field's own type is the ticked radio.
+    assert re.search(r'<input[^>]*name="table_type"[^>]*value="2v2"[^>]*checked', html) or (
+        re.search(r'<input[^>]*value="2v2"[^>]*name="table_type"[^>]*checked', html)
+    )
 
 
 def test_create_stores_the_table_type(host_client, league):

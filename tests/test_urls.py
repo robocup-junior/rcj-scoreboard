@@ -262,6 +262,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(GET=SOCCER_INSPECT, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_modules",
+        "tournament:setup_modules",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
         "rescue:volunteers",
@@ -315,14 +316,6 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
         "tournament:calendar_paint",
-        "tournament:field_hours",
-        "tournament:availability_create",
-        "tournament:availability_delete",
-        "tournament:availability_edit",
-        "tournament:field_availability_create_all",
-        "tournament:field_fill_availability",
-        "tournament:field_availability_delete_all",
-        "tournament:field_availability_edit_all",
         "tournament:field_create",
         "tournament:field_create_all",
         "tournament:field_names_all",
@@ -372,6 +365,7 @@ EXPECTED_GATES = {
         "tournament:setup_breaks_add",
         "tournament:setup_inspection",
         "tournament:notification_reminders",
+        "tournament:setup_reminders",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",

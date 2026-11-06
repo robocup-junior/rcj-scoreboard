@@ -43,7 +43,7 @@ def _local(tournament, moment):
 
 
 def test_there_are_eleven_steps_and_inspection_and_hand_ins_are_two_of_them():
-    assert len(wizard.STEPS) == 11
+    assert len(wizard.STEPS) == 12
     keys = list(wizard.KEYS)
     assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
     assert wizard.step_for_page("materials:hub") == "handin"
@@ -64,7 +64,7 @@ def test_the_calendar_page_carries_the_pre_create_panel_on_this_step_only(host_c
     _at(started, "breaks")
     response = host_client.get(page)
     html = response.content.decode()
-    assert "data-wizard-bar" in html and "Step 7 of 11: Breaks and ceremonies" in html
+    assert "data-wizard-bar" in html and "Step 7 of 12: Breaks and ceremonies" in html
     assert "data-breaks-panel" in html
     assert 'data-compact="1"' in html  # the component, compact
     assert 'data-view-btn="list"' in html  # with the Calendar | List toggle
@@ -178,7 +178,7 @@ def test_the_stage_page_lists_each_stage_with_its_fixtures_page(host_client, sta
     assert "Place the fixtures on the calendar" in html
     fixtures = _url("entry_list", started, abbrev="SV", pk=stage.pk)
     assert fixtures in html
-    assert "Step 9 of 11: Stage plans" not in html  # the label is the step's own
+    assert "Step 9 of 12: Stage plans" not in html  # the label is the step's own
     assert "Auto-place" in html
 
 
@@ -204,7 +204,7 @@ def test_every_inspection_mode_is_offered_for_every_league(host_client, started,
     _at(started, "inspect")
     response = host_client.get(_url("setup_inspection", started))
     html = response.content.decode()
-    assert "Step 9 of 11: Inspection" in html
+    assert "Step 9 of 12: Inspection" in html
     rows = {row["league"].abbrev: row for row in response.context["rows"]}
     assert [value for value, _label, _on, _hint in rows["SV"]["choices"]] == [
         "vision",
@@ -276,7 +276,7 @@ def test_the_hand_in_step_is_the_materials_page_with_a_guide_and_the_bar(host_cl
     assert b"data-handin-guide" not in host_client.get(url).content  # the bar is closed
     _at(started, "handin")
     html = host_client.get(url).content.decode()
-    assert "Step 10 of 11: Hand-in materials" in html
+    assert "Step 10 of 12: Hand-in materials" in html
     assert "data-handin-guide" in html
     for part in (
         "Which materials",
@@ -332,8 +332,8 @@ def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, st
 def test_the_reminders_step_is_the_notification_page_with_the_editor(host_client, started):
     _at(started, "remind")
     html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert "Step 11 of 11: Reminders" in html
-    assert "reminders-title" in html and "The least a team may be sent" in html
+    assert "Step 11 of 12: Reminders" in html
+    assert "reminders-title" in html and "data-rem-category" in html and "data-rem-tree" in html
     assert "digest" not in html.lower()
 
 
@@ -358,13 +358,16 @@ def test_added_stage_rows_count_as_unsaved_and_enter_saves(host_client, started)
     assert _first_submit(form).group(1) == "Save"
 
 
-def test_names_editor_drafts_count_as_unsaved_and_enter_saves(host_client, started):
+def test_a_refused_rename_shows_the_editor_again_with_save_first(host_client, started):
+    from core.tests.factories import FieldFactory
+
     _at(started, "fields")
-    url = _url("field_names_all", started)
-    response = host_client.post(url, {"add": "one"})
+    table = FieldFactory(tournament=started, name="Table 1", short_name="T1")
+    response = host_client.post(_url("field_names_all", started), {f"existing_{table.pk}": "Pitch"})
     html = response.content.decode()
-    assert "data-field-names" in html and "data-wizard-unsaved" in html
-    assert _first_submit(html[html.index("data-field-names") :]).group(1) == "Save"
+    assert "data-field-names" in html and "must contain a number" in html
+    assert 'value="Pitch"' in html  # what was typed stays
+    assert html.index("Save names") < html.index("data-add-fields")
 
 
 def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started):
@@ -416,7 +419,6 @@ def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
     _at(started, "remind")
     html = host_client.get(_url("notification_settings", started)).content.decode()
     assert 'aria-label="Number"' not in html and 'aria-label="Unit"' not in html
-    assert "Remove Match reminders" in html or "reminder 1, number" in html
     assert "Add a reminder to" in html
     # the suggested-reminders reset asks first, in the page, and names what it replaces
     assert "data-confirm-button=" not in html and "<strong>Replaces:</strong>" in html

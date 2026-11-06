@@ -48,6 +48,17 @@ def paint(windows, *, start: datetime.time, end: datetime.time, mode: str) -> li
     return result
 
 
+def intersect_windows(a, b) -> list[Window]:
+    """The parts where both lists of windows are open."""
+    out: list[Window] = []
+    for a_start, a_end in merge(a):
+        for b_start, b_end in merge(b):
+            start, end = max(a_start, b_start), min(a_end, b_end)
+            if start < end:
+                out.append((start, end))
+    return merge(out)
+
+
 @dataclass
 class Diff:
     create: list[Window] = field(default_factory=list)

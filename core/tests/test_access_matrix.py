@@ -233,7 +233,6 @@ CAPABILITIES = {
     "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:calendar": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:calendar_paint": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:field_hours": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     # The calendar page's JSON: its data, the drag marks and the writes. Each write also checks
     # the league (matches) or who may edit the event, tested in soccer/tests/test_calendar_moves.py.
     "tournament:calendar_data": CapabilityRule(Cap.SCHEDULE_VIEW, None),
@@ -284,6 +283,7 @@ CAPABILITIES = {
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_inspection": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:referee_join_code": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:todo_dismiss": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
@@ -321,21 +321,14 @@ CAPABILITIES = {
     "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:field_fill_availability": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:availability_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:availability_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
-    "tournament:availability_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_names_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:field_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:field_availability_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:field_availability_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:field_availability_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan_preview": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
@@ -431,6 +424,9 @@ CAPABILITIES = {
     "soccer:stage_ripple": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:calendar_move_column": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "soccer:inspection_modules": CapabilityRule(
+        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
+    ),
+    "tournament:setup_modules": CapabilityRule(
         Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),
     "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
@@ -532,7 +528,12 @@ PUBLIC = frozenset(
 
 # Public pages whose POST is gated inline on a capability in the page's league (they do not use
 # ``required_caps``). Anyone lacking it, a visitor included, gets a 403.
-PUBLIC_POST = {"rescue:stage_ranking": Cap.LEAGUE_CONFIGURE}
+PUBLIC_POST = {
+    "rescue:stage_ranking": Cap.LEAGUE_CONFIGURE,
+    # One page per field (DET-1): everyone who may see the tournament reads it, a save needs this.
+    "tournament:field_detail": Cap.TOURNAMENT_FIELDS_MANAGE,
+    "tournament:field_detail_all": Cap.TOURNAMENT_FIELDS_MANAGE,
+}
 
 # Views that, once the gate lets a caller in, look up an object named in the POST body and 404
 # when an empty POST names none. For them "allowed" is a 404 on POST; a denied caller still sees
@@ -1239,7 +1240,7 @@ def _gate_outcome(
     if caller.anonymous and not public:
         return Outcome.NOT_FOUND
     if klass == "public":
-        inline = PUBLIC_POST.get(route.name) if method == "POST" else None
+        inline = PUBLIC_POST.get(route.name) if method != "GET" else None
         if inline and inline not in caller.caps(sport):
             return Outcome.FORBIDDEN
         return Outcome.ALLOW

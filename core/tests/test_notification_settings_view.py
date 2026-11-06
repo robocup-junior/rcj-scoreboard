@@ -91,7 +91,7 @@ def test_a_non_host_is_refused(client):
 def test_notifier_status_and_unset_plan_use_host_words(host_client):
     html = host_client.get(host_client.url).content.decode()
     assert "manage.py" not in html and "notifier runs" not in html
-    assert "Save reminders" in html and "never send a reminder by hand" in html
+    assert "data-reminder-step" in html and "you never send one by hand" in html
 
 
 def test_batching_window_defaults_to_three_minutes():

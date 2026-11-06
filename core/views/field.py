@@ -1,4 +1,4 @@
-"""Field + FieldAvailability views. Reads are public-or-member; mutations are host-only.
+"""Field views. Reads are public-or-member; mutations are host-only.
 
 A league's fields are the ones it may use (``Field.usable_by``, shared with the
 scheduler): those listing it, plus the shared ones that list no league. The
@@ -6,7 +6,7 @@ tournament filter keeps a corrupt cross-tournament M2M row from leaking a
 foreign field.
 
 The tournament-level Fields page (``fields/``) lists every field of the tournament and runs
-the same list, detail, create, edit, delete and window views through
+the same list, detail, create, edit and delete views through
 ``_TournamentFieldScope`` instead of ``_LeagueFieldScope``. Reading is open to everyone who
 can see the tournament. A write, on either page, needs the fields capability for the whole
 tournament (hosts and admins) or for every league the field serves. A role covers every
@@ -14,42 +14,39 @@ league of the caller's sport, so a committee of one sport cannot change another 
 table, or move one into or out of a league it does not run.
 """
 
-import datetime
 from functools import cached_property
 
-from auditlog.models import LogEntry
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
-from django.views.generic import ListView, TemplateView, View
+from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.audit import created_changes, log_bulk
+from core.calendar_component import Slice, app_page_context
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.field_routes import FIELD_ROUTES
 from core.field_setup import (
     DEFAULT_PREFIX,
     MAX_BULK,
     NamesError,
+    add_fields,
     existing_prefix,
-    numbered_names,
     save_names,
 )
-from core.forms.field import FieldAvailabilityForm, FieldForm
+from core.forms.field import FieldForm
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import Field, League, Tournament
+from core.models import TABLE_TYPE_CHOICES, Field, League
 from core.nav import NextUrlMixin, safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap
-from soccer.models import FieldAvailability
 
 SHARED_FIELD_WARNING = "This field is shared by every league in this tournament."
 
@@ -153,12 +150,7 @@ class _TournamentFieldScope(_FieldScope, TournamentScopedMixin):
 
 def _sorted_fields(queryset):
     """Annotated fields in number order ("Table 2" before "Table 10")."""
-    fields = (
-        queryset.annotate(availability_count=Count("availability"))
-        .prefetch_related("leagues")
-        # Meta.ordering is dropped from GROUP BY queries; the Python sort below orders them.
-        .order_by("id")
-    )
+    fields = queryset.prefetch_related("leagues").order_by("id")
     return sorted(fields, key=natural_name_key)
 
 
@@ -175,84 +167,8 @@ class _FieldListContent:
             field.writable = self.may_write(field)
         return fields
 
-    def get_context_data(self, **kwargs):
-        league = getattr(self, "league", None)
-        window = (league or self.tournament).time_window()
-        return super().get_context_data(time_window=window, **kwargs)
-
 
 class _FieldListBase(_FieldListContent, NextUrlMixin, PublicOrMemberMixin):
-    pass
-
-
-#: Fill availability refuses longer tournaments: a mistyped end date (a year or
-#: a century out) would otherwise insert a window for every day of it.
-MAX_FILL_DAYS = 31
-
-
-class _FillAvailability(_LeagueFieldScope, CapabilityRequiredMixin, View):
-    """POST: give each of this league's fields the league's daily window on every
-    tournament day it has no window yet. Repeating it adds nothing new.
-
-    Only fields listing this league, and that the caller may change (``may_write``), get one.
-    """
-
-    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
-    http_method_names = ["post"]
-
-    def post(self, request, *args, **kwargs):
-        list_url = self.url("tournament:field_list")
-        window = self.league.time_window()
-        if window is None:
-            messages.error(request, "Set the daily hours on the tournament or this league first.")
-            return redirect(list_url)
-        # Read under the tournament row lock taken by TournamentLockedPostMixin, so the
-        # dates also reflect an edit made since the page loaded.
-        tournament = Tournament.objects.get(pk=self.tournament.pk)
-        span = (tournament.end_date - tournament.start_date).days + 1
-        if span > MAX_FILL_DAYS:
-            messages.error(
-                request,
-                f"This tournament runs {span} days, and filling works for up to "
-                f"{MAX_FILL_DAYS}. Check its dates, or add the windows by hand.",
-            )
-            return redirect(list_url)
-        days = [tournament.start_date + datetime.timedelta(days=n) for n in range(span)]
-        # Fields listing this league only: a shared field serves other leagues' hours too.
-        own = self.league.fields.filter(tournament_id=self.tournament.pk)
-        fields = [f for f in own.prefetch_related("leagues") if self.may_write(f)]
-        taken = set(
-            FieldAvailability.objects.filter(
-                field__in=fields, date__range=(tournament.start_date, tournament.end_date)
-            ).values_list("field_id", "date")
-        )
-        new = [
-            FieldAvailability(
-                field=field, date=day, starts_at=window.starts_at, ends_at=window.ends_at
-            )
-            for day in days
-            for field in fields
-            if (field.pk, day) not in taken
-        ]
-        FieldAvailability.objects.bulk_create(new)
-        log_bulk(
-            new,
-            action=LogEntry.Action.CREATE,
-            actor=request.user,
-            changes_for=created_changes,
-        )
-        if not fields:
-            messages.info(request, "This league has no fields you can change yet.")
-            return redirect(list_url)
-        skipped = len(days) * len(fields) - len(new)
-        text = f"Added {len(new)} availability window{pluralize(len(new))} of {window}."
-        if skipped:
-            text += f" Skipped {skipped} field-day{pluralize(skipped)} that already had a window."
-        messages.success(request, text)
-        return redirect(list_url)
-
-
-class FieldFillAvailabilityView(TournamentLockedPostMixin, _FillAvailability):
     pass
 
 
@@ -271,14 +187,29 @@ class _TournamentListEditor(_FieldListContent):
         ctx = super().get_context_data(**kwargs)
         if Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps():
             ctx["editor"] = self.editor_context(ctx["fields"])
+            ctx["hours_calendar"] = True
+            # The one calendar component in Hours mode under the list (CAL-1 a): every table,
+            # no Events lane, with its "Full calendar" switch.
+            ctx.update(
+                app_page_context(
+                    self.tournament,
+                    self.staff,
+                    self.request.GET,
+                    self.request.get_full_path(),
+                    slice=Slice(events_lane=False, paint=True, toggle=True),
+                )
+            )
         return ctx
 
     def editor_context(self, fields) -> dict:
-        """What ``field/_names_editor.html`` shows: one text input per field, the draft rows
-        (new names, created on Save) and the "several at once" form."""
+        """What ``field/_names_editor.html`` shows: one text input per field (rename, then Save)
+        and the "Add fields" form (name start, how many, type, league chips)."""
         state = self.editor_state or {}
         typed = state.get("renames", {})
-        labels = {str(lg.pk): lg.abbrev for lg in self._tournament_leagues}
+        leagues = (
+            self._tournament_leagues if self.writable_leagues() is None else self.writable_leagues()
+        )
+        ticked = set(state.get("leagues", []))
         return {
             "rows": [
                 {
@@ -288,19 +219,17 @@ class _TournamentListEditor(_FieldListContent):
                 }
                 for f in fields
             ],
-            "drafts": [
-                {**d, "label": labels.get(d["league"], "any league")}
-                for d in state.get("drafts", [])
-            ],
             "error": state.get("error", ""),
+            "add_error": state.get("add_error", ""),
             "prefix": state.get("prefix") or existing_prefix(self.tournament),
-            "count": state.get("count", ""),
-            "leagues": (
-                self._tournament_leagues
-                if self.writable_leagues() is None
-                else self.writable_leagues()
-            ),
-            "league": state.get("league", ""),
+            "count": state.get("count", "2"),
+            "table_type": state.get("table_type", "other"),
+            "table_types": TABLE_TYPE_CHOICES,
+            "leagues": [
+                {"league": lg, "ticked": str(lg.pk) in ticked, "type": lg.table_type}
+                for lg in leagues
+            ],
+            "used_names": [f.name for f in fields],
             "max_bulk": MAX_BULK,
         }
 
@@ -308,25 +237,6 @@ class _TournamentListEditor(_FieldListContent):
 class TournamentFieldListView(
     _TournamentListEditor, _FieldListBase, _TournamentFieldScope, ListView
 ):
-    pass
-
-
-class _FieldDetailBase(NextUrlMixin, PublicOrMemberMixin):
-    template_name = "field/detail.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["field"] = self.field
-        ctx["can_write_field"] = self.may_write(self.field)
-        ctx["availability"] = self.field.availability.order_by("date", "starts_at")
-        return ctx
-
-
-class FieldDetailView(_FieldDetailBase, _LeagueFieldScope, TemplateView):
-    pass
-
-
-class TournamentFieldDetailView(_FieldDetailBase, _TournamentFieldScope, TemplateView):
     pass
 
 
@@ -344,7 +254,9 @@ class _FieldWriteGate(CapabilityRequiredMixin):
         return "pk" not in self.kwargs or self.may_write(self.field)
 
 
-class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, _FieldWriteGate):
+class _FieldFormBehaviour(UniqueRaceMixin, FormPageMixin, NextUrlMixin):
+    """The field form, whoever may open it (the gate is the subclass's)."""
+
     form_class = FieldForm
     template_name = "field/form.html"
     integrity_error_message = (
@@ -383,6 +295,10 @@ class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, _FieldWriteG
         return safe_next_url(self.request) or self.field_list_url()
 
 
+class _FieldFormMixin(_FieldFormBehaviour, _FieldWriteGate):
+    pass
+
+
 class _FieldCreateBase(TournamentLockedPostMixin, _FieldFormMixin):
     submit_label = "Create"
 
@@ -397,10 +313,16 @@ class _FieldCreateBase(TournamentLockedPostMixin, _FieldFormMixin):
 
 class _FieldUpdateBase(TournamentLockedPostMixin, _FieldFormMixin):
     """The tournament lock keeps the form's "no unplayed matches of a removed league" check
-    and the save on the same schedule, and re-checks the archive on the locked row."""
+    and the save on the same schedule, and re-checks the archive on the locked row.
+
+    There is one page per field (DET-1): ``field_detail``. A GET of the old edit URL redirects
+    there; a POST to it still saves, so a form that was open before the change loses nothing."""
 
     def get_object(self, queryset=None):
         return self.field
+
+    def get(self, request, *args, **kwargs):
+        return redirect(self.with_next(self.field_detail_url()))
 
     def get_form_title(self):
         return f"Edit field: {self.object.name}"
@@ -409,6 +331,66 @@ class _FieldUpdateBase(TournamentLockedPostMixin, _FieldFormMixin):
         if self.left_league:
             return self.left_league_url()
         return self.with_next(self.field_detail_url())
+
+
+class _FieldPageBase(TournamentLockedPostMixin, _FieldFormBehaviour, PublicOrMemberMixin):
+    """The one page of a field (DET-1): the edit form for whoever may change the field, the same
+    page read-only (every input disabled, no Save, no Delete) for everyone else who may see the
+    tournament. POST needs the fields capability; the tournament lock keeps the save and the
+    "no unplayed matches of a removed league" check on one schedule."""
+
+    @cached_property
+    def can_write(self) -> bool:
+        league = getattr(self, "league", None)
+        return Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps(league) and self.may_write(
+            self.field
+        )
+
+    def check_write_permission(self) -> None:
+        if not self.can_write:
+            raise PermissionDenied(
+                "Only hosts and the people who manage fields can change this table."
+            )
+
+    def get_object(self, queryset=None):
+        return self.field
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        if not self.can_write:
+            for form_field in form.fields.values():
+                form_field.disabled = True
+        return form
+
+    def get_form_title(self):
+        return self.field.name
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["field"] = self.field
+        ctx["read_only"] = not self.can_write
+        ctx["can_write_field"] = self.can_write
+        return ctx
+
+    def get_success_url(self):
+        if self.left_league:
+            return self.left_league_url()
+        return self.with_next(self.field_detail_url())
+
+    def get_cancel_url(self):
+        return safe_next_url(self.request) or self.field_list_url()
+
+
+class FieldDetailView(_FieldPageBase, _LeagueFieldScope, UpdateView):
+    def left_league_message(self, abbrevs):
+        return (
+            f"{self.object.name} no longer plays in {self.league.abbrev}, so it is not "
+            f"listed here any more. Find it on {_fields_pages(abbrevs)}."
+        )
+
+
+class TournamentFieldDetailView(_FieldPageBase, _TournamentFieldScope, UpdateView):
+    pass
 
 
 # Create, edit and delete re-check the archive on the locked tournament row (#213).
@@ -447,14 +429,14 @@ class TournamentFieldNamesView(
     _TournamentFieldScope,
     ListView,
 ):
-    """``fields/names/``: POST of the names editor on the tournament Fields page, the same
-    form whether the host got there from the sidebar or from the setup wizard.
+    """``fields/names/``: the POSTs of the tournament Fields page (and of the setup wizard step
+    "Fields and tables", which is the same page).
 
-    The editor shows every field as a text input plus the draft rows. ``add=one`` adds an empty
-    draft row, ``add=bulk`` adds ``bulk_count`` names numbered after ``bulk_prefix`` (and shows
-    them for editing); neither saves. Without ``add`` the page is saved: renamed fields are
-    renamed, draft rows are created, all or nothing, and a name already in use is refused.
-    Saving again never duplicates: a draft row named like a saved field is refused.
+    Without ``add`` the page saves the renames in the name inputs, all or nothing; a name
+    already in use is refused. ``add=fields`` is the "Add fields" form: it creates ``count``
+    fields "<name start> N" of the chosen type for the ticked leagues at once, numbered on from
+    the highest number in use, and the list shows them. Neither action touches the other's
+    unsaved input.
     """
 
     http_method_names = ["get", "post", "head", "options"]
@@ -463,6 +445,8 @@ class TournamentFieldNamesView(
         return redirect(self.field_list_url())
 
     def post(self, request, *args, **kwargs):
+        if request.POST.get("add") == "fields":
+            return self._add_fields(request)
         post = request.POST
         writable = {f.pk for f in _sorted_fields(self.scope_fields()) if self.may_write(f)}
         renames = {
@@ -470,38 +454,11 @@ class TournamentFieldNamesView(
             for key, value in post.items()
             if key.startswith("existing_") and key.removeprefix("existing_").isdigit()
         }
-        names = post.getlist("new")
-        league = post.get("league", "")
-        draft_leagues = (
-            post.getlist("new_league") if "new_league" in post else [league] * len(names)
-        )
-        draft_leagues += [""] * (len(names) - len(draft_leagues))
-        # Each draft row remembers the league it was added for, so changing the "For" choice
-        # for the next batch never moves the rows already queued.
-        drafts = [{"name": n, "league": lg} for n, lg in zip(names, draft_leagues, strict=False)]
-        state = {
-            "renames": renames,
-            "drafts": drafts,
-            "league": league,
-            "prefix": post.get("bulk_prefix", "").strip(),
-            "count": post.get("bulk_count", ""),
-        }
-        add = post.get("add")
-        if add:
-            state["error"] = self._add_drafts(add, state)
-            return self._show(state)
-        draft_choice = [self._chosen_leagues(d["league"]) for d in drafts]
-        if any(chosen is None for chosen in draft_choice):
-            state["error"] = "Pick a league you manage for the new fields."
-            return self._show(state)
+        state = {"renames": renames}
         try:
             with transaction.atomic():
-                renamed, made = save_names(
-                    self.tournament,
-                    renames=renames,
-                    new_names=names,
-                    new_leagues=draft_choice,
-                    allowed=writable,
+                renamed, _made = save_names(
+                    self.tournament, renames=renames, new_names=[], allowed=writable
                 )
         except NamesError as exc:
             state["error"] = str(exc)
@@ -509,55 +466,69 @@ class TournamentFieldNamesView(
         except IntegrityError:
             state["error"] = "A name is already in use in this tournament. Try different names."
             return self._show(state)
-        parts = []
-        if made:
-            names = ", ".join(f.name for f in made[:8])
-            if len(made) > 8:
-                names += f" and {len(made) - 8} more"
-            parts.append(f"created {len(made)} field{pluralize(len(made))} ({names})")
-        if renamed:
-            parts.append(f"renamed {len(renamed)}")
-        messages.success(request, f"Saved: {', '.join(parts)}." if parts else "Nothing changed.")
+        messages.success(
+            request, f"Saved: renamed {len(renamed)}." if renamed else "Nothing changed."
+        )
+        return redirect(f"{self.field_list_url()}#fields-list")
+
+    def _add_fields(self, request):
+        post = request.POST
+        state = {
+            "prefix": post.get("prefix", "").strip(),
+            "count": post.get("count", "").strip(),
+            "table_type": post.get("table_type", "other"),
+            "leagues": post.getlist("leagues"),
+        }
+        error = self._check_add(state)
+        if not error:
+            allowed = self.writable_leagues()
+            pool = self._tournament_leagues if allowed is None else allowed
+            chosen = [lg for lg in pool if str(lg.pk) in set(state["leagues"])]
+            if len(chosen) != len(set(state["leagues"])):
+                error = "Pick only leagues you manage."
+            elif allowed is not None and not chosen:
+                error = "Pick a league you manage for the new fields."
+        if error:
+            state["add_error"] = error
+            return self._show(state)
+        try:
+            with transaction.atomic():
+                made = add_fields(
+                    self.tournament,
+                    prefix=state["prefix"] or DEFAULT_PREFIX,
+                    count=int(state["count"]),
+                    table_type=state["table_type"],
+                    leagues=chosen,
+                )
+        except NamesError as exc:
+            state["add_error"] = str(exc)
+            return self._show(state)
+        except IntegrityError:
+            state["add_error"] = "A name is already in use in this tournament. Try again."
+            return self._show(state)
+        names = ", ".join(f.name for f in made[:8])
+        if len(made) > 8:
+            names += f" and {len(made) - 8} more"
+        messages.success(request, f"Added {len(made)} field{pluralize(len(made))} ({names}).")
         # The anchor scrolls to the "Fields" heading, so the list of what now exists is in view.
         return redirect(f"{self.field_list_url()}#fields-list")
 
-    def _show(self, state):
-        self.editor_state = state
-        self.object_list = self.get_queryset()
-        return self.render_to_response(self.get_context_data())
-
-    def _chosen_leagues(self, value):
-        """The league the new fields serve: none (any league), one the caller may use, or None
-        when the caller has to pick one (a committee cannot create "any league" fields)."""
-        allowed = self.writable_leagues()
-        if not value:
-            return [] if allowed is None else None
-        league = next(
-            (lg for lg in allowed or self._tournament_leagues if str(lg.pk) == value), None
-        )
-        return None if league is None else [league]
-
-    def _add_drafts(self, add, state) -> str:
-        if add == "one":
-            state["drafts"] = [*state["drafts"], {"name": "", "league": state["league"]}]
-            return ""
-        prefix = state["prefix"] or DEFAULT_PREFIX
-        state["prefix"] = prefix
+    @staticmethod
+    def _check_add(state) -> str:
         try:
             count = int(state["count"])
         except ValueError:
             count = 0
         if not 1 <= count <= MAX_BULK:
             return f"How many: enter a number from 1 to {MAX_BULK}."
-        names = numbered_names(
-            self.tournament, prefix, count, pending=[d["name"] for d in state["drafts"]]
-        )
-        state["drafts"] = [
-            *state["drafts"],
-            *({"name": n, "league": state["league"]} for n in names),
-        ]
-        state["count"] = ""
+        if state["table_type"] not in {value for value, _label in TABLE_TYPE_CHOICES}:
+            return "Choose a table type."
         return ""
+
+    def _show(self, state):
+        self.editor_state = state
+        self.object_list = self.get_queryset()
+        return self.render_to_response(self.get_context_data())
 
 
 class _FieldDeleteBase(TournamentLockedPostMixin, _FieldWriteGate):
@@ -576,11 +547,9 @@ class _FieldDeleteBase(TournamentLockedPostMixin, _FieldWriteGate):
         windows = field.availability.count()
         if windows:
             parts.append(
-                f"This field has {windows} availability window(s); "
+                f"This field has {windows} set hours window(s); "
                 "they will be removed along with the field."
             )
-        else:
-            parts.append("This field has no availability windows.")
         matches = field.matches.count()
         if matches:
             parts.append(f"{matches} match(es) on this field will lose their field.")
@@ -599,100 +568,4 @@ class FieldDeleteView(_FieldDeleteBase, _LeagueFieldScope, ConfirmDeleteView):
 
 
 class TournamentFieldDeleteView(_FieldDeleteBase, _TournamentFieldScope, ConfirmDeleteView):
-    pass
-
-
-# Window create, edit and delete re-check the archive on the locked tournament row (#213).
-class _AvailabilityMixin(TournamentLockedPostMixin, _FieldWriteGate):
-    pk_url_kwarg = "aid"
-    context_object_name = "window"
-
-    def get_queryset(self):
-        return self.field.availability.all()
-
-    def get_success_url(self):
-        return self.field_detail_url()
-
-    def get_context_data(self, **kwargs):
-        return super().get_context_data(field=self.field, **kwargs)
-
-
-class _AvailabilityFormMixin(FormPageMixin, _AvailabilityMixin):
-    form_class = FieldAvailabilityForm
-
-    def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "field": self.field}
-
-    def get_cancel_url(self):
-        return self.field_detail_url()
-
-    def form_valid(self, form):
-        response = super().form_valid(form)
-        for warning in form.warnings:
-            messages.warning(self.request, warning)
-        return response
-
-
-class _AvailabilityCreateBase(NextUrlMixin, _AvailabilityFormMixin):
-    submit_label = "Create"
-
-    def get_form_title(self):
-        return f"New window for {self.field.name}"
-
-    def get_cancel_url(self):
-        return self.with_next(self.field_detail_url())
-
-    def get_success_url(self):
-        # Adding a window completes the round-trip: consume ``next``.
-        return safe_next_url(self.request) or self.field_detail_url()
-
-
-class _AvailabilityUpdateBase(_AvailabilityFormMixin):
-    def get_form_title(self):
-        return f"Edit window on {self.object.date}"
-
-
-class _AvailabilityDeleteBase(_AvailabilityMixin):
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        window = self.object
-        warning = "The field will lose this window of availability."
-        if shared := shared_field_warning(
-            self.field, "Every league loses this window of availability."
-        ):
-            warning = shared
-        ctx.update(
-            confirm_heading=(
-                f"Delete availability window on {window.date:%Y-%m-%d} "
-                f"({window.starts_at:%H:%M}-{window.ends_at:%H:%M})"
-            ),
-            confirm_warning=warning,
-            submit_label="Delete window",
-        )
-        return ctx
-
-
-class AvailabilityCreateView(_AvailabilityCreateBase, _LeagueFieldScope, CreateView):
-    pass
-
-
-class AvailabilityUpdateView(_AvailabilityUpdateBase, _LeagueFieldScope, UpdateView):
-    pass
-
-
-class AvailabilityDeleteView(_AvailabilityDeleteBase, _LeagueFieldScope, ConfirmDeleteView):
-    pass
-
-
-class TournamentAvailabilityCreateView(_AvailabilityCreateBase, _TournamentFieldScope, CreateView):
-    pass
-
-
-class TournamentAvailabilityUpdateView(_AvailabilityUpdateBase, _TournamentFieldScope, UpdateView):
-    pass
-
-
-class TournamentAvailabilityDeleteView(
-    _AvailabilityDeleteBase, _TournamentFieldScope, ConfirmDeleteView
-):
     pass

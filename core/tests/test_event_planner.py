@@ -2,6 +2,8 @@
 
 import datetime
 
+import pytest
+
 from core import event_planner as ep
 
 UTC = datetime.UTC
@@ -91,3 +93,37 @@ def test_a_slot_that_finds_no_start_is_placed_at_the_cursor():
     }
     got = ep.place_per_team([0], minutes(10), start=t(9), resources=["T6"], occupied=forever)
     assert got[0].start == t(9)
+
+
+@pytest.mark.django_db
+def test_an_item_starts_when_the_chosen_tables_open_not_at_nine(tournament):
+    import datetime as dt
+
+    from core import event_plan
+    from core.tests.factories import FieldFactory
+    from soccer.tests.factories import FieldAvailabilityFactory
+
+    table = FieldFactory(tournament=tournament, name="Table 1")
+    FieldAvailabilityFactory(
+        field=table, date=tournament.start_date, starts_at=dt.time(10), ends_at=dt.time(16)
+    )
+    params = event_plan.Params(mode="once", day=tournament.start_date, tables=(table.pk,))
+    [item] = event_plan.place(tournament, params)
+    assert item["start"].hour == 10
+    plain = event_plan.Params(mode="once", day=tournament.start_date)
+    assert event_plan.place(tournament, plain)[0]["start"].hour == 9  # no table: the old default
+
+
+@pytest.mark.django_db
+def test_first_open_follows_the_default_hours_and_the_earliest_table(tournament):
+    import datetime as dt
+
+    from core.hours import first_open
+    from core.tests.factories import FieldFactory, LeagueFactory
+
+    league = LeagueFactory(tournament=tournament)
+    league.day_starts_at, league.day_ends_at = dt.time(8, 30), dt.time(12)
+    league.save()
+    a = FieldFactory(tournament=tournament, name="Table 1")
+    assert first_open(tournament, [a], tournament.start_date) == dt.time(8, 30)
+    assert first_open(tournament, [], tournament.start_date) is None
