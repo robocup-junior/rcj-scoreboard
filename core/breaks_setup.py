@@ -17,7 +17,11 @@ from dataclasses import dataclass
 
 from django.db import transaction
 
+from core import audience
+from core.event_categories import default_scheduling
 from core.models import League, TeamEvent
+from core.team_event_models import AVOID
+from core.team_events import TeamEventError, TeamEventNeedsConfirmation, save_team_events
 
 #: The ``external_ref`` key that marks an event this step made: ``{"line": key, "day": ISO}``.
 TAG = "setup_line"
@@ -185,12 +189,18 @@ def parse_minutes(raw) -> int | None:
 
 
 def create(
-    tournament, chosen: dict[str, str], minutes: dict[str, str] | None = None
+    tournament,
+    chosen: dict[str, str],
+    minutes: dict[str, str] | None = None,
+    *,
+    confirm: bool = False,
 ) -> tuple[list[TeamEvent], list[str]]:
     """Make the ticked lines' missing events. ``chosen`` maps a line key to its start time
     ("HH:MM", empty for the default); ``minutes`` maps a line key to its length in minutes
     (empty or missing: the line's suggestion). Returns ``(created events, errors)``; any error means
-    nothing is created. The caller holds the tournament lock inside a transaction."""
+    nothing is created. The events go through ``save_team_events`` (one lock, one overlap check for
+    the whole batch): warnings raise ``TeamEventNeedsConfirmation`` with nothing written, unless
+    ``confirm`` ("Add them anyway")."""
     by_key = {line.key: line for line in lines(tournament)}
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     plan, errors = [], []
@@ -217,23 +227,51 @@ def create(
             plan.append((line, starts, ends))
     if errors:
         return [], errors
-    created = []
-    with transaction.atomic():
-        for line, starts, ends in plan:
-            event = TeamEvent.objects.create(
-                tournament=tournament,
-                name=line.name,
-                kind=line.kind,
-                starts_at=starts,
-                ends_at=ends,
-                disciplines=line.discipline,
-                external_ref={TAG: {"line": line.key, "day": starts.date().isoformat()}},
-            )  # a draft (P-C19): published, with the rest, from the calendar; Public from its category
-            created.append(event)
-        for line, starts, _ends in plan:
-            if line.key == "award" and starts.date() == tournament.end_date:
-                cut_hours(tournament, starts.date(), starts.timetz().replace(tzinfo=None))
+    created: list[TeamEvent] = []
+    warnings: list = []
+    by_line: dict[str, list] = {}
+    for line, starts, ends in plan:
+        by_line.setdefault(line.key, []).append((line, {"start": starts, "end": ends}))
+    try:
+        with transaction.atomic():
+            for rows in by_line.values():
+                line = rows[0][0]
+                form = _form_data(tournament, line)
+                items = [item for _line, item in rows]
+                try:
+                    made = save_team_events(tournament, form, items, confirm=confirm)
+                except TeamEventNeedsConfirmation as exc:
+                    warnings += [w for w in exc.warnings if w not in warnings]
+                    continue
+                for event in made:
+                    # The tag marks an event this step made, so a re-run skips it (V5-17).
+                    day = _local_date(tournament, event.starts_at)
+                    event.external_ref = {TAG: {"line": line.key, "day": day.isoformat()}}
+                    event.save(update_fields=["external_ref", "updated_at"])
+                created += made
+            if warnings:
+                # Nothing is written until the host confirms: one list for every line.
+                raise TeamEventNeedsConfirmation(warnings)
+            for line, starts, _ends in plan:
+                if line.key == "award" and starts.date() == tournament.end_date:
+                    cut_hours(tournament, starts.date(), starts.timetz().replace(tzinfo=None))
+    except TeamEventError as exc:
+        return [], [f"{error}" for error in exc.errors]
     return created, []
+
+
+def _form_data(tournament, line: Line) -> dict:
+    """The part of a line's events they share, in the shape ``save_team_events`` wants."""
+    scheduling = default_scheduling(tournament, line.kind)
+    return {
+        "name": line.name,
+        "kind": line.kind,
+        "place": "",
+        "staff": "",
+        "audience": audience.from_scope(disciplines=(line.discipline,) if line.discipline else ()),
+        "scheduling": scheduling,
+        "grid_after": "restart" if scheduling == AVOID else "",
+    }
 
 
 def cut_hours(tournament, day, at: datetime.time) -> int:
