@@ -13,6 +13,7 @@ VALID = {
     "reminders_enabled": "on",
     "changes_enabled": "on",
     "batch_minutes": "10",
+    "urgent_minutes": "60",
 }
 
 
@@ -65,6 +66,7 @@ def test_enabling_is_refused_without_a_base_url(host_client):
     "bad",
     [
         {"batch_minutes": "61"},
+        {"urgent_minutes": "1441"},
     ],
 )
 def test_ranges_are_validated(host_client, bad):
@@ -81,3 +83,12 @@ def test_a_non_host_is_refused(client):
 
 def test_batching_window_defaults_to_three_minutes():
     assert NotificationSettings._meta.get_field("batch_minutes").default == 3
+
+
+def test_the_urgent_window_saves(host_client):
+    assert host_client.post(host_client.url, {**VALID, "urgent_minutes": "90"}).status_code == 302
+    assert NotificationSettings.objects.get().urgent_minutes == 90
+
+
+def test_the_urgent_window_defaults_to_an_hour():
+    assert NotificationSettings().urgent_minutes == 60

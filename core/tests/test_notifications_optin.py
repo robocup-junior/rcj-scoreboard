@@ -277,6 +277,7 @@ def test_enabling_shows_counts_first_and_then_welcomes_host_signups(host_client,
         "reminders_enabled": "on",
         "reminder_lead_minutes": "30",
         "batch_minutes": "10",
+        "urgent_minutes": "60",
     }
     first = host_client.post(url, form)
     assert first.status_code == 200 and b"1 person has opted in" in first.content
@@ -295,6 +296,7 @@ def test_a_stale_confirm_count_is_shown_again(host_client, world):
         "enabled": "on",
         "reminder_lead_minutes": "30",
         "batch_minutes": "10",
+        "urgent_minutes": "60",
         "confirm_enable": "5",
     }
     assert host_client.post(url, form).status_code == 200

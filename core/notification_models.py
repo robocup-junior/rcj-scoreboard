@@ -43,6 +43,14 @@ class NotificationSettings(models.Model):
             "reverted inside the window sends nothing (0-60)."
         ),
     )
+    urgent_minutes = models.PositiveSmallIntegerField(
+        default=60,
+        verbose_name="Warn when a published change starts within (minutes)",
+        help_text=(
+            "A change to something that starts within this time is urgent: its notice is sent "
+            "at once instead of waiting for the batching window (0-1440)."
+        ),
+    )
     public_follow_enabled = models.BooleanField(
         default=False,
         verbose_name="Let visitors follow a team by email",
@@ -65,6 +73,10 @@ class NotificationSettings(models.Model):
             models.CheckConstraint(
                 condition=models.Q(batch_minutes__lte=60),
                 name="core_notificationsettings_batch_0_60",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(urgent_minutes__lte=1440),
+                name="core_notificationsettings_urgent_0_1440",
             ),
         ]
 

@@ -385,6 +385,36 @@ def test_an_urgent_change_goes_out_before_the_batching_window_ends(world):
     assert deliveries("change").count() == 1
 
 
+def test_is_urgent_is_true_for_an_item_starting_within_the_window(world):
+    from core.notifications.items import Item
+    from core.notifications.planner import is_urgent
+
+    world.conf.urgent_minutes = 45
+    soon = Item(key="a", scope=("team", 1), title="", start=at(14, 44), fp={})
+    later = Item(key="b", scope=("team", 1), title="", start=at(14, 46), fp={})
+    assert is_urgent(soon, at(14, 0), world.conf)
+    assert not is_urgent(later, at(14, 0), world.conf)
+    assert not is_urgent(
+        Item(key="c", scope=("team", 1), title="", start=None, fp={}), at(14, 0), world.conf
+    )
+
+
+def test_the_urgent_window_is_the_settings_value(world):
+    world.conf.urgent_minutes = 15
+    world.conf.save()
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 35))
+    plan(world, at(20))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 40))
+    plan(world, at(23, 0))
+    assert not deliveries("change")  # 40 minutes ahead is not urgent now
+    plan(world, at(23, 5))
+    assert not deliveries("change")
+    world.conf.urgent_minutes = 45
+    world.conf.save()
+    plan(world, at(23, 6))
+    assert deliveries("change").count() == 1  # now within the window: urgent
+
+
 # --- the per-recipient cap ----------------------------------------------------------------------------
 
 

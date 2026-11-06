@@ -68,14 +68,19 @@ def fmt_when(value, tz: ZoneInfo) -> str:
     return value.astimezone(tz).strftime("%a %d %b %H:%M")
 
 
+def _starts_within_urgent(start, now, conf) -> bool:
+    return start is not None and start - now <= datetime.timedelta(minutes=conf.urgent_minutes)
+
+
+def is_urgent(item, now, conf) -> bool:
+    """A published change to ``item`` is urgent when the item starts within
+    ``conf.urgent_minutes``: its notice is not held for the batching window."""
+    return _starts_within_urgent(item.start, now, conf)
+
+
 def reminder_points(item, rules) -> list[tuple[str, datetime.datetime]]:
     """``[(key, when)]``: every reminder of one item, from the rules of ``core.reminders``."""
     return reminders.points(reminders.resolve(rules, item.target), item.start)
-
-
-# Until ``NotificationSettings.urgent_minutes`` (P-N6): a change this close to the start is
-# sent at once, beyond the batching window.
-URGENT_FALLBACK = datetime.timedelta(minutes=30)
 
 
 # --- the plan of one recipient -----------------------------------------------------------
@@ -326,7 +331,6 @@ def plan_recipient(
         plan.held = "change notices are off for this person or tournament"
     elif pending:
         oldest = min(st.pending_since for st in pending)
-        horizon = batch + URGENT_FALLBACK
 
         def start_of(st):
             fp = st.current_fp or st.notified_fp or {}
@@ -336,7 +340,7 @@ def plan_recipient(
             start = start_of(st)
             if start is None:
                 return False
-            return start - now <= horizon
+            return _starts_within_urgent(start, now, conf)
 
         is_urgent = any(urgent(st) for st in pending)
         if not is_urgent and now < oldest + batch:
