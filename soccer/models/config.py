@@ -29,6 +29,8 @@ KNOCKOUT_FINAL_THIRD = "final_third"
 PAGE_PLAYOFF_SIZES = (3, 4)
 # Final and third place, no semi-finals: 1v2 for the title, 3v4 for third place.
 FINAL_THIRD_SIZE = 4
+# Stored only: a Final stage with the third-place tick is saved as this format (the 2 winners
+# and the 2 losers of the stage before). It is no longer an entry of ``knockout_choices``.
 KNOCKOUT_FORMAT_CHOICES = [
     (KNOCKOUT_BRACKET, "Bracket"),
     (KNOCKOUT_PAGE_PLAYOFF, "Page playoff"),
@@ -58,34 +60,53 @@ def knockout_label(knockout_format, size):
 def knockout_choices():
     """``(value, label)`` for the stage form, from the shortest knockout to the longest.
 
-    A bracket's value is its size ("4"); the two fixed formats use their format name.
+    A bracket's value is its size ("4"); the page playoff uses its format name. "Final and
+    third place" is not an entry: it is the Final ("2") with the third-place tick.
     """
     sizes = sorted(SUPPORTED_SE_BRACKET_SIZES)
     choices = [(str(n), bracket_size_label(n)) for n in sizes]
     final, *rest = choices
-    # Both fixed formats sit between the final and the semi-finals they replace.
+    # The page playoff sits between the final and the semi-finals it replaces.
     return [
         final,
         (KNOCKOUT_PAGE_PLAYOFF, "Page playoff (1st waits in the final; 2nd plays 3rd)"),
-        (KNOCKOUT_FINAL_THIRD, "Final and third place (top 4, no semi-finals)"),
         *rest,
     ]
 
 
 def parse_knockout_choice(value, *, third_place_match):
-    """``(knockout_format, se_bracket_size)`` for a form value from ``knockout_choices``."""
+    """``(knockout_format, se_bracket_size)`` for a form value from ``knockout_choices``.
+
+    The Final ("2") with the third-place tick is a final and a small final: it takes four teams,
+    the 2 winners and the 2 losers of the semi-finals before it (places 1-4 of that stage),
+    seeds 1 v 2 for the title and 3 v 4 for third place."""
     if value == KNOCKOUT_PAGE_PLAYOFF:
         return KNOCKOUT_PAGE_PLAYOFF, 3 + bool(third_place_match)
-    if value == KNOCKOUT_FINAL_THIRD:
+    if value in (KNOCKOUT_FINAL_THIRD, "2") and (
+        third_place_match or value == KNOCKOUT_FINAL_THIRD
+    ):
         return KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
     return KNOCKOUT_BRACKET, int(value)
 
 
 def knockout_choice_for(config):
-    """The ``knockout_choices`` value that describes ``config``."""
+    """The ``knockout_choices`` value that describes ``config`` (a stored final and third place
+    is the Final, with the third-place tick)."""
     if config.knockout_format == KNOCKOUT_BRACKET:
         return str(config.se_bracket_size)
+    if config.knockout_format == KNOCKOUT_FINAL_THIRD:
+        return "2"
     return config.knockout_format
+
+
+def plays_third_place(config) -> bool:
+    """Whether the stage's third-place tick is on: what the form shows and the series row holds.
+    A plain final (a bracket of 2) has no third place, whatever the stored flag says."""
+    if config.knockout_format == KNOCKOUT_FINAL_THIRD:
+        return True
+    if config.knockout_format == KNOCKOUT_PAGE_PLAYOFF:
+        return config.se_bracket_size == 4
+    return bool(config.third_place_match) and (config.se_bracket_size or 0) >= 4
 
 
 def max_rounds_for(n):

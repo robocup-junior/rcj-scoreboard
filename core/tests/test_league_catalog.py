@@ -1,4 +1,4 @@
-"""The league catalog (#379): four soccer rows, matching by key and by retired name."""
+"""The league catalog (#379): soccer and SuperTeam rows, matching by key and by retired name."""
 
 import pytest
 from django.db import IntegrityError, transaction
@@ -18,19 +18,32 @@ from soccer.inspection_forms import LeagueInspectionProfileForm
 from soccer.models import LeagueInspectionProfile
 
 
-def test_the_catalog_has_the_four_soccer_leagues():
+def test_the_catalog_has_the_four_soccer_leagues_and_superteam():
     assert [e.name for e in SOCCER_LEAGUES] == [
         "Soccer Infrared",
         "Soccer Vision",
         "Soccer Entry Standard Kit",
         "Soccer Entry Infrared",
+        "Soccer SuperTeam",
     ]
-    assert len({e.key for e in SOCCER_LEAGUES}) == len({e.name for e in SOCCER_LEAGUES}) == 4
+    assert len({e.key for e in SOCCER_LEAGUES}) == len({e.name for e in SOCCER_LEAGUES}) == 5
     categories = {c for c, _ in LeagueInspectionProfile.Category.choices}
     for entry in SOCCER_LEAGUES:
+        assert entry.league_type == "soccer"
+        if entry.key == "soccer_superteam":
+            continue  # no table type and no inspection checklist of its own
         assert entry.table_type in {"1v1", "2v2"}
         assert entry.inspection_category in categories
-        assert entry.league_type == "soccer"
+
+
+def test_a_bye_is_ten_to_nothing_except_for_superteam():
+    assert {e.key: e.bye_home_goals for e in SOCCER_LEAGUES} == {
+        "soccer_infrared": 10,
+        "soccer_vision": 10,
+        "soccer_entry_standard_kit": 10,
+        "soccer_entry_infrared": 10,
+        "soccer_superteam": 3,
+    }
 
 
 def test_soccer_codes_are_placeholders_that_are_valid_and_unique():
@@ -129,3 +142,22 @@ class TestProfilePreselect:
             )
         ).content.decode()
         assert '<option value="entry_ir" selected>' in page
+
+
+# -- standings defaults (P-S6) --------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_a_superteam_league_starts_with_a_three_to_nothing_bye_and_the_standard_points():
+    from core.league_catalog import BY_KEY
+    from core.league_setup import create_catalog_leagues
+
+    tournament = TournamentFactory()
+    standard, superteam = create_catalog_leagues(
+        tournament, [BY_KEY["soccer_vision"], BY_KEY["soccer_superteam"]]
+    )
+    assert (standard.points_win, standard.points_draw, standard.points_loss) == (3, 1, 0)
+    assert standard.bye_home_goals == 10
+    assert (superteam.points_win, superteam.points_draw, superteam.points_loss) == (3, 1, 0)
+    assert superteam.bye_home_goals == 3
+    assert superteam.catalog_key == "soccer_superteam"

@@ -334,7 +334,6 @@ EXPECTED_GATES = {
         "tournament:setup_review",
         "tournament:setup_venue",
         "tournament:setup_move",
-        "tournament:setup_step",
         "tournament:stage_series",
         "tournament:join_settings",
         "tournament:setup_breaks_add",

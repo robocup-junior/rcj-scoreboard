@@ -23,9 +23,13 @@ from soccer.models.config import (
     knockout_label,
     max_rounds_for,
     parse_knockout_choice,
+    plays_third_place,
 )
 from soccer.models.inspection import (
     Inspection,
+    InspectionChecklist,
+    InspectionChecklistItem,
+    InspectionChecklistVersion,
     InspectionCustomItem,
     InspectionMeasurement,
     LeagueInspectionProfile,
@@ -63,6 +67,9 @@ __all__ = [
     "AwardScore",
     "FieldAvailability",
     "Inspection",
+    "InspectionChecklist",
+    "InspectionChecklistItem",
+    "InspectionChecklistVersion",
     "InspectionCustomItem",
     "InspectionMeasurement",
     "LeagueInspectionProfile",
@@ -88,6 +95,7 @@ __all__ = [
     "knockout_label",
     "max_rounds_for",
     "parse_knockout_choice",
+    "plays_third_place",
     "robot_photo_path",
 ]
 
@@ -108,6 +116,9 @@ for model, path in (
     (Robot, "team__league__tournament"),
     (Module, "tournament"),
     (InspectionCustomItem, "tournament"),
+    (InspectionChecklist, "tournament"),
+    (InspectionChecklistItem, "checklist__tournament"),
+    (InspectionChecklistVersion, "checklist__tournament"),
     (Inspection, "robot__team__league__tournament"),
     (InspectionMeasurement, "inspection__robot__team__league__tournament"),
     (RobotPhoto, "robot__team__league__tournament"),

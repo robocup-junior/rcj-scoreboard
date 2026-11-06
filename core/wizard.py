@@ -34,20 +34,15 @@ class Step:
     label: str  # the name in the bar and the progress pills
     lead: str  # one line under the bar's title
     #: Names of the app pages this step opens (url names without the namespace) that count as
-    #: "on the step" for the bar; the first is where the step goes. ``None``: a stub page.
+    #: "on the step" for the bar; the first is where the step goes.
     pages: tuple[str, ...] = ()
     #: Steps this one makes no sense without (S25).
     needs: tuple[str, ...] = ()
-    #: True: a step of part 2 of the wizard rework; it opens today's page for the job and the
-    #: bar says so.
-    part2: bool = False
     #: The sidebar item whose page the step is, for the pill's tooltip.
     side: str = ""
 
     @property
-    def url_name(self) -> str | None:
-        if not self.pages:
-            return None
+    def url_name(self) -> str:
         first = self.pages[0]
         return first if ":" in first else f"tournament:{first}"
 
@@ -125,13 +120,6 @@ STEPS: tuple[Step, ...] = (
         side="Leagues",
     ),
     Step(
-        "blocks",
-        "Schedule blocks",
-        "Reserve calendar slots for every core block of the stage series.",
-        needs=("stages", "tables"),
-        part2=True,
-    ),
-    Step(
         "inspect",
         "Inspection",
         "How each league's robots are inspected.",
@@ -165,13 +153,6 @@ STEPS: tuple[Step, ...] = (
         pages=("notification_settings",),
         side="Mail",
     ),
-    Step(
-        "review",
-        "Review",
-        "What is done, what was skipped, and what still needs you. You can finish at any time.",
-        pages=("setup",),
-        side="Setup wizard",
-    ),
 )
 BY_KEY = {step.key: step for step in STEPS}
 KEYS = tuple(step.key for step in STEPS)
@@ -203,12 +184,12 @@ def pending(tournament) -> list[Step]:
 
 
 def open_count(tournament) -> int:
-    """The setup steps still open: not done, a skipped one included (S25). The one count the
-    dashboard banner, the sidebar badge and the to-do list share (``todo_items`` lists exactly
-    these steps; the final review is not a to-do)."""
+    """The setup steps still open: not done, a skipped one included (S25). Every step counts.
+    The one count the dashboard banner, the sidebar badge and the to-do list share
+    (``todo_items`` lists exactly these steps)."""
     if not enabled(tournament):
         return 0
-    return sum(1 for step in STEPS if step.key != LAST and status(tournament, step.key) != DONE)
+    return sum(1 for step in STEPS if status(tournament, step.key) != DONE)
 
 
 def bar_open(tournament) -> bool:
@@ -289,9 +270,7 @@ def page_url(tournament, pos: Position) -> str:
         if pos.league:
             return reverse("tournament:league_edit", kwargs={"slug": slug, "abbrev": pos.league})
         return reverse("tournament:league_list", kwargs={"slug": slug})
-    if step.url_name:
-        return reverse(step.url_name, kwargs={"slug": slug})
-    return reverse("tournament:setup_step", kwargs={"slug": slug, "key": step.key})
+    return reverse(step.url_name, kwargs={"slug": slug})
 
 
 def neighbours(
@@ -446,7 +425,7 @@ def step_for_page(view_name: str | None, kwargs: dict | None = None) -> str | No
 
 
 def finish(tournament) -> None:
-    """Review's Finish: mark the review done and close the bar."""
+    """Finish setup (the last step's Continue): mark the last step done and close the bar."""
     _update(tournament, steps={LAST: DONE}, closed=True)
 
 
@@ -481,8 +460,6 @@ def todo_items(ctx):
     tournament = ctx.tournament
     items = []
     for step in STEPS if enabled(tournament) else ():
-        if step.key == LAST:
-            continue
         number = KEYS.index(step.key) + 1
         skipped = status(tournament, step.key) == SKIPPED
         pos = normalized(tournament, Position(step.key))

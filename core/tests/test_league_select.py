@@ -64,6 +64,7 @@ def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
         ("SV", True),
         ("SESK", True),
         ("SEIR", True),
+        ("SST", True),
         ("RL", True),
         ("RLE", True),
         ("RM", True),

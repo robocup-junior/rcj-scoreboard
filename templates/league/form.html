@@ -24,6 +24,7 @@
       {% include "soccer/_setup_field.html" with field=form.day_starts_at hide_help=True %}
       {% include "soccer/_setup_field.html" with field=form.day_ends_at hide_help=True %}
     </div>
+    {% include "_hours_note.html" %}
   </fieldset>
   <div data-league-type-soccer-config>
     <fieldset class="setup-section">
@@ -46,6 +47,7 @@
         {% include "soccer/_setup_field.html" with field=form.points_loss %}
         {% include "soccer/_setup_field.html" with field=form.bye_home_goals %}
       </div>
+      <p class="setup-intro" data-bye-line>A bye counts as a <strong data-bye-goals>{{ form.bye_home_goals.value|default_if_none:"" }}</strong>:0 win, worth <strong data-bye-points>{{ form.points_win.value|default_if_none:"" }}</strong> points. (The points are the win points.)</p>
     </fieldset>
   </div>
   <fieldset class="setup-section" data-league-type-rescue-config>
@@ -61,4 +63,20 @@
 
 {% block form_after %}
 <script src="{% static 'js/league_type_toggle.js' %}" defer></script>
+<script>
+  (function () {
+    // The line under the scoring boxes spells out what a bye is worth, from the boxes above it.
+    var line = document.querySelector("[data-bye-line]");
+    var goals = document.getElementById("id_bye_home_goals");
+    var points = document.getElementById("id_points_win");
+    if (!line || !goals || !points) return;
+    function sync() {
+      line.querySelector("[data-bye-goals]").textContent = goals.value;
+      line.querySelector("[data-bye-points]").textContent = points.value;
+    }
+    goals.addEventListener("input", sync);
+    points.addEventListener("input", sync);
+    sync();
+  })();
+</script>
 {% endblock %}
