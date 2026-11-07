@@ -152,8 +152,10 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
         }
 
 
-#: The two groups above the leagues on the Items tab (P-M3): who they reach, their title and the
-#: line under it. ``sport`` is what ``Document.sport`` holds for their items.
+#: The two groups above the leagues on the Documents tab: who they reach, their title and the
+#: line under it. ``sport`` is what ``Document.sport`` holds for their items. Soccer-only on
+#: purpose: another sport's "all teams" group also needs its own wide_sports() rule, scope
+#: choices and Cabinet folder, so add it together with the first sport that asks for one.
 WIDE_GROUPS = (
     (
         "everyone",

@@ -852,11 +852,10 @@ def items_for_team(team, *, on=False):
 
 
 class Submission(models.Model):
-    """Per-team, per-document submission state: one row per (team portal, document).
-    ``enabled``/``deadline`` gate team-portal editability;
-    ``public``/``penalty_percent`` are consumed by the (deferred) reviewer
-    scoring sub-slice, not read anywhere in this module. ``submitted_at`` and ``late``
-    are set by the soccer hand-in rule (late hand-ins accepted and marked, #402)."""
+    """One team's hand-in of one document: one row per (team portal, document). ``enabled`` and
+    ``deadline`` (falling back to the document's) gate whether the team can still edit.
+    ``submitted_at``, ``late`` and ``penalty_percent`` are set when the team hands in after
+    the deadline (late hand-ins are accepted and marked); review scoring reads the penalty."""
 
     portal = models.ForeignKey(
         "documents.TeamPortal", on_delete=models.CASCADE, related_name="submissions"

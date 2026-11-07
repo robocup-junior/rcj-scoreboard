@@ -1,4 +1,5 @@
-"""Rescue self-service access through private links or registered contact accounts.
+"""Team self-service access to the team portal, through private links or registered contact
+accounts.
 
 Account mode keeps the reserved ``account`` URL marker through every surface.
 It never returns a team's reusable private token to a contact's account.
