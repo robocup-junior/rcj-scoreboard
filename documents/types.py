@@ -47,7 +47,14 @@ def free_name(league, name):
 def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
     """Editable copies of ``site_types`` for ``tournament``, linked to their source."""
     copies = []
+    done = set(
+        DocumentType.objects.filter(tournament=tournament, source__isnull=False).values_list(
+            "source_id", flat=True
+        )
+    )
     for site in site_types:
+        if site.pk in done:
+            continue
         copy = DocumentType.objects.get(pk=site.pk)
         copy.pk = None
         copy.tournament, copy.source = tournament, site

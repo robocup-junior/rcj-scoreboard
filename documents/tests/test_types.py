@@ -248,3 +248,32 @@ def test_the_type_pages_render_for_hosts_and_the_superuser(client, tournament):
     client.force_login(admin)
     page = client.get(reverse("documents:types"))
     assert page.status_code == 200 and "Team description paper" in page.content.decode()
+
+
+def test_copying_twice_creates_no_duplicate(tournament):
+    site = [_site("Poster")]
+    assert len(copy_to_tournament(site, tournament)) == 1
+    assert copy_to_tournament(site, tournament) == []
+    assert DocumentType.objects.filter(tournament=tournament, name="Poster").count() == 1
+
+
+def test_a_rescue_committee_does_not_see_or_touch_soccer_types(client, tournament):
+    from core.models import StaffGrant
+
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
+    client.force_login(user)
+    (soccer_copy,) = copy_to_tournament([_site("Poster")], tournament)
+    url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
+    html = client.get(url).content.decode()
+    assert "Poster" not in html
+    edit = reverse(
+        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": soccer_copy.pk}
+    )
+    assert client.get(edit).status_code == 404
+    assert client.post(edit, {"action": "delete"}).status_code == 404
+    other = _site("Short-form video")
+    client.post(url, {"action": "copy", "types": [other.pk]})
+    assert not DocumentType.objects.filter(tournament=tournament, source=other).exists()
+    assert DocumentType.objects.filter(pk=soccer_copy.pk).exists()

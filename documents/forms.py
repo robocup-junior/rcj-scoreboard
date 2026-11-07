@@ -6,7 +6,7 @@ from datetime import timedelta
 from django import forms
 from django.utils import timezone
 
-from core.models import Team
+from core.models import League, Team
 from core.widgets import PickList, team_league_group
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
@@ -468,6 +468,11 @@ class DocumentTypeForm(forms.ModelForm):
         required=False,
         label="File formats",
         help_text="Comma separated, e.g. pdf, png. Only for file hand-ins.",
+    )
+    sport = forms.ChoiceField(
+        required=False,
+        label="Sport",
+        choices=[("", "Any sport"), *League.Type.choices],
     )
     blocks = _JSONField(empty=[], label="Hand-in form (JSON)")
     rubric = _JSONField(empty=[], label="Rubric (JSON)", help_text="Empty for no rubric.")

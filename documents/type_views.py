@@ -35,6 +35,9 @@ class _TypePages:
     def types(self):
         return DocumentType.objects.filter(tournament=self.scope_tournament())
 
+    def library(self):
+        return DocumentType.objects.filter(tournament__isnull=True)
+
     def get_type(self):
         chosen = self.types().filter(pk=self.kwargs["pk"]).first()
         if chosen is None:
@@ -139,6 +142,20 @@ class _TournamentPage(DocumentsTabMixin):
     def scope_tournament(self):
         return self.tournament
 
+    def _sport_filter(self, qs):
+        """Hosts see every type; anyone else only the types of no sport or of a sport they
+        hold DOCS_CONFIGURE in."""
+        if self.staff.everything:
+            return qs
+        sports = {lg.league_type for lg in self.leagues(all_sports=True)}
+        return qs.filter(sport__in=["", *sports])
+
+    def types(self):
+        return self._sport_filter(super().types())
+
+    def library(self):
+        return self._sport_filter(super().library())
+
     def tab_context(self):
         return super().get_context_data()
 
@@ -151,9 +168,8 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
 
     def list_context(self):
         copied = set(self.types().values_list("source_id", flat=True))
-        library = DocumentType.objects.filter(tournament__isnull=True)
         return {
-            "library": [(t, t.pk in copied) for t in library],
+            "library": [(t, t.pk in copied) for t in self.library()],
             "archived": self.tournament.is_archived,
         }
 
@@ -162,7 +178,7 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         if request.POST.get("action") != "copy":
             return self.create(request)
         wanted = [pk for pk in request.POST.getlist("types") if pk.isdigit()]
-        site_types = list(DocumentType.objects.filter(tournament__isnull=True, pk__in=wanted))
+        site_types = list(self.library().filter(pk__in=wanted))
         if not site_types:
             messages.error(request, "Tick at least one type to copy.")
         else:
