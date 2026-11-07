@@ -4,7 +4,7 @@ The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
 with named volumes for the database and for uploaded files (robot photos,
-Rescue cabinet/document/survey uploads).
+Cabinet, document and survey uploads).
 House style matches `rcj-slot-manager`.
 
 ## One-time setup
@@ -69,8 +69,8 @@ House style matches `rcj-slot-manager`.
      | everything else (answer images 5 MB) | 10 MB | `12m` |
      | `leagues/<abbrev>/inspection/teams/<pk>/robots/<n>/photos/` (robot photos, kept as originals) | 20 MB | `25m` |
      | `team/<pk>/<token>/survey/<pk>/` (survey file) | 20 MB | `25m` |
-     | `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet) | 100 MB | `105m` |
-     | `team/<pk>/<token>/document/`, `team/<pk>/<token>/documents/<item>/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet) | 100 MB | `105m` |
+     | `team/<pk>/<token>/documents/<item>/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
 
      Each cap is the largest file on that route plus headroom for the
      multipart encoding and the form's text fields. Django's own limits in
@@ -89,11 +89,11 @@ House style matches `rcj-slot-manager`.
      ```nginx
      client_max_body_size 12m;
 
-     location ~ ^/t/[^/]+/team/\d+/[^/]+/(document|documents/\d+)/$ {
+     location ~ ^/t/[^/]+/team/\d+/[^/]+/documents/\d+/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
      }
-     location ~ ^/t/[^/]+/cabinet/(league/[^/]+|team/\d+)/$ {
+     location ~ ^/t/[^/]+/cabinet/(everyone|sport/[^/]+|league/[^/]+|team/\d+)/$ {
          client_max_body_size 105m;
          proxy_pass http://127.0.0.1:8000;
      }

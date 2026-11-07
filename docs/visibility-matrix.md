@@ -76,3 +76,26 @@ Columns, and the reader each one runs:
 
 Rescue runs are not in the table: Rescue keeps reading `Stage.status` for now (V6) and its
 behaviour is unchanged.
+
+## Documents, Cabinet, portal and Surveys
+
+Not part of the published/internal table: access follows the capability per league
+(`documents.scope.leagues_for`, `documents.portal.can_view_as_team`). `DOCS_CONFIGURE` sets up
+documents; `TEAM_RESOURCES` runs the Cabinet and surveys; `DOCS_REVIEW` reviews. Every team has a
+portal (a private link, made with the team). `yes`: the leagues where the person holds the
+capability (a host or superuser: every league). `no`: 404/403 or no sidebar entry.
+
+| Who | Documents hub, hand-ins, mail texts | My reviews | Cabinet | Surveys | View as team | Own team portal |
+|---|---|---|---|---|---|---|
+| Host, superuser | yes, every league | yes | yes, every league | yes | yes, every team | n/a |
+| Sport committee (Rescue or Soccer) | yes, its sport's leagues | yes | yes, its sport's leagues | yes | yes, its sport's teams | n/a |
+| Reviewer (`DOCS_REVIEW` only) | no | yes, assigned documents | no | no | no | n/a |
+| Team contact (signed in) | no | no | no | no | no | its teams' portals |
+| Private link holder | no | no | no | no | no | that team's portal |
+| Public | no | no | no | no | no | no |
+
+- The sidebar shows Documents and Cabinet to hosts and, per sport, to holders of the capability
+  (`core.sports` tools, `_sidebar.html`); Document types (the library) is for superusers.
+- View as team opens the portal with the team's view; writes are saved for the team and
+  audited with the staff user as actor. A banner says so, and says when a gate is closed for teams.
+- Closed gates (deadline, disabled document, closed survey) still let staff through.

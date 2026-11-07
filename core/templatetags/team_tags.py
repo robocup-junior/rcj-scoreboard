@@ -1,7 +1,5 @@
 """Private portal controls only render for staff who may view a team as the team.
 
-These tags run on GET pages, so they only read: a team without a portal profile gets a
-"Create portal link" form (a host-only POST) instead of one minted while rendering.
 Permissions and the set of existing profiles are worked out once per request, not per row.
 """
 

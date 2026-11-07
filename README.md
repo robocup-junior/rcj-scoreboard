@@ -30,6 +30,12 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   galleries (served through an authorization-checked view), a
   tournament-wide module (MAC) registry, and soft inspection warnings
   on the results grid.
+- **Documents & Cabinet** — one set of pages for every sport. A league has any
+  number of documents (requirement, hand-in mode, deadline, late rule, points
+  with weights adding to 100%, versions, reviewers, rubric), built from an
+  editable document types library or from scratch. The Cabinet shares files
+  with leagues and teams. Every team has a portal link made with the team;
+  staff use View as team to act in it, recorded as themselves. Surveys too.
 - **Volunteer manager** — volunteer profiles (gender, age, country, English,
   past events, wishes in their own words, sport). Volunteers get the app's staff
   roles directly (the same grant Users & roles makes) plus host-made custom
@@ -41,7 +47,7 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
   admins and tournament hosts, plus six hardcoded staff roles granted per
   tournament (Rescue committee, judge and document reviewer; Soccer committee,
-  scorekeeper and robot inspector), and
+  scorekeeper, robot inspector and document reviewer), and
   [django-auditlog](https://github.com/jazzband/django-auditlog)
   trails on everything that matters.
 

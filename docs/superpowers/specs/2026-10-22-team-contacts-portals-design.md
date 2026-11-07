@@ -1,3 +1,5 @@
+> Superseded by `2026-11-07-documents-cabinet-design.md` for portal actions and Cabinet scope.
+
 # Team contacts, account access and team schedules
 
 This PR connects team contacts to mail, Rescue portal access and a view across a

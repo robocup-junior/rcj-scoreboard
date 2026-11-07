@@ -822,7 +822,7 @@ class DocumentType(models.Model):
 def items_for_team(team, *, on=False):
     """The documents of ``team`` (P-M3): its league's rows, the rows of its sport and the rows
     for everyone (a row with no league). ``on`` keeps only documents that are on (enabled and
-    not Off). This is the one resolver: the portal, the to-do, the hand-in filter and
+    not Off). This is the one resolver: the portal, the hand-in filter and
     ``missing_items`` read it."""
     from django.db.models import Q
 

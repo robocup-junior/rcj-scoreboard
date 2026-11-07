@@ -193,7 +193,9 @@ partial rather than reaching for these directly.
 `core/sports.py` holds one entry per sport: its overview URL and the tools
 every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
 Surveys, Volunteers; Soccer: Enter results, Referees, Inspection
-modules, Volunteers), each gated on one `Cap`. Two consumers read it, so a new
+modules, Documents, Cabinet, Surveys, Volunteers). Documents, Cabinet and
+Surveys are the same sport-neutral pages (`documents` app) filtered to the
+sport; each team's portal has a **View as team** button for staff, each gated on one `Cap`. Two consumers read it, so a new
 sport-wide page is one `Tool(...)` line, not template edits:
 
 - **Sidebar** (`_sidebar.html`): one `.side-group` per sport the tournament
