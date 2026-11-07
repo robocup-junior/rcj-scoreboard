@@ -41,7 +41,7 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0031_region_slugs_in_code.py": "re-encodes each region FK as its slug",
     "core/migrations/0045_eventblock_leagues.py": "re-encodes a league FK as a many-to-many",
     "core/migrations/0047_event_blocks_to_events.py": (
-        "carries old blocks into calendar items, keeping who sees what (B10)"
+        "carries old blocks into events, keeping who sees what (B10)"
     ),
     "core/migrations/0049_teamevent_labels.py": "kind blocked/soft becomes scheduling avoid/try (B10)",
     "core/migrations/0051_teamevent_scheduling_info.py": "info only becomes scheduling info (B10)",
@@ -50,7 +50,7 @@ EXEMPT_DATA_MIGRATIONS = {
         "visibility becomes published/public, as it stood (B10)"
     ),
     "core/migrations/0054_teamevent_reminder_rules.py": (
-        "a calendar item's own lead time becomes its item rule, same minutes (B10)"
+        "an event's own lead time becomes its item rule, same minutes (B10)"
     ),
     "core/migrations/0052_volunteer_requests.py": "defaults for a new feature, switched off (B9)",
     "soccer/migrations/0052_stage_intake_places.py": "num_qualifiers becomes places 1-N (B8)",
@@ -74,7 +74,7 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0037_stageround_paired_at.py": "a timestamp derived from created_at",
     "core/migrations/0055_teamevent_audience.py": (
         "re-encodes the scope fields as the audience; an old Everyone or discipline is marked "
-        "teams_only, so every calendar item reaches whom it reached"
+        "teams_only, so every event reaches whom it reached"
     ),
     "soccer/migrations/0040_robotphoto_slots.py": "the photo's day derived from its upload time",
     # Models auditlog does not watch.

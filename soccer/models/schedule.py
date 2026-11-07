@@ -88,7 +88,7 @@ class ScheduleTemplate(models.Model):
         default=1,
         validators=[MaxValueValidator(5)],
         verbose_name="Minimum referees per match",
-        help_text="Referees schedule automatically assigns to each match (0-5). Zero allows scheduling without referees.",
+        help_text="Referees assigned by automatic scheduling to each match (0-5). Zero allows scheduling without referees.",
     )
     rest_threshold_minutes = models.PositiveSmallIntegerField(
         default=30,
@@ -96,7 +96,7 @@ class ScheduleTemplate(models.Model):
         verbose_name="Rest between a team's matches (minutes)",
         help_text=(
             "Warn when a team would play two matches less than this many minutes apart. "
-            "Schedule automatically keeps teams this far apart. A warning never refuses anything: you "
+            "Automatic scheduling keeps teams this far apart. A warning never refuses anything: you "
             'confirm it with "anyway". 0 turns the warning off.'
         ),
     )
