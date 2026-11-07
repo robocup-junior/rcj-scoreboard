@@ -614,7 +614,13 @@ def reach_world(public: bool):
     world = build_world(public)
     league = world.league[SOCCER]
 
-    swiss = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS, order=70)
+    # StageFactory's default ``order`` is a per-process sequence that grows with every test the
+    # worker has run, so fixed orders (50/60/70) fell behind the world's stages and the Swiss
+    # stage was not the last one on a busy worker. Count up from above every existing stage.
+    base = max([s.order for s in league.stages.all()] + [0]) + 1
+    swiss = StageFactory(
+        league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS, order=base + 20
+    )
     SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
     for _ in range(4):
         StageEntryFactory(stage=swiss)
@@ -622,7 +628,7 @@ def reach_world(public: bool):
     for match in swiss.matches.all():
         report_match(match, 1, 0)
 
-    group = StageFactory(league=league, name="Group", order=60)
+    group = StageFactory(league=league, name="Group", order=base + 10)
     SoccerStageConfigFactory(stage=group)
     for seed in (1, 2):
         StageEntryFactory(stage=group, seed=seed)
@@ -630,7 +636,7 @@ def reach_world(public: bool):
     feed_cut(group, 1)
 
     bracket = StageFactory(
-        league=league, name="Bracket", stage_type=STAGE_TYPE_SINGLE_ELIM, order=50
+        league=league, name="Bracket", stage_type=STAGE_TYPE_SINGLE_ELIM, order=base
     )
     SoccerStageConfigFactory(stage=bracket)
 
