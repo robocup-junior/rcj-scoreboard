@@ -267,7 +267,7 @@ def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundE
     teams, is_referee = _contact_teams_and_referee(optin)
     sport, team_name = OutboundEmail.sport_and_name(teams, for_referee=is_referee)
     delivery, created = OutboundEmail.objects.get_or_create(
-        dedupe_key=f"welcome:{optin.pk}:{optin.opted_in_at:%s}",
+        dedupe_key=f"welcome:{optin.pk}:{int(optin.opted_in_at.timestamp())}",
         defaults={
             "tournament_id": optin.tournament_id,
             "to_email": optin.email,
