@@ -631,7 +631,7 @@ EXCEPTIONS: dict[str, Rule] = {
     "materials:review_file": _DOCS_SOCCER,
     "materials:my_reviews": Rule(
         lambda c, w: c.soccer_reviewer_rows,
-        "the caller has a soccer reviewer row (404 for everyone else, hosts too)",
+        "the caller has a soccer reviewer row (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:my_matches": Rule(

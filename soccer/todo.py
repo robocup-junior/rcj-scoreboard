@@ -317,12 +317,12 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             key=f"league:{league.pk}:handin_links",
             stage=None,
             phase=PHASE_SETUP + 5,
-            title="Send the hand-in links to teams",
+            title="Send the document links to teams",
             hint=(
-                "Each team has a private link to hand in its materials; send it with the "
-                "hand-in link mail."
+                "Each team has a private link to hand in its documents; send it with the "
+                "document link mail."
                 if links.unsent
-                else "The hand-in links were sent."
+                else "The document links were sent."
             ),
             url=reverse("materials:hub", kwargs={"slug": slug}),
             cap=Cap.DOCS_CONFIGURE,
@@ -342,7 +342,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 f"{missing_deadlines} item{'s' if missing_deadlines != 1 else ''} in "
                 f"{league.abbrev} {'have' if missing_deadlines != 1 else 'has'} no deadline"
             ),
-            hint="Tick them on the materials page and set one deadline from the bar on top.",
+            hint="Tick them on the documents page and set one deadline from the bar on top.",
             url=reverse("materials:hub", kwargs={"slug": slug}),
             cap=Cap.DOCS_CONFIGURE,
             required=False,

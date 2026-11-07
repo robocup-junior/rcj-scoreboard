@@ -149,7 +149,7 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.SOCCER_INSPECT,
             ),
             Tool(
-                "Materials",
+                "Documents",
                 "📄",
                 "Team description papers, posters, videos and journals: setup per league.",
                 "materials:hub",

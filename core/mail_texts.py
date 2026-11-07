@@ -12,21 +12,21 @@ from core.mail_models import MailTemplate
 #: team's hand-in items, in the zone it was set in.
 DEFAULTS = {
     MailTemplate.Purpose.HANDIN_LINK: (
-        "Hand-in link",
-        "Hand in your materials - ${tournament_name}",
+        "Document link",
+        "Hand in your documents - ${tournament_name}",
         "<p>Hi ${team_name},</p>"
-        "<p>Please hand in your materials for <strong>${tournament_name}</strong> "
+        "<p>Please hand in your documents for <strong>${tournament_name}</strong> "
         "(${league_name}) through your private link.</p>"
         "<p>Please submit by ${deadline}.</p>"
-        '<p><a href="${portal_url}">Hand in your materials</a></p>',
+        '<p><a href="${portal_url}">Hand in your documents</a></p>',
     ),
     MailTemplate.Purpose.HANDIN_REMINDER: (
-        "Hand-in reminder",
-        "Reminder: hand in your materials - ${tournament_name}",
+        "Document reminder",
+        "Reminder: hand in your documents - ${tournament_name}",
         "<p>Hi ${team_name},</p>"
-        "<p>A reminder that your materials for <strong>${tournament_name}</strong> "
+        "<p>A reminder that your documents for <strong>${tournament_name}</strong> "
         "(${league_name}) are due by ${deadline}.</p>"
-        '<p><a href="${portal_url}">Hand in your materials</a></p>',
+        '<p><a href="${portal_url}">Hand in your documents</a></p>',
     ),
 }
 

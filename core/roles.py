@@ -88,9 +88,9 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.DOCS_REVIEW: "Review assigned team documents",
     Cap.RESCUE_TEAM_SERVICES: "Manage reservations and rescue team portal links",
     Cap.TEAM_RESOURCES: "Manage the Cabinet and surveys",
-    Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
-    Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
-    Cap.MAIL_SEND: "Email teams of the sport and read the sent log",
+    Cap.SOCCER_INSPECT: "Inspect robots and assign them communication modules",
+    Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
+    Cap.MAIL_SEND: "Email teams of the sport and read the outgoing mails",
     Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
     Cap.TOURNAMENT_LEAGUES_MANAGE: "Create, delete and reorder leagues",
@@ -179,8 +179,8 @@ ROLES: dict[str, Role] = {
         Role(
             "soccer.reviewer",
             Sport.SOCCER,
-            "Materials reviewer",
-            "Reviews the team materials (TDP, poster, video, journal) assigned to them in "
+            "Document reviewer",
+            "Reviews the team documents (TDP, poster, video, journal) assigned to them in "
             "every soccer league (My reviews).",
             frozenset({Cap.DOCS_REVIEW}),
         ),
