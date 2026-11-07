@@ -1,14 +1,12 @@
 """The editable document type library: site types (superuser) and tournament copies (host)."""
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 
 from core.models import League, TournamentMembership
-from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
-from documents.tests.factories import ensure_site_library
+from documents.tests.factories import ensure_site_library, migrate_documents
 from documents.types import add_document, copy_to_tournament, reset_to_type
 
 pytestmark = pytest.mark.django_db
@@ -20,16 +18,6 @@ SITE_NAMES = {
     "Engineering journal",
     "Community award vote",
 }
-
-
-@pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
-def league(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
 
 
 def _site(name):
@@ -179,17 +167,9 @@ def test_new_league_gets_no_documents_or_types_by_itself(client, tournament):
     assert not DocumentType.objects.filter(tournament=tournament).exists()
 
 
-def _migrate(targets):
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
-    leaves = [n for n in executor.loader.graph.leaf_nodes() if n[0] != "documents"]
-    executor.migrate([*targets, *leaves])
-    return executor.loader.project_state([*targets, *leaves]).apps
-
-
 @pytest.mark.django_db(transaction=True)
 def test_existing_soccer_document_linked_to_tournament_copy_after_migration():
-    apps = _migrate([("documents", "0006_drop_kind_and_points")])
+    apps = migrate_documents([("documents", "0006_drop_kind_and_points")])
     try:
         Tournament = apps.get_model("core", "Tournament")
         League = apps.get_model("core", "League")
@@ -210,13 +190,7 @@ def test_existing_soccer_document_linked_to_tournament_copy_after_migration():
         )
         custom = Document.objects.create(tournament=tournament, league=soccer, name="Mine")
 
-        leaf = _migrate(
-            [
-                n
-                for n in MigrationExecutor(connection).loader.graph.leaf_nodes()
-                if n[0] == "documents"
-            ]
-        )
+        leaf = migrate_documents()
         Document = leaf.get_model("documents", "Document")
         Type = leaf.get_model("documents", "DocumentType")
         poster = Document.objects.get(pk=poster.pk)
@@ -228,13 +202,7 @@ def test_existing_soccer_document_linked_to_tournament_copy_after_migration():
             f.name for f in Document._meta.get_fields()
         }
     finally:
-        _migrate(
-            [
-                n
-                for n in MigrationExecutor(connection).loader.graph.leaf_nodes()
-                if n[0] == "documents"
-            ]
-        )
+        migrate_documents()
 
 
 def test_the_type_pages_render_for_hosts_and_the_superuser(client, tournament):
@@ -305,3 +273,37 @@ def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
     mine.refresh_from_db()
     assert mine.sport == "rescue"
     assert client.post(edit, {**data, "sport": "rescue"}).status_code == 302
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_disabled_document_stays_off_when_enabled_is_dropped():
+    apps = migrate_documents([("documents", "0009_drop_template_key")])
+    try:
+        Tournament = apps.get_model("core", "Tournament")
+        League = apps.get_model("core", "League")
+        Document = apps.get_model("documents", "Document")
+        tournament = Tournament.objects.create(
+            name="T", slug="t-off", start_date="2026-01-01", end_date="2026-01-02"
+        )
+        league = League.objects.create(
+            tournament=tournament, name="Soccer", abbrev="SOC", league_type="soccer", order=0
+        )
+        off = Document.objects.create(
+            tournament=tournament, league=league, name="A", requirement="required", enabled=False
+        )
+        on = Document.objects.create(
+            tournament=tournament, league=league, name="B", requirement="required", enabled=True
+        )
+
+        leaf = migrate_documents()
+        Document = leaf.get_model("documents", "Document")
+        assert Document.objects.get(pk=off.pk).requirement == "off"
+        assert Document.objects.get(pk=on.pk).requirement == "required"
+        LogEntry = leaf.get_model("auditlog", "LogEntry")
+        assert LogEntry.objects.filter(object_pk=str(tournament.pk)).count() == 1
+
+        back = migrate_documents([("documents", "0009_drop_template_key")])
+        assert back.get_model("documents", "Document").objects.get(pk=off.pk).enabled is False
+        assert back.get_model("documents", "Document").objects.get(pk=on.pk).enabled is True
+    finally:
+        migrate_documents()
