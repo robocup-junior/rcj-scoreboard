@@ -181,7 +181,7 @@ TAGS: dict[str, Tags] = {
         links={"leagues": "league_ids"},
     ),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
-    "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
+    "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
     "core.VolunteerRole": Tags(
         SETUP, leagues=("league_id",)

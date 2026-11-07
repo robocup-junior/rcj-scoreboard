@@ -160,7 +160,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         stage=None,
         phase=PHASE_SETUP + 3,
         title="Inspection profile",
-        hint="Only if robots are inspected before games.",
+        hint="Only if robots are inspected before matches.",
         url=reverse("soccer:inspection_profile", kwargs=league_kw),
         cap=Cap.LEAGUE_CONFIGURE,
         required=False,
@@ -240,7 +240,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "autoplace",
             3,
-            title=f"Auto-place {stage.name}",
+            title=f"Schedule automatically {stage.name}",
             hint=(
                 f"{summary.unscheduled_count} match(es) without a time."
                 if summary and summary.unscheduled_count

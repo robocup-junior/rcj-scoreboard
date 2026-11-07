@@ -8,6 +8,7 @@
   <span class="cur">{% if mail_template %}Edit{% else %}New{% endif %}</span>
 {% endblock %}
 
+{% block page_title %}{% if mail_template %}Edit Template{% else %}New Template{% endif %} · {% endblock %}
 {% block tournament_heading %}{% if mail_template %}Edit template{% else %}New template{% endif %}{% endblock %}
 
 {% block tournament_content %}

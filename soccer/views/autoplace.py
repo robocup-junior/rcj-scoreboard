@@ -171,7 +171,7 @@ class AutoplacePlan(ActionPlan):
             if total == 1:
                 return f"The stage's only match already has {what}."
             return f"All {total} matches already have {what}."
-        return "There are no matches to place."
+        return "There are no matches to schedule."
 
     @property
     def understaffed_rows(self) -> list[_ProposedRow]:
@@ -182,9 +182,9 @@ class AutoplacePlan(ActionPlan):
         windows = self.field_window_count
         return [
             ("Stage type", self.stage_type_display),
-            ("Matches to place", f"{self.pending_match_count} / {self.total_match_count}"),
+            ("Matches to schedule", f"{self.pending_match_count} / {self.total_match_count}"),
             (
-                "Field availability",
+                "Field hours",
                 f"{windows} window{pluralize(windows)}, {self.field_window_hours:.1f} h total",
             ),
             ("Eligible referees", self.eligible_referee_count),
@@ -254,7 +254,7 @@ def unplaced_fixes(stage, report: _AutoplaceReport) -> list[dict]:
         fixes.append(
             {
                 "url": append_next(reverse("tournament:field_list", kwargs=scope), back),
-                "label": "Add field availability",
+                "label": "Add field hours",
                 "cap": Cap.TOURNAMENT_FIELDS_MANAGE,
             }
         )
@@ -329,8 +329,8 @@ def build_plan(stage) -> AutoplacePlan:
 
     checks.check(
         stage.entries.filter(frozen_at__isnull=False).exists(),
-        "Stage frozen",
-        fail_detail="Generate fixtures first; auto-placement runs after generation.",
+        "Team list locked",
+        fail_detail="Generate fixtures first; automatic scheduling runs after generation.",
         **generate,
     )
     checks.check(
@@ -355,8 +355,8 @@ def build_plan(stage) -> AutoplacePlan:
         plan.tournament_referee_count = template.referees_per_match
         checks.check(
             template.autoplace_enabled,
-            "Auto-placement enabled",
-            fail_detail="Enable auto-placement on the tournament's schedule template.",
+            "Automatic scheduling enabled",
+            fail_detail="Enable automatic scheduling on the tournament's schedule template.",
             fix_url=settings_url,
             fix_label="Edit schedule settings",
             fix_cap=Cap.TOURNAMENT_SETTINGS,
@@ -374,11 +374,11 @@ def build_plan(stage) -> AutoplacePlan:
         )
     checks.check(
         windows > 0,
-        "Field availability present",
+        "Field hours present",
         f"{windows} window{pluralize(windows)}.",
-        "No field windows in the stage's date range; add availability rows.",
+        "No field hours in the stage's date range; add hours.",
         fix_url=append_next(reverse("tournament:field_list", kwargs=scope), autoplace_url),
-        fix_label="Add field availability",
+        fix_label="Add field hours",
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     required = plan.required_referee_count
@@ -390,7 +390,7 @@ def build_plan(stage) -> AutoplacePlan:
         # Not a blocker: auto-place still places the matches, with the referees available.
         plan.understaffed_warning = (
             f"{referees} active league-eligible referee{pluralize(referees)} with availability; "
-            f"each match needs {required}. Matches are still placed, with the referees "
+            f"each match needs {required}. Matches are still scheduled, with the referees "
             "available, and listed as understaffed."
         )
         checks.warn("Referee availability present", plan.understaffed_warning)
@@ -407,8 +407,8 @@ def build_plan(stage) -> AutoplacePlan:
 
 class StageAutoplaceView(StageActionView, SessionReportMixin):
     template_name = "stage/autoplace_confirm.html"
-    title = "Auto-place schedule"
-    error_title = "Auto-place failed."
+    title = "Schedule automatically"
+    error_title = "Automatic scheduling failed."
     submit_label = "Auto-place"
     post_url_name = "tournament:stage_autoplace_confirm"
     session_key_prefix = SESSION_KEY_PREFIX
@@ -493,7 +493,9 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
             )
         if plan.preconditions.passes:
             return None
-        return self.render_error("Nothing was placed: a check below no longer passes.", plan=plan)
+        return self.render_error(
+            "Nothing was scheduled: a check below no longer passes.", plan=plan
+        )
 
     def _set_stage_referees(self, count: int | None):
         """Set (0) or clear (``None``) this stage's referees-per-match override.
@@ -502,7 +504,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         under the schedule locks so it cannot interleave with a reset or a placement.
         """
         if Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
-            raise PermissionDenied("Only a host can change referees per match.")
+            raise PermissionDenied("Only organizers can change referees per match.")
         with transaction.atomic():
             _lock_tournament_rows(self.stage)
             config = SoccerStageConfig.objects.select_for_update().filter(stage=self.stage).first()
@@ -516,7 +518,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         else:
             text = (
                 "This stage is set to 0 referees per match; other stages and the tournament "
-                "setting are unchanged. Check the preview below, then auto-place. Assign "
+                "setting are unchanged. Check the preview below, then schedule automatically. Assign "
                 "referees per match later on the stage schedule."
             )
         messages.success(self.request, text)

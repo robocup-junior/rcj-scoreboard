@@ -6,10 +6,11 @@
   <span class="cur">Compose</span>
 {% endblock %}
 
-{% block tournament_heading %}Compose mail{% endblock %}
+{% block page_title %}Compose Mail · {% endblock %}
+{% block tournament_heading %}Compose message{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Outgoing mails</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Outgoing messages</a>
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
 {% endblock %}
 

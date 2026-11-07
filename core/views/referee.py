@@ -436,14 +436,14 @@ class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
 
     def get_confirm_warning(self):
         warning = (
-            f"Auto-place may then pick {_full_name(self.referee)} for "
+            f"Automatic scheduling may then pick {_full_name(self.referee)} for "
             f"{self.object.team.name}'s matches, and assigning them by hand no longer asks "
             "for a confirmation."
         )
         if self.object.reason:
             # Named but never shown: a manager without the reason capability removes it too.
             warning += (
-                " A reason was recorded for this conflict (only hosts and admins see it). "
+                " A reason was recorded for this conflict (only organizers and admins see it). "
                 "It is deleted too."
             )
         return warning

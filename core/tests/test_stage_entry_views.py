@@ -498,7 +498,7 @@ def test_unfreeze_get_confirms_without_mutating(host_client, stage):
     generate_round_robin(stage)
     response = host_client.get(_url("stage_unfreeze", stage))
     assert b"destructive" in response.content
-    assert b"Yes, unfreeze" in response.content
+    assert b"Yes, unlock the team list" in response.content
     assert b"6 match" in response.content
     assert stage.entries.filter(frozen_at__isnull=False).count() == 4
 
@@ -535,7 +535,7 @@ def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage, with_entry):
     if with_entry:
         StageEntryFactory(stage=stage)
     response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Nothing to unfreeze" in m for m in _messages(response))
+    assert any("Nothing to unlock the team list" in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------
@@ -676,7 +676,7 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
     assert "View fixtures" not in body
     assert "Fixtures \u2014 " in body
     # Frozen: the fixtures panel comes first, the team list is collapsed.
-    assert body.index('id="fixtures"') < body.index("Teams \u00b7 4 (frozen)")
+    assert body.index('id="fixtures"') < body.index("Teams \u00b7 4 (team list locked)")
     assert "<details" in body
     assert "Fixtures · 2 matches" in body
     assert "<span>Round 1</span>" in body
@@ -685,7 +685,7 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
         assert match.home_team.name in body
     assert "no time or field yet" in body
     autoplace = _url("stage_autoplace_confirm", swiss_stage)
-    assert f'Not scheduled; <a href="{autoplace}">run Auto-place</a>' in body
+    assert f'Not scheduled; <a href="{autoplace}">run Schedule automatically</a>' in body
     assert body.count(">Not scheduled</span>") == 2  # the status pill of each match
     kwargs = {"slug": swiss_stage.league.tournament.slug, "abbrev": swiss_stage.league.abbrev}
     assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
@@ -704,15 +704,15 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
 ):
     field = FieldFactory(tournament=public_tournament, name="Pitch A")
     kickoff = datetime.datetime(2099, 4, 20, 9, 30, tzinfo=datetime.UTC)
-    with unlogged_writes("test data: place the fixtures"):
+    with unlogged_writes("test data: schedule the fixtures"):
         Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
     assert "Not scheduled" not in body
     assert "no time or field yet" not in body
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
-    assert "Auto-place schedule" not in body
-    assert "Re-run auto-place" in body
+    assert "Schedule automatically" not in body
+    assert "Schedule automatically again" in body
 
 
 def test_list_without_matches_has_no_fixtures_panel(client_for, entry):

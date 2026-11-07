@@ -1,6 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block tournament_heading %}Outgoing mails{% endblock %}
+{% block page_title %}Outgoing messages · {% endblock %}
+{% block tournament_heading %}Outgoing messages{% endblock %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
@@ -33,7 +34,7 @@
   </div>
   {% if emails %}
     <div class="table-wrap">
-      <table class="table table-sm table-borderless stack" aria-label="Sent mail">
+      <table class="table table-sm table-borderless stack" aria-label="Sent message">
         <thead>
           <tr>
             <th>To</th>
@@ -62,7 +63,7 @@
       </table>
     </div>
   {% else %}
-    <div class="panel-empty">No mail sent yet.</div>
+    <div class="panel-empty">No message sent yet.</div>
   {% endif %}
 </div>
 {% endblock %}

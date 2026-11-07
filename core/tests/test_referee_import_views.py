@@ -1015,7 +1015,7 @@ def test_experience_and_past_events_import_round_trip(host_client, tournament, l
     )
     html = response.content.decode()
     assert "experience 2.5 → 3.5" in html
-    assert "past events 4 → 6" in html
+    assert "past tournaments 4 → 6" in html
     _confirm(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
     assert (mia.experience_level, mia.past_events) == (Decimal("3.5"), 6)

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ match.code }} — {{ tournament.name }}{% endblock %}
+{% block title %}{{ match.code }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
   {% include "_crumbs.html" with current="Match "|add:match.code %}

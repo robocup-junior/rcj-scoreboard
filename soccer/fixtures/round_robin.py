@@ -36,7 +36,7 @@ def generate_round_robin(stage, *, actor=None):
                 )
         if all(len(entries) < 2 for entries in groups.values()):
             raise FixtureGenerationError(
-                f"Stage {stage.name!r}: round-robin needs at least 2 active entries "
+                f"Stage {stage.name!r}: round-robin needs at least 2 active teams "
                 f"in one group; no matches would be generated."
             )
         matches = [

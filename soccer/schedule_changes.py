@@ -83,7 +83,7 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
     elif not (allow_unconfigured_field and not windows) and not any(
         ws <= start and end <= we for ws, we in windows
     ):
-        problems.append("The whole match must fit inside one field availability window.")
+        problems.append("The whole match must fit inside one field hours window.")
     tournament = match.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     first = datetime.datetime.combine(tournament.start_date, datetime.time(), tzinfo=tz)
@@ -234,8 +234,8 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
         by_pk = {p.match.pk: p.match for p in placements}
         raise ScheduleChangeError(
             [
-                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
-                "Confirm to place it there anyway."
+                f"{by_pk[pk].code}: this is during an Avoid calendar item: {label}. "
+                "Confirm to schedule it there anyway."
                 for pk, label in confirmed.items()
             ],
             needs_confirm=True,
@@ -327,7 +327,7 @@ def resolve_match(match, *, version, actor=None):
         template = match.stage.league.tournament.schedule_template
         if not template.autoplace_enabled:
             raise ScheduleChangeError(
-                ["Automatic placement is disabled in tournament schedule settings."]
+                ["Automatic scheduling is disabled in tournament schedule settings."]
             )
         count = referees_per_match_for(match.stage)[0]
         try:
@@ -338,7 +338,7 @@ def resolve_match(match, *, version, actor=None):
         result = _attempt_match(match, state, count)
         if isinstance(result, Unplaced):
             raise ScheduleChangeError(
-                [f"No automatic placement found: {result.reason.value.replace('_', ' ')}."]
+                [f"No automatic scheduling found: {result.reason.value.replace('_', ' ')}."]
             )
         return _apply_changes(
             [
