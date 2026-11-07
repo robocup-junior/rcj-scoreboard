@@ -101,7 +101,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.TOURNAMENT_FIELDS_MANAGE: "Create and change fields and their availability",
     Cap.TOURNAMENT_CATIGOAL_REFRESH: "Re-sync the tournament from CatiGoal",
     Cap.TOURNAMENT_MAPS_COPY: "Copy rescue maps (Save As) into other tournaments",
-    Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove hosts",
+    Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove organizers",
     Cap.TOURNAMENT_ACTIVITY_VIEW: "See every change made in the tournament",
     Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS: (
         "See and edit why a referee has a conflict of interest with a team"
@@ -183,8 +183,8 @@ ROLES: dict[str, Role] = {
         Role(
             "soccer.reviewer",
             Sport.SOCCER,
-            "Materials reviewer",
-            "Reviews the team materials (TDP, poster, video, journal) assigned to them in "
+            "Document reviewer",
+            "Reviews the team documents (TDP, poster, video, journal) assigned to them in "
             "every soccer league (My reviews).",
             frozenset({Cap.DOCS_REVIEW}),
         ),

@@ -41,7 +41,7 @@ def link_referees(user, request=None) -> int:
             referee.tournament,
             user,
             added_by=HOST_ADDED,
-            reason="referee login link",
+            reason="referee sign-in link",
             skip_committee=True,
         )
     return linked

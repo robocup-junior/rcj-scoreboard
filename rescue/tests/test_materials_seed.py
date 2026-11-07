@@ -177,7 +177,7 @@ def test_the_hand_in_mail_opens_the_saved_text_and_names_the_deadline_zone(
     response = client.get(mail, {"purpose": "handin_link", "league": league.pk})
     form = response.context["form"]
     assert form.initial["teams"] == [team.pk] and form.initial["purpose"] == "handin_link"
-    assert "Hand in your materials" in form.initial["subject"]
+    assert "Hand in your documents" in form.initial["subject"]
     from core.mail_texts import render_preview
 
     plain = render_preview(tournament, form.initial["subject"], form.initial["html_body"])["plain"]

@@ -595,7 +595,7 @@ def _assert_target_empty(target):
     if frozen:
         raise AutoSeedError(
             f"Target stage {target.name!r} has {frozen} frozen entry/entries; "
-            f"unfreeze the stage before re-seeding so the audit trail is "
+            f"unlock the team list before re-seeding so the audit trail is "
             f"preserved."
         )
 

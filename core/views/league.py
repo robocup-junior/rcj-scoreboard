@@ -386,7 +386,7 @@ def _in_use(league) -> str:
     """
     counts = [
         (league.team_count, "team", "teams"),
-        (league.entry_count, "stage entry", "stage entries"),
+        (league.entry_count, "team in a stage", "teams in a stage"),
         (league.match_count, "match", "matches"),
         (league.run_count, "Rescue run", "Rescue runs"),
         (league.map_count, "Rescue map", "Rescue maps"),

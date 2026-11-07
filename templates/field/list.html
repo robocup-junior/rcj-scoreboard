@@ -28,7 +28,7 @@
       {% for field in fields %}
         <tr>
           <td class="stack-title">
-            <a href="{% url_with_next 'tournament:field_detail' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">{{ field.name }}</a>{% if field.is_test %} <span class="badge text-bg-warning" title="Auto-place never uses this table">Test table</span>{% endif %}
+            <a href="{% url_with_next 'tournament:field_detail' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">{{ field.name }}</a>{% if field.is_test %} <span class="badge text-bg-warning" title="Auto-place never uses this field">Test field</span>{% endif %}
             {% with field_leagues=field.leagues.all %}
               {% if field_leagues|length != 1 %}
                 <span class="badge text-bg-light text-muted border" title="Used by more than one league">Shared</span>

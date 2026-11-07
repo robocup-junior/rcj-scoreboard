@@ -77,7 +77,7 @@
       {% else %}
         <p class="text-muted">
           Tournaments belong to a region. Send your region's admins a request;
-          once approved, you are the tournament's host.
+          once approved, you are one of the tournament's organizers.
         </p>
         {% if has_organizer_requests %}
           <a href="{% url 'core:organizer_request_list' %}">Your requests</a>
@@ -94,7 +94,7 @@
         <p>Enter results, see your matches and manage your tournaments.</p>
       {% else %}
         <p>
-          Hosts, scorekeepers, referees and region admins: sign in to enter
+          Organizers, scorekeepers, referees and region admins: sign in to enter
           results, see your matches and manage your tournaments.
         </p>
       {% endif %}

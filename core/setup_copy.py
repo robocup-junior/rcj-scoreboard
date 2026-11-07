@@ -210,7 +210,7 @@ def _copy_tables(source, target, leagues, shift, report) -> None:
             FieldAvailability.objects.create(
                 field=copy, date=date, starts_at=window.starts_at, ends_at=window.ends_at
             )
-            report.add("table windows")
+            report.add("field hours")
         # The days whose hours were decided (a decided day without windows is a closed day).
         for mark in table.hours_days.all():
             date = shift(mark.date)
@@ -279,7 +279,7 @@ def _copy_blocks(source, target, leagues, shift, report) -> None:
             **values,
         )
         copy.leagues.set(new_leagues)
-        report.add("event blocks")
+        report.add("Avoid events")
     if dropped:
         report.dropped.append(f"{dropped} event block(s) on days the new tournament does not have")
     if dropped_leagues:

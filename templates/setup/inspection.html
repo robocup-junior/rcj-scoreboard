@@ -3,6 +3,7 @@
   The wizard's Inspection step (core.views.setup_inspection.SetupInspectionView): the inspection
   mode of each league, saved with the same form as the league's inspection profile page.
 {% endcomment %}
+{% block page_title %}Inspection · {% endblock %}
 {% block tournament_heading %}Inspection{% endblock %}
 
 {% block tournament_content %}
@@ -29,7 +30,7 @@
             {% if row.profile %}&middot; <a href="{{ row.items_url }}">Checklist items</a> &middot; <a href="{{ row.dashboard_url }}">Inspection desk</a>{% endif %}
           </p>
         {% else %}
-          <p class="mb-0 text-muted">This league type has no inspection.</p>
+          <p class="mb-0 text-muted">This kind of league has no inspection.</p>
         {% endif %}
       </div>
     </section>

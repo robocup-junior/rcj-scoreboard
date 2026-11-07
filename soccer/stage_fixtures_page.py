@@ -84,7 +84,7 @@ def continue_checks(stage: Stage, matches: list[Match] | None = None) -> list[st
     if errors:
         found.append(
             f"{plural(errors, 'scheduling clash is', 'scheduling clashes are')} still open "
-            "(a team, table or referee twice, or a time outside the playing times)."
+            "(a team, field or referee twice, or a time outside the hours)."
         )
     if warnings:
         found.append(

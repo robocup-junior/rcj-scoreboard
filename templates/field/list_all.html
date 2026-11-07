@@ -30,7 +30,7 @@
       {% for field in fields %}
         <tr>
           <td class="stack-title">
-            <a href="{% field_url 'detail' True pk=field.pk %}">{{ field.name }}</a>{% if field.is_test %} <span class="badge text-bg-warning" title="Auto-place never uses this table">Test table</span>{% endif %}
+            <a href="{% field_url 'detail' True pk=field.pk %}">{{ field.name }}</a>{% if field.is_test %} <span class="badge text-bg-warning" title="Auto-place never uses this field">Test field</span>{% endif %}
           </td>
           <td data-label="Short"><code>{{ field.short_name }}</code></td>
           <td data-label="Type">{% include "field/_type_badge.html" %}</td>
@@ -56,7 +56,7 @@
 <section class="panel mb-3" aria-labelledby="hours-title" data-fields-hours>
   <div class="panel-title" id="hours-title">Hours <span class="muted">· the same calendar as the Calendar page, cut down to what this page edits</span></div>
   <div class="p-3">
-    <p class="form-text mt-0">A table's hours are its leagues' hours until you paint something else: drag down a table column.</p>
+    <p class="form-text mt-0">A field's hours are its leagues' hours until you paint something else: drag down a field column.</p>
     {% include "calendar/_component.html" %}
   </div>
 </section>

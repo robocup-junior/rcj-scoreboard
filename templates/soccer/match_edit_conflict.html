@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Conflict on {{ match.code }} — {{ tournament.name }}{% endblock %}
+{% block title %}Conflict on {{ match.code }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
   {% include "_crumbs.html" with current="Match "|add:match.code %}

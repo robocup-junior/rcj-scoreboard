@@ -278,7 +278,7 @@ def test_the_hand_in_step_is_the_materials_page_with_no_frame_of_its_own(host_cl
     assert "Step 10 of 12: Hand-in materials" in html
     assert "data-handin-guide" not in html and "in five parts" not in html
     assert "Add item" in html  # the page's own item rows are there
-    assert 'aria-label="Materials"' in html  # and its tab bar
+    assert 'aria-label="Documents"' in html  # and its tab bar
 
 
 def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client, started, two):

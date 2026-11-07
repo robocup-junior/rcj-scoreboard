@@ -224,7 +224,7 @@ class AutoplacePlan(ActionPlan):
             ("Stage type", self.stage_type_display),
             ("Matches to place", f"{self.pending_match_count} / {self.total_match_count}"),
             (
-                "Field availability",
+                "Field hours",
                 f"{windows} window{pluralize(windows)}, {self.field_window_hours:.1f} h total",
             ),
             ("Eligible referees", self.eligible_referee_count),
@@ -314,7 +314,7 @@ def unplaced_fixes(stage, report: _AutoplaceReport) -> list[dict]:
         fixes.append(
             {
                 "url": append_next(reverse("tournament:field_list", kwargs=scope), back),
-                "label": "Add field availability",
+                "label": "Add field hours",
                 "cap": Cap.TOURNAMENT_FIELDS_MANAGE,
             }
         )
@@ -422,7 +422,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
 
     checks.check(
         stage.entries.filter(frozen_at__isnull=False).exists(),
-        "Stage frozen",
+        "Team list locked",
         fail_detail="Generate fixtures first; auto-placement runs after generation.",
         **generate,
     )
@@ -467,11 +467,11 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         )
     checks.check(
         windows > 0,
-        "Field availability present",
+        "Field hours present",
         f"{windows} window{pluralize(windows)}.",
-        "No field windows in the stage's date range; add availability rows.",
+        "No field hours in the stage's date range; add hours.",
         fix_url=append_next(reverse("tournament:field_list", kwargs=scope), autoplace_url),
-        fix_label="Add field availability",
+        fix_label="Add field hours",
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     required = plan.required_referee_count
@@ -622,7 +622,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         under the schedule locks so it cannot interleave with a reset or a placement.
         """
         if Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
-            raise PermissionDenied("Only a host can change referees per match.")
+            raise PermissionDenied("Only organizers can change referees per match.")
         with transaction.atomic():
             _lock_tournament_rows(self.stage)
             config = SoccerStageConfig.objects.select_for_update().filter(stage=self.stage).first()

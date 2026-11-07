@@ -48,7 +48,7 @@ NO_LOG_NEEDED = {
     ),
     "soccer/catigoal/replay.py::Replay._apply_pairing": (
         "transient clear of the teams so none is in two rows at once; every row is then "
-        "saved, which writes the audit entry (DEBUG-only replay of a past event)"
+        "saved, which writes the audit entry (DEBUG-only replay of a past tournament)"
     ),
     "core/notifications/outbox.py::drain": (
         "marks queued outbox rows with why they wait (PUBLIC_BASE_URL is not set); the outbox "

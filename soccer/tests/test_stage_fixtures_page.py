@@ -367,4 +367,4 @@ def test_the_embedded_calendar_has_the_full_calendar_toggle_and_hides_its_toolba
 
 def test_the_embedded_calendar_carries_the_ctrl_click_note(host_client, rr):
     _r, body = get(host_client, rr)
-    assert "Hold Ctrl or Cmd and click to select or unselect events" in body
+    assert "Hold Ctrl or Cmd and click to select or unselect calendar items" in body

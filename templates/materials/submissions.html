@@ -3,16 +3,17 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Hand-ins</span>
+  <span class="cur">Documents</span>
 {% endblock %}
 
-{% block tournament_heading %}Hand-ins by team{% endblock %}
+{% block page_title %}Documents by Team · {% endblock %}
+{% block tournament_heading %}Documents by team{% endblock %}
 
 {% block tournament_content %}
 {% include "materials/_tabs.html" %}
 <p class="muted">One row per team and item, including the ones not handed in yet. Tick teams and mail them; nothing is sent from this page.</p>
 
-<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2" aria-label="Filter the hand-ins">
+<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2" aria-label="Filter the documents">
   <div><label class="form-label" for="f-league">League</label>
     <select class="form-select" id="f-league" name="league" multiple size="{{ leagues|length|default:1 }}">
       {% for league in leagues %}<option value="{{ league.pk }}"{% if league.pk in selected_leagues %} selected{% endif %}>{{ league.abbrev }}</option>{% endfor %}
@@ -42,7 +43,7 @@
   </div>
   {% if rows %}
   <div class="table-responsive">
-    <table class="table table-sm" aria-label="Hand-ins">
+    <table class="table table-sm" aria-label="Documents">
       <thead><tr><th scope="col"><span class="visually-hidden">Mail</span></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Item</th><th scope="col">Status</th><th scope="col">Deadline</th></tr></thead>
       <tbody>
       {% for row in rows %}

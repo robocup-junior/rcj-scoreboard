@@ -73,7 +73,7 @@
           {{ form.audience }}
 
           <fieldset class="mt-3">
-            <legend class="h6">Hand-in status <span class="muted">(narrows teams only)</span></legend>
+            <legend class="h6">Document status <span class="muted">(narrows teams only)</span></legend>
             <label class="d-block"><input type="radio" name="handin" value="any"{% if handin == "any" %} checked{% endif %}> Any</label>
             <label class="d-block"><input type="radio" name="handin" value="missing"{% if handin == "missing" %} checked{% endif %}> Still has to hand in</label>
             <div class="ms-4" id="handin-items">
