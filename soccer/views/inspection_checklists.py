@@ -52,6 +52,7 @@ class _Base(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
 
 
 class ChecklistListView(_Base):
+    http_method_names = ["get", "head", "options"]
     template_name = "soccer/inspection/checklists.html"
 
     def get_context_data(self, **kwargs):
