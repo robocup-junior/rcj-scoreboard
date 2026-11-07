@@ -76,7 +76,8 @@ def test_list_is_alphabetical_with_empty_state(client_for, league):
 def test_list_all_access_and_content(client_for, league):
     url = reverse("tournament:team_list_all", kwargs={"slug": league.tournament.slug})
     assert_access(client_for, url, anon=404, viewer=200, host=200)
-    assert b"No teams yet" in client_for("host").get(url).content
+    # An empty league has its own panel and button (TM-03).
+    assert b"No teams in this league yet" in client_for("host").get(url).content
 
     second = LeagueFactory(tournament=league.tournament, abbrev="LB", name="Second", order=2)
     league.name, league.order = "First", 1
@@ -136,8 +137,9 @@ def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament
     assert _url("team_import", league) in body
     assert _url("team_edit", league, pk=team.pk) in body
     Team.objects.all().delete()
-    # The empty roster names the league to add a team to (see the empty-state test).
-    hint = f'<a href="{_url("team_create", league)}">New {league.abbrev} team</a>'
+    # The empty league keeps its New team button, and the page-level picker lists it too
+    # (see the empty-state test).
+    hint = f'href="{_url("team_create", league)}"'
     assert hint in client_for("host").get(url).content.decode()
     assert hint not in client_for("scorer").get(url).content.decode()
 

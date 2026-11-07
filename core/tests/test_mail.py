@@ -283,9 +283,9 @@ def test_compose_post_portal_url_variable_is_click_tracked(host_client, tourname
     row = OutboundEmail.objects.get(team=team)
     assert row.click_map  # one entry minted
     assert "/mail/click/" in row.html_body
-    assert RescueTeamProfile.objects.filter(team=team).exists()
     link_key, raw_url = next(iter(row.click_map.items()))
-    assert raw_url.startswith("http")
+    assert raw_url.startswith("http") and team.portal_token in raw_url
+    assert not RescueTeamProfile.objects.filter(team=team).exists()  # no profile row is needed
     assert _click_url(row.tracking_token, link_key) in row.html_body
     # The actual sent HTML alternative carries the tracked link too.
     sent = mail.outbox[0]

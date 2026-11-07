@@ -257,15 +257,15 @@ def _recipients_of(mailing: Mailing, now):
 def _portal_link(team, tracking_token, *texts) -> tuple[str, dict]:
     """``${portal_url}`` of an expanded row, the way compose makes it (P-N16): when any of the
     raw ``texts`` uses the variable, a click-tracked redirect to the team's private portal link
-    (``(value, click_map)``), else ``("", {})`` and no portal profile is created for it."""
+    (``(value, click_map)``), else ``("", {})``."""
     from django.urls import reverse
 
     if not any("${portal_url}" in (text or "") for text in texts):
         return "", {}
     from core.notifications.render import absolute_url
-    from rescue.portal import get_or_create_team_profile, portal_home_path
+    from rescue.portal import portal_home_path
 
-    raw_url = absolute_url(portal_home_path(team, get_or_create_team_profile(team).access_token))
+    raw_url = absolute_url(portal_home_path(team, team.portal_token))
     link_key = secrets.token_urlsafe(8)
     click_url = absolute_url(reverse("core:mail_click", args=[tracking_token, link_key]))
     return click_url, {link_key: raw_url}

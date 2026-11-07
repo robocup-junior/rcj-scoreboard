@@ -36,6 +36,7 @@ from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
+from core.contact_kinds import add_kind
 from core.event_categories import add_category
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
@@ -202,7 +203,6 @@ SOCCER_ONLY = frozenset(
         "materials:reset_item",
         "materials:item_files",
         "materials:item_files_wide",
-        "materials:team_portal_create",
         "materials:review_config",
         "materials:review_assignments",
         "materials:review_status",
@@ -266,6 +266,8 @@ CAPABILITIES = {
         Cap.SCHEDULE_VIEW, None, post=Cap.TOURNAMENT_SETTINGS
     ),
     "tournament:event_category_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:contact_kinds": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:contact_kind_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:event_plan": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:event_probe": CapabilityRule(Cap.SCHEDULE_EDIT, None),
@@ -468,7 +470,6 @@ CAPABILITIES = {
     "materials:item_files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:item_files_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
-    "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:config_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
@@ -490,7 +491,6 @@ CAPABILITIES = {
     "rescue:cabinet_everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:cabinet_sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "materials:cabinet_browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
-    "rescue:team_portal_create": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:cabinet_file": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:document_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:survey_list": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -917,6 +917,7 @@ class World:
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     event_category: object  # a custom (deletable) event category
+    contact_kind: object  # a custom (deletable) contact kind
 
 
 def _team_event(tournament, league, team):
@@ -1054,6 +1055,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             RESCUE: _team_event(tournament, rl, rl_team),
         },
         event_category=add_category(tournament, "Jury walk"),
+        contact_kind=add_kind(tournament, "Coach"),
     )
 
 
@@ -1066,6 +1068,7 @@ _PK_KINDS = [
     ("/referees/requests/<int:pk>/", "volunteer_request"),
     ("/referees/join-links/<int:pk>/", "join_link"),
     ("/event-categories/<int:pk>/", "event_category"),
+    ("/contact-kinds/<int:pk>/", "contact_kind"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -1132,6 +1135,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "item": world.material_file.document.config,
             "wide_item": world.wide_item,
             "event_category": world.event_category,
+            "contact_kind": world.contact_kind,
         }[kind].pk
 
     def file_pk():
