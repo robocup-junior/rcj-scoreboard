@@ -353,7 +353,10 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         records = list(
             self.robot.inspections.filter(inspection_date=day)
             .select_related(
-                "for_match__home_team", "for_match__away_team", "checklist_version__checklist"
+                "for_match__home_team",
+                "for_match__away_team",
+                "checklist_version__checklist",
+                "cleared_by",
             )
             .order_by("for_match__scheduled_start", "pk")
         )

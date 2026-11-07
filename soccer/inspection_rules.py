@@ -193,8 +193,10 @@ def _resolve(requests) -> dict:
             i.for_match_start = starts.get(i.for_match_id)
     conditions = {}
     if open_ids:
-        for condition in InspectionCondition.objects.filter(inspection_id__in=open_ids).order_by(
-            "inspection_id", "position", "id"
+        for condition in (
+            InspectionCondition.objects.filter(inspection_id__in=open_ids)
+            .select_related("met_by", "met_match")
+            .order_by("inspection_id", "position", "id")
         ):
             conditions.setdefault(condition.inspection_id, []).append(condition)
     match_ids = {r.match.pk for r in profiled if r.match is not None and r.mode == "every_game"}

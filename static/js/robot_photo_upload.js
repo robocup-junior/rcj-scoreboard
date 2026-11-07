@@ -98,6 +98,30 @@
       setStatus("Uploading photo…");
     });
 
+    // "Take photo": the shared camera component (camera.js) hands the still back as the file of
+    // the camera field; without camera access the file fields stay and one line says why.
+    const takeBtn = form.querySelector("[data-camera-photo]");
+    if (takeBtn) {
+      const note = form.querySelector("[data-camera-reason]");
+      if (window.RCJCamera && window.RCJCamera.supported()) {
+        takeBtn.hidden = false;
+        takeBtn.addEventListener("click", () => {
+          window.RCJCamera.photo({
+            fallback: "choose a file",
+            onPhoto: (file) => {
+              const transfer = new DataTransfer();
+              transfer.items.add(file);
+              inputs[0].files = transfer.files;
+              inputs[0].dispatchEvent(new Event("change", { bubbles: true }));
+            },
+          });
+        });
+      } else if (note) {
+        note.textContent =
+          "No in-page camera: " + (window.RCJCamera ? window.RCJCamera.reason() : "this browser cannot open the camera.") + " Use the file fields.";
+        note.hidden = false;
+      }
+    }
     if (isSlotForm) {
       // The slot form saves on file choice; the button stays as the no-JS fallback.
       if (button) button.hidden = true;

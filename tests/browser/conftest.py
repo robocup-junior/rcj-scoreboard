@@ -53,7 +53,10 @@ def browser():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
-        chromium = pw.chromium.launch()
+        # A fake camera, so the in-page camera (static/js/camera.js) can be tested without hardware.
+        chromium = pw.chromium.launch(
+            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
+        )
         yield chromium
         chromium.close()
 

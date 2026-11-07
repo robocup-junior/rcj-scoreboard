@@ -146,7 +146,8 @@ class TestPregame:
         resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
         assert resp.status_code == 400 and not Inspection.objects.exists()
         assert (
-            "Inspection before a match" not in inspector_client.get(robot_url(team)).content.decode()
+            "Inspection before a match"
+            not in inspector_client.get(robot_url(team)).content.decode()
         )
 
     def test_two_inspections_one_day_only_with_different_matches(self, stage, team):
