@@ -903,6 +903,14 @@ def _material_file(league, team):
     return SubmissionFileFactory(submission=document, question_id="q")
 
 
+def _any_sport_type(tournament):
+    """A tournament type filed under no sport, so a committee of any sport may open it."""
+    copy = tournament_type(tournament, "poster")
+    copy.sport = ""
+    copy.save(update_fields=["sport"])
+    return copy
+
+
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     tournament = TournamentFactory(is_public=public)
     JoinLink.create_for(tournament)  # for the root-mounted /join/<code>/ route
@@ -984,7 +992,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         document_file=SubmissionFileFactory(submission=document),
         material_file=_material_file(so, so_team),
         wide_item=seed_wide_item(tournament, "community_award")[0],
-        doc_type=tournament_type(tournament, "poster"),
+        doc_type=_any_sport_type(tournament),
         site_type=tournament_type(tournament, "poster").source,
         answer_image=SubmissionImage.objects.create(
             submission=document, question_id="q", file=ContentFile(_PNG, name="answer.png")

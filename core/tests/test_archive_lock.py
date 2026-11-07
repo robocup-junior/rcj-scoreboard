@@ -289,6 +289,8 @@ LOCKED = frozenset(
         "documents:hub",
         "documents:mail_texts",
         "documents:reviewers",
+        "documents:tournament_types",
+        "documents:tournament_type_edit",
         "documents:settings",
         "documents:settings_wide",
         "soccer:award_ranking_settings",
@@ -406,6 +408,8 @@ ROOT = {
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
+    "documents:types": R_NONE,  # the site type library, not tournament rows
+    "documents:type_edit": R_NONE,
     "core:shortlink_redirect": R_NONE,
     "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
