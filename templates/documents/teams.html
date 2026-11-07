@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static team_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -61,14 +61,7 @@
               <td>{{ row.form.public }}</td>
               <td>{{ row.form.deadline }}</td>
               <td>{{ row.form.penalty_percent }}</td>
-              <td>
-                {% if row.portal_url %}
-                  <a href="{{ row.portal_url }}" target="_blank" rel="noopener">Open</a>
-                  <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.portal_url|escapejs }}')">Copy link</button>
-                {% else %}
-                  <span class="text-muted">No portal link</span>
-                {% endif %}
-              </td>
+              <td>{% team_portal_actions row.team %}</td>
               <td style="text-align:right">
                 <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
               </td>

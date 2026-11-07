@@ -348,7 +348,6 @@ def test_contact_has_no_staff_rights_or_deadline_bypass(client, user, contact_te
         tournament=contact_team.league.tournament,
         league=contact_team.league,
         blocks=[{"block_id": "b1", "title": "General", "questions": [REQUIRED_TEXT_QUESTION]}],
-        enabled=True,
     )
     document = Submission.objects.create(
         portal=contact_team.portal,
@@ -374,7 +373,6 @@ def test_account_services_keep_account_links_and_recheck_contacts(
         tournament=team.league.tournament,
         league=team.league,
         blocks=[{"block_id": "b1", "title": "General", "questions": [REQUIRED_TEXT_QUESTION]}],
-        enabled=True,
     )
     Submission.objects.create(
         portal=profile, document=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
@@ -640,7 +638,6 @@ def test_account_upload_and_survey_redirects_never_reveal_token(
     config = Document.objects.create(
         tournament=team.league.tournament,
         league=team.league,
-        enabled=True,
         blocks=[{"block_id": "b", "title": "Robot", "questions": [REQUIRED_TEXT_QUESTION]}],
     )
     Submission.objects.create(

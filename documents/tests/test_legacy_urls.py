@@ -25,7 +25,7 @@ pytestmark = pytest.mark.django_db
 def rescue_team():
     tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RSC")
-    DocumentFactory(league=league, enabled=True, blocks=[])
+    DocumentFactory(league=league, blocks=[])
     team = TeamFactory(league=league)
     return team, team.portal.access_token
 

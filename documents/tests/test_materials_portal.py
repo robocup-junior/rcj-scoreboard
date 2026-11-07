@@ -116,9 +116,9 @@ def test_portal_card_shows_the_deadline_in_the_tournament_timezone(client, team)
 
 
 def test_off_material_is_not_found_and_a_bad_link_is_refused(client, team):
-    _set(team, "video", requirement="off", enabled=False)
+    _set(team, "video", requirement="off")
     assert client.get(_url(team, "video")).status_code == 404
-    _set(team, "video", requirement="optional", enabled=True)
+    _set(team, "video", requirement="optional")
     response = client.post(_url(team, "video"), {"link": "javascript:alert(1)"})
     assert response.status_code == 400
     assert not Submission.objects.filter(

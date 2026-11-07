@@ -31,7 +31,8 @@
     <thead>
       <tr>
         <th scope="col">#</th><th scope="col">Team</th><th scope="col">Gameplay</th>
-        {% for config in ranking.material_columns %}<th scope="col">{{ config.name }}</th>{% endfor %}
+        <th scope="col">Documents</th>
+        {% for config in ranking.material_columns %}<th scope="col" class="muted">{{ config.name }} (breakdown)</th>{% endfor %}
         {% for criterion in ranking.criteria %}<th scope="col">{{ criterion|capfirst }}</th>{% endfor %}
         <th scope="col">Total</th>
         {% for config in ranking.review_only_columns %}<th scope="col" class="muted">{{ config.name }} (review only)</th>{% endfor %}
@@ -55,7 +56,8 @@
                   {% if row.gameplay_reason %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
                 </form></details>
             {% endif %}</td>
-          {% for config in ranking.material_columns %}<td data-label="{{ config.name }}">{% for kind, value in row.materials.items %}{% if kind == config.pk %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
+          <td data-label="Documents">{{ row.documents|floatformat:"-2" }}</td>
+          {% for config in ranking.material_columns %}<td class="muted" data-label="{{ config.name }}">{% for kind, value in row.materials.items %}{% if kind == config.pk %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
           {% for criterion in ranking.criteria %}<td data-label="{{ criterion|capfirst }}">{% for key, value in row.hand_entered.items %}{% if key == criterion %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
           <td data-label="Total"><strong>{{ row.total|floatformat:"-2" }}</strong>
             {% if row.overridden %}<span class="pill warn" data-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_total|floatformat:"-2" }}. Reason: {{ row.override_reason }}</div>{% endif %}
@@ -78,7 +80,7 @@
     </tbody>
   </table>
 </div>
-<p class="muted">The total is the plain sum of the criteria. Ties go to the better gameplay place.</p>
+<p class="muted">The total is gameplay + documents + the hand-entered criteria. The per-document columns only break the documents points down; they are not added again. Ties go to the better gameplay place.</p>
 
 {% if can_configure and not tournament.is_archived %}
 <form method="post" action="{% url 'soccer:award_ranking_settings' slug=tournament.slug abbrev=league.abbrev %}" class="panel mt-3">

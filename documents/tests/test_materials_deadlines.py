@@ -12,7 +12,6 @@ from core.scopes import StaffSnapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from core.todo import TodoContext, league_todo
 from documents.deadlines import deadline_shortcuts
-from documents.hub import parse_deadline
 from documents.models import Document
 from documents.tests.factories import SITE_TYPE_NAMES, item_pk, seed_standard
 
@@ -79,11 +78,6 @@ def test_both_shortcuts_give_2359_anywhere_on_earth(tournament):
     assert deadline == datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
     # A hand-in at 23:00 UTC on the day itself is not late.
     assert datetime.datetime(2027, 3, 29, 23, 0, tzinfo=datetime.UTC) < deadline
-
-
-def test_parse_deadline_blank_and_garbage(tournament):
-    assert parse_deadline(tournament, "") == (None, True)
-    assert parse_deadline(tournament, "soon") == (None, False)
 
 
 def test_the_settings_page_shows_the_buttons(client, tournament, league, host):
@@ -161,7 +155,7 @@ def test_a_team_added_later_reopens_the_todo(league):
 
 def test_a_league_with_only_off_materials_has_no_todo(league):
     seed_standard(league)
-    _update(league, requirement="off", enabled=False)
+    _update(league, requirement="off")
     assert _todo_item(league) == []
 
 

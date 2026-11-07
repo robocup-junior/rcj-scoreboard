@@ -8,9 +8,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import missing_items_by_team
 from documents.models import Document, Submission, items_for_team
-from documents.submissions import submission_rows
+from documents.submissions import missing_items_by_team, submission_rows
 from documents.tests.factories import ensure_material
 from documents.types import add_wide_document
 
@@ -80,7 +79,6 @@ def test_an_off_item_is_not_on(tournament, se):
     team = TeamFactory(league=se)
     assert list(items_for_team(team, on=True)) == [item]
     item.requirement = "off"
-    item.enabled = False
     item.save()
     assert not items_for_team(team, on=True).exists()
 
@@ -302,3 +300,45 @@ def test_a_wide_item_url_never_opens_a_league_row(client, tournament, se, host):
         reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": config.pk})
     )
     assert response.status_code == 404
+
+
+def test_only_a_host_creates_or_edits_an_everyone_document(client, tournament, se):
+    from core.models import StaffGrant
+
+    everyone = add_wide_document(tournament, None, "Code of conduct")
+    soccer = add_wide_document(tournament, None, "Venue rules", "soccer")
+    hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
+    settings = lambda doc: reverse(  # noqa: E731
+        "documents:settings_wide", kwargs={"slug": tournament.slug, "pk": doc.pk}
+    )
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
+    client.force_login(committee)
+    assert (
+        client.post(hub, {"action": "add_item", "league": "everyone", "name": "X"}).status_code
+        == 404
+    )
+    assert client.get(settings(everyone)).status_code == 404
+    assert client.get(settings(soccer)).status_code == 200
+    html = client.get(settings(soccer)).content.decode()
+    assert 'value="everyone"' not in html
+    assert Document.objects.filter(league=None, sport="", name="X").count() == 0
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
+    client.force_login(host)
+    assert client.get(settings(everyone)).status_code == 200
+    assert (
+        client.post(hub, {"action": "add_item", "league": "everyone", "name": "X"}).status_code
+        == 302
+    )
+
+
+def test_the_still_has_to_hand_in_filter_covers_rescue_documents(tournament, rescue_league):
+    from core.mail_recipients import handin_item_names
+    from documents.tests.factories import DocumentFactory
+
+    DocumentFactory(league=rescue_league, name="Rescue document")
+    DocumentFactory(league=rescue_league, name="Switched off", requirement="off")
+    team = TeamFactory(league=rescue_league)
+    assert handin_item_names(tournament) == ["Rescue document"]
+    assert missing_items_by_team(tournament) == {team.pk: ["Rescue document"]}

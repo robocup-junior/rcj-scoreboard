@@ -61,7 +61,6 @@ from core.mixins import (
     RoleRequiredMixin,
     TournamentScopedMixin,
 )
-from core.models import League
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 from documents.conflicts import conflict_reasons
@@ -378,7 +377,6 @@ class ReviewConfigView(
             "tournament": self.tournament,
             "league": league,
             "seed": seed,
-            "rubric_levels": league.league_type != League.Type.RESCUE,
             "errors": errors or [],
             "raw_blocks_json": None,
         }
@@ -739,8 +737,7 @@ class ReviewStatusView(DocumentScopedMixin, CapabilityRequiredMixin, LeagueScope
     def _conflicted_reviews(self, league):
         """Submitted reviews whose reviewer has a conflict with the team now (V4-15). They keep
         counting in the score; this only makes them visible. A host's confirmed assignment
-        lifts the conflict, as it does for new reviews. Rescue's ``document`` has no conflict
-        rules, so it never lists anything."""
+        lifts the conflict, as it does for new reviews."""
         documents = {
             d.pk: d.portal.team
             for d in _league_documents(self.config).select_related("portal__team")
@@ -924,7 +921,7 @@ class ReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, TemplateV
         my_reviews = {
             review.submission_id: review
             for review in Review.objects.filter(
-                submission__portal__team__league=league, reviewer=request.user
+                submission__document=self.config, reviewer=request.user
             )
         }
         is_host = self.can_configure_docs()
@@ -994,9 +991,7 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         leagues = sorted((grant.league for grant in self.grants), key=lambda x: (x.order, x.name))
         configs = {}
-        for config in Document.objects.filter(league__in=leagues, enabled=True).exclude(
-            requirement=Document.Requirement.OFF
-        ):
+        for config in Document.objects.on().filter(league__in=leagues):
             configs.setdefault(config.league_id, []).append(config)
         ctx["groups"] = [
             {"league": league, "configs": configs.get(league.pk, [])} for league in leagues

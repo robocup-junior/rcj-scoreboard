@@ -72,7 +72,7 @@ def test_seeding_twice_gives_a_second_row_only_when_the_first_was_deleted(tourna
 
 
 def test_a_custom_item_named_like_a_template_does_not_block_it(tournament, league):
-    Document.objects.create(league=league, tournament=tournament, name="Poster", enabled=True)
+    Document.objects.create(league=league, tournament=tournament, name="Poster")
     config, created = seed_item(league, "poster")
     assert created and config.name == "Poster (2)"
 

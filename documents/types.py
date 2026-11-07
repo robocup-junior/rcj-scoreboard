@@ -10,6 +10,7 @@ import json
 import uuid
 from copy import deepcopy
 from decimal import Decimal
+from operator import attrgetter
 
 from django.db import transaction
 
@@ -70,7 +71,6 @@ def _fields_of(type: DocumentType) -> dict:
     return {
         "type": type,
         "description": type.description,
-        "enabled": type.requirement != Document.Requirement.OFF,
         "requirement": type.requirement,
         "hand_in": type.hand_in,
         "file_formats": list(type.formats),
@@ -88,7 +88,6 @@ def _fields_of(type: DocumentType) -> dict:
 def _blank_fields(name: str) -> dict:
     return {
         "name": name,
-        "enabled": True,
         "requirement": Document.Requirement.OPTIONAL,
         "hand_in": Document.HandIn.FORM,
         "late_policy": Document.LatePolicy.ACCEPT_LATE,
@@ -206,6 +205,8 @@ def _type_values(type: DocumentType) -> dict:
 
 
 def _document_values(document: Document) -> dict:
+    # Sorted here so a prefetch of ``review_blocks__questions`` answers it in no queries.
+    by_order = attrgetter("order", "id")
     rubric = [
         {
             "client_key": block.client_key,
@@ -220,10 +221,10 @@ def _document_values(document: Document) -> dict:
                     "levels": q.levels,
                     "bonus": q.bonus,
                 }
-                for q in block.questions.order_by("order", "id")
+                for q in sorted(block.questions.all(), key=by_order)
             ],
         }
-        for block in document.review_blocks.order_by("order", "id")
+        for block in sorted(document.review_blocks.all(), key=by_order)
     ]
     return {
         **{key: getattr(document, key) for key in TYPE_FIELDS if key != "rubric"},
@@ -259,7 +260,6 @@ def reset_to_type(document: Document) -> list[str]:
     scoring.update(type.scoring)
     scoring.pop("unscored", None)
     document.scoring = {**scoring, **({"unscored": True} if type.unscored else {})}
-    document.enabled = document.requirement != Document.Requirement.OFF
     document.save()
     return [TYPE_FIELDS[key] for key in changed]
 

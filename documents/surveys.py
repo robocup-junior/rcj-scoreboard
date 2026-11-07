@@ -91,7 +91,7 @@ from documents.submit import format_deadline
 
 
 class SurveyStaffMixin(TeamResourcesRequiredMixin):
-    """Staff survey pages. Hosts manage every survey. Anyone else (the rescue committee)
+    """Staff survey pages. Hosts manage every survey. Anyone else (a committee)
     only manages surveys whose every target is a league they hold the capability in:
     an untargeted survey reaches every team of the tournament, so it stays host-only, as
     does one that targets another sport's teams."""
@@ -110,7 +110,7 @@ class SurveyStaffMixin(TeamResourcesRequiredMixin):
         survey = get_object_or_404(Survey, pk=pk, tournament=self.tournament)
         if not self.can_manage_survey(survey):
             raise PermissionDenied(
-                "This survey is for hosts: it reaches teams outside the rescue leagues you manage."
+                "This survey is for hosts: it reaches teams outside the leagues you manage."
             )
         return survey
 

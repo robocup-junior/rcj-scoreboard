@@ -10,7 +10,6 @@
 
 {% block tournament_content %}
 {% include "documents/_tabs.html" %}
-<p class="muted mb-2"><span data-defaults-pending>Default values pending review.</span></p>
 <style>
   .mat-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
   .mat-prompt { background: var(--warn-soft); border: 1px solid rgba(138, 90, 0, .35); border-radius: 6px; padding: .4rem .6rem; }
@@ -105,7 +104,7 @@
                 {% if cell.no_deadline %}<div class="mat-hint">No deadline &middot; tick the row and use the bar above</div>
                 {% elif cell.config.requirement == 'off' %}<div class="muted">Off: no deadline needed</div>{% endif %}
               </td>
-              <td data-label="Points" class="muted">{% if cell.config.is_unscored %}Unscored (reviewed only){% elif cell.config.counts_toward_ranking %}{% if cell.max_points is not None %}{{ cell.max_points|floatformat:"-2" }} pts{% else %}Counts{% endif %}{% else %}Review only{% endif %}</td>
+              <td data-label="Points" class="muted">{% if cell.config.requirement == 'off' %}&mdash;{% elif cell.config.is_unscored %}Unscored (reviewed only){% elif cell.config.counts_toward_ranking %}{% if cell.max_points is not None %}{{ cell.max_points|floatformat:"-2" }} pts{% else %}Counts{% endif %}{% else %}Review only{% endif %}</td>
               <td data-label="Weight">
                 {% if cell.weight is None %}<span class="muted">&mdash;</span>
                 {% elif cell.weight_input and not tournament.is_archived %}<input class="form-control form-control-sm mat-weight" type="number" step="0.01" min="0" max="100" name="weight_{{ cell.config.pk }}" value="{{ cell.weight|floatformat:'-2' }}" form="weights-{{ row.league.pk }}" aria-label="Weight of {{ cell.config.name }} in percent"> %

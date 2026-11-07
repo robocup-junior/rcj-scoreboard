@@ -294,12 +294,7 @@ def test_team_portal_cannot_download_another_teams_team_file(client, settings, t
     assert resp.status_code == 404
 
 
-def test_team_portal_can_download_another_leagues_broadcast_file(client, settings, tmp_path):
-    """Recorded source quirk-to-keep (migration plan Phase 4/5, Quirks
-    catalogue): any team token can read any league's broadcast folder in
-    the same tournament, not just its own league's -- only team folders
-    are strictly per-caller."""
-    settings.MEDIA_ROOT = tmp_path
+def test_team_portal_cannot_download_another_leagues_file(client):
     tournament = TournamentFactory(is_public=False)
     league_a = _rescue_league(tournament, abbrev="RSA")
     league_b = _rescue_league(tournament, abbrev="RSB")
@@ -309,8 +304,7 @@ def test_team_portal_can_download_another_leagues_broadcast_file(client, setting
 
     resp = client.get(_portal_download_url(tournament, team, token, other_league_file))
 
-    assert resp.status_code == 200
-    assert b"".join(resp.streaming_content) == b"hello world"
+    assert resp.status_code == 404
 
 
 def test_wrong_token_gets_404_on_portal_cabinet(client):

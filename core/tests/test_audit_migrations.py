@@ -88,6 +88,9 @@ EXEMPT_DATA_MIGRATIONS = {
     "documents/migrations/0006_drop_kind_and_points.py": (
         "forward is schema-only; the RunPython restores kinds on reverse; 0005 writes the summary"
     ),
+    "documents/migrations/0010_drop_document_enabled.py": (
+        "forward is schema-only; the RunPython refills the dropped column on reverse"
+    ),
 }
 
 

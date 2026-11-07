@@ -161,11 +161,7 @@ def award_ranking(league: League) -> AwardRanking:
     """The league's ranking: a fixed number of queries per league and material."""
     scoring = scoring_for(league.tournament)
     places = gameplay_places(league)
-    configs = list(
-        Document.objects.filter(league=league, enabled=True)
-        .exclude(requirement=Document.Requirement.OFF)
-        .order_by("order", "id")
-    )
+    configs = list(Document.objects.on().filter(league=league).order_by("order", "id"))
     unscored = [c for c in configs if c.is_unscored]
     counted = [c for c in configs if c.counts_toward_ranking and not c.is_unscored]
     review_only = [c for c in configs if not c.counts_toward_ranking and not c.is_unscored]

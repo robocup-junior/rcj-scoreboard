@@ -185,7 +185,7 @@ def test_any_material_can_be_switched_off_including_video(client, host, league):
     response = client.post(url, data)
     assert response.status_code == 302, response.content.decode()[:2000]
     config.refresh_from_db()
-    assert config.requirement == "off" and not config.enabled
+    assert config.requirement == "off"
     assert config.late_policy == "closed"
 
 

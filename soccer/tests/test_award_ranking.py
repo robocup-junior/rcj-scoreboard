@@ -203,6 +203,25 @@ def test_settings_need_the_documents_capability(client, league):
     assert client.post(url, {"base": "5"}).status_code == 403
 
 
+def test_documents_points_setting_feeds_the_shown_total(client, league):
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=league.tournament, role="host")
+    client.force_login(host)
+    team = TeamFactory(league=league)
+    _review(league, team, "poster", [5] * 6)
+    kw = {"slug": league.tournament.slug, "abbrev": "SOC"}
+    client.post(
+        reverse("soccer:award_ranking_settings", kwargs=kw),
+        {"top_points": "10", "base": "20", "documents_points": "20"},
+    )
+    row = ar.award_ranking(league).rows[0]
+    assert row.documents > 0
+    assert row.total == row.gameplay + row.documents + sum(row.hand_entered.values())
+    page = client.get(reverse("soccer:award_ranking", kwargs=kw)).content.decode()
+    assert '<th scope="col">Documents</th>' in page
+    assert f"{row.documents.normalize():f}" in page
+
+
 def test_query_count_is_fixed_per_league(league):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext

@@ -615,6 +615,12 @@ def rescue_document_file_path(instance, filename):
     return f"rescue-documents/{team.league.tournament_id}/team/{team.id}/{qdir}/{filename}"
 
 
+class DocumentQuerySet(models.QuerySet):
+    def on(self):
+        """The documents that are on: everything but requirement Off."""
+        return self.exclude(requirement=Document.Requirement.OFF)
+
+
 class Document(models.Model):
     """One document a league's teams hand in (a poster, a safety form, Rescue's document
     submission): its own requirement, deadline, hand-in mode, rubric and ranking weight. A
@@ -679,9 +685,7 @@ class Document(models.Model):
     )
     #: Rows of one "created together" item share this key (P-M3); blank for a single row.
     shared_key = models.UUIDField(null=True, blank=True)
-    enabled = models.BooleanField(default=False)
-    #: Rescue gates on ``enabled``; the soccer materials read ``requirement`` (off, optional,
-    #: required). Both are kept so Rescue is unchanged.
+    #: off, optional or required; "off" takes the document out of every team's hand-ins.
     requirement = models.CharField(
         max_length=10, choices=Requirement.choices, default=Requirement.OPTIONAL
     )
@@ -709,6 +713,8 @@ class Document(models.Model):
     order = models.PositiveIntegerField(default=0)
     max_length = models.PositiveIntegerField(null=True, blank=True)
     blocks = models.JSONField(default=list)
+
+    objects = DocumentQuerySet.as_manager()
 
     class Meta:
         ordering = ["order", "id"]
@@ -747,6 +753,11 @@ class Document(models.Model):
         if self.league_id:
             return self.league.abbrev
         return f"All {self.sport} teams" if self.sport else "Everyone"
+
+    @property
+    def is_on(self) -> bool:
+        """Whether the document is on; the instance form of ``Document.objects.on()``."""
+        return self.requirement != self.Requirement.OFF
 
     @property
     def is_unscored(self) -> bool:
@@ -821,8 +832,8 @@ class DocumentType(models.Model):
 
 def items_for_team(team, *, on=False):
     """The documents of ``team`` (P-M3): its league's rows, the rows of its sport and the rows
-    for everyone (a row with no league). ``on`` keeps only documents that are on (enabled and
-    not Off). This is the one resolver: the portal, the hand-in filter and
+    for everyone (a row with no league). ``on`` keeps only documents that are on (not Off).
+    This is the one resolver: the portal, the hand-in filter and
     ``missing_items`` read it."""
     from django.db.models import Q
 
@@ -836,7 +847,7 @@ def items_for_team(team, *, on=False):
         )
     )
     if on:
-        qs = qs.filter(enabled=True).exclude(requirement=Document.Requirement.OFF)
+        qs = qs.on()
     return qs
 
 

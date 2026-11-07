@@ -58,7 +58,6 @@ def test_reset_names_each_field_and_keeps_name_and_deadline(league):
     config.refresh_from_db()
     assert config.name == "Our poster"
     assert config.requirement == "required" and config.max_file_mb == 20
-    assert config.enabled is True
 
 
 def test_the_reset_page_confirms_then_resets(client, league):

@@ -909,7 +909,6 @@ def _submission(league, team):
     submission answering both."""
     DocumentFactory(
         league=league,
-        enabled=True,
         blocks=[
             {
                 "block_id": "b1",

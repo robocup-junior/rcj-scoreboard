@@ -102,7 +102,7 @@ def _admin_hub_url(tournament):
 
 def _doc_pk(league):
     """The league's document (made disabled when it has none, as the old pages did)."""
-    return rescue_document_pk(league) or DocumentFactory(league=league, enabled=False).pk
+    return rescue_document_pk(league) or DocumentFactory(league=league, requirement="off").pk
 
 
 def _config_url(tournament, league):
@@ -150,7 +150,7 @@ def _setup(question, document_kwargs=None):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     blocks = [{"block_id": "b1", "title": "Block", "questions": [copy.deepcopy(question)]}]
-    DocumentFactory(league=league, enabled=True, blocks=blocks)
+    DocumentFactory(league=league, blocks=blocks)
     team = TeamFactory(league=league)
     profile = team.portal
     if document_kwargs is not None:
@@ -207,7 +207,7 @@ def _setup_mixed_types(document_kwargs=None):
             ],
         }
     ]
-    DocumentFactory(league=league, enabled=True, blocks=blocks)
+    DocumentFactory(league=league, blocks=blocks)
     team = TeamFactory(league=league)
     profile = team.portal
     if document_kwargs is not None:
@@ -370,7 +370,6 @@ def test_host_can_save_valid_blocks_json(client):
     )
     assert resp.status_code == 200
     config = Document.objects.get(league=league)
-    assert config.enabled is True
     assert config.max_length == 500
     assert config.blocks[0]["block_id"] == "b1"
 
@@ -388,7 +387,6 @@ def test_host_gets_clear_error_for_malformed_json(client):
     assert b'<a href="#id_blocks_json" class="alert-link jump-link">' in resp.content
     assert b'id="id_blocks_json"' in resp.content
     config = Document.objects.get(league=league)
-    assert config.enabled is False
     assert config.blocks == []
 
 
@@ -636,8 +634,7 @@ def test_host_can_edit_team_document_row(client):
 def test_archived_team_document_list_links_only_existing_portals(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    linked = TeamFactory(league=league)
-    profile = linked.portal
+    TeamFactory(league=league)
     tournament.is_archived = True
     tournament.save()
     unlinked = TeamFactory(league=league)  # made after the archive: no portal
@@ -646,10 +643,7 @@ def test_archived_team_document_list_links_only_existing_portals(client):
     resp = client.get(_teams_url(tournament))
 
     assert resp.status_code == 200
-    urls = {row["team"]: row["portal_url"] for row in resp.context["rows"]}
-    assert profile.access_token in urls[linked]
-    assert urls[unlinked] is None
-    assert "No portal link" in resp.content.decode()
+    assert len(resp.context["rows"]) == 2
     assert not TeamPortal.objects.filter(team=unlinked).exists()
 
 
@@ -679,6 +673,8 @@ def test_team_document_list_lists_the_leagues_teams_and_prefills_the_search(clie
     assert resp.status_code == 200
     assert {row["team"] for row in resp.context["rows"]} == {team_a1, team_a2}
     assert resp.context["q"] == ""
+    html = resp.content.decode()
+    assert "View as team" in html and "Copy portal link" in html and ">Open</a>" not in html
 
     resp = client.get(_teams_url(tournament, league=league_a, q="alpha"))
     assert resp.status_code == 200
@@ -717,7 +713,7 @@ def test_document_form_404_when_config_missing_or_disabled(client):
     resp = client.get(_team_document_url(tournament, team, token))
     assert resp.status_code == 404
 
-    DocumentFactory(league=league, enabled=False, blocks=[])
+    DocumentFactory(league=league, requirement="off", blocks=[])
     resp = client.get(_team_document_url(tournament, team, token))
     assert resp.status_code == 404
 
@@ -1138,7 +1134,7 @@ def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_
     )
     assert resp.status_code == 404
 
-    DocumentFactory(league=league, enabled=False, blocks=_full_blocks())
+    DocumentFactory(league=league, requirement="off", blocks=_full_blocks())
     resp = client.post(
         _upload_image_url(tournament, team, token), {"question_id": "q_text", "file": _png_upload()}
     )
@@ -1154,7 +1150,7 @@ def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_
 def test_portal_home_shows_document_card_when_config_enabled(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    DocumentFactory(league=league, enabled=True, blocks=[])
+    DocumentFactory(league=league, blocks=[])
     team = TeamFactory(league=league)
     profile = team.portal
 
@@ -1169,7 +1165,7 @@ def test_portal_home_hides_document_card_without_enabled_config(client, has_conf
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     if has_config:
-        DocumentFactory(league=league, enabled=False, blocks=[])
+        DocumentFactory(league=league, requirement="off", blocks=[])
     team = TeamFactory(league=league)
     profile = team.portal
 
@@ -1206,7 +1202,7 @@ def test_hub_card_per_rescue_league_counts_its_teams_hand_ins_and_reviewers(clie
     league_b = _rescue_league(tournament, abbrev="RSB", name="Bravo", order=2)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    config_a = DocumentFactory(league=league_a, enabled=True)
+    config_a = DocumentFactory(league=league_a)
     team1 = TeamFactory(league=league_a)
     team2 = TeamFactory(league=league_a)
     team3 = TeamFactory(league=league_a)

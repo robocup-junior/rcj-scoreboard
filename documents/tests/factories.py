@@ -40,7 +40,6 @@ class DocumentFactory(factory.django.DjangoModelFactory):
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
     name = "Document Submission"
     tournament = factory.LazyAttribute(lambda o: o.league.tournament)
-    enabled = True
     blocks = factory.LazyFunction(list)
 
 
@@ -50,7 +49,7 @@ class SubmissionFactory(factory.django.DjangoModelFactory):
 
     portal = factory.SubFactory(TeamPortalFactory)
     document = factory.LazyAttribute(
-        lambda o: DocumentFactory(league=o.portal.team.league, enabled=False)
+        lambda o: DocumentFactory(league=o.portal.team.league, requirement="off")
     )
 
 

@@ -1,32 +1,11 @@
-"""Cabinet: team file repository.
+"""Cabinet: the files staff hand out to teams.
 
-Source CMS surface: ``/api/cabinet``, ``/admin/:id/cabinet`` (host, two-grid
-league/team folder picker -- ``admin.pug``), plus team-facing cabinet pages
-reachable from the team's ``mypage``. Migration plan Phase 4/5, section
-"B. Cabinet -- team file repository".
-
-The source has **no Mongoose model at all**: files are listed live off the
-filesystem with zero persisted metadata (no size, uploader, or timestamp;
-a same-name re-upload silently overwrites). This port persists
-``CabinetFile`` rows instead, modeled directly on ``soccer.RobotPhoto`` +
-``RobotPhotoServeView``/``RobotPhotoUploadView``/``RobotPhotoDeleteView``
-(``soccer/models.py``, ``soccer/inspection_views.py``) rather than reading
-the filesystem live.
-
-Two folder kinds share one flat namespace: per-**league** ("bulk
-distribution", every team in that league can read it) and per-**team**
-("individual distribution", only that team can read it). Staff views manage
-both (``CapabilityRequiredMixin`` with ``Cap.TEAM_RESOURCES``: hosts and the
-committee of each sport, the latter only in the leagues of their sport; the source gates cabinet at
-``ACCESSLEVELS.ADMIN`` only); the team portal gets a
-read-only merged view of "my league's folder + my own team's folder".
-
-Deliberate improvements over the source, not silent parity: real upload
-size limits (source has none beyond a bypassable client hint), a
-``post_delete`` signal cleaning up storage (reuse of the ``RobotPhoto``
-pattern) instead of the source's three-different-route ad hoc
-``fs.unlink``. One quirk is *kept*, not fixed -- see
-``TeamCabinetDownloadView``.
+Folders: per league (every team of the league reads it), per team (only that team), per sport
+(every team of the sport) and Everyone (hosts only). Staff manage them with
+``Cap.TEAM_RESOURCES`` (hosts, and each sport's committee in its own leagues); the team portal
+lists the team's own folder, its league's, its sport's and Everyone, and the download view
+serves exactly those. Uploads have size limits, and a ``post_delete`` signal removes the
+stored file.
 """
 
 from django.contrib import messages
@@ -40,7 +19,7 @@ from django.views.generic import TemplateView, View
 from core.models import League, Team
 from core.roles import Cap
 from documents.forms import CabinetFileUploadForm
-from documents.models import CabinetFile
+from documents.models import CabinetFile, items_for_team
 from documents.portal import TeamPortalMixin, TeamResourcesRequiredMixin
 from documents.scope import leagues_for
 
@@ -111,13 +90,11 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
         )
         sport = self.page_sport or ""
         files = CabinetFile.objects.filter(tournament=self.tournament, league=None, team=None)
-        if sport == League.Type.SOCCER and Cap.DOCS_CONFIGURE in self.staff.caps(
-            None, League.Type.SOCCER
-        ):
+        if Cap.DOCS_CONFIGURE in self.staff.caps(None, sport or None):
             from documents.hub import materials_tabs
 
-            # The Soccer page is also the "Shared files" tab of the documents area (MAT-C).
-            ctx["tabs"] = materials_tabs(self.tournament, "files")
+            # Documents managers see the page as the "Shared files" tab of the documents area.
+            ctx["tabs"] = materials_tabs(self.tournament, "files", sport)
         ctx.update(
             {
                 "tournament": self.tournament,
@@ -304,15 +281,6 @@ class CabinetServeView(CabinetCapabilityMixin, View):
 # ---------------------------------------------------------------------------
 
 
-def _items_on_for(team):
-    """The items of the team's league that are on: what a file is "Used by" for this team."""
-    from documents.models import Document, items_for_team
-
-    return Document.objects.filter(
-        Q(pk__in=items_for_team(team, on=True).values("pk")) | Q(league=team.league, enabled=True)
-    ).exclude(requirement=Document.Requirement.OFF)
-
-
 def _wide_folders(team):
     """The Everyone folder and the team's sport folder of the team's tournament."""
     return Q(tournament_id=team.league.tournament_id, league=None, team=None, sport="") | Q(
@@ -339,7 +307,7 @@ class TeamCabinetView(TeamPortalMixin, View):
             .prefetch_related(
                 Prefetch(
                     "linked_by_items",
-                    queryset=_items_on_for(self.team),
+                    queryset=items_for_team(self.team, on=True),
                     to_attr="team_items",
                 )
             )
@@ -358,22 +326,13 @@ class TeamCabinetView(TeamPortalMixin, View):
 
 
 class TeamCabinetDownloadView(TeamPortalMixin, View):
-    """Portal-scoped download: streams a Cabinet file only if it belongs
-    to the caller's own team folder, or to *any* league's broadcast
-    folder in the caller's tournament.
-
-    The league half is deliberately broader than "my own league" --
-    mirrors the source's exact, recorded quirk-to-keep (migration plan
-    Phase 4/5, Quirks catalogue): "any team token can browse any league's
-    broadcast folder in the same tournament ... league folders are
-    intentionally broadcast, team folders remain protected." Team-scoped
-    files stay strictly per-caller; a foreign team's folder file 404s.
-    """
+    """Portal-scoped download: streams a Cabinet file only if it is in the team's own folder,
+    its league's folder, the Everyone folder or its sport's folder (what the portal lists)."""
 
     def get(self, request, *args, **kwargs):
         cabinet_file = get_object_or_404(
             CabinetFile.objects.filter(
-                Q(team=self.team) | Q(league__tournament=self.tournament) | _wide_folders(self.team)
+                Q(team=self.team) | Q(league=self.team.league) | _wide_folders(self.team)
             ),
             pk=kwargs["file_pk"],
         )

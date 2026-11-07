@@ -88,9 +88,11 @@ def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament,
     assert 'aria-current="page">Shared files</a>' in html
 
 
-def test_the_rescue_cabinet_page_has_no_materials_tab_bar(client, tournament, league, host):
-    html = client.get(reverse("cabinet:browse", kwargs={"slug": tournament.slug})).content.decode()
-    assert 'aria-label="Documents"' not in html
+def test_every_sports_shared_files_page_carries_the_tab_bar(client, tournament, league, host):
+    url = reverse("cabinet:browse", kwargs={"slug": tournament.slug})
+    for query in ("", "?sport=rescue"):
+        html = client.get(url + query).content.decode()
+        assert 'aria-label="Documents"' in html
 
 
 def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
@@ -120,7 +122,9 @@ def test_the_requirement_is_set_inline_and_off_keeps_the_row(client, tournament,
         _hub(tournament), {"action": "set_requirement", "item": video.pk, "requirement": "off"}
     )
     video.refresh_from_db()
-    assert video.requirement == "off" and video.enabled is False
+    assert video.requirement == "off"
+    html = client.get(_hub(tournament)).content.decode()
+    assert html.count('data-label="Points" class="muted">&mdash;') == 1
     assert (
         client.post(
             _hub(tournament), {"action": "set_requirement", "item": video.pk, "requirement": "x"}
@@ -253,10 +257,35 @@ def test_the_to_do_counts_the_items_without_a_deadline(league):
 
     assert titles() == ["4 items in SE have no deadline"]
     video = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
-    video.requirement, video.enabled = "off", False
+    video.requirement = "off"
     video.save()
     assert titles() == ["3 items in SE have no deadline"]
     for config in Document.objects.filter(league=league):
         config.default_deadline = datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC)
         config.save()
     assert titles() == []
+
+
+def test_the_hub_query_count_does_not_grow_with_the_documents(client, tournament, host):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from documents.tests.factories import seed_item
+
+    leagues = [
+        LeagueFactory(tournament=tournament, abbrev=abbrev, league_type="soccer")
+        for abbrev in ("SE", "SF")
+    ]
+    for league in leagues:
+        seed_item(league, "poster")
+
+    def queries():
+        with CaptureQueriesContext(connection) as ctx:
+            assert client.get(_hub(tournament)).status_code == 200
+        return len(ctx)
+
+    few = queries()
+    for league in leagues:
+        seed_item(league, "tdp")
+        seed_item(league, "video")
+    assert queries() == few

@@ -47,7 +47,7 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             {
                 "ranking": ranking,
                 # rank, team, gameplay and total, plus every material and criterion column
-                "column_count": 4
+                "column_count": 5
                 + len(ranking.material_columns)
                 + len(ranking.criteria)
                 + len(ranking.review_only_columns)

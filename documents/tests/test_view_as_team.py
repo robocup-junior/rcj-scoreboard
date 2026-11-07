@@ -40,6 +40,8 @@ def test_host_sees_banner_with_exact_copy(client):
     assert _BANNER.format(team=team.name) in resp.content.decode()
     assert resp.context["view_as_team"]["team"] == team
     assert "Closed for teams" not in resp.content.decode()
+    home = docs._portal_home_url(tournament, team, "account")
+    assert "You are using your signed-in account." not in client.get(home).content.decode()
 
 
 def test_back_link_follows_a_safe_back_param_and_survives_other_portal_pages(client):

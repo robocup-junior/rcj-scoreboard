@@ -303,7 +303,7 @@ def test_migrated_enabled_rescue_document_is_required_and_counts(at_before):
 
     apps = _migrate(_documents_leaf())
     row = apps.get_model("documents", "Document").objects.get(league_id=rescue.pk)
-    assert row.requirement == "required" and row.enabled
+    assert row.requirement == "required"
     assert row.counts_toward_ranking and row.ranking_weight == Decimal("100.00")
     assert row.name == "Document Submission"
     assert not hasattr(row, "kind")
@@ -320,7 +320,7 @@ def test_migrated_disabled_rescue_document_is_off(at_before):
 
     apps = _migrate(_documents_leaf())
     row = apps.get_model("documents", "Document").objects.get(league_id=other.pk)
-    assert row.requirement == "off" and not row.enabled and row.name == "Mine"
+    assert row.requirement == "off" and row.name == "Mine"
 
 
 @pytest.mark.django_db(transaction=True)

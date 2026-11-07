@@ -56,6 +56,18 @@ def deadline_text(deadline, zone, tournament) -> str:
     return f"{local:%a} {local.day} {local:%b %H:%M} {zone_label(zone, tournament)}"
 
 
+def team_deadline_text(team, tournament) -> str:
+    """``${deadline}`` of the hand-in mails: the earliest deadline of the team's documents that
+    are on, in the zone it was set in; a plain sentence part when none has one."""
+    from documents.models import items_for_team
+
+    configs = [c for c in items_for_team(team, on=True) if c.default_deadline]
+    if not configs:
+        return "the date the organizers gave you"
+    earliest = min(configs, key=lambda c: c.default_deadline)
+    return deadline_text(earliest.default_deadline, earliest.deadline_zone, tournament)
+
+
 def deadline_html(deadline, zone, tournament):
     """The deadline as a span the page script extends with the viewer's local reading."""
     if not deadline:

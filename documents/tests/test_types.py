@@ -130,7 +130,7 @@ def test_add_document_from_type_copies_settings_and_rubric(tournament, league):
     assert document.type_id == copy.pk and document.league == league
     assert document.name == "Poster" and document.hand_in == "file"
     assert document.file_formats == ["pdf", "png", "jpg"] and document.max_file_mb == 20
-    assert document.requirement == "required" and document.enabled
+    assert document.requirement == "required"
     assert document.counts_toward_ranking and document.scoring["max_points"] == 5
     questions = [q for b in document.review_blocks.all() for q in b.questions.all()]
     assert questions and all(q.levels for q in questions)

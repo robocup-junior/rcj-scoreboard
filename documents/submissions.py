@@ -42,8 +42,8 @@ def submission_rows(tournament) -> list[SubmissionRow]:
     from django.db.models import F
 
     configs = list(
-        Document.objects.filter(tournament=tournament, enabled=True)
-        .exclude(requirement=Document.Requirement.OFF)
+        Document.objects.on()
+        .filter(tournament=tournament)
         .select_related("league")
         .order_by(F("league__order").asc(nulls_first=True), "league__name", "order", "id")
     )
@@ -76,6 +76,44 @@ def submission_rows(tournament) -> list[SubmissionRow]:
                 )
             )
     return rows
+
+
+def missing_items_by_team(tournament, names=None) -> dict[int, list[str]]:
+    """``{team pk: [document names]}`` of the documents each team still has to hand in, for
+    documents that are on. ``names`` narrows it to those names (blank: every document). A team
+    that has handed in everything is a key with an empty list, so the caller can tell
+    "complete" from "has no documents". Reads the same rows as the hand-in filter page."""
+    wanted = set(names or ())
+    out: dict[int, list[str]] = {}
+    for row in submission_rows(tournament):
+        missing = out.setdefault(row.team.pk, [])
+        if row.status == "missing" and (not wanted or row.config.name in wanted):
+            missing.append(row.config.name)
+    return out
+
+
+def handin_mail_status(league) -> dict:
+    """What the hub says about a league's hand-in link mail, derived from the mails sent
+    (``OutboundEmail`` of type hand-in link): when, to how many teams, and which teams were
+    added since (they have no such mail yet)."""
+    from core.mail_models import OutboundEmail
+
+    rows = OutboundEmail.objects.filter(
+        tournament_id=league.tournament_id,
+        kind=OutboundEmail.Kind.HANDIN_LINK,
+        team__league=league,
+    ).exclude(status=OutboundEmail.Status.ERROR)
+    sent_to = set(rows.values_list("team_id", flat=True))
+    last = rows.order_by("-created_at").first()
+    new = [
+        pk for pk in league.teams.order_by("name").values_list("pk", flat=True) if pk not in sent_to
+    ]
+    return {
+        "sent": bool(sent_to),
+        "sent_at": last.created_at if last else None,
+        "sent_count": len(sent_to),
+        "new_teams": new,
+    }
 
 
 def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", status=None):

@@ -19,7 +19,7 @@ audit_keys = importlib.import_module("documents.migrations.0003_rename_audit_key
 def test_audit_history_survives_the_move():
     league = LeagueFactory(tournament=TournamentFactory(), league_type="rescue")
     doc = Document.objects.create(tournament=league.tournament, league=league)
-    doc.enabled = True
+    doc.requirement = "off"
     doc.save()
     assert LogEntry.objects.get_for_object(doc).count() == 2
     assert ContentType.objects.get_for_model(Document).app_label == "documents"

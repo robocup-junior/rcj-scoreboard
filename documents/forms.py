@@ -125,7 +125,7 @@ class DocumentSettingsForm(forms.ModelForm):
 
     class Meta:
         model = Document
-        fields = ["enabled", "default_deadline", "max_length"]
+        fields = ["default_deadline", "max_length"]
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)

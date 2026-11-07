@@ -52,7 +52,7 @@ def test_lists_each_granted_leagues_documents_linking_to_their_queues(client):
     DocumentFactory(league=line, name="Safety form")
     DocumentFactory(league=maze, name="Poster")
     DocumentFactory(league=ungranted, name="Poster")
-    DocumentFactory(league=maze, name="Off one", requirement="off", enabled=False)
+    DocumentFactory(league=maze, name="Off one", requirement="off")
     client.force_login(_reviewer(line, maze))
 
     response = client.get(_my_reviews_url(tournament))

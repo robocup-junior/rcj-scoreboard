@@ -18,18 +18,11 @@ TOLERANCE = Decimal("0.01")
 
 def counting_of(documents) -> list[Document]:
     """Of ``documents`` (one league's), those that feed its ranking: on, scored and counting."""
-    return [
-        d
-        for d in documents
-        if d.counts_toward_ranking
-        and d.enabled
-        and d.requirement != Document.Requirement.OFF
-        and not d.is_unscored
-    ]
+    return [d for d in documents if d.is_on and d.counts_toward_ranking and not d.is_unscored]
 
 
 def counting_documents(league) -> list[Document]:
-    return counting_of(Document.objects.filter(league=league).order_by("order", "id"))
+    return counting_of(Document.objects.on().filter(league=league).order_by("order", "id"))
 
 
 def effective_weights(counting) -> dict[int, Decimal]:

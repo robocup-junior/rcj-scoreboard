@@ -154,7 +154,7 @@ def _open_connection(connection) -> None:
 def _build_variables(team, tournament) -> dict:
     """Standard variable bag available to every template, independent of
     whether a click-tracked link is used."""
-    from documents.hub import team_deadline_text
+    from documents.deadlines import team_deadline_text
 
     return {
         "team_name": team.name,

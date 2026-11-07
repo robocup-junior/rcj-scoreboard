@@ -1,7 +1,7 @@
 """Which leagues a caller may use a documents capability in."""
 
 from core.models import League
-from core.roles import REVIEWER_CAPS
+from core.roles import REVIEWER_CAPS, Cap
 from core.scopes import staff_snapshot
 
 
@@ -16,3 +16,13 @@ def leagues_for(user, tournament, cap, sport=None):
     if snapshot.everything:
         return leagues
     return leagues.filter(pk__in=[lg.pk for lg in leagues if cap in snapshot.caps(lg)])
+
+
+def wide_sports(staff) -> tuple[str, ...]:
+    """The ``Document.sport`` values of league-less documents ``staff`` may create and edit:
+    hosts both "" (Everyone) and soccer; the soccer committee only soccer ("All soccer teams")."""
+    if staff.everything:
+        return ("", League.Type.SOCCER)
+    if Cap.DOCS_CONFIGURE in staff.caps(None, League.Type.SOCCER):
+        return (League.Type.SOCCER,)
+    return ()

@@ -46,7 +46,7 @@ import re
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
-from django.db import models, transaction
+from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -60,7 +60,6 @@ from core.richtext import sanitize_answer_html
 from core.roles import Cap
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
-    Document,
     Submission,
     SubmissionFile,
     SubmissionImage,
@@ -400,19 +399,7 @@ class DocumentFormView(TeamPortalMixin, View):
         return self.kwargs["item"]
 
     def _config(self):
-        # Anything of the team's own league, and the wider documents for its sport or for
-        # everyone (P-M3).
-        config = get_object_or_404(
-            Document.objects.filter(
-                models.Q(league=self.team.league)
-                | models.Q(pk__in=items_for_team(self.team, on=True).values("pk")),
-                enabled=True,
-            ),
-            pk=self.item,
-        )
-        if config.requirement == Document.Requirement.OFF:
-            raise Http404
-        return config
+        return get_object_or_404(items_for_team(self.team, on=True), pk=self.item)
 
     def _portal_url(self, name):
         kwargs = {
@@ -580,15 +567,7 @@ class AnswerImageUploadView(TeamPortalMixin, View):
     def post(self, request, *args, **kwargs):
         from documents.forms import AnswerImageUploadForm
 
-        config = (
-            Document.objects.filter(
-                models.Q(league=self.team.league)
-                | models.Q(pk__in=items_for_team(self.team, on=True).values("pk")),
-                enabled=True,
-            )
-            .filter(pk=self.kwargs["item"])
-            .first()
-        )
+        config = items_for_team(self.team, on=True).filter(pk=self.kwargs["item"]).first()
         if config is None:
             return JsonResponse({"error": "Document submission is not enabled."}, status=404)
         document, _created = Submission.objects.get_or_create(portal=self.profile, document=config)
