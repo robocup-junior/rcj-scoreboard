@@ -39,10 +39,10 @@
       <div class="panel-subhead">Step 2 · Generate fixtures</div>
       <div>{{ report.generated_count }} match{{ report.generated_count|pluralize:"es" }} generated.</div>
 
-      <div class="panel-subhead">Step 3 · Auto-place</div>
-      <div>{{ report.placed_count }} match{{ report.placed_count|pluralize:"es" }} placed.</div>
+      <div class="panel-subhead">Step 3 · Schedule automatically</div>
+      <div>{{ report.placed_count }} match{{ report.placed_count|pluralize:"es" }} scheduled.</div>
       {% if report.unplaced %}
-        <div class="panel-subhead">Unplaced</div>
+        <div class="panel-subhead">Unscheduled</div>
         <ul class="progress-list">
           {% for u in report.unplaced %}
             <li class="progress-row">

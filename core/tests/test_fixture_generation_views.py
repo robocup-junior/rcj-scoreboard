@@ -330,7 +330,7 @@ class TestPost:
         [message] = [str(m) for m in resp.context["messages"]]
         assert f"Generated {expected} matches." in message
         assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in message
-        assert "Auto-place the schedule." in message
+        assert "Schedule automatically the schedule." in message
         assert f'<a href="{fixtures_url}">View fixtures</a>' in message
         if stage_type == STAGE_TYPE_SWISS:
             assert StageRound.objects.filter(stage=stage, index=1).exists()

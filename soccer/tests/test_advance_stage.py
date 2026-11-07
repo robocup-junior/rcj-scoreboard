@@ -132,7 +132,7 @@ class TestConfirm:
         assert Match.objects.filter(stage=target).count() == 3
         assert "4 entries seeded." in report
         assert "3 matches generated." in report
-        assert "0 matches placed." in report
+        assert "0 matches scheduled." in report
 
     @pytest.mark.parametrize("data", [{}, {"confirmed_cut_token": "not-a-valid-signed-token"}])
     def test_tie_without_valid_token_returns_to_preview(self, host_client, advanceable, data):
@@ -187,13 +187,13 @@ class TestConfirm:
         self, host_client, advanceable, monkeypatch
     ):
         def boom(stage, *, mode="fill", actor=None):
-            raise ValueError("auto-placement disabled in template")
+            raise ValueError("automatic scheduling disabled in template")
 
         monkeypatch.setattr("soccer.views.advance.autoplace_stage", boom)
         target = advanceable()
         report = _report(host_client, _advance(host_client, target))
         assert "<strong>autoplace</strong>" in report
-        assert "auto-placement disabled in template" in report
+        assert "automatic scheduling disabled in template" in report
         assert target.entries.count() == 4
         assert Match.objects.filter(stage=target).count() == 3
 
@@ -219,7 +219,7 @@ class TestConfirm:
         placed = Match.objects.filter(stage=target, scheduled_start__isnull=False)
         assert placed.filter(field__isnull=False).count() == 2
         assert Match.objects.filter(stage=target, scheduled_start__isnull=True).count() == 1
-        assert "2 matches placed." in report
+        assert "2 matches scheduled." in report
         assert "teams_not_resolved" in report
 
     def test_report_is_consumed_once(self, host_client, advanceable):

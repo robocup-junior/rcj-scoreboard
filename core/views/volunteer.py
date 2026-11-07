@@ -1053,4 +1053,4 @@ class VolunteerEventDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
     noun = "past tournament"
 
     def get_confirm_warning(self):
-        return f"{self.object.volunteers.count()} volunteer(s) have this event ticked."
+        return f"{self.object.volunteers.count()} volunteer(s) have this past tournament ticked."

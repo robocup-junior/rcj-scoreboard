@@ -647,7 +647,7 @@ class ScheduleTemplateForm(forms.ModelForm):
         help_text=(
             "The time each match reserves on its field, including setup, half-time and a buffer. "
             "Applied to matches with no slot length of their own; also drives referee "
-            "availability checks and auto-placement."
+            "availability checks and automatic scheduling."
         ),
     )
     default_period_duration_minutes = forms.IntegerField(
@@ -699,8 +699,8 @@ class ScheduleTemplateForm(forms.ModelForm):
         fields = ["grid_anchor", "referees_per_match", "autoplace_enabled"]
         help_texts = {
             "autoplace_enabled": (
-                "When on, auto-placement may schedule this tournament's "
-                "matches. Turn off to place every match manually."
+                "When on, automatic scheduling may schedule this tournament's "
+                "matches. Turn off to schedule every match manually."
             ),
         }
 

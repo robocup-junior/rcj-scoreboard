@@ -191,16 +191,17 @@ def _resolve_events(entries, events, errors) -> list[int]:
         found = events.get(entry.lower())
         if found is None:
             errors.setdefault(
-                "experience", f"Unknown event: {entry!r}. Add it under Volunteers → Setup first."
+                "experience",
+                f"Unknown past tournament: {entry!r}. Add it under Volunteers → Setup first.",
             )
         elif found is _AMBIGUOUS:
             errors.setdefault(
                 "experience",
-                f"Ambiguous event: {entry!r} matches more than one entry; "
+                f"Ambiguous past tournament: {entry!r} matches more than one entry; "
                 "qualify it or rename one of them.",
             )
         elif found in pks:
-            errors.setdefault("experience", f"Repeated event: {entry!r}.")
+            errors.setdefault("experience", f"Repeated past tournament: {entry!r}.")
         else:
             pks.append(found)
     return pks

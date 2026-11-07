@@ -294,7 +294,7 @@ class StageGenerateFixturesView(StageActionView):
         fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
         self.flash_autoplace_link(
             f"Generated {match_count(generated_match_count(result))}.",
-            "Auto-place the schedule.",
+            "Schedule automatically the schedule.",
             fixtures_url=fixtures_url,
         )
         return redirect(fixtures_url)
