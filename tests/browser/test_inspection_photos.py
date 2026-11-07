@@ -4,6 +4,7 @@ fixture browser has a fake camera (--use-fake-device-for-media-stream); the scan
 canvas stream that shows a QR code."""
 
 import io
+import json
 
 import pytest
 import segno
@@ -14,6 +15,27 @@ from soccer.models import LeagueInspectionProfile, RobotPhoto
 from soccer.tests.factories import InspectionPointFactory
 
 MAC = "A1:B2:C3:D4:E5:F6"
+
+
+@pytest.fixture(scope="session", params=["chromium", "firefox"])
+def browser(request):
+    """Run the camera contract sequentially in both supported desktop engines."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        if request.param == "chromium":
+            instance = pw.chromium.launch(
+                args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
+            )
+        else:
+            instance = pw.firefox.launch(
+                firefox_user_prefs={
+                    "media.navigator.streams.fake": True,
+                    "media.navigator.permission.disabled": True,
+                }
+            )
+        yield instance
+        instance.close()
 
 
 @pytest.fixture
@@ -28,7 +50,8 @@ def robot_url(smoke):
 
 
 def _open(page, context, url):
-    context.grant_permissions(["camera"])
+    if context.browser.browser_type.name == "chromium":
+        context.grant_permissions(["camera"])
     page.goto(url)
 
 
@@ -55,9 +78,9 @@ def test_take_a_photo_in_the_page_on_a_phone(browser, live_server, smoke, robot_
     phone = browser.new_context(
         base_url=live_server.url,
         viewport={"width": 390, "height": 800},
-        is_mobile=True,
+        is_mobile=browser.browser_type.name == "chromium",
         has_touch=True,
-        permissions=["camera"],
+        permissions=["camera"] if browser.browser_type.name == "chromium" else [],
     )
     phone.add_cookies(
         [
@@ -84,7 +107,7 @@ def test_scan_a_qr_that_encodes_a_mac(host_page, context, robot_url):
     page.add_init_script(
         """
         (() => {
-          const src = %r;
+          const src = CAMERA_DATA_URI;
           navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => {
             const img = new Image();
             img.onload = () => {
@@ -99,8 +122,7 @@ def test_scan_a_qr_that_encodes_a_mac(host_page, context, robot_url):
             img.src = src;
           });
         })();
-        """
-        % data_uri
+        """.replace("CAMERA_DATA_URI", json.dumps(data_uri))
     )
     _open(page, context, robot_url)
     page.get_by_role("button", name="Scan QR").first.click()
