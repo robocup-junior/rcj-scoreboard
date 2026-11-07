@@ -690,7 +690,7 @@
       }
       // The visual editor would crash on a null block or question and drop
       // a missing or non-list `questions`; keep such JSON in the raw editor
-      // instead. Same rule as `_builder_can_load` in rescue/documents.py.
+      // instead. Same rule as `_builder_can_load` in documents/submit.py.
       const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
       const loadable = flat
         ? parsed.every(isObject)

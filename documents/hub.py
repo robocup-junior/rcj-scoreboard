@@ -142,8 +142,6 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
         return league, config
 
     def _form_class(self):
-        from documents.forms import RescueDocumentConfigForm
-
         return getattr(self, "form_class", None) or RescueDocumentConfigForm
 
     def _redirect(self, league):

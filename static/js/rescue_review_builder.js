@@ -311,7 +311,7 @@
       // normalizeBlocks would crash on a null block or question and turn a
       // missing or non-list `questions` into [], so the next save would drop
       // those questions; keep such JSON in the raw editor instead. Same rule
-      // as `_builder_can_load` in rescue/documents.py.
+      // as `_builder_can_load` in documents/submit.py.
       const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
       const loadable = parsed.every(
         (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)

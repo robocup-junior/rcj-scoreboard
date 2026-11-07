@@ -13,7 +13,7 @@ from soccer.inspection_checklists import (
     seed_checklist,
     seed_league_checklist,
 )
-from soccer.models import InspectionPoint, LeagueInspectionProfile
+from soccer.models import InspectionPoint
 from soccer.tests.factories import InspectionPointFactory, LeagueInspectionProfileFactory
 
 

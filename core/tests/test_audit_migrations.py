@@ -69,6 +69,7 @@ EXEMPT_DATA_MIGRATIONS = {
     ),
     "rescue/migrations/0005_backfill_document_configs.py": "links rows to a config row, no value changes",
     "rescue/migrations/0011_items_are_rows.py": "renames material kinds into item rows, same settings",
+    "documents/migrations/0003_rename_audit_keys.py": "renames keys of old audit diffs, no row changes",
     "rescue/migrations/0018_move_to_documents.py": "relabels content types of moved models, no row changes",
     # Derived data: computed from values already saved, nothing a host chose.
     "core/migrations/0032_team_contacts.py": "contacts derived from the mentor and members text",

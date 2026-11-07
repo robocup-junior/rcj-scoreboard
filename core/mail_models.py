@@ -19,10 +19,9 @@ could drain it.
 
 Models physically live here (not ``core/models.py``) alongside their
 views (``core/mail_views.py``), matching the file-layout convention the
-``rescue`` app slices established (e.g. ``documents/submit.py``,
-``documents/surveys.py``: model + views co-located, then bottom-imported
-into the app's ``models.py`` purely so Django's migration autodetector
-sees them — see the import block at the bottom of ``core/models.py``).
+``rescue`` app slices established (a small feature's model and views in one
+file, then bottom-imported into the app's ``models.py`` purely so Django's
+migration autodetector sees them — see the import block at the bottom of ``core/models.py``).
 """
 
 import secrets
