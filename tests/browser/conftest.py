@@ -18,6 +18,22 @@ os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
 ARTIFACTS = Path(os.environ.get("BROWSER_ARTIFACTS_DIR", "test-results/browser"))
 
 
+CK_ID = re.compile(r"^CK-[A-Z0-9-]+-\d{2,3}$")
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "ledger(*ids): the ledger rows (ledger/ledger.json ids, e.g. 'DO-05', 'W7-60') this "
+        "test verifies; name the checklist line in the test name (test_ck_matc_07_...). "
+        "scripts/ledger-coverage.py joins them",
+    )
+    config.addinivalue_line(
+        "markers",
+        "console_errors_ok(reason): the page may log console errors in this test",
+    )
+
+
 def pytest_collection_modifyitems(items):
     here = Path(__file__).parent
     for item in items:
@@ -44,7 +60,12 @@ def browser():
 
 @pytest.fixture
 def context(browser, live_server, request):
-    ctx = browser.new_context(base_url=live_server.url, viewport={"width": 1280, "height": 800})
+    # Device scale 2: checklist screenshots sit beside 2x mockup crops (sharp-images rule).
+    ctx = browser.new_context(
+        base_url=live_server.url,
+        viewport={"width": 1280, "height": 800},
+        device_scale_factor=2,
+    )
     ctx.set_default_timeout(10_000)
     ctx.tracing.start(screenshots=True, snapshots=True)
     yield ctx
@@ -118,3 +139,38 @@ def host_page(page, context, live_server, smoke):
 
 def assert_no_console_errors(page):
     assert page.console_errors == [], f"browser console errors: {page.console_errors}"
+
+
+@pytest.fixture(autouse=True)
+def _console_errors_checked(request):
+    """Every browser test ends with ``assert_no_console_errors`` on its page, unless it passed
+    ``@pytest.mark.console_errors_ok("why")`` or already failed for another reason."""
+    # Fetched before the test runs: it is torn down after the page, so the page is still there.
+    page = request.getfixturevalue("page") if "page" in request.fixturenames else None
+    yield
+    if page is None:
+        return
+    if request.node.get_closest_marker("console_errors_ok") is not None:
+        return
+    report = getattr(request.node, "rep_call", None)
+    if report is not None and report.failed:
+        return
+    assert_no_console_errors(page)
+
+
+@pytest.fixture
+def screenshot(page):
+    """``screenshot("CK-MATC-07")`` saves ``artifacts/CK-MATC-07.png`` at device scale 2 under
+    the artifacts folder (``BROWSER_ARTIFACTS_DIR``) and returns the path. ``target`` is a
+    locator to crop to; default is the viewport."""
+
+    def shoot(ck_id, target=None):
+        if not CK_ID.match(ck_id):
+            raise ValueError(f"{ck_id!r} is not a checklist line id (CK-<NAME>-NN)")
+        folder = ARTIFACTS / "artifacts"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{ck_id}.png"
+        (target or page).screenshot(path=path)
+        return path
+
+    return shoot

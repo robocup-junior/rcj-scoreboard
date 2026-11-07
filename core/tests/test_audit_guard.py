@@ -5,9 +5,9 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
-from core.audit import created_changes, log_bulk, updated_changes
-from core.models import League
-from core.tests.factories import LeagueFactory
+from core.audit import created_changes, log_bulk, seed_context, updated_changes
+from core.models import League, Tournament
+from core.tests.factories import LeagueFactory, TournamentFactory
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests import audit_guard
@@ -136,3 +136,84 @@ def test_marked_test_is_not_checked():
     league = LeagueFactory()
     League.objects.filter(pk=league.pk).update(name="Renamed")
     assert audit_guard._GUARD.get() is None
+
+
+@pytest.fixture
+def unbumped():
+    """Reads (and then clears) the token-bump problems the running test would fail for."""
+    guard = audit_guard._GUARD.get()
+
+    def read():
+        problems = list(guard.unbumped)
+        guard.unbumped.clear()
+        return problems
+
+    guard.unbumped.clear()
+    return read
+
+
+def _log_rename(tournament, name):
+    log_bulk(
+        [tournament],
+        action=LogEntry.Action.UPDATE,
+        changes_for=lambda o: updated_changes(o, name=name),
+    )
+
+
+def test_bulk_write_without_updated_at_is_flagged(unbumped):
+    # Tournament has updated_at and no version: updated_at is its conflict token.
+    tournament = TournamentFactory()
+    Tournament.objects.filter(pk=tournament.pk).update(name="Renamed")
+    _log_rename(tournament, "Renamed")
+    (problem,) = unbumped()
+    assert "update of Tournament at core/tests/test_audit_guard.py:" in problem
+    assert "did not bump updated_at" in problem
+    assert f"pk {tournament.pk}" in problem
+
+
+def test_bulk_update_without_updated_at_is_flagged(unbumped):
+    tournament = TournamentFactory()
+    copy = Tournament.objects.get(pk=tournament.pk)
+    copy.name = "Renamed"
+    Tournament.objects.bulk_update([copy], ["name"])
+    _log_rename(tournament, "Renamed")
+    (problem,) = unbumped()
+    assert "did not bump updated_at" in problem
+
+
+def test_bulk_write_bumping_updated_at_passes(unbumped):
+    tournament = TournamentFactory()
+    Tournament.objects.filter(pk=tournament.pk).update(name="Renamed", updated_at=timezone.now())
+    _log_rename(tournament, "Renamed")
+    copy = Tournament.objects.get(pk=tournament.pk)
+    copy.name = "Again"
+    copy.updated_at = timezone.now()
+    Tournament.objects.bulk_update([copy], ["name", "updated_at"])
+    _log_rename(tournament, "Again")
+    assert unbumped() == []
+
+
+def test_seed_context_does_not_excuse_a_missing_bump(unbumped):
+    tournament = TournamentFactory()
+    with seed_context("test"):
+        Tournament.objects.filter(pk=tournament.pk).update(name="Seeded")
+        _log_rename(tournament, "Seeded")
+    (problem,) = unbumped()
+    assert "did not bump updated_at" in problem
+    with seed_context("test"):
+        Tournament.objects.filter(pk=tournament.pk).update(
+            name="Seeded again", updated_at=timezone.now()
+        )
+        _log_rename(tournament, "Seeded again")
+    assert unbumped() == []
+
+
+def test_models_with_version_or_no_change_need_no_bump(unbumped):
+    match = MatchFactory()
+    # Match's token is ``version``: bumping it is the stamp.
+    Match.objects.filter(pk=match.pk).update(version=match.version + 1)
+    tournament = TournamentFactory()
+    # A write that changes nothing leaves the token alone.
+    Tournament.objects.filter(pk=tournament.pk).update(name=tournament.name)
+    Tournament.objects.filter(pk=-1).update(name="nobody")
+    assert unbumped() == []

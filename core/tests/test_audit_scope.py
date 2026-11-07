@@ -98,16 +98,61 @@ def _project_models():
     ]
 
 
+NEEDS_OK = "needs the user's OK (audit-log-complete)"
+
+#: The keys of ``UNAUDITED``, frozen. The audit log is complete (user, 2026-11-06): a model
+#: joins ``UNAUDITED`` only when the user says so. Changing this tuple needs that OK as well.
+UNAUDITED_KEYS = (
+    "core.PendingToast",
+    "core.UserPreference",
+    "core.OutboundEmail",
+    "core.MailTemplate",
+    "core.NotificationRecipientState",
+    "core.NotifiedItemState",
+    "core.TeamFollow",
+    "core.NotifierStatus",
+    "core.ShortLink",
+    "soccer.MatchCapabilityToken",
+    "soccer.RefereePlanDraft",
+    "soccer.ResultSubmission",
+    "rescue.RescueLeagueConfig",
+    "rescue.RescueRankingConfig",
+    "rescue.CabinetFile",
+    "rescue.DocumentAnswerImage",
+    "rescue.TeamDocumentVersion",
+    "rescue.MaterialsSeeded",
+    "rescue.Survey",
+    "rescue.SurveyAnswer",
+    "rescue.SurveyFileAnswer",
+    "rescue.RescueReservation",
+    "rescue.RescueReservationSlot",
+    "rescue.RescueReservationBooking",
+    "rescue.RescueTechnicalChallengeScore",
+)
+
+
+def test_unaudited_is_the_frozen_list():
+    added = sorted(set(UNAUDITED) - set(UNAUDITED_KEYS))
+    removed = sorted(set(UNAUDITED_KEYS) - set(UNAUDITED))
+    assert not added, f"UNAUDITED gained {added}: {NEEDS_OK}"
+    assert not removed, f"UNAUDITED lost {removed}: update UNAUDITED_KEYS ({NEEDS_OK})"
+    assert len(UNAUDITED_KEYS) == len(set(UNAUDITED_KEYS))
+
+
 def test_every_model_is_audited_or_exempt():
     unlisted = [
         model._meta.label
         for model in _project_models()
         if not auditlog.contains(model) and model._meta.label not in UNAUDITED
     ]
-    assert not unlisted, f"Register with core.audit.audit_register or add to UNAUDITED: {unlisted}"
+    assert not unlisted, (
+        f"Register with core.audit.audit_register (adding to UNAUDITED {NEEDS_OK}): {unlisted}"
+    )
     audited = [m._meta.label for m in _project_models() if auditlog.contains(m)]
-    assert not set(audited) & set(UNAUDITED), "audited models listed as exempt"
-    assert set(UNAUDITED) <= {m._meta.label for m in _project_models()}, "stale UNAUDITED rows"
+    assert not set(audited) & set(UNAUDITED), f"audited models listed as exempt: {NEEDS_OK}"
+    assert set(UNAUDITED) <= {m._meta.label for m in _project_models()}, (
+        f"stale or unknown UNAUDITED rows: {NEEDS_OK}"
+    )
     assert all(reason.strip() for reason in UNAUDITED.values())
 
 
