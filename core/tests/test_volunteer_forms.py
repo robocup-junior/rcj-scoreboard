@@ -273,7 +273,7 @@ def test_two_disciplines_save_and_warn(tournament):
     volunteer = _save(form)
     assert volunteer.discipline_list == ["soccer", "rescue"]
     assert volunteer.league_type == "soccer"
-    assert "more than one discipline" in form.discipline_warning()
+    assert "more than one of Soccer, Rescue and OnStage" in form.discipline_warning()
 
 
 def test_one_discipline_has_no_warning_and_no_list(tournament):
