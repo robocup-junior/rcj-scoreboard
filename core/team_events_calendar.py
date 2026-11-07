@@ -198,7 +198,7 @@ class TeamEventCalendar:
                     lane=WEEK_LANE,
                     start=min(e.starts_at for e in rows),
                     end=max(e.ends_at for e in rows),
-                    label=f"{len(rows)} event{'s' if len(rows) != 1 else ''}",
+                    label=f"{len(rows)} calendar item{'s' if len(rows) != 1 else ''}",
                     detail=f"{drafts} draft" if drafts else "",
                     url=reverse("tournament:calendar", kwargs={"slug": ctx.tournament.slug})
                     + f"?view=day&date={day.isoformat()}",

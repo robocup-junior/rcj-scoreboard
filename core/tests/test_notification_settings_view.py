@@ -115,7 +115,7 @@ def test_the_test_mode_strip_shows_on_any_page_for_every_signed_in_user(client):
     client.force_login(make_caller("referee", tournament))
     with override_settings(MAIL_TEST_MODE=True):
         page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-        assert b"Test mode: nothing is delivered" in page.content
+        assert b"Sending notifications &amp; e-mails disabled" in page.content
     with override_settings(MAIL_TEST_MODE=False):
         page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
         assert b"test-mode-strip" not in page.content
