@@ -5,7 +5,7 @@ from django.db.models import Q
 from soccer.inspection_criteria import BOOL, Criterion, template_for
 from soccer.models import InspectionCustomItem, LeagueInspectionProfile
 
-RULE_TEXT = "Added by the hosts"
+RULE_TEXT = "Added by the organizers"
 
 
 def custom_items_for(league, category, *, include_inactive=False):

@@ -80,9 +80,9 @@ def add_role_ticks(user, tournament, staff, requests, *, kinds=None) -> list[Vol
 SENTENCES = {
     "v2v_on": (
         "Volunteers with an account can accept people from the wait list, into the roles they "
-        "hold themselves. Hosts and committees always can."
+        "hold themselves. Organizers and committees always can."
     ),
-    "v2v_off": "Only hosts and committee members accept people from the wait list.",
+    "v2v_off": "Only organizers and committee members accept people from the wait list.",
     "referees_on": "Referees can accept people from the wait list too, into the roles they hold.",
     "referees_off": "Referees do not decide requests.",
     "form_on": "Anyone can apply on the tournament page; they land on the wait list.",
@@ -101,11 +101,11 @@ SENTENCES = {
     ),
     "links_none": "No join link is on.",
     "shown_on": (
-        "Hosts, staff, referees and volunteers see these links and QR codes on the tournament "
+        "Organizers, staff, referees and volunteers see these links and QR codes on the tournament "
         "page, so they can show them to someone who turns up."
     ),
     "shown_on_no_link": "Members would see the join links on the tournament page, but none is on.",
-    "shown_off": "Only hosts see the join links (on the Volunteer Accounts page).",
+    "shown_off": "Only organizers see the join links (on the Volunteer Accounts page).",
     "warning": (
         "Volunteer-to-volunteer approval is on, but there is nothing for volunteers to approve "
         "and nothing they can show: the application form is off (or the tournament is private) "
@@ -116,7 +116,7 @@ SENTENCES = {
         "A link that adds people at once exists ({links}) but is not shown to members, so "
         "volunteers cannot pass it on; if you distribute it yourself, mark this as done."
     ),
-    "note": "Nobody can apply or join by link right now; hosts add people by hand.",
+    "note": "Nobody can apply or join by link right now; organizers add people by hand.",
 }
 
 

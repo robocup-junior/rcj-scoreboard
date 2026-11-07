@@ -9,20 +9,19 @@
     </div>
     <div class="cal2-seg" role="group" aria-label="Day" data-day-tabs>
       {% for d in data.days %}<button type="button" data-day-btn="{{ d.date }}" aria-pressed="{% if day == d.date %}true{% else %}false{% endif %}" title="{{ d.full }}">{{ d.short }}</button>{% endfor %}
-      <button type="button" data-day-btn="tour" aria-pressed="{% if day == "tour" %}true{% else %}false{% endif %}" title="Every day of the event, side by side">Whole event</button>
+      <button type="button" data-day-btn="tour" aria-pressed="{% if day == "tour" %}true{% else %}false{% endif %}" title="Every day of the tournament, side by side">Whole tournament</button>
     </div>
     <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only>
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
     </div>
-    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %}>Hours: drag over a table column to mark when that field can be used.</span>
+    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %}>Hours: drag over a field column to mark when that field can be used.</span>
     <span class="cal2-count" data-count role="status"></span>
-    {% if slice.toggle %}<button type="button" class="btn btn-sm cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every table, the Events lane and all the toolbars">Full calendar</button>{% endif %}
+    {% if slice.toggle %}<button type="button" class="btn btn-sm cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every field, the Calendar items lane and all the toolbars">Full calendar</button>{% endif %}
   </div>
 
   <div class="cal2-filters" aria-label="Filters"{% if slice.toggle %} data-slice-hide{% endif %}>
-    <div class="cal2-chips" role="group" aria-label="Discipline">
-      <span>Discipline</span>
+    <div class="cal2-chips" role="group" aria-label="Soccer, Rescue and OnStage">
       {% for d in disciplines %}
         <button type="button" class="cal2-chip" data-chip="{{ d.chip }}" data-state="{{ d.state }}" data-label="{{ d.label }}">{{ d.label }}</button>
       {% endfor %}
@@ -41,7 +40,7 @@
       </div>
     </details>
     <button type="button" class="btn btn-sm" data-clear-filters>Clear filters</button>
-    <span class="cal2-muted">Each chip cycles: shown, greyed, hidden. A table column with everything hidden collapses.</span>
+    <span class="cal2-muted">Each chip cycles: shown, greyed, hidden. A field column with everything hidden collapses.</span>
   </div>
 
   <div class="cal2-bar cal2-selbar" role="toolbar" aria-label="Selection">
@@ -49,9 +48,9 @@
     {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
     {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
-    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
+    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a field column to say when that field is available (or closed)">Hours&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
-    <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events. Shift-click selects everything between two items.</span>
+    <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect calendar items. Shift-click selects everything between two items.</span>
     <span class="cal2-muted cal2-hint">A click selects one; Enter or a double click opens it.</span>
     <span class="cal2-bulk" data-bulk-actions>
       {# Step 8 hook: publishing actions register here (window.RCJCalendar.addBulkAction) #}
@@ -61,12 +60,12 @@
 
   <div class="cal2-bar cal2-hoursbar" role="toolbar" aria-label="Hours" data-hours-bar data-calendar-only hidden>
     <div class="cal2-seg" role="group" aria-label="Paint as">
-      <button type="button" data-hours-mode="available" aria-pressed="true" title="Drag over the hours a table is open for matches">Open</button>
-      <button type="button" data-hours-mode="unavailable" aria-pressed="false" title="Drag over the hours a table is closed">Closed</button>
+      <button type="button" data-hours-mode="available" aria-pressed="true" title="Drag over the hours a field is open for matches">Open</button>
+      <button type="button" data-hours-mode="unavailable" aria-pressed="false" title="Drag over the hours a field is closed">Closed</button>
     </div>
     <label class="cal2-small"><input type="checkbox" data-hours-every> Every day</label>
     <label class="cal2-small"><input type="checkbox" data-hours-zoom> Zoom (5-minute steps, otherwise 15)</label>
-    <span class="cal2-muted cal2-hint">Drag over one or more table columns.{% if not breaks_lines %} These hours guide automatic scheduling and give warnings when broken; they never stop you.{% endif %}</span>
+    <span class="cal2-muted cal2-hint">Drag over one or more field columns.{% if not breaks_lines %} Hours never prevent scheduling outside them; you can always override.{% endif %}</span>
   </div>
 
   <div class="cal2-legend" aria-label="Legend">
@@ -74,9 +73,9 @@
     <span><i class="lg-bad"></i>drag: needs the stronger confirmation (red)</span>
     <span><i class="lg-swap"></i>drag: swaps with the match there</span>{% if embed_stage %}
     <span><i class="lg-fade"></i>faded: another stage or league (moving it asks first)</span>{% endif %}
-    <span><i class="lg-blk"></i>blocked table range</span>
-    <span><i class="lg-test"></i>test table</span>
-    <span class="cal2-muted">Drag matches and events. Drag in the Events lane to draw a new event. Enter or a double click opens an item, Space selects it.</span>
+    <span><i class="lg-blk"></i>blocked field range</span>
+    <span><i class="lg-test"></i>test field</span>
+    <span class="cal2-muted">Drag matches and calendar items. Drag in the Calendar items lane to draw a new calendar item. Enter or a double click opens an item, Space selects it.</span>
   </div>
 
   <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>
@@ -88,7 +87,7 @@
 
   <section class="cal2-tray panel" data-tray aria-label="Matches without a time" hidden>
     <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
-    <p class="cal2-muted px-3">Drag one onto a table and a time. Drop a placed match here to take it off the calendar.</p>
+    <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar.</p>
     <ul data-tray-list></ul>
   </section>
 
@@ -96,14 +95,14 @@
 
   <dialog id="cal2-confirm" aria-labelledby="cal2-confirm-h">
     <form method="dialog">
-      <h3 id="cal2-confirm-h">Place it anyway?</h3>
+      <h3 id="cal2-confirm-h">Schedule it anyway?</h3>
       <div class="cal2-banner" data-confirm-box><ul data-confirm-list></ul></div>
       <label class="cal2-small" data-tick-row hidden><input type="checkbox" data-confirm-tick> <span data-tick-label></span></label>
       <label class="cal2-small" data-select-row hidden><span data-select-label></span> <select data-confirm-select></select></label>
       <label class="cal2-small" data-silence-row hidden><input type="checkbox" data-silence> Don't ask again for 5 minutes</label>
       <div class="cal2-actions">
         <button type="button" class="btn" data-confirm-no>Cancel</button>
-        <button type="button" class="btn btn-primary" data-confirm-yes>Place it anyway</button>
+        <button type="button" class="btn btn-primary" data-confirm-yes>Schedule it anyway</button>
       </div>
     </form>
   </dialog>

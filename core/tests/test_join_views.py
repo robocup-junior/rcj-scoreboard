@@ -720,8 +720,8 @@ class TestHostPanel:
         [
             (True, True, "also see the links that are on, on its main page, even referees you"),
             (True, False, "also see the links that are on, on its main page, even referees you"),
-            (False, True, "Only hosts see the links, on this page."),
-            (False, False, "Only hosts see the links, on this page."),
+            (False, True, "Only organizers see the links, on this page."),
+            (False, False, "Only organizers see the links, on this page."),
         ],
     )
     def test_says_who_else_sees_the_link(self, client_for, tournament, members, joining, note):

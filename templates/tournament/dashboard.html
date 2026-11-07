@@ -70,7 +70,7 @@
         {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
         <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
           <span><strong>{{ req.full_name }}</strong>{% if req.referee %} · referee{% endif %}{% for league in req.leagues.all %} <code title="wants">{{ league.abbrev }}</code>{% endfor %}{% for league in req.can_leagues.all %} <code class="text-muted" title="can, does not especially want">{{ league.abbrev }}</code>{% endfor %}{% if req.note %} · {{ req.note|truncatechars:80 }}{% endif %}</span>
-          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<details class="mb-1"><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp=req.role_idp legend="Roles they get when accepted" %}</details><button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Accept</button></form>
+          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<details class="mb-1"><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp=req.role_idp legend="Roles they get when accepted" %}</details><button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button></form>
           <form method="post" action="{{ decide_action }}" class="d-inline" data-confirm="Decline the request from {{ req.full_name }}? They get an email and can ask again later.">{% csrf_token %}<button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button></form>
         </div>
       {% endfor %}
@@ -126,10 +126,10 @@
 {% endif %}
 {% if other_events %}
 <div class="panel" id="other-events">
-  <div class="panel-head"><div class="panel-title">Other events <span class="muted">· {{ other_events|length }}</span></div></div>
+  <div class="panel-head"><div class="panel-title">Other calendar items <span class="muted">· {{ other_events|length }}</span></div></div>
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Other events">
-      <thead><tr><th>When</th><th>Event</th><th>Where</th><th>For</th></tr></thead>
+    <table class="table table-sm table-borderless stack" aria-label="Other calendar items">
+      <thead><tr><th>When</th><th>Calendar item</th><th>Where</th><th>For</th></tr></thead>
       <tbody>
         {% for event in other_events %}
           <tr>
@@ -170,8 +170,8 @@
 
 {% if todo_groups and dates_in_past and not tournament.is_archived %}
   <div class="alert alert-info" role="note" data-dates-in-past>
-    <strong>This tournament's dates are in the past</strong> ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so everything with a date below shows as overdue. That is expected when you re-run or replay an old event. To plan a new one,
-    {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">change the dates</a>{% else %}ask a host to change the dates{% endif %}.
+    <strong>This tournament's dates are in the past</strong> ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so everything with a date below shows as overdue. That is expected when you re-run or replay an old tournament. To plan a new one,
+    {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">change the dates</a>{% else %}ask an organizer to change the dates{% endif %}.
   </div>
 {% endif %}
 {% if todo_groups %}
@@ -219,7 +219,7 @@
       {{ tournament.start_date|date:"Y-m-d" }} → {{ tournament.end_date|date:"Y-m-d" }}
     </dd>
 
-    <dt>Daily hours</dt>
+    <dt>Hours</dt>
     <dd class="mono">{{ tournament.time_window|default:"not set" }}</dd>
 
     <dt>Timezone</dt>
@@ -290,7 +290,7 @@
     <div class="panel-body">
       <p class="mb-2">
         Want to help run {{ tournament.name }}? Scan the QR code or open the
-        link, sign in and ask the hosts to add you as a referee.
+        link, sign in and ask the organizers to add you as a referee.
       </p>
       {% include "volunteer/_volunteer_link.html" %}
     </div>

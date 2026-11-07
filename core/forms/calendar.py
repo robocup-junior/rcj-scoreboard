@@ -19,7 +19,7 @@ class _IdList(forms.MultipleChoiceField):
 
 
 class CalendarPaintForm(forms.Form):
-    fields = _IdList(required=True, label="Tables")
+    fields = _IdList(required=True, label="Fields")
     mode = forms.ChoiceField(
         choices=[("available", "Open"), ("unavailable", "Closed"), (RESTORE, "Undo")],
         initial="available",
@@ -53,7 +53,7 @@ class CalendarPaintForm(forms.Form):
         except ValueError:
             value = None
         if not isinstance(value, dict):
-            raise forms.ValidationError("The table digests are missing.")
+            raise forms.ValidationError("The field digests are missing.")
         return {str(k): str(v) for k, v in value.items()}
 
     def clean_snapshot(self):

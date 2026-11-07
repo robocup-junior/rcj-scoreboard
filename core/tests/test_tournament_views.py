@@ -586,8 +586,11 @@ class TestScheduleSettingsView:
         warnings_at = html.index(">Warnings<")
         positions = [html.index(f">{name}<") for name in names]
         assert warnings_at < positions[0] < positions[1] < positions[2]
-        assert warnings_at < html.index("they never stop you") and html.count("never stop you") == 1
-        assert positions[2] < html.index("they never stop you")
+        assert (
+            warnings_at < html.index("you can always override")
+            and html.count("you can always override") == 1
+        )
+        assert positions[2] < html.index("you can always override")
         # The group is last and holds only the three numbers (EVT-4).
         form = host_client.get(url).context["form"]
         after = html[warnings_at:]

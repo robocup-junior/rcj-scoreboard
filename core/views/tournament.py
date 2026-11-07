@@ -362,7 +362,7 @@ class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, C
     submit_label = "Confirm delete"
     success_url = "/"
     protected_message = (
-        "This tournament cannot be deleted because it contains stage entries that "
+        "This tournament cannot be deleted because it contains teams in stages that "
         "reference teams with protected relationships. Withdraw or remove stage "
         "entries first, or archive the tournament instead."
     )

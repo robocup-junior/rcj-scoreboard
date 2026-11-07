@@ -48,7 +48,7 @@ class _EventFormBase(forms.Form):
             table_field.label_from_instance = lambda f: f.name
         else:
             table_field.choices = [
-                ("", "No table"),
+                ("", "No field"),
                 *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
             ]
         if "audience" in self.fields:
@@ -68,8 +68,8 @@ def _check_scope_for(form, cleaned):
     if named is None or not (named or any(sec.get("teams") for sec in a.get("sections", ()))):
         form.add_error(
             "audience",
-            "Choose a discipline, a league or teams: only hosts can add an event for the "
-            "whole competition.",
+            "Choose Soccer, Rescue or OnStage, a league or teams: only organizers can add a calendar item for the "
+            "whole tournament.",
         )
 
 
@@ -89,7 +89,7 @@ class _EventFields(_EventFormBase):
 
     name = forms.CharField(max_length=120)
     kind = forms.ChoiceField(
-        label="Event category",
+        label="Calendar item category",
         choices=(),
         initial=TeamEvent.Kind.INTERVIEW,
     )
@@ -103,21 +103,22 @@ class _EventFields(_EventFormBase):
         ],
         required=False,
         widget=forms.RadioSelect,
-        help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are placed here "
-        "only with a warning. Avoid: nothing is placed here.",
+        help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are scheduled here "
+        "only with a warning. Avoid: nothing is scheduled here.",
     )
     place = forms.CharField(
         max_length=120,
         required=False,
-        help_text="Free text, e.g. Room B. Leave empty when the event uses a table.",
+        label="Location",
+        help_text="Free text, e.g. Room B. Leave empty when the calendar item uses a field.",
     )
     tables = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
         required=False,
-        label="Tables",
-        widget=PickList(noun="tables selected"),
-        help_text="Only when the event holds tables that games use: each is then busy. Events "
-        "rarely span tables.",
+        label="Fields",
+        widget=PickList(noun="fields selected"),
+        help_text="Only when the calendar item holds fields that matches use: each is then busy. Calendar items "
+        "rarely span fields.",
     )
     audience = AudienceField()
     grid_after = forms.ChoiceField(
@@ -137,7 +138,7 @@ class _EventFields(_EventFormBase):
     public = forms.BooleanField(
         required=False,
         label="Also show on the public calendar",
-        help_text="And on the tournament home page. The event category gives the default; "
+        help_text="And on the tournament page. The calendar item category gives the default; "
         "who it is told is set by publishing.",
     )
     status = forms.ChoiceField(
@@ -186,7 +187,9 @@ class EditEventForm(_EventFields):
             items = []
             self.add_error(None, str(exc))
         if len(items) != 1 and not self.errors:
-            self.add_error(None, "The event is not placed: drag it on the calendar first.")
+            self.add_error(
+                None, "The calendar item is not scheduled: drag it on the calendar first."
+            )
         self.item = items[0] if len(items) == 1 else None
         ends = self.item["end"] if self.item else None
         if "public_present" not in self.data:
@@ -247,7 +250,7 @@ class AddEventsForm(_EventFields):
     custom_start = None
     grid_after = forms.ChoiceField(
         choices=[
-            ("restart", "Restart the grid at the end of the block"),
+            ("restart", "Restart the grid at the end of the Avoid calendar item"),
             ("keep", "Keep the day's rhythm"),
         ],
         required=False,
@@ -297,7 +300,7 @@ class AddEventsForm(_EventFields):
         if not self.items and not self.errors:
             self.add_error(
                 None,
-                "Nothing is placed yet: use Place the events, then adjust them on the calendar.",
+                "Nothing is scheduled yet: use Schedule the calendar items, then adjust them on the calendar.",
             )
         return cleaned
 

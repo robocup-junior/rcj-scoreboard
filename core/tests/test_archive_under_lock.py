@@ -624,7 +624,7 @@ def test_a_result_saved_just_before_an_archive_says_the_bracket_was_not_updated(
     }
     response = host_client.post(_soccer_url("match_edit", match), data, follow=True)
     text = response.content.decode()
-    assert "was archived just now" in text and "Please contact the host" not in text
+    assert "was archived just now" in text and "Please contact an organizer" not in text
     assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
 
 

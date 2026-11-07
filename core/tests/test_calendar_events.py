@@ -474,7 +474,7 @@ def test_the_whole_competition_stays_host_only(client_for, tournament, soccer_le
     create = url("team_event_create", tournament)
     committee = client_for("soccer.committee")
     response = committee.post(create, as_add_events(payload(tournament, name="Everyone")))
-    assert response.status_code == 400 and b"only hosts" in response.content
+    assert response.status_code == 400 and b"only organizers" in response.content
     assert not TeamEvent.objects.exists()
     assert (
         client_for("host")

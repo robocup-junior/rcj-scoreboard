@@ -68,7 +68,7 @@ def _match(number, stage, home, away, goals=(None, None), league="L", start="202
 def feed():
     leagues = {
         "tournament_abbrev": "EV26",
-        "tournament_name": "Event 26",
+        "tournament_name": "Calendar item 26",
         "leagues": [
             {
                 "abbrev": "L",
@@ -145,7 +145,7 @@ def test_parse_standings_page():
             "rank": 1,
         }
     ]
-    assert parse_standings_html("<html>no table</html>") == []
+    assert parse_standings_html("<html>no field</html>") == []
 
 
 def test_build_classifies_stages_and_recovers_missing_results(feed):
@@ -189,7 +189,7 @@ def test_anonymise_replaces_names_and_keeps_referee_order(feed):
     data = anonymise(build_replay_input(*feed))
     text = json.dumps(data)
 
-    for secret in ("Name 1", "School", "Zed", "Bee", "Event 26"):
+    for secret in ("Name 1", "School", "Zed", "Bee", "Calendar item 26"):
         assert secret not in text
     # "Bee" sorts before "Ref": numbering follows the real (last, first) name order.
     refs = {r["key"]: r["last_name"] for r in data["referees"]}

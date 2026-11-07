@@ -30,14 +30,14 @@
       <div class="panel-body">
         {% if volunteer_request.status == "approved" %}
           <p>
-            The hosts approved your request on
+            The organizers approved your request on
             {{ volunteer_request.decided_at|date:"Y-m-d" }}. You are on the
             referee list of {{ tournament.name }}.
           </p>
           <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">My matches →</a>
         {% else %}
           <p class="mb-2">
-            Sent {{ volunteer_request.created_at|date:"Y-m-d H:i" }}. The hosts
+            Sent {{ volunteer_request.created_at|date:"Y-m-d H:i" }}. The organizers
             have not decided yet. You will get an email at
             <strong>{{ request.user.email }}</strong> once they do.
           </p>
@@ -63,7 +63,7 @@
     {% if denied_request %}
       {% timezone tournament.timezone %}
       <div class="alert alert-warning" role="status">
-        The hosts declined your request of
+        The organizers declined your request of
         {{ denied_request.created_at|date:"Y-m-d" }}.
         {% if form %}You can send a new one.{% endif %}
       </div>
@@ -83,7 +83,7 @@
       {% endif %}
     {% else %}
       <p>
-        Ask the hosts of {{ tournament.name }} to add you as a referee. You are
+        Ask the organizers of {{ tournament.name }} to add you as a referee. You are
         signed in as <strong>{{ request.user.email }}</strong>; you will get an
         email there once they decide.
       </p>

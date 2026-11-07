@@ -63,7 +63,7 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
     _assert_previous_round_complete(stage, next_index)
     if len(roster) < 2:
         raise FixtureGenerationError(
-            f"Stage {stage.name!r}: Swiss needs at least 2 active entries, has {len(roster)}."
+            f"Stage {stage.name!r}: Swiss needs at least 2 active teams, has {len(roster)}."
         )
     where = f"Swiss round {next_index} for stage {stage.name!r}"
 
@@ -305,7 +305,7 @@ def _rank_roster(stage, roster, *, first_round):
     if len(ranked_ids) != len(ranked):
         raise FixtureGenerationError(
             f"Stage {stage.name!r}: standings returned duplicate team ids "
-            f"for active entries ({[team.pk for team in ranked]}); aborting round generation."
+            f"for active teams ({[team.pk for team in ranked]}); aborting round generation."
         )
     unranked = [row for row in roster if row.team.pk not in ranked_ids]
     if any(row.entry_id is not None for row in unranked):

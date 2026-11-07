@@ -42,7 +42,7 @@ SESSION_NEXT_KEY = "login_next"
 _CHALLENGE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
-_GENERIC_SENT_MESSAGE = "If that email is registered, a login link has been sent."
+_GENERIC_SENT_MESSAGE = "If that email is registered, a sign-in link has been sent."
 
 
 def _normalise_email(raw):
@@ -124,7 +124,7 @@ def _send_login_link(request, user, email) -> bool:
     )
     try:
         send_mail(
-            subject="Your RCJ Scoreboard login link",
+            subject="Your RCJ Scoreboard sign-in link",
             message=(
                 "Click the link below to sign in. The link works only in the "
                 "browser where you requested it, and expires in 1 hour.\n\n"
@@ -156,7 +156,7 @@ def login_view(request):
         )
     if getattr(request, "limited", False):
         return HttpResponse(
-            "Too many login requests. Please try again later.",
+            "Too many sign-in requests. Please try again later.",
             status=429,
             content_type="text/plain",
         )

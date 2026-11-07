@@ -28,7 +28,7 @@
       {"table_type": "2v2", "prefix": "Table"},
       {"table_type": "1v1", "prefix": "Table"}
     ],
-    "profile_name": "Soccer playing times",
+    "profile_name": "Soccer hours",
     "stage_plan": [
       {"name": "Swiss", "type": "swiss", "rounds": "auto"},
       {"name": "Finals", "type": "single_elim", "format": "bracket", "qualifiers": 4}

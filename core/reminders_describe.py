@@ -598,7 +598,7 @@ def level_of_value(tournament, value: str) -> dict:
         if Team.objects.filter(pk=int(rest), league__tournament=tournament).exists():
             return {"type": "team", "team": int(rest)}
     raise PanelError(
-        "Choose one place in the tree: the tournament, a discipline, a league or a team."
+        "Choose one place in the tree: the tournament, Soccer, Rescue or OnStage, a league or a team."
     )
 
 
@@ -627,7 +627,7 @@ def step_panel(tournament, level: dict, category: str) -> dict:
     names = _names(tournament)
     labels = category_labels(tournament)
     if category not in labels:
-        raise PanelError("Choose an event category.")
+        raise PanelError("Choose an calendar item category.")
     rules = step_rules(tournament)
     eff = reminders.effective_with_source(rules, level_target(level, category, names))
     all_items = {}

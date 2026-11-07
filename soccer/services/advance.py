@@ -89,7 +89,9 @@ def advance_state(target: Stage) -> AdvanceState:
             Reason.TARGET_HAS_PIPELINE_ENTRIES, "Target already has advanced/eliminated entries."
         )
     if target.entries.filter(frozen_at__isnull=False).exists():
-        return state.block(Reason.TARGET_FROZEN, "Target has frozen entries. Unfreeze first.")
+        return state.block(
+            Reason.TARGET_FROZEN, "Target has locked teams. Unlock the team list first."
+        )
 
     # Swiss rounds planned ahead and never paired are not outstanding: advancing drops them.
     state.blocking_count = (
@@ -247,7 +249,7 @@ def save_seed_order(target: Stage, ordered_team_ids, *, actor=None) -> int:
         ):
             raise AutoSeedError(
                 "This stage already has fixtures, so its seeds can no longer be changed here. "
-                "Unfreeze it first if you want to regenerate."
+                "Unlock the team list first if you want to regenerate."
             )
         entries = {
             e.team_id: e

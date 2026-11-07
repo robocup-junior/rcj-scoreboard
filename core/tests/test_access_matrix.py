@@ -671,12 +671,12 @@ EXCEPTIONS: dict[str, Rule] = {
     "materials:review_file": _DOCS_SOCCER,
     "materials:my_reviews": Rule(
         lambda c, w: c.soccer_reviewer_rows,
-        "the caller has a soccer reviewer row (404 for everyone else, hosts too)",
+        "the caller has a soccer reviewer row (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, hosts too)",
+        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),
@@ -685,11 +685,11 @@ EXCEPTIONS: dict[str, Rule] = {
         # opt-in. Contacts of teams and linked referees also pass; only linked referees appear
         # as separate callers in this matrix.
         lambda c, w: c.referee_linked or c.kind == "host" or bool(c.roles),
-        "the caller is a team contact, linked referee, or a host/staff account eligible to run an event",
+        "the caller is a team contact, linked referee, or an organizer/staff account eligible to run a calendar item",
     ),
     "tournament:my_matches_calendar": Rule(
         lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, hosts too)",
+        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:volunteer_request_decide": Rule(
@@ -700,7 +700,7 @@ EXCEPTIONS: dict[str, Rule] = {
                 for sport in (SOCCER, RESCUE)
             )
         ),
-        "hosts, a committee (the world's request names no league), or a referee of the "
+        "organizers, a committee (the world's request names no league), or a referee of the "
         "tournament (Q11, referees_may_decide_requests is on by default); other volunteers are "
         "tested in test_volunteer_request_views.py",
     ),
@@ -712,7 +712,7 @@ EXCEPTIONS: dict[str, Rule] = {
                 for sport in (SOCCER, RESCUE)
             )
         ),
-        "hosts, a committee, or a referee of the tournament (referees_may_decide_requests is on "
+        "organizers, a committee, or a referee of the tournament (referees_may_decide_requests is on "
         "by default); other volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_request": Rule(
@@ -723,7 +723,7 @@ EXCEPTIONS: dict[str, Rule] = {
     ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
-        "the caller has a document reviewer row (404 for everyone else, hosts too)",
+        "the caller has a document reviewer row (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
 }

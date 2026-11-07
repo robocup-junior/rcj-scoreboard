@@ -143,7 +143,7 @@ class NotificationSettingsView(
                 messages.info(
                     self.request,
                     f"{added} referee{'s' if added != 1 else ''} without an account yet will get "
-                    "a welcome mail and then the schedule emails.",
+                    "a welcome message and then the schedule emails.",
                 )
         return response
 
@@ -321,8 +321,8 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             reasons.append("Notifications are switched off for this tournament.")
         if not teams and not referees:
             reasons.append(
-                "This address is not a team contact or a referee login in this tournament "
-                "(a removed contact stops getting mail; a referee without a linked login gets "
+                "This address is not a team contact or a referee sign-in in this tournament "
+                "(a removed contact stops getting messages; a referee without a linked sign-in gets "
                 "nothing until they sign in once)."
             )
         if optin is None:
@@ -448,7 +448,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                     "lines": [
                         f"Someone asked to follow {team.name} at {self.tournament.name} by email.",
                         "If that was you, confirm below and you will get reminders and "
-                        "change notices about the team's schedule. If not, ignore this mail.",
+                        "change notices about the team's schedule. If not, ignore this message.",
                     ],
                     "link_path": f"/notify/confirm/{follow.token}/",
                     "link_label": "Confirm following",
@@ -713,9 +713,9 @@ def _plan_text(offsets: dict, floor: dict, fixed: int) -> str:
     )
     parts.append(f"least a team may be sent: {least or 'no minimum'}")
     parts.append(
-        f"{fixed} fixed time{'s' if fixed != 1 else ''} for one-off events"
+        f"{fixed} fixed time{'s' if fixed != 1 else ''} for one-off calendar items"
         if fixed
-        else "no fixed times for one-off events"
+        else "no fixed times for one-off calendar items"
     )
     return "; ".join(parts)
 

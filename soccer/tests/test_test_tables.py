@@ -83,7 +83,7 @@ def test_manual_placement_on_a_test_table_warns_then_confirms_and_logs(tournamen
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([_change(match, test_table)])
     assert caught.value.needs_confirm
-    assert "This is a test table" in caught.value.errors[0]
+    assert "This is a test field" in caught.value.errors[0]
     assert TEST_TABLE in caught.value.confirm_kinds
     match.refresh_from_db()
     assert match.field is None
@@ -128,7 +128,7 @@ def test_the_schedule_page_confirms_through_the_view(client, tournament, stage, 
         "field": test_table.pk,
     }
     first = client.post(url, post)
-    assert "This is a test table" in first.content.decode()
+    assert "This is a test field" in first.content.decode()
     match.refresh_from_db()
     assert match.field is None
     second = client.post(url, {**post, "confirm_kinds": TEST_TABLE, "confirm_blocked": "1"})
@@ -142,10 +142,10 @@ def test_test_tables_are_marked_in_labels_and_calendar_badges(tournament):
     test = FieldFactory(tournament=tournament, name="Table 1", table_type="1v1", is_test=True)
     other = FieldFactory(tournament=tournament, name="Table 3", is_test=True)
     assert table_badge(plain) == "1v1"
-    assert table_badge(test) == "1v1 · Test table"
-    assert table_badge(other) == "Test table"
-    assert "test table" in table_label(test)
-    assert "test table" not in table_label(plain)
+    assert table_badge(test) == "1v1 · Test field"
+    assert table_badge(other) == "Test field"
+    assert "test field" in table_label(test)
+    assert "test field" not in table_label(plain)
 
 
 def test_field_lists_and_detail_show_the_mark(client, tournament, league, host):
@@ -154,15 +154,15 @@ def test_field_lists_and_detail_show_the_mark(client, tournament, league, host):
     client.force_login(host)
     kw = {"slug": tournament.slug}
     html = client.get(reverse("tournament:field_list_all", kwargs=kw)).content.decode()
-    assert html.count("Test table") == 1
+    assert html.count("Test field") == 1
     html = client.get(
         reverse("tournament:field_list", kwargs={**kw, "abbrev": league.abbrev})
     ).content.decode()
-    assert html.count("Test table") == 1
+    assert html.count("Test field") == 1
     html = client.get(
         reverse("tournament:field_detail", kwargs={**kw, "abbrev": league.abbrev, "pk": test.pk})
     ).content.decode()
-    assert "Test table" in html
+    assert "Test field" in html
 
 
 def test_the_field_form_can_set_the_flag(client, tournament, league, host):

@@ -81,7 +81,7 @@ IMPORTS = "imports"
 CATEGORY_CHOICES = (
     (GAMEPLAY, "Gameplay"),
     (SETUP, "Setup"),
-    (ACCESS, "Access"),
+    (ACCESS, "Permissions"),
     (IMPORTS, "Imports"),
 )
 CATEGORY_LABELS = dict(CATEGORY_CHOICES)

@@ -2,12 +2,12 @@
 {# Below the edit form: what the old detail page held, now part of the referee's one page (DET-1). #}
 <p class="text-muted mt-4">
   Experience: {% if referee.experience_level is not None %}<strong>{{ referee.experience_level }}</strong> / 5{% if referee.is_experienced %} (experienced){% endif %}{% else %}not assessed{% endif %}
-  {% if referee.past_events is not None %}&middot; <span title="{{ past_events.hover }}" data-past-events>{{ referee.past_events }} past event{{ referee.past_events|pluralize }}</span>{% endif %}
+  {% if referee.past_events is not None %}&middot; <span title="{{ past_events.hover }}" data-past-events>{{ referee.past_events }} past tournament{{ referee.past_events|pluralize }}</span>{% endif %}
 </p>
 {% if past_events_choices %}
   <form method="post" class="alert alert-info py-2" action="{% url 'tournament:referee_past_events' slug=tournament.slug pk=referee.pk %}" data-past-events-ask>
     {% csrf_token %}
-    <div class="mb-1">Past events is {{ referee.past_events }} here, but {{ past_events.hover }}. Which number should it be?</div>
+    <div class="mb-1">Past tournaments is {{ referee.past_events }} here, but {{ past_events.hover }}. Which number should it be?</div>
     {% for n in past_events_choices %}<button type="submit" name="past_events" value="{{ n }}" class="btn btn-sm btn-outline-primary me-1">Use {{ n }}</button>{% endfor %}
     <span class="small text-muted">Or leave {{ referee.past_events }} as it is.</span>
   </form>
@@ -19,12 +19,12 @@
   {% if referee.regions %}Region{{ referee.regions|pluralize }}: {{ referee.regions|region_names }}{% endif %}
 </p>
 {% endif %}
-{% if referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
+{% if referee.user %}<p class="text-muted">Sign-in account: <code>{{ referee.user.email }}</code></p>{% endif %}
 <p class="mt-4">Hours: on the referee calendar &rarr;
   <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:calendar_referees' slug=tournament.slug %}?referee={{ referee.pk }}">Show on the referee calendar</a></p>
 
 <h3 class="h5 mt-4 mb-2" id="conflicts">Conflicts of interest</h3>
-<p class="text-muted">Auto-place never picks this referee for these teams' matches, and assigning them by hand asks for a confirmation.</p>
+<p class="text-muted">Automatic scheduling never picks this referee for these teams' matches, and assigning them by hand asks for a confirmation.</p>
 {% if conflicts %}
   <div class="table-wrap">
   <table class="table table-sm align-middle stack">
@@ -32,7 +32,7 @@
       <tr>
         <th scope="col">Team</th>
         <th scope="col">League</th>
-        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(hosts and admins)</span></th>{% endif %}
+        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(organizers and admins)</span></th>{% endif %}
         <th scope="col" class="text-end">Actions</th>
       </tr>
     </thead>
