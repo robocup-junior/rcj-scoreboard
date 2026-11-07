@@ -153,3 +153,45 @@ def test_only_the_filtered_sports_tool_is_highlighted(client, world):
         groups = client.get(url).context["nav_sports"]
         active = {g.sport.key for g in groups for t in g.tools if t.active}
         assert active == (set() if "sport=" not in url else {"soccer"})
+
+
+def test_a_rescue_committee_cannot_move_a_document_to_soccer_scopes(client, world):
+    from documents.models import Document
+    from documents.tests.factories import DocumentFactory
+
+    tournament, rescue, soccer = world
+    config = DocumentFactory(league=rescue, name="Safety form", requirement="optional")
+    config.scoring = {"unscored": True}
+    config.save()
+    client.force_login(_staff(tournament, "rescue.committee"))
+    url = _url("documents:settings", tournament, abbrev=rescue.abbrev, pk=config.pk)
+    page = client.get(url)
+    assert page.status_code == 200
+    offered = {value for value, _ in page.context["form"].fields["scope"].choices}
+    assert offered == {f"league:{rescue.pk}"}
+    for scope in ("everyone", "soccer", f"league:{soccer.pk}"):
+        data = {
+            f: ("" if v is None else v)
+            for f, v in page.context["form"].initial.items()
+            if v is not None
+        }
+        data.update(
+            requirement="optional", hand_in="form", formats="", late_policy="closed",
+            late_penalty_percent="0", blocks_json="[]", blocks_editor="json", scope=scope,
+        )  # fmt: skip
+        client.post(url, data)
+        config.refresh_from_db()
+        assert (config.league_id, config.sport) == (rescue.pk, ""), scope
+    assert Document.objects.filter(pk=config.pk, league=rescue).exists()
+
+
+def test_the_import_endpoint_lists_only_the_callers_leagues(client, world):
+    from core.tests.factories import TeamFactory
+
+    tournament, rescue, soccer = world
+    TeamFactory(league=rescue, name="Rescuers")
+    TeamFactory(league=soccer, name="Kickers")
+    client.force_login(_staff(tournament, "rescue.committee"))
+    data = client.get(_url("documents:import_teams", tournament)).json()
+    assert {t["name"] for t in data["teams"]} == {"Rescuers"}
+    assert {lg["abbrev"] for lg in data["leagues"]} == {rescue.abbrev}

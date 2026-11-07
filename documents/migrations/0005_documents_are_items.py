@@ -55,6 +55,14 @@ def documents_become_items(apps, schema_editor):
         row.save(update_fields=["requirement", "counts_toward_ranking", "ranking_weight", "name"])
         notes[row.tournament_id]["rescue"] += 1
 
+    # The maximum of points was the ranking points when no maximum was set.
+    for row in Document.objects.filter(counts_toward_ranking=True, ranking_points__gt=0):
+        scoring = dict(row.scoring or {})
+        if scoring.get("max_points") is None:
+            scoring["max_points"] = float(row.ranking_points)
+            row.scoring = scoring
+            row.save(update_fields=["scoring"])
+
     points_by_tournament = defaultdict(dict)
     for league_id, rows in _counting_soccer_rows(Document).items():
         total = sum((Decimal(r.ranking_points) for r in rows), Decimal(0))

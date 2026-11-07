@@ -1327,7 +1327,7 @@ class ItemSettingsForm(DocumentSettingsForm):
         min_value=0,
         decimal_places=2,
         required=False,
-        help_text="The most this material can give. The ranking weight is this number.",
+        help_text="The most this material can give. Its weight in the league's document score is set on the Documents page.",
     )
     unscored = forms.BooleanField(
         required=False,
@@ -1373,9 +1373,12 @@ class ItemSettingsForm(DocumentSettingsForm):
         "max_length",
     )
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournament, wide, league_ids, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self._tournament = tournament
+        # What the caller may move a document to: league-less scopes need ``wide``, a league
+        # needs the Documents capability there.
+        self._wide, self._league_ids = wide, league_ids
         instance = self.instance
         self.fields["name"].initial = instance.name
         from core.models import tournament_tz
@@ -1422,10 +1425,10 @@ class ItemSettingsForm(DocumentSettingsForm):
         field = self.fields["scope"]
         self._soccer_leagues = list(
             League.objects.filter(
-                tournament=self._tournament, league_type=League.Type.SOCCER
+                tournament=self._tournament, league_type=League.Type.SOCCER, pk__in=self._league_ids
             ).order_by("order", "name")
         )
-        if self._can_widen():
+        if self._can_widen() and self._wide:
             choices = [("everyone", "Everyone (all teams of the tournament)")]
             choices.append(("soccer", "All soccer teams"))
             choices += [
@@ -1532,6 +1535,9 @@ class ItemSettingsForm(DocumentSettingsForm):
         """Move ``saved`` to ``scope`` (not saved yet). Wider scopes drop the "created together"
         link: the item is then one row of its own."""
         offered = {value for value, _label in self.fields["scope"].choices}
+        wider = ("everyone", "soccer", *(f"league:{lg.pk}" for lg in self._soccer_leagues))
+        if scope in wider and scope not in offered:
+            return  # never move a document to a scope the form did not offer
         if scope == "everyone":
             saved.league, saved.sport, saved.shared_key = None, "", None
         elif scope == "soccer":
@@ -1687,14 +1693,24 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
         config = self.item_or_404()
         return config.league, config
 
+    def _scope_kwargs(self):
+        leagues = leagues_for(self.request.user, self.tournament, Cap.DOCS_CONFIGURE)
+        return {
+            "wide": self.staff.everything
+            or Cap.DOCS_CONFIGURE in self.staff.caps(None, Sport.SOCCER),
+            "league_ids": set(leagues.values_list("pk", flat=True)),
+        }
+
     def get(self, request, *args, **kwargs):
         league, config = self._config()
-        form = ItemSettingsForm(instance=config, tournament=self.tournament)
+        form = ItemSettingsForm(instance=config, tournament=self.tournament, **self._scope_kwargs())
         return render(request, self.template_name, self._context(league, config, form))
 
     def _save(self, request):
         league, config = self._config()
-        form = ItemSettingsForm(request.POST, instance=config, tournament=self.tournament)
+        form = ItemSettingsForm(
+            request.POST, instance=config, tournament=self.tournament, **self._scope_kwargs()
+        )
         if form.is_valid():
             form.save()
             messages.success(request, "Document saved.")
@@ -1839,8 +1855,10 @@ class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
     def get(self, request, *args, **kwargs):
         from core.models import Team
 
-        leagues = list(self.tournament.leagues.order_by("order", "name"))
-        teams = Team.objects.filter(league__tournament=self.tournament).select_related("league")
+        leagues = list(
+            leagues_for(request.user, self.tournament, Cap.DOCS_CONFIGURE).order_by("order", "name")
+        )
+        teams = Team.objects.filter(league__in=leagues).select_related("league")
         return JsonResponse(
             {
                 "leagues": [

@@ -5,6 +5,8 @@ the 308 redirects (in ``documents``) that keep every old team-facing link and th
 that were on ``main`` working.
 """
 
+from urllib.parse import parse_qs, urlencode
+
 from django.http import Http404, HttpResponsePermanentRedirect
 from django.urls import path
 from django.views.generic import RedirectView
@@ -171,7 +173,10 @@ class LegacyRescueHubRedirect(LegacyRedirect):
     """The old Rescue document admin pages: the one hub, on Rescue."""
 
     def get_redirect_url(self, *args, **kwargs):
-        return super().get_redirect_url(*args, **kwargs) + f"?sport={League.Type.RESCUE}"
+        url, _, query = super().get_redirect_url(*args, **kwargs).partition("?")
+        params = parse_qs(query)
+        params["sport"] = [League.Type.RESCUE]
+        return f"{url}?{urlencode(params, doseq=True)}"
 
 
 _OLD_DOCS = "leagues/<str:abbrev>/rescue/document-config/"

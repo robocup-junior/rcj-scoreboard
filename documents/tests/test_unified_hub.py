@@ -374,3 +374,26 @@ def test_soccer_award_totals_unchanged_after_weight_migration(at_before):
     (row,) = award_ranking(league).rows
     assert row.documents == old_total
     assert row.total == old_total
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_backfills_the_maximum_from_the_points(at_before):
+    apps = at_before
+    Document = apps.get_model("documents", "Document")
+    tournament, _rescue, _other, soccer = _old_rows(apps)
+    kw = dict(
+        tournament=tournament, league=soccer, kind="item", enabled=True, requirement="required",
+        counts_toward_ranking=True, score_mode="absolute",
+    )  # fmt: skip
+    bare = Document.objects.create(
+        name="bare", ranking_points=Decimal(7), scoring={}, order=0, **kw
+    )
+    set_ = Document.objects.create(
+        name="set", ranking_points=Decimal(5), scoring={"max_points": 9}, order=1, **kw
+    )
+    _migrate(_documents_leaf())
+    from documents.models import Document as Real
+    from documents.review import material_max_points
+
+    assert material_max_points(Real.objects.get(pk=bare.pk)) == Decimal(7)
+    assert material_max_points(Real.objects.get(pk=set_.pk)) == Decimal(9)

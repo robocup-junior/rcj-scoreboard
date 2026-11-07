@@ -162,3 +162,10 @@ def test_old_rescue_document_config_paths_go_to_the_leagues_first_document(clien
         client.get(f"{old}review/{team.pk}/"),
         f"{base}/leagues/RSC/documents/{pk}/review/{team.pk}/",
     )
+
+
+def test_old_rescue_hub_path_merges_its_query_with_the_sport(client):
+    new = reverse("documents:hub", kwargs={"slug": "cup"})
+    response = client.get("/t/cup/rescue/document-admin/?league=RSC")
+    assert response.status_code == 308
+    assert response["Location"] in (f"{new}?league=RSC&sport=rescue",)
