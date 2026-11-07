@@ -42,7 +42,7 @@
       <input type="hidden" name="action" value="save">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       {% include "join/_link_fields.html" with label=entry.link.label ticks=entry.ticks auto_approve=entry.link.auto_approve idp=entry.link.pk|stringformat:"s" %}
-      <button type="submit" class="btn btn-sm btn-primary">Save link</button>
+      <button type="submit" class="btn btn-sm btn-primary">Save</button>
     </form>
   </details>
 </div>

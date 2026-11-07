@@ -70,7 +70,7 @@ WRITERS: dict[str, str] = {
     "core.EventCategory": "tournament:event_categories",
     "core.TeamEvent": "tournament:team_event_create",
     "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
-    "core.UserPreference": "core:sport_order",
+    "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
     "soccer.AwardScore": "soccer:award_scores",
     "soccer.SoccerStageConfig": "tournament:stage_create",
     "soccer.InspectionCustomItem": "soccer:inspection_items",
@@ -82,7 +82,7 @@ WRITERS: dict[str, str] = {
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
-    "soccer.RefereePlanDraft": "soccer:referee_plan_preview",
+    "soccer.RefereePlanDraft": "soccer:referee_plan",
     "soccer.FieldAvailability": "tournament:calendar_paint",
     "soccer.FieldHoursDay": "tournament:calendar_paint",
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
@@ -111,6 +111,7 @@ ADMIN_ONLY: dict[str, str] = {
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
     "core.VolunteerAssignment": "synced from the roles a volunteer holds (builtin_roles.sync); shown on the volunteer pages",
+    "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
     "soccer.InspectionChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
 }
 
@@ -123,10 +124,6 @@ PENDING: dict[str, tuple[str, str]] = {
     ),
     "soccer.InspectionChecklist": ("IN-02, DW7-L58", "W3-C2: checklist list, editor, assign"),
     "soccer.InspectionChecklistItem": ("IN-02, DW7-L58", "W3-C2: the checklist editor edits items"),
-    "core.RegionAdmin": (
-        "VA-09 (open question), DW7-L58",
-        "VA-09 is open: keep granting region admins in Django admin only, or build a page",
-    ),
 }
 
 #: "Model.field" -> shown in at least one template (DBONLY.md (b)).

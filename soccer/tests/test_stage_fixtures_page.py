@@ -93,7 +93,11 @@ def test_the_stage_page_is_still_at_the_old_url_and_the_old_tables_follow(host_c
         == f"/t/{rr.league.tournament.slug}/leagues/IR/stages/{rr.pk}/entries/"
     )
     # The groups-and-seeds form, "Add team" and the source button stay (in a collapsed part).
-    assert 'id="fx-groups"' in body and "Save groups and seeds" in body and "Add team" in body
+    assert (
+        'id="fx-groups"' in body
+        and 'form="bulk-form" class="btn">Save<' in body
+        and "Add team" in body
+    )
 
 
 # --- Teams ---------------------------------------------------------------------------------------

@@ -1417,7 +1417,7 @@ audit_register_site(OrganizerRequest)
 from core.ical_models import (  # noqa: E402
     CalendarExportLink,
 )
-from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402
 from core.models_volunteer import (  # noqa: E402
     Volunteer,
     VolunteerAssignment,
@@ -1433,10 +1433,26 @@ from core.notification_models import (  # noqa: E402, F401
     ReminderRule,
     TeamFollow,
 )
-from core.shorturl import ShortLink  # noqa: E402, F401
+from core.shorturl import ShortLink  # noqa: E402
 from core.team_event_models import EventCategory, TeamEvent  # noqa: E402
 
 audit_register(NotificationSettings, tournament="tournament")
+# A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
+# ML-09 b). The click counter changes on every visit and is not a change by a person.
+audit_register_site(ShortLink, exclude_fields=["click_count"])
+# Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
+# without a tournament write no entry; W3-M2-fu copies them into every tournament.
+audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
+# A visitor following a team: the address is masked, like a volunteer's personal fields; the
+# manage token is a bearer secret and ``events`` is the follow's own trail (user OK 2026-11-07,
+# ML-09 b).
+audit_register(
+    TeamFollow,
+    tournament="tournament",
+    exclude_fields=["token", "events"],
+    mask_fields=["email"],
+    mask_callable="core.audit.redact_for_audit",
+)
 audit_register(Mailing, tournament="tournament")
 # The send log is its own record: no automatic entries for every status change, but the
 # host's "Send now" / "Don't send" on Outgoing mails writes an entry by hand (``log_change``).

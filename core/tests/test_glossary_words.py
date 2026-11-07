@@ -602,3 +602,65 @@ def test_no_banned_word_in_rendered_pages(host_client, tournament, league):
     assert not problems, f"{len(problems)} banned word(s) in rendered pages:\n" + "\n".join(
         f"{key} (html line {line})" for key, line in sorted(problems.items())
     )
+
+
+# ------------------------------------------------ FE-12c: a submit button reads "Save"
+
+# Button texts that start with "Save" and name something else on purpose. Growing this needs the
+# user's OK, like ALLOWED. Text -> reason.
+SAVE_ALLOWED: dict[str, str] = {
+    "Save the suggested reminders": (
+        "the one-time acceptance of the suggested defaults, next to per-place saves"
+    ),
+    "Save these for this place": "replaces one place's reminders; its siblings add or remove",
+}
+
+_SAVE_WORD = re.compile(r"^Save\s+(?!as\b|and\b)\w", re.IGNORECASE)
+_SUBMIT_BUTTON = re.compile(r"<button\b([^>]*)>(.*?)</button>", re.S | re.I)
+_PRIMARY_LABEL = re.compile(r"""(?:primary_label|submit_label)\s*=\s*["']([^"']+)["']""")
+_PY_SUBMIT_LABEL = re.compile(r"""submit_label\s*=\s*["']([^"']+)["']""")
+
+
+def save_label_problems() -> list[str]:
+    """Submit buttons, page-action primary labels and views' ``submit_label`` that read "Save
+    <something>" instead of plain "Save" (FE-12c)."""
+    problems = []
+
+    def check(rel: str, line: int, label: str) -> None:
+        label = re.sub(r"\{%\s*(?:if|elif|else|endif)\b.*?%\}", "|", label, flags=re.S)
+        label = re.sub(r"\{%.*?%\}|\{\{.*?\}\}|<[^>]+>", " ", label)
+        for part in (" ".join(p.split()) for p in label.split("|")):
+            if _SAVE_WORD.match(part) and part not in SAVE_ALLOWED:
+                problems.append(f'{rel}:{line}: button reads "{part}": FE-12c says "Save"')
+
+    for path in sorted((ROOT / "templates").rglob("*.html")):
+        if "rescue" in path.relative_to(ROOT / "templates").parts:
+            continue
+        rel, src = str(path.relative_to(ROOT)), path.read_text(encoding="utf-8")
+        for m in _SUBMIT_BUTTON.finditer(src):
+            if 'type="button"' in m.group(1):
+                continue
+            check(rel, src.count("\n", 0, m.start()) + 1, m.group(2))
+        for m in _PRIMARY_LABEL.finditer(src):
+            check(rel, src.count("\n", 0, m.start()) + 1, m.group(1))
+    for app in ("core", "soccer"):
+        for path in sorted((ROOT / app).rglob("*.py")):
+            rel = path.relative_to(ROOT).parts
+            if "tests" in rel or "migrations" in rel or path.name.startswith("test_"):
+                continue
+            src = path.read_text(encoding="utf-8")
+            for m in _PY_SUBMIT_LABEL.finditer(src):
+                check(str(path.relative_to(ROOT)), src.count("\n", 0, m.start()) + 1, m.group(1))
+    return problems
+
+
+def test_submit_buttons_read_save():
+    problems = save_label_problems()
+    assert not problems, "\n".join(problems)
+
+
+def test_the_four_save_words_are_banned():
+    banned = load_banned()
+    for text in ("Save changes", "Save settings", "Save reminders", "Save leagues"):
+        assert hits_in(text, "templates/x.html", banned), text
+    assert not hits_in("Save", "templates/x.html", banned)

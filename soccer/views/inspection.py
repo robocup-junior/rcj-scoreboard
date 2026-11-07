@@ -1076,7 +1076,7 @@ class ModuleEditView(FormPageMixin, _ModuleFormView):
     """Edit a module's MAC / type / label; ``?next=`` (validated) returns to the opener."""
 
     template_name = "soccer/inspection/module_edit.html"
-    submit_label = "Save changes"
+    submit_label = "Save"
 
     @cached_property
     def module(self):

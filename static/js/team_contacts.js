@@ -73,7 +73,7 @@
     removeButton.addEventListener('click', () => {
       checkbox.checked = true;
       sync();
-      feedback.textContent = 'Contact marked for removal. Save changes to apply, or choose Undo.';
+      feedback.textContent = 'Contact marked for removal. Save to apply, or choose Undo.';
       undo.focus();
     });
     undo.addEventListener('click', () => {
@@ -122,7 +122,7 @@
       spare.hidden = false;
       updateCount();
       spare.querySelector('[name$="-email"]').focus();
-      feedback.textContent = 'New contact added. Enter an email address and save changes.';
+      feedback.textContent = 'New contact added. Enter an email address and save.';
       return;
     }
     const index = Number(total.value);
@@ -133,6 +133,6 @@
     const row = contacts.lastElementChild;
     prepare(row);
     row.querySelector('[name$="-email"]').focus();
-    feedback.textContent = 'New contact added. Enter an email address and save changes.';
+    feedback.textContent = 'New contact added. Enter an email address and save.';
   });
 })();

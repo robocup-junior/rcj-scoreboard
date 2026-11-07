@@ -226,17 +226,17 @@ def _bulk_body(entries, edits=None, orig=None):
 
 def test_list_shows_inline_group_and_seed_inputs_to_hosts_only(client_for, entry):
     host_body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
-    assert "Save groups and seeds" in host_body
+    assert 'form="bulk-form" class="btn">Save<' in host_body
     assert 'name="form-0-group"' in host_body
     assert _url("entry_bulk_update", entry.stage) in host_body
     scorer_body = client_for("scorer").get(_url("entry_list", entry.stage)).content.decode()
-    assert "Save groups and seeds" not in scorer_body
+    assert 'form="bulk-form" class="btn">Save<' not in scorer_body
     assert 'name="form-0-group"' not in scorer_body
 
 
 def test_list_has_no_inline_inputs_once_frozen(host_client, frozen_entry):
     body = host_client.get(_url("entry_list", frozen_entry.stage)).content.decode()
-    assert "Save groups and seeds" not in body
+    assert 'form="bulk-form" class="btn">Save<' not in body
     assert 'name="form-0-group"' not in body
 
 

@@ -270,3 +270,18 @@ def test_archiving_blanks_a_followers_address_in_mail_rows_but_not_an_opted_in_o
         "",
         "both@example.test",
     ]
+
+
+def test_following_a_team_writes_an_activity_entry_with_the_address_masked(client, world):
+    """ML-09 b: team followers are audited; the address, token and trail never reach the log."""
+    from auditlog.models import LogEntry
+
+    follow(client, world, email="secret-visitor@example.test")
+    f = TeamFollow.objects.get()
+    entries = list(LogEntry.objects.filter(object_pk=str(f.pk), content_type__model="teamfollow"))
+    assert len(entries) == 1
+    assert entries[0].additional_data["tournament_id"] == world.tournament.pk
+    blob = str(entries[0].changes)
+    assert "secret-visitor@example.test" not in blob and f.token not in blob
+    assert "email" in entries[0].changes and "token" not in entries[0].changes
+    assert "events" not in entries[0].changes

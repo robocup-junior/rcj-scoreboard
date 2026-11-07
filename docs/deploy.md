@@ -149,7 +149,7 @@ House style matches `rcj-slot-manager`.
    automatically. Once the stack is up, open a console on the `web`
    container (Portainer → *Containers* → `web` → *Console*) and run
    `python manage.py createsuperuser`. Further admins can be promoted
-   from Django admin afterwards.
+   from Django admin afterwards. Region admins are granted there too (Django admin, *Region admins*); the app has no page for it.
 
 ## What happens on each deploy
 
