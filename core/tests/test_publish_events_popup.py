@@ -157,7 +157,7 @@ def test_the_old_page_redirects_and_the_template_is_gone(host_client, world):
     import subprocess
 
     out = subprocess.run(
-        ["git", "grep", "-n", "publish_confirm", "--", "core", "templates", "tests"],
+        ["git", "grep", "-n", "publish_confirm", "--", "core", "templates", "tests", ":!core/tests/test_publish_events_popup.py"],
         capture_output=True,
         text=True,
         check=False,

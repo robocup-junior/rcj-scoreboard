@@ -435,7 +435,7 @@ def test_no_swap_markers_are_left_for_the_tree():
     import subprocess
 
     out = subprocess.run(
-        ["git", "grep", "-n", "SWAP (P-V5a / P-C20)", "--", "core", "templates", "static"],
+        ["git", "grep", "-n", "SWAP (P-V5a / P-C20)", "--", "core", "templates", "static", ":!core/tests/test_audience_tree.py"],
         capture_output=True,
         text=True,
         check=False,

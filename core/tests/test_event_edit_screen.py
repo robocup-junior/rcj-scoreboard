@@ -89,7 +89,7 @@ def test_the_old_form_template_is_gone():
     import subprocess
 
     out = subprocess.run(
-        ["git", "grep", "-n", "team_events/form.html", "--", "core", "templates", "tests"],
+        ["git", "grep", "-n", "team_events/form.html", "--", "core", "templates", "tests", ":!core/tests/test_event_edit_screen.py"],
         capture_output=True,
         text=True,
         check=False,
