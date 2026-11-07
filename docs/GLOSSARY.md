@@ -6,7 +6,7 @@ The words of the user interface, the e-mails and the documentation. One word per
 
 How to write a Banned cell:
 - Each banned word or phrase is in backticks, separated by commas. Matching ignores case and respects word boundaries.
-- `` `phrase`@glob `` bans it only in files matching the glob (for example `` `staff`@templates/team/** ``).
+- `` `phrase`@glob `` bans it only in files matching the glob (for example `` `kind`@templates/activity/** ``). The special scope `@open-templates` means the templates that the test derives from the URL resolver: every route whose view has no capability, role or region-admin gate (public, token and any-signed-in pages, plus partials they include).
 - A cell with only "-" bans nothing.
 - The test's `ALLOWED` dict is the only exemption (a word or fragment, with its reason). Growing it needs the user's OK, as for `UNAUDITED`.
 - A word that is only banned in one meaning is described in the Meaning column; ban the phrase, not the bare word.
@@ -16,8 +16,8 @@ How to write a Banned cell:
 | Term | Meaning | Banned | Settled by |
 |---|---|---|---|
 | organizers | The people running a tournament. Plural; phrase it by context, there is no single "person in charge". | `person in charge`, `organiser`, `organisers`, `organising`, `organisation committee` | RUL-01, T-01 |
-| staff | Everyone who works the tournament: organizers, referees, volunteers; not teams. Only on staff pages and in the documentation, never on public or team pages. | `staff`@templates/join/**, `staff`@templates/accounts/**, `staff`@templates/team/my_teams.html, `staff`@templates/team/schedule.html, `staff`@templates/team/_schedule.html, `staff`@templates/team/_portal_actions.html, `staff`@templates/team/_appointment.html, `staff`@templates/team/_publication_note.html, `staff`@templates/materials/_portal_cards.html | RUL-02, T-01 |
-| calendar item | A calendar entry that is not a match; also the umbrella word for everything on the calendar. Time kept free needs no extra word. | `blocked period`, `soft block`, `soft-block`, `blocked time` | RUL-03, T-08, WD-01 |
+| staff | Everyone who works the tournament: organizers, referees, volunteers; not teams. Only on staff pages and in the documentation, never on a page a team, a mentor or the public can reach without staff rights. Those pages are derived by the test from the views' permission mixins (`@open-templates` below), not listed by hand. | `staff`@open-templates | RUL-02, T-01 |
+| calendar item | A calendar entry that is not a match; also the umbrella word for everything on the calendar. Never "event" (T-02, T-08 supersede RUL-03 here); "event" is allowed only in code identifiers. Time kept free needs no extra word. | `event`, `events`, `blocked period`, `soft block`, `soft-block`, `blocked time` | RUL-03, T-02, T-08, WD-01 |
 | tournament | The whole tournament, never "event". Earlier ones are "past tournaments". | `past events`, `previous events`, `whole event`, `entire event` | RUL-04, T-02 |
 | match, run, performance | Match (Soccer), run (Rescue), performance (OnStage). Established terms. A volunteer slot that is a match is called a match. | `game`, `games` | RUL-05, T-10, WD-03 |
 | fixtures | A generated set of matches. | - | RUL-06, T-10 |
@@ -35,7 +35,7 @@ How to write a Banned cell:
 | place | Ranking: first place, second place. | - | RUL-18, T-18 |
 | location | Where something happens. | - | RUL-19, T-17 |
 | Soccer communication module | The comms hardware: a MAC address paired with a team. | `comms module`, `comms modules` | RUL-20, T-21 |
-| Sign in / Sign out | Login. | `Log in`, `Logs in`, `Logging in`, `Log out`, `Logs out`, `Logout`, `Login page`, `Login form`, `Login button`, `Login link` | RUL-21, T-22 |
+| Sign in / Sign out | Login. Say "sign-in e-mail" and "sign-in account". | `Log in`, `Logs in`, `Logging in`, `Log out`, `Logs out`, `Logout`, `Login page`, `Login form`, `Login button`, `Login link`, `login email`, `login emails`, `login account`, `login accounts` | RUL-21, T-22 |
 | Dashboard | The tournament's overview page, only that page. The Workspace page (choosing between tournaments) keeps its name. | - | RUL-22, T-23 |
 | Team list locked / unlocked | A stage whose team list is frozen. | `team list frozen`, `frozen team list`, `unfreeze the team list`, `freeze the team list` | RUL-23, T-24 |
 | bye, CatiGoal, admin, invariant | Kept as they are. The invariant situation is explained in its error message. | - | RUL-25, T-24 |
@@ -48,7 +48,7 @@ How to write a Banned cell:
 
 | Term | Meaning | Banned | Settled by |
 |---|---|---|---|
-| Event category | What sort of calendar item it is: match, shift, lunch, ceremony, briefing, interview, and so on. Reminder defaults are set per event category, and can be narrowed down the hierarchy (whole tournament, league, team) wherever that makes sense. An item without its own reminders uses its category's defaults. Replaces "kind" in the UI and in plans (code: `TeamEvent.kind`). The word "event" for a calendar item is under review (see the open question in the W3-R1 report). | `kind`@templates/activity/** | REM-3, WD-01 |
+| Item category | What sort of calendar item it is: match, shift, lunch, ceremony, briefing, interview, and so on. Reminder defaults are set per item category, and can be narrowed down the hierarchy (whole tournament, league, team) wherever that makes sense. An item without its own reminders uses its category's defaults. Replaces "kind" in the UI and in plans (code: `TeamEvent.kind`) and the earlier word "event category". | `kind`@templates/activity/** | REM-3, WD-01, T-02 |
 | Shift | A referee's assignment to a match, seen from the referee's seat. Not a row of its own. | - | CONCEPT-1 |
 | Selection | The calendar items picked with Select all / Select area / Ctrl-click after filtering. Bulk actions act on it. | - | CONCEPT-1, CONCEPT-5 |
 | Saved text | A message text kept for the tournament for one purpose (hand-in link, hand-in reminder). Every send opens the editor prefilled with it. | - | CONCEPT-6 |
@@ -73,4 +73,3 @@ How to write a Banned cell:
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.
 - "Volunteer application" and "volunteer form": two labels for one checkbox (H-N6, H-N38).
 - "Withdraw" and "withdrawn": RUL-29, open.
-- "Event": see Event category above.

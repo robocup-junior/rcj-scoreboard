@@ -53,6 +53,11 @@ USER_ATTRS = {
 }
 
 
+OPEN_GLOB = (
+    "open-templates"  # `word`@open-templates: only on templates a non-staff caller can reach
+)
+
+
 @dataclass(frozen=True)
 class Banned:
     phrase: str
@@ -93,7 +98,10 @@ def hits_in(text: str, relpath: str, banned: list[Banned]) -> list[str]:
     text = _clean(text)
     found = []
     for b in banned:
-        if b.glob and not fnmatch.fnmatch(relpath, b.glob):
+        if b.glob == OPEN_GLOB:
+            if relpath not in open_templates():
+                continue
+        elif b.glob and not fnmatch.fnmatch(relpath, b.glob):
             continue
         if b.regex.search(text):
             found.append(f"{b.phrase!r} (glossary: {b.term})")
@@ -108,6 +116,104 @@ def _identifier_like(s: str) -> bool:
         # A single capitalised word may be a label ("Materials"); anything else is a name.
         return not re.fullmatch(r"[A-Z][a-z]+", s)
     return False
+
+
+# ------------------------------------------------- templates open to teams and the public
+
+
+_GATED_FUNCTION_HINTS = re.compile(
+    r"required_caps|PermissionDenied|login_required|user_passes_test|\.can\(|has_cap|is_superuser"
+)
+
+
+def _is_gated(view) -> bool:
+    """A class view that only staff can pass: a capability, a role or a region-admin check."""
+    from core.mixins import (
+        CapabilityRequiredMixin,
+        LoginRequiredVisibleMixin,
+        RegionAdminRequiredMixin,
+        RoleRequiredMixin,
+    )
+
+    mro = view.__mro__
+    if CapabilityRequiredMixin in mro or RegionAdminRequiredMixin in mro:
+        return True
+    return RoleRequiredMixin in mro and LoginRequiredVisibleMixin not in mro
+
+
+def _view_templates(view, callback) -> set[str]:
+    import inspect
+
+    sources = []
+    try:
+        if view is not None:
+            sources += [
+                inspect.getsource(c)
+                for c in view.__mro__
+                if c.__module__.split(".")[0] in ("core", "soccer")
+            ]
+        else:
+            sources.append(inspect.getsource(callback))
+    except OSError, TypeError:
+        pass
+    return {t for src in sources for t in re.findall(r"""["']([\w/]+\.html)["']""", src)}
+
+
+_INCLUDE = re.compile(r"""\{%\s*include\s+["']([^"']+)["']""")
+
+
+def _closure(names: set[str]) -> set[str]:
+    """The templates, plus every partial they ``include`` (layouts they ``extends`` are shared by
+    all pages and say nothing about who reads a page, so they are not followed)."""
+    seen: set[str] = set()
+    todo = list(names)
+    while todo:
+        name = todo.pop()
+        path = ROOT / "templates" / name
+        if name in seen or not path.exists():
+            continue
+        seen.add(name)
+        todo.extend(_INCLUDE.findall(path.read_text(encoding="utf-8")))
+    return seen
+
+
+_OPEN: set[str] | None = None
+
+
+def open_templates() -> set[str]:
+    """Repo-relative paths of the templates that views without a staff gate render.
+
+    Derived from the URL resolver: every route whose class view lacks a capability / role /
+    region-admin mixin (public pages, token pages, any-signed-in pages, inline-gated views) or whose
+    function view shows no gate. Rescue templates are out of scope (checked by nobody here).
+    """
+    global _OPEN
+    if _OPEN is None:
+        from django.urls import URLPattern, URLResolver, get_resolver
+
+        names: set[str] = set()
+
+        def walk(patterns):
+            for entry in patterns:
+                if isinstance(entry, URLResolver):
+                    walk(entry.url_patterns)
+                elif isinstance(entry, URLPattern):
+                    view = getattr(entry.callback, "view_class", None)
+                    if view is not None and _is_gated(view):
+                        continue
+                    if view is None:
+                        import inspect
+
+                        try:
+                            if _GATED_FUNCTION_HINTS.search(inspect.getsource(entry.callback)):
+                                continue
+                        except OSError, TypeError:
+                            pass
+                    names.update(_view_templates(view, entry.callback))
+
+        walk(get_resolver().url_patterns)
+        _OPEN = {f"templates/{n}" for n in _closure(names) if not n.startswith(("rescue/", "base"))}
+    return _OPEN
 
 
 # --------------------------------------------------------------------------- sources
@@ -326,6 +432,24 @@ def test_glossary_has_banned_words():
         "soft block",
     ):
         assert word in phrases
+
+
+@pytest.mark.django_db
+def test_open_templates_are_derived_from_the_views():
+    """Team, join and public pages are in the set; capability-gated staff pages are not."""
+    found = open_templates()
+    for name in (
+        "templates/join/form.html",
+        "templates/team/schedule.html",
+        "templates/league/detail.html",
+    ):
+        assert name in found, name
+    for name in (
+        "templates/setup/modules.html",
+        "templates/volunteer/setup.html",
+        "templates/staff/roles.html",
+    ):
+        assert name not in found, name
 
 
 def test_scanner_finds_what_it_should(tmp_path):
