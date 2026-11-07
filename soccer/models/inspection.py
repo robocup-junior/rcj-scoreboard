@@ -240,13 +240,17 @@ class InspectionChecklist(models.Model):
     template_key = models.CharField(
         max_length=16, blank=True, choices=LeagueInspectionProfile.Category.choices
     )
+    #: Deleted from the lists; kept for the versions the records point at.
+    archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["league_type", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tournament", "name"], name="soccer_inspectionchecklist_name_uniq"
+                fields=["tournament", "name"],
+                condition=models.Q(archived=False),
+                name="soccer_inspectionchecklist_name_uniq",
             ),
         ]
 

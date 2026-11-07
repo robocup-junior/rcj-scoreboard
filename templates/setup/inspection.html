@@ -9,8 +9,26 @@
 {% block tournament_heading %}Inspection{% endblock %}
 
 {% block tournament_content %}
-<p class="text-muted">Choose how each league's robots are inspected: its inspection points say when a robot is checked (once, every tournament day, before each match) and against which checklist. Everything stays editable later on the <a href="{{ page_url }}">Inspection page</a>.</p>
+<p class="text-muted">Choose how each league's robots are inspected: its inspection points say when a robot is checked (once, every tournament day, before each match) and against which checklist. Everything stays editable later on the <a href="{{ page_url }}">Inspection page</a>. <a href="{{ checklists_url }}">Manage checklists</a>.</p>
 
+{% if assign %}
+<div class="alert alert-info" role="dialog" aria-label="Assign this checklist" data-assign>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="assign">
+    <input type="hidden" name="assign_checklist" value="{{ assign.checklist.pk }}">
+    <strong>Use <em>{{ assign.checklist.name }}</em> for:</strong>
+    <div class="my-2"><label><input type="radio" name="target" value="existing" checked> an existing point</label>
+      <select name="existing" class="form-select form-select-sm d-inline-block w-auto">{% for pk, text in assign.points %}<option value="{{ pk }}">{{ text }}</option>{% endfor %}</select></div>
+    <div class="my-2"><label><input type="radio" name="target" value="new"> a new point</label>
+      <select name="new_league" class="form-select form-select-sm d-inline-block w-auto">{% for lg in assign.leagues %}<option value="{{ lg.abbrev }}">{{ lg.abbrev }}</option>{% endfor %}</select>
+      <input type="text" name="new_name" class="form-control form-control-sm d-inline-block w-auto" placeholder="Name, e.g. After repairs">
+      <select name="new_moment" class="form-select form-select-sm d-inline-block w-auto">{% for value, label in moments %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+    <button type="submit" class="btn btn-primary btn-sm">Assign</button>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>
+  </form>
+</div>
+{% endif %}
 {% if blocks %}
 {% for block in blocks %}
   {% with league=block.league %}

@@ -66,9 +66,9 @@ def checklist_choices(tournament, league) -> list[tuple[str, list[InspectionChec
 
     labels = dict(League.Type.choices)
     groups: dict[str, list[InspectionChecklist]] = {}
-    for checklist in InspectionChecklist.objects.filter(tournament=tournament).annotate(
-        current_number=Max("versions__number")
-    ):
+    for checklist in InspectionChecklist.objects.filter(
+        tournament=tournament, archived=False
+    ).annotate(current_number=Max("versions__number")):
         groups.setdefault(checklist.league_type, []).append(checklist)
     order = sorted(groups, key=lambda t: (t != league.league_type, labels.get(t, t)))
     return [(f"{labels.get(t, t)} checklists", groups[t]) for t in order]
@@ -79,7 +79,7 @@ def default_checklist(tournament, league) -> int | None:
     first checklist copied from the rulebook checklist of the league's catalog entry; ``None``
     when neither exists (the host picks)."""
     own = InspectionChecklist.objects.filter(
-        tournament=tournament, name=f"{league.name} checklist"
+        tournament=tournament, name=f"{league.name} checklist", archived=False
     ).first()
     if own is not None:
         return own.pk
@@ -88,7 +88,7 @@ def default_checklist(tournament, league) -> int | None:
         return None
     return (
         InspectionChecklist.objects.filter(
-            tournament=tournament, template_key=entry.inspection_category
+            tournament=tournament, template_key=entry.inspection_category, archived=False
         )
         .order_by("pk")
         .values_list("pk", flat=True)
@@ -133,7 +133,7 @@ def _clean_name(league, name: str, *, exclude=None) -> str:
 def _checklist(league, checklist_id) -> InspectionChecklist:
     try:
         return InspectionChecklist.objects.get(
-            pk=int(checklist_id), tournament_id=league.tournament_id
+            pk=int(checklist_id), tournament_id=league.tournament_id, archived=False
         )
     except TypeError, ValueError, InspectionChecklist.DoesNotExist:
         raise PointError("Pick a checklist.") from None

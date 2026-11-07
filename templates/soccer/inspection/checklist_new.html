@@ -1,0 +1,33 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block page_title %}{{ title }} · {% endblock %}
+{% block tournament_heading %}{{ title }}{% endblock %}
+{% block tournament_content %}
+<form method="post" class="panel panel-body" style="max-width:36rem">
+  {% csrf_token %}
+  {% if error %}<div class="alert alert-danger" role="alert" data-error>{{ error }}</div>{% endif %}
+  <label class="d-block mb-2">Name
+    <input type="text" name="name" class="form-control" value="{{ form.name }}" maxlength="100" required>
+  </label>
+  {% if kind == "template" %}
+    <label class="d-block mb-2">Template
+      <select name="template" class="form-select">
+        {% for value, label in templates %}<option value="{{ value }}"{% if form.template == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+  {% elif kind == "copy" %}
+    <label class="d-block mb-2">Copy of
+      <select name="source" class="form-select">
+        {% for c in sources %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}
+      </select>
+    </label>
+  {% else %}
+    <label class="d-block mb-2">League type
+      <select name="league_type" class="form-select">
+        {% for value, label in league_types %}<option value="{{ value }}"{% if form.league_type == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+  {% endif %}
+  <button type="submit" class="btn btn-primary">Create checklist</button>
+  <a class="btn btn-outline-secondary" href="{{ list_url }}">Cancel</a>
+</form>
+{% endblock %}

@@ -17,6 +17,7 @@
   {% if "league.configure" in caps %}
     <a class="btn"
        href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Inspection settings</a>
+    <a class="btn" href="{% url 'soccer:inspection_checklists' slug=tournament.slug %}">Checklists</a>
   {% endif %}
 {% endblock %}
 

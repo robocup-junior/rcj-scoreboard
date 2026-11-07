@@ -47,7 +47,9 @@ def seed_checklist(tournament, template_key: str, name: str = "") -> InspectionC
     """
     criteria = TEMPLATES[template_key]
     name = name or default_name(template_key)
-    if InspectionChecklist.objects.filter(tournament=tournament, name=name).exists():
+    if InspectionChecklist.objects.filter(
+        tournament=tournament, name=name, archived=False
+    ).exists():
         raise ValueError(f"The tournament already has a checklist called {name!r}.")
     checklist = InspectionChecklist.objects.create(
         tournament=tournament,
@@ -108,3 +110,181 @@ def checklist_for(league: League, match=None) -> InspectionChecklist | None:
     category)."""
     point = point_for_recording(league, match)
     return point.checklist if point is not None and point.checklist_id else None
+
+
+# -- managing checklists (W3-C2) ---------------------------------------------------------------
+
+
+def _free_name(tournament, name: str) -> str:
+    name = " ".join((name or "").split())
+    if not name:
+        raise ValueError("Give the checklist a name.")
+    if len(name) > InspectionChecklist._meta.get_field("name").max_length:
+        raise ValueError("That name is too long.")
+    if InspectionChecklist.objects.filter(
+        tournament=tournament, name__iexact=name, archived=False
+    ).exists():
+        raise ValueError(f"The tournament already has a checklist called {name}.")
+    return name
+
+
+@transaction.atomic
+def create_checklist(tournament, *, name, league_type, template_key="", copy_of=None):
+    """A new checklist: from a rulebook template, as a copy of ``copy_of``, or blank.
+    Raises ``ValueError`` with the text the page shows."""
+    name = _free_name(tournament, name)
+    if copy_of is not None:
+        league_type, template_key = copy_of.league_type, copy_of.template_key
+    elif template_key:
+        if template_key not in TEMPLATES:
+            raise ValueError("Pick a template.")
+        league_type = LEAGUE_TYPE_OF[template_key]
+    elif league_type not in League.Type.values:
+        raise ValueError("Pick a league type.")
+    checklist = InspectionChecklist.objects.create(
+        tournament=tournament, name=name, league_type=league_type, template_key=template_key
+    )
+    if copy_of is not None:
+        for item in copy_of.items.all():
+            InspectionChecklistItem.objects.create(
+                checklist=checklist,
+                key=item.key,
+                label=item.label,
+                kind=item.kind,
+                unit=item.unit,
+                limit=item.limit,
+                expected=item.expected,
+                rule=item.rule,
+                choices=item.choices,
+                passing=item.passing,
+                measured_allowance=item.measured_allowance,
+                position=item.position,
+                active=item.active,
+            )
+    elif template_key:
+        for position, criterion in enumerate(TEMPLATES[template_key]):
+            InspectionChecklistItem.objects.create(
+                checklist=checklist,
+                key=criterion.key,
+                label=criterion.label,
+                kind=_KINDS[criterion.kind],
+                unit=criterion.unit,
+                limit=criterion.limit,
+                expected=criterion.expected,
+                rule=criterion.rule,
+                measured_allowance=criterion.measured_allowance,
+                choices=[list(pair) for pair in criterion.choices],
+                passing=sorted(criterion.passing),
+                position=position,
+            )
+    return checklist
+
+
+def copy_name(tournament, original: InspectionChecklist) -> str:
+    """ "<name without ' checklist'> (copy)", numbered when that is taken."""
+    base = original.name.removesuffix(" checklist")
+    name, n = f"{base} (copy)", 2
+    while InspectionChecklist.objects.filter(
+        tournament=tournament, name__iexact=name, archived=False
+    ).exists():
+        name, n = f"{base} (copy {n})", n + 1
+    return name
+
+
+def _item_key(checklist, label: str) -> str:
+    from django.utils.text import slugify
+
+    base = (slugify(label).replace("-", "_") or "item")[:50]
+    taken = set(checklist.items.values_list("key", flat=True))
+    key, n = base, 2
+    while key in taken:
+        key, n = f"{base}_{n}", n + 1
+    return key
+
+
+ADDABLE_KINDS = (
+    (InspectionChecklistItem.Kind.BOOL, "Yes / no"),
+    (InspectionChecklistItem.Kind.NUMBER, "Number"),
+    (InspectionChecklistItem.Kind.NOTICE, "Notice for the team"),
+)
+
+
+@transaction.atomic
+def add_item(checklist, *, label, kind, unit="", limit=None, rule="") -> InspectionChecklistItem:
+    label = " ".join((label or "").split())
+    if not label:
+        raise ValueError("Enter the text of the item.")
+    if kind not in {k for k, _ in ADDABLE_KINDS}:
+        raise ValueError("Pick the kind of item.")
+    last = checklist.items.order_by("-position").values_list("position", flat=True).first()
+    return InspectionChecklistItem.objects.create(
+        checklist=checklist,
+        key=_item_key(checklist, label),
+        label=label[:200],
+        kind=kind,
+        unit=unit[:16] if kind == InspectionChecklistItem.Kind.NUMBER else "",
+        limit=limit if kind == InspectionChecklistItem.Kind.NUMBER else None,
+        rule=rule[:200] if kind != InspectionChecklistItem.Kind.NOTICE else "",
+        position=0 if last is None else last + 1,
+    )
+
+
+@transaction.atomic
+def update_item(item, *, label, rule, unit, limit, active) -> InspectionChecklistItem:
+    label = " ".join((label or "").split())
+    if not label:
+        raise ValueError("Enter the text of the item.")
+    item.label = label[:200]
+    item.active = active
+    if item.kind != InspectionChecklistItem.Kind.NOTICE:
+        item.rule = (rule or "")[:200]
+    if item.kind in (InspectionChecklistItem.Kind.NUMBER, InspectionChecklistItem.Kind.BATTERY):
+        item.unit = (unit or "")[:16]
+        item.limit = limit
+    item.save()
+    return item
+
+
+@transaction.atomic
+def move_item(item, direction: int) -> None:
+    """Swap ``item`` with its neighbour (``direction`` -1 up, +1 down), renumbering so the
+    positions are distinct."""
+    items = list(item.checklist.items.order_by("position", "pk"))
+    index = next(i for i, other in enumerate(items) if other.pk == item.pk)
+    target = index + direction
+    if not 0 <= target < len(items):
+        return
+    items[index], items[target] = items[target], items[index]
+    for position, other in enumerate(items):
+        if other.position != position:
+            other.position = position
+            other.save(update_fields=["position"])
+
+
+def used_by(checklist: InspectionChecklist) -> list[str]:
+    """Abbreviations of the leagues whose active points use ``checklist``."""
+    out: list[str] = []
+    for abbrev in (
+        InspectionPoint.objects.filter(checklist=checklist, active=True)
+        .order_by("league__order", "league__name")
+        .values_list("league__abbrev", flat=True)
+    ):
+        if abbrev not in out:
+            out.append(abbrev)
+    return out
+
+
+@transaction.atomic
+def archive_checklist(checklist: InspectionChecklist, replacement=None) -> int:
+    """Delete ``checklist`` from the lists (its versions stay for the records). Points that use
+    it switch to ``replacement`` first; returns how many. Raises ``ValueError`` when points use
+    it and there is no replacement."""
+    points = list(InspectionPoint.objects.filter(checklist=checklist))
+    if points and replacement is None:
+        raise ValueError("Pick the checklist these leagues switch to.")
+    for point in points:
+        point.checklist = replacement
+        point.save(update_fields=["checklist"])
+    checklist.archived = True
+    checklist.save(update_fields=["archived"])
+    return len({p.league_id for p in points if p.active})

@@ -17,7 +17,7 @@ def provision_catalog_league(league, entry: CatalogLeague) -> LeagueInspectionPr
         return None
     name = f"{league.name} checklist"
     checklist = InspectionChecklist.objects.filter(
-        tournament_id=league.tournament_id, name=name
+        tournament_id=league.tournament_id, name=name, archived=False
     ).first() or seed_league_checklist(league, entry.inspection_category)
     add_point(
         league,

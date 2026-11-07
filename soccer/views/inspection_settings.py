@@ -18,7 +18,13 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 from soccer import inspection_points as points
-from soccer.models import Inspection, InspectionPoint, LeagueInspectionProfile, Robot
+from soccer.models import (
+    Inspection,
+    InspectionChecklist,
+    InspectionPoint,
+    LeagueInspectionProfile,
+    Robot,
+)
 
 
 class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
@@ -101,7 +107,30 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         ctx.setdefault("blocks", self._blocks())
         ctx["moments"] = InspectionPoint.Moment.choices
         ctx["page_url"] = self._page_url()
+        ctx["assign"] = self._assign_context()
+        ctx["checklists_url"] = reverse(
+            "soccer:inspection_checklists", kwargs={"slug": self.tournament.slug}
+        )
         return ctx
+
+    def _assign_context(self):
+        """The "Assign this checklist" pop-over (INS-18) when arriving with ``?assign=<id>``."""
+        raw = self.request.GET.get("assign") or self.request.POST.get("assign_checklist")
+        if not (raw or "").isdigit():
+            return None
+        checklist = InspectionChecklist.objects.filter(
+            pk=int(raw), tournament=self.tournament, archived=False
+        ).first()
+        if checklist is None:
+            return None
+        leagues = [lg for lg in self._leagues() if points.is_inspectable(lg)]
+        existing = [
+            (p.pk, f"{p.league.abbrev} · {p.name}")
+            for p in InspectionPoint.objects.filter(league__in=leagues, active=True).select_related(
+                "league"
+            )
+        ]
+        return {"checklist": checklist, "points": existing, "leagues": leagues}
 
     def _page_url(self, abbrev=""):
         url = reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
@@ -118,6 +147,8 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         action = request.POST.get("action", "")
         if action == "save_robots":
             return self._save_robots(request)
+        if action == "assign":
+            return self._assign(request)
         league = self._league(request.POST.get("league", ""))
         if league is None:
             return HttpResponseBadRequest("Unknown league.")
@@ -129,6 +160,49 @@ class InspectionSettingsView(TournamentLockedPostMixin, CapabilityRequiredMixin,
         if handler is None:
             return HttpResponseBadRequest("Unknown action.")
         return handler(request, league)
+
+    def _assign(self, request):
+        """Use a checklist for an existing point (red box when it has records) or a new one."""
+        checklist = InspectionChecklist.objects.filter(
+            pk=int(request.POST.get("assign_checklist") or 0),
+            tournament=self.tournament,
+            archived=False,
+        ).first()
+        if checklist is None:
+            return HttpResponseBadRequest("Unknown checklist.")
+        if request.POST.get("target") == "new":
+            league = self._league(request.POST.get("new_league", ""))
+            if league is None:
+                return HttpResponseBadRequest("Unknown league.")
+            try:
+                point = points.add_point(
+                    league,
+                    name=request.POST.get("new_name", ""),
+                    moment=request.POST.get("new_moment", ""),
+                    checklist_id=checklist.pk,
+                )
+            except points.PointError as exc:
+                messages.error(request, str(exc))
+                return redirect(f"{self._page_url()}?assign={checklist.pk}")
+            self._warn_pregame(request, league, point)
+            messages.success(request, f"Added {point.name} to {league.abbrev}.")
+            return self._back(league)
+        point = (
+            InspectionPoint.objects.filter(
+                pk=int(request.POST.get("existing") or 0),
+                active=True,
+                league__in=self._leagues(),
+            )
+            .select_related("league", "checklist")
+            .first()
+        )
+        if point is None:
+            return HttpResponseBadRequest("Unknown point.")
+        request.POST = request.POST.copy()
+        request.POST.update(
+            {"league": point.league.abbrev, "point": str(point.pk), "checklist": str(checklist.pk)}
+        )
+        return self._set_checklist(request, point.league)
 
     def _point(self, request, league):
         try:
