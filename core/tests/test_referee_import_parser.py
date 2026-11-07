@@ -1080,7 +1080,7 @@ def test_overlapping_windows_warn_but_do_not_block(tournament):
         "available_windows": (
             "Mia Schulz: 2027-03-04 09:00-13:00 and 2027-03-04 12:00-16:00 overlap; "
             'write "2027-03-04 09:00-16:00" if that is one stretch of time. They are kept as '
-            "separate windows, and automatic scheduling only assigns a match that fits inside one window."
+            "separate windows, and schedule automatically only assigns a match that fits inside one window."
         )
     }
     assert len(row.data["windows"]) == 2  # stored as written, not merged
