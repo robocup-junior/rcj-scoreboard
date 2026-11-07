@@ -277,3 +277,32 @@ def test_a_rescue_committee_does_not_see_or_touch_soccer_types(client, tournamen
     client.post(url, {"action": "copy", "types": [other.pk]})
     assert not DocumentType.objects.filter(tournament=tournament, source=other).exists()
     assert DocumentType.objects.filter(pk=soccer_copy.pk).exists()
+
+
+def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
+    from core.models import StaffGrant
+
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
+    client.force_login(user)
+    mine = DocumentType.objects.create(tournament=tournament, name="Rescue form", sport="rescue")
+    edit = reverse(
+        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": mine.pk}
+    )
+    data = {
+        "name": "Rescue form",
+        "hand_in": "form",
+        "requirement": "optional",
+        "scope": "league",
+        "score_mode": "absolute",
+        "late_policy": "accept_late",
+        "late_penalty_percent": 0,
+        "sport": "soccer",
+        "blocks": "[]",
+    }
+    response = client.post(edit, data)
+    assert response.status_code == 400 and "sport" in response.context["form"].errors
+    mine.refresh_from_db()
+    assert mine.sport == "rescue"
+    assert client.post(edit, {**data, "sport": "rescue"}).status_code == 302

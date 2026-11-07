@@ -38,6 +38,10 @@ class _TypePages:
     def library(self):
         return DocumentType.objects.filter(tournament__isnull=True)
 
+    def form_sports(self):
+        """The sports the caller may file a type under; None means every sport."""
+        return None
+
     def get_type(self):
         chosen = self.types().filter(pk=self.kwargs["pk"]).first()
         if chosen is None:
@@ -99,7 +103,10 @@ class _EditPage(_TypePages):
         return self.page(
             request,
             "documents/type_form.html",
-            {"doc_type": chosen, "form": DocumentTypeForm(instance=chosen)},
+            {
+                "doc_type": chosen,
+                "form": DocumentTypeForm(instance=chosen, sports=self.form_sports()),
+            },
         )
 
     def save(self, request):
@@ -108,7 +115,7 @@ class _EditPage(_TypePages):
             chosen.delete()  # documents made from it keep their settings (SET_NULL)
             messages.success(request, f"Deleted the type {chosen.name}.")
             return redirect(reverse(self.list_name, kwargs=self.type_route_kwargs()))
-        form = DocumentTypeForm(request.POST, instance=chosen)
+        form = DocumentTypeForm(request.POST, instance=chosen, sports=self.form_sports())
         if form.is_valid():
             form.save()
             messages.success(request, "Type saved.")
@@ -142,13 +149,16 @@ class _TournamentPage(DocumentsTabMixin):
     def scope_tournament(self):
         return self.tournament
 
+    def form_sports(self):
+        if self.staff.everything:
+            return None
+        return {lg.league_type for lg in self.leagues(all_sports=True)}
+
     def _sport_filter(self, qs):
         """Hosts see every type; anyone else only the types of no sport or of a sport they
         hold DOCS_CONFIGURE in."""
-        if self.staff.everything:
-            return qs
-        sports = {lg.league_type for lg in self.leagues(all_sports=True)}
-        return qs.filter(sport__in=["", *sports])
+        sports = self.form_sports()
+        return qs if sports is None else qs.filter(sport__in=["", *sports])
 
     def types(self):
         return self._sport_filter(super().types())

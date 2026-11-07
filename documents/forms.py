@@ -501,8 +501,15 @@ class DocumentTypeForm(forms.ModelForm):
             "scoring",
         ]
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, sports=None, **kwargs):
+        """``sports``: the league types the caller may file a type under (None = all)."""
         super().__init__(*args, **kwargs)
+        if sports is not None:
+            self.fields["sport"].choices = [
+                (value, label)
+                for value, label in self.fields["sport"].choices
+                if value == "" or value in sports
+            ]
         if self.instance.pk and not self.is_bound:
             self.initial["formats"] = ", ".join(self.instance.formats)
 
