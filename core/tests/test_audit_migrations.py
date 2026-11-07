@@ -85,6 +85,9 @@ EXEMPT_DATA_MIGRATIONS = {
     # Schema only.
     "core/migrations/0058_logentry_involves_gin.py": "builds an index",
     "rescue/migrations/0006_document_config_required.py": "reverse guard only; no data written",
+    "documents/migrations/0006_drop_kind_and_points.py": (
+        "forward is schema-only; the RunPython restores kinds on reverse; 0005 writes the summary"
+    ),
 }
 
 
