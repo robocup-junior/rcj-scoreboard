@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import League, StaffGrant, TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import TeamFactory, UserFactory
 from documents.models import Document
 from documents.tests.factories import SITE_TYPE_NAMES, seed_item, seed_standard, tournament_type
 
@@ -21,16 +21,6 @@ _LEAGUE_FORM = {
     "points_loss": 0,
     "bye_home_goals": 10,
 }
-
-
-@pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
-def league(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
 
 
 def _login(client, tournament, role=None):
@@ -48,10 +38,6 @@ def _detail(league):
         "tournament:league_detail",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
-
-
-def _hub(tournament):
-    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def test_creating_a_soccer_league_creates_no_items(client, tournament):
@@ -81,12 +67,14 @@ def test_add_document_offers_the_tournament_types_not_the_site_library(tournamen
     assert [t.name for t in types_for_league(tournament, league)] == ["Team description paper"]
 
 
-def test_add_item_from_a_template_and_blank_and_duplicate_names(client, tournament, league):
+def test_add_item_from_a_template_and_blank_and_duplicate_names(
+    client, tournament, league, hub_url
+):
     _login(client, tournament)
     seed_standard(league, together=True)
     Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES["video"]).delete()
     client.post(
-        _hub(tournament),
+        hub_url,
         {
             "action": "add_item",
             "league": league.pk,
@@ -96,13 +84,13 @@ def test_add_item_from_a_template_and_blank_and_duplicate_names(client, tourname
     )
     assert Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES["video"]).exists()
     client.post(
-        _hub(tournament),
+        hub_url,
         {"action": "add_item", "league": league.pk, "type": "", "name": "Safety form"},
     )
     custom = Document.objects.get(league=league, name="Safety form")
     assert custom.type_id is None
     client.post(
-        _hub(tournament),
+        hub_url,
         {"action": "add_item", "league": league.pk, "type": "", "name": "safety form"},
     )
     assert Document.objects.filter(league=league, name__iexact="safety form").count() == 1

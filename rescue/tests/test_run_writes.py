@@ -13,13 +13,18 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import StageFactory, TournamentFactory
+from core.tests.factories import (
+    StageFactory,
+    TournamentFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
+)
 from rescue import run_writes
 from rescue import views as rescue_views
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
-from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _member, _rescue_league, _run_stage, _staff
+from rescue.tests.factories import RescueFieldFactory, RescueRunFactory, make_run_stage
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -69,7 +74,7 @@ def _url(name, tournament, stage, run):
 def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch):
     tournament = TournamentFactory(is_public=False)
     stage = StageFactory(
-        league=_rescue_league(tournament),
+        league=make_rescue_league(tournament),
         league_app=RESCUE_APP_LABEL,
         stage_type=RESCUE_STAGE_TYPE_SIMULATION,
     )
@@ -81,7 +86,7 @@ def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monk
         score=42,
     )
     judge = Client()
-    judge.force_login(_staff(tournament, "rescue.committee"))
+    judge.force_login(add_staff(tournament, "rescue.committee"))
     url = _url("stage_run_judge_simulation", tournament, stage, run)
     entered = _signal_lock_entered(monkeypatch)
     results = []
@@ -106,10 +111,10 @@ def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monk
 
 def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(monkeypatch):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     run = RescueRunFactory(stage=stage, status=RescueRun.Status.READY)
     host = Client()
-    host.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    host.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     url = _url("stage_run_edit", tournament, stage, run)
     version = host.get(url).context["run_version"]
     data = {

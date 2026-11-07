@@ -17,11 +17,10 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory
+from core.tests.factories import TournamentFactory, add_member, add_staff
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _maze_stage
-from rescue.tests.test_views import _member, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -43,7 +42,7 @@ def test_judge_maze_get_renders_for_committee(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
@@ -56,7 +55,7 @@ def test_judge_maze_post_checkpoint_only_computes_and_persists_score(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     payload = {
         "tiles": {"1,1,0": {"scored_checkpoint": True}},
@@ -85,7 +84,7 @@ def _post_maze(client, payload):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     resp = client.post(
         _judge_url(tournament, stage.league, stage, run),
         {"judge_log_json": json.dumps(payload)},
@@ -133,7 +132,7 @@ def test_judge_maze_post_victim_rescue_with_kit_scores_correctly(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     payload = {
         "tiles": {
@@ -167,7 +166,7 @@ def test_judge_maze_post_rejected_when_locked(client, locked_status):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=locked_status, score=42, raw_score=42)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _judge_url(tournament, stage.league, stage, run),
@@ -183,7 +182,7 @@ def test_judge_maze_post_refused_when_run_was_signed_after_page_load(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
     url = _judge_url(tournament, stage.league, stage, run)
     assert client.get(url).context["locked"] is False
 
@@ -206,7 +205,7 @@ def test_judge_maze_get_locked_run_shows_readonly_notice(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.SIGNED)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
@@ -219,15 +218,15 @@ def test_judge_maze_get_rejected_for_line_stage():
     JudgeRunViewBase's stage_type gate."""
     from django.test import Client
 
-    from rescue.tests.factories import RescueMapFactory
-    from rescue.tests.test_views import _run_stage, _staff
+    from core.tests.factories import add_staff
+    from rescue.tests.factories import RescueMapFactory, make_run_stage
 
     tournament = TournamentFactory(is_public=False)
-    line_stage = _run_stage(tournament)
+    line_stage = make_run_stage(tournament)
     map_ = RescueMapFactory(stage=line_stage)
     run = RescueRunFactory(stage=line_stage, map=map_)
     client = Client()
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, line_stage.league, line_stage, run))
     assert resp.status_code == 404

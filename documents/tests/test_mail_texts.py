@@ -8,16 +8,10 @@ from django.urls import reverse
 
 from core.mail_models import MailTemplate, OutboundEmail
 from core.mail_texts import ensure_mail_texts
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.tests.factories import seed_standard
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def tournament():
-    return TournamentFactory()
 
 
 @pytest.fixture
@@ -27,22 +21,10 @@ def league(tournament):
     return league
 
 
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
-
-
 def _team(league, name):
     team = TeamFactory(league=league, name=name)
     team.contacts.create(email=f"{name.lower()}@example.test", kind="mentor")
     return team
-
-
-def _hub(tournament):
-    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def _texts(tournament):
@@ -84,7 +66,7 @@ def test_a_saved_text_is_edited_and_sanitized(client, tournament, league, host):
 
 
 def test_a_send_by_purpose_records_one_typed_row_per_team_and_the_hub_derives_sent(
-    client, tournament, league, host
+    client, tournament, league, host, hub_url
 ):
     alpha, beta = _team(league, "Alpha"), _team(league, "Beta")
     url = _compose(tournament)
@@ -102,10 +84,10 @@ def test_a_send_by_purpose_records_one_typed_row_per_team_and_the_hub_derives_se
     assert client.post(url, data).status_code == 302
     rows = OutboundEmail.objects.filter(kind="handin_link")
     assert {r.team_id for r in rows} == {alpha.pk, beta.pk} and len(mail.outbox) == 2
-    html = client.get(_hub(tournament)).content.decode()
+    html = client.get(hub_url).content.decode()
     assert "to 2 teams" in html and "added since" not in html
     gamma = _team(league, "Gamma")
-    html = client.get(_hub(tournament)).content.decode()
+    html = client.get(hub_url).content.decode()
     assert "1 added since" in html and "Send to the 1 new team" in html
     assert f"teams={gamma.pk}" in html
     again = client.get(url, {"purpose": "handin_link", "league": league.pk, "teams": [gamma.pk]})

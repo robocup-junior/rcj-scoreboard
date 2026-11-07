@@ -56,3 +56,12 @@ class RescueRunFactory(factory.django.DjangoModelFactory):
         lambda o: RescueFieldFactory(tournament=o.stage.league.tournament)
     )
     map = factory.LazyAttribute(lambda o: RescueMapFactory(stage=o.stage))
+
+
+def make_run_stage(tournament=None, stage_type=RESCUE_STAGE_TYPE_LINE, **overrides):
+    from core.tests.factories import StageFactory, TournamentFactory, make_rescue_league
+
+    league = overrides.pop("league", None) or make_rescue_league(tournament or TournamentFactory())
+    return StageFactory(
+        league=league, league_app=RESCUE_APP_LABEL, stage_type=stage_type, **overrides
+    )

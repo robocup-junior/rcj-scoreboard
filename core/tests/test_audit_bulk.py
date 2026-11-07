@@ -19,8 +19,12 @@ from core.tests.factories import (
 )
 from core.tests.test_auto_seed_views import _ranked_source, _target
 from rescue.models import RescueRun
-from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
-from rescue.tests.test_views import _run_stage
+from rescue.tests.factories import (
+    RescueFieldFactory,
+    RescueMapFactory,
+    RescueRoundFactory,
+    make_run_stage,
+)
 from soccer import scheduling
 from soccer.fixtures import generate_round_robin
 from soccer.models import Match, MatchReferee
@@ -267,7 +271,7 @@ def test_catigoal_external_ref_only_change_is_logged():
 
 
 def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     teams = [TeamFactory(league=stage.league, name=f"Team{i}") for i in range(2)]
     round_ = RescueRoundFactory(tournament=tournament, name="R1")
     field = RescueFieldFactory(tournament=tournament, name="F1")

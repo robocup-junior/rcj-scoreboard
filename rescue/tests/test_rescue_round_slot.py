@@ -6,10 +6,14 @@ import pytest
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory
+from core.tests.factories import TeamFactory, TournamentFactory, add_member
 from rescue.models import RescueRound
-from rescue.tests.factories import RescueMapFactory, RescueRoundFactory, RescueRunFactory
-from rescue.tests.test_views import _member, _run_stage
+from rescue.tests.factories import (
+    RescueMapFactory,
+    RescueRoundFactory,
+    RescueRunFactory,
+    make_run_stage,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -19,9 +23,9 @@ def world(client):
     tournament = TournamentFactory(
         start_date=date(2026, 7, 17), end_date=date(2026, 7, 19), timezone="Asia/Tokyo"
     )
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     run = RescueRunFactory(stage=stage, team=TeamFactory(league=stage.league))
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     return tournament, stage, run
 
 

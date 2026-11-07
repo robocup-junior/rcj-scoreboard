@@ -47,8 +47,7 @@ from documents.tests.factories import (
 )
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking
-from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _run_stage
+from rescue.tests.factories import RescueRunFactory, make_run_stage
 
 pytestmark = pytest.mark.django_db
 
@@ -554,7 +553,7 @@ def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():
 
 
 def test_compute_ranking_document_blend_mode_mixes_in_document_scores():
-    stage = _run_stage()
+    stage = make_run_stage()
     league = stage.league
     team_a = TeamFactory(league=league, name="A")
     team_b = TeamFactory(league=league, name="B")

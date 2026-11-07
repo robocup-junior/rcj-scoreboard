@@ -21,8 +21,13 @@ from core.models import OutboundEmail, StaffGrant, TeamContact
 from core.team_contacts import legacy_contacts, linked_teams, parse_contact_lines
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from documents.models import Document, Submission
-from documents.tests.factories import CabinetFileFactory, SurveyFactory, first_document_pk
-from documents.tests.test_documents import REQUIRED_TEXT_QUESTION
+from documents.tests.factories import (
+    REQUIRED_TEXT_QUESTION,
+    CabinetFileFactory,
+    SurveyFactory,
+    first_document_pk,
+    png_upload,
+)
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
@@ -630,8 +635,6 @@ def test_contact_form_race_rolls_back_team_update(
 def test_account_upload_and_survey_redirects_never_reveal_token(
     client, user, contact_team, settings, tmp_path
 ):
-    from documents.tests.test_documents import _png_upload
-
     settings.MEDIA_ROOT = tmp_path
     team = contact_team
     profile = team.portal
@@ -647,7 +650,7 @@ def test_account_upload_and_survey_redirects_never_reveal_token(
     client.force_login(user)
     upload = client.post(
         portal_url(team, "document_upload_image"),
-        {"question_id": "q_text", "file": _png_upload()},
+        {"question_id": "q_text", "file": png_upload()},
     )
     assert upload.status_code == 200
     assert profile.access_token.encode() not in upload.content

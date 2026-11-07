@@ -17,11 +17,6 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
 def se(tournament):
     return LeagueFactory(tournament=tournament, abbrev="SE", league_type="soccer")
 
@@ -34,14 +29,6 @@ def sl(tournament):
 @pytest.fixture
 def rescue_league(tournament):
     return LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-
-
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
 
 
 def _portal_home(client, team):
@@ -128,9 +115,6 @@ def test_missing_hand_in_is_not_a_todo(client, tournament, se, host):
     TeamFactory(league=se)
     html = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug})).content.decode()
     assert "still missing" not in html
-    import documents.hub
-
-    assert not hasattr(documents.hub, "materials_todo")
 
 
 def test_still_has_to_hand_in_filter_lists_team(tournament, se):

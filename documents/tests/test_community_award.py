@@ -8,26 +8,13 @@ import json
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant, TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.models import StaffGrant
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from documents.models import Document, Submission, validate_blocks_shape
 from documents.submit import choice_labels, choice_options
 from documents.tests.factories import SITE_TYPE_NAMES, seed_wide_item
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
 
 
 @pytest.fixture

@@ -10,8 +10,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory
 from django.urls import reverse
 
-from core.models import StaffGrant, TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.models import StaffGrant
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from documents.forms import DocumentFileUploadForm
 from documents.models import Document, DocumentType, Submission, validate_blocks_shape
 from documents.review import validate_review_blocks_payload
@@ -26,28 +26,6 @@ from documents.tests.factories import (
 from documents.types import default_blocks
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
-def league(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-
-
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
-
-
-def _hub(tournament):
-    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def _key(document):
@@ -129,17 +107,17 @@ def test_defaults_follow_the_decisions(league):
     assert tdp.scoring == {"max_points": 7, "bonus_points": 2, "levels": [0, 1, 3, 5]}
 
 
-def test_the_hub_lists_a_leagues_documents(client, host, tournament, league):
-    assert client.get(_hub(tournament)).status_code == 200
+def test_the_hub_lists_a_leagues_documents(client, host, tournament, league, hub_url):
+    assert client.get(hub_url).status_code == 200
     assert not Document.objects.filter(league=league).exists()
     seed_standard(league)
-    page = client.get(_hub(tournament))
+    page = client.get(hub_url)
     assert Document.objects.filter(league=league).count() == 4
     html = page.content.decode()
     assert "Required" in html and "Unscored (reviewed only)" in html
 
 
-def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league):
+def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league, hub_url):
     """U009: an 18:00 Berlin deadline shows 18:00 on the hub, not the UTC 17:00."""
     tournament.timezone = "Europe/Berlin"
     tournament.save(update_fields=["timezone"])
@@ -149,21 +127,21 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     config.default_deadline = deadline
     config.save()
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
-    html = client.get(_hub(tournament)).content.decode()
+    html = client.get(hub_url).content.decode()
     assert "Sat 20 Nov 18:00 Europe/Berlin" in html
     assert "Sat 20 Nov 18:00 Europe/Berlin" in html
 
 
-def test_hub_needs_the_documents_capability(client, tournament, league):
+def test_hub_needs_the_documents_capability(client, tournament, league, hub_url):
     outsider = UserFactory()
     client.force_login(outsider)
-    assert client.get(_hub(tournament)).status_code in (403, 404)
+    assert client.get(hub_url).status_code in (403, 404)
     StaffGrant.objects.create(user=outsider, tournament=tournament, role="soccer.committee")
-    assert client.get(_hub(tournament)).status_code == 200
+    assert client.get(hub_url).status_code == 200
     reviewer = UserFactory()
     StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
     client.force_login(reviewer)
-    assert client.get(_hub(tournament)).status_code == 403
+    assert client.get(hub_url).status_code == 403
 
 
 def test_any_material_can_be_switched_off_including_video(client, host, league):
@@ -222,7 +200,7 @@ def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tourn
 
 
 def test_an_archived_tournament_shows_an_item_read_only_and_seeds_nothing(
-    client, host, tournament, league
+    client, host, tournament, league, hub_url
 ):
     seed_item(league, "tdp")
     tournament.is_archived = True
@@ -230,7 +208,7 @@ def test_an_archived_tournament_shows_an_item_read_only_and_seeds_nothing(
     response = client.get(_config_url(league, "tdp"))
     assert response.status_code == 200 and response.context["read_only"]
     other = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
-    client.get(_hub(tournament))
+    client.get(hub_url)
     assert not Document.objects.filter(league=other).exists()
 
 

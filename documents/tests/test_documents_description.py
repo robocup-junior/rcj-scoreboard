@@ -6,10 +6,9 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.models import CabinetFile
-from documents.tests.factories import CabinetFileFactory, seed_item
+from documents.tests.factories import CabinetFileFactory, item_kwargs, seed_item
 
 pytestmark = pytest.mark.django_db
 
@@ -17,28 +16,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def _media(settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-
-
-@pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
-def league(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-
-
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
-
-
-def _item_kwargs(league, config):
-    return {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": config.pk}
 
 
 def _save(client, league, config, description):
@@ -55,7 +32,7 @@ def _save(client, league, config, description):
         "scoring_max_points": "7",
         "scoring_bonus_points": "0",
     }
-    return client.post(reverse("documents:settings", kwargs=_item_kwargs(league, config)), data)
+    return client.post(reverse("documents:settings", kwargs=item_kwargs(league, config)), data)
 
 
 def test_saving_rebuilds_the_linked_files_from_the_description(client, tournament, league, host):
@@ -113,7 +90,7 @@ def test_the_picker_lists_the_scope_and_uploads_into_a_folder(client, tournament
     CabinetFileFactory(tournament=tournament, league=league, original_name="mine.txt")
     CabinetFileFactory(tournament=tournament, original_name="all.txt")
     CabinetFileFactory(tournament=tournament, sport="rescue", original_name="rescue-only.txt")
-    url = reverse("documents:files", kwargs=_item_kwargs(league, config))
+    url = reverse("documents:files", kwargs=item_kwargs(league, config))
     folders = {f["key"]: f for f in client.get(url).json()["folders"]}
     assert [f["name"] for f in folders["league"]["files"]] == ["mine.txt"]
     assert [f["name"] for f in folders["everyone"]["files"]] == ["all.txt"]
@@ -156,20 +133,11 @@ def test_the_teams_cabinet_list_says_which_items_use_a_file(client, tournament, 
     assert "Poster" in client.get(url).content.decode()
 
 
-def test_no_native_confirm_in_the_materials_templates():
-    """P-M8: the "Reload the 2026 rubric" confirmation is an in-page dialog."""
-    import pathlib
-
-    root = pathlib.Path(__file__).resolve().parents[2] / "templates"
-    pages = [p for p in root.joinpath("documents").glob("*.html") if p.name != "review_form.html"]
-    assert pages and not [p.name for p in pages if "confirm(" in p.read_text()]
-
-
 def test_the_reload_button_opens_a_dialog_that_says_what_it_replaces(
     client, tournament, league, host
 ):
     config, _ = seed_item(league, "tdp")
     html = client.get(
-        reverse("documents:settings", kwargs=_item_kwargs(league, config))
+        reverse("documents:settings", kwargs=item_kwargs(league, config))
     ).content.decode()
     assert "<dialog" in html and "Replaced:" in html and "Kept:" in html

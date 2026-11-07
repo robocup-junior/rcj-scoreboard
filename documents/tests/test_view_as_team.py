@@ -9,10 +9,17 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.roles import REVIEWER_ROLE
+from core.tests.factories import add_member, add_staff
 from documents.models import Submission
-from documents.tests import test_documents as docs
-from documents.tests import test_surveys as surveys_tests
-from rescue.tests.test_views import _member, _staff
+from documents.tests.factories import (
+    INPUT_QUESTION,
+    REQUIRED_TEXT_QUESTION,
+    portal_home_url,
+    setup_document,
+    setup_survey,
+    team_document_url,
+    team_survey_url,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -20,14 +27,14 @@ _BANNER = "You are viewing as {team}. Anything you do here is saved for {team} a
 
 
 def _host(tournament):
-    return _member(tournament, TournamentMembership.Role.HOST)
+    return add_member(tournament, TournamentMembership.Role.HOST)
 
 
 def _setup(**submission_kwargs):
-    tournament, team, profile = docs._setup(
-        docs.REQUIRED_TEXT_QUESTION, document_kwargs=submission_kwargs
+    tournament, team, profile = setup_document(
+        REQUIRED_TEXT_QUESTION, document_kwargs=submission_kwargs
     )
-    return tournament, team, profile, docs._team_document_url(tournament, team, "account")
+    return tournament, team, profile, team_document_url(tournament, team, "account")
 
 
 def test_host_sees_banner_with_exact_copy(client):
@@ -40,7 +47,7 @@ def test_host_sees_banner_with_exact_copy(client):
     assert _BANNER.format(team=team.name) in resp.content.decode()
     assert resp.context["view_as_team"]["team"] == team
     assert "Closed for teams" not in resp.content.decode()
-    home = docs._portal_home_url(tournament, team, "account")
+    home = portal_home_url(tournament, team, "account")
     assert "You are using your signed-in account." not in client.get(home).content.decode()
 
 
@@ -51,7 +58,7 @@ def test_back_link_follows_a_safe_back_param_and_survives_other_portal_pages(cli
 
     resp = client.get(url, {"back": back})
     assert resp.context["view_as_team"]["back_url"] == back
-    home = docs._portal_home_url(tournament, team, "account")
+    home = portal_home_url(tournament, team, "account")
     assert client.get(home).context["view_as_team"]["back_url"] == back
 
     resp = client.get(url, {"back": "https://evil.example/x"})
@@ -75,7 +82,7 @@ def test_token_link_shows_no_banner_for_signed_in_host(client):
     tournament, team, profile, _url = _setup()
     client.force_login(_host(tournament))
 
-    resp = client.get(docs._team_document_url(tournament, team, profile.access_token))
+    resp = client.get(team_document_url(tournament, team, profile.access_token))
 
     assert resp.status_code == 200
     assert "You are viewing as" not in resp.content.decode()
@@ -101,7 +108,7 @@ def test_team_writes_are_not_marked_as_team(client):
     tournament, team, profile, _url = _setup()
 
     resp = client.post(
-        docs._team_document_url(tournament, team, profile.access_token), {"q_text": "hello"}
+        team_document_url(tournament, team, profile.access_token), {"q_text": "hello"}
     )
 
     assert resp.status_code == 302
@@ -133,27 +140,27 @@ def test_closed_banner_line_after_deadline(client):
 
 def test_reviewer_only_cannot_view_as_team(client):
     tournament, _team, _profile, url = _setup()
-    client.force_login(_staff(tournament, REVIEWER_ROLE))
+    client.force_login(add_staff(tournament, REVIEWER_ROLE))
 
     assert client.get(url).status_code == 404
 
 
 def test_soccer_committee_cannot_view_rescue_team(client):
     tournament, _team, _profile, url = _setup()
-    client.force_login(_staff(tournament, "soccer.committee"))
+    client.force_login(add_staff(tournament, "soccer.committee"))
 
     assert client.get(url).status_code == 404
 
 
 def test_survey_closed_banner_line_after_deadline(client):
     deadline = timezone.now() - timedelta(days=1)
-    tournament, _league, team, survey, _profile = surveys_tests._setup(
-        surveys_tests.INPUT_QUESTION,
+    tournament, _league, team, survey, _profile = setup_survey(
+        INPUT_QUESTION,
         survey_kwargs={"opens_at": deadline - timedelta(days=1), "deadline": deadline},
     )
     client.force_login(_host(tournament))
 
-    resp = client.get(surveys_tests._team_survey_url(tournament, team, "account", survey))
+    resp = client.get(team_survey_url(tournament, team, "account", survey))
 
     assert resp.context["view_as_team"]["closed_since"] == deadline
     assert _BANNER.format(team=team.name) in resp.content.decode()

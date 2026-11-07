@@ -8,32 +8,13 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import TeamFactory, UserFactory
 from documents.models import Document, Review, Reviewer, Submission
 from documents.review import compute_document_scores, document_max_points
 from documents.tests.factories import SITE_TYPE_NAMES, item_pk, seed_item, seed_standard
 from soccer import award_ranking as ar
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
-def league(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-
-
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
 
 
 def _config_url(league, kind):

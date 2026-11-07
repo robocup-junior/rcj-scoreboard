@@ -5,10 +5,16 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.models import League, TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.factories import (
+    LeagueFactory,
+    TeamFactory,
+    TournamentFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
+)
 from documents.models import CabinetFile, Survey
 from documents.tests.factories import CabinetFileFactory, SurveyFactory
-from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -16,7 +22,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def world():
     tournament = TournamentFactory(is_public=False)
-    rescue = _rescue_league(tournament)
+    rescue = make_rescue_league(tournament)
     soccer = LeagueFactory(tournament=tournament, abbrev="SC", league_type=League.Type.SOCCER)
     return {
         "tournament": tournament,
@@ -32,7 +38,7 @@ def _kw(world, **extra):
 
 
 def _soccer_committee(world):
-    return _staff(world["tournament"], "soccer.committee")
+    return add_staff(world["tournament"], "soccer.committee")
 
 
 def test_soccer_committee_browses_only_soccer_folders(client, world):
@@ -72,7 +78,7 @@ def test_soccer_committee_uses_soccer_folders_not_rescue_ones(client, world, set
 
 
 def test_rescue_committee_still_does_not_reach_soccer_folders(client, world):
-    client.force_login(_staff(world["tournament"], "rescue.committee"))
+    client.force_login(add_staff(world["tournament"], "rescue.committee"))
     url = reverse("cabinet:team", kwargs=_kw(world, team_pk=world["soccer_team"].pk))
     assert client.get(url).status_code == 403
 
@@ -117,7 +123,7 @@ def test_the_builder_only_offers_the_committees_own_leagues(client, world):
     assert client.post(url, data).status_code == 400
     assert list(survey.leagues.all()) == [world["soccer"]]
     # A host sees every league.
-    client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
+    client.force_login(add_member(world["tournament"], TournamentMembership.Role.HOST))
     form = client.get(url).context["form"]
     assert set(form.fields["leagues"].queryset) == {world["soccer"], world["rescue"]}
 

@@ -14,7 +14,13 @@ from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 
-from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import (
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+    add_staff,
+)
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -25,13 +31,13 @@ from rescue.technical_challenge import (
     compute_league_technical_challenge_scores,
     compute_technical_challenge_scores,
 )
-from rescue.tests.test_views import _run_stage, _staff
+from rescue.tests.factories import make_run_stage
 
 pytestmark = pytest.mark.django_db
 
 
 def _tc_stage(tournament=None, **overrides):
-    return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE, **overrides)
+    return make_run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE, **overrides)
 
 
 def _stage_technical_challenge_url(tournament, league, stage):
@@ -154,7 +160,7 @@ def test_score_view_renders_team_rows_for_committee(client):
     stage = _tc_stage()
     league = stage.league
     TeamFactory(league=league, name="Alpha")
-    user = _staff(league.tournament, "rescue.committee")
+    user = add_staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     resp = client.get(_stage_technical_challenge_url(league.tournament, league, stage))
@@ -163,8 +169,8 @@ def test_score_view_renders_team_rows_for_committee(client):
 
 
 def test_score_view_404s_for_non_technical_challenge_stage():
-    stage = _run_stage()
-    user = _staff(stage.league.tournament, "rescue.committee")
+    stage = make_run_stage()
+    user = add_staff(stage.league.tournament, "rescue.committee")
     client = Client()
     client.force_login(user)
 
@@ -177,7 +183,7 @@ def test_score_view_saves_all_team_scores_in_one_post(client):
     league = stage.league
     team_a = TeamFactory(league=league, name="A")
     team_b = TeamFactory(league=league, name="B")
-    user = _staff(league.tournament, "rescue.committee")
+    user = add_staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     resp = client.post(
@@ -198,7 +204,7 @@ def test_score_view_update_overwrites_existing_score(client):
     league = stage.league
     team = TeamFactory(league=league)
     RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(10))
-    user = _staff(league.tournament, "rescue.committee")
+    user = add_staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     client.post(

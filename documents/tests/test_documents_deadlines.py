@@ -7,13 +7,12 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.scopes import StaffSnapshot
-from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.factories import TournamentFactory
 from core.todo import TodoContext, league_todo
 from documents.deadlines import deadline_shortcuts
 from documents.models import Document
-from documents.tests.factories import SITE_TYPE_NAMES, item_pk, seed_standard
+from documents.tests.factories import SITE_TYPE_NAMES, item_kwargs, item_pk, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -27,23 +26,6 @@ def tournament():
         start_date=datetime.date(2027, 3, 29),  # the clocks change on 28 March 2027
         end_date=datetime.date(2027, 3, 31),
     )
-
-
-@pytest.fixture
-def league(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-
-
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
-
-
-def _hub(tournament):
-    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def _update(league, where=None, **fields):
@@ -126,7 +108,9 @@ def _link_mail(team, status="sent"):
     )
 
 
-def test_todo_stays_open_until_every_team_was_sent_its_link(client, tournament, league, host):
+def test_todo_stays_open_until_every_team_was_sent_its_link(
+    client, tournament, league, host, hub_url
+):
     from core.tests.factories import TeamFactory
 
     seed_standard(league)
@@ -135,7 +119,7 @@ def test_todo_stays_open_until_every_team_was_sent_its_link(client, tournament, 
     assert item.title == "Send the hand-in links to teams"
     assert item.state == "open"
     assert item.required  # the tdp and poster are required
-    assert item.url == _hub(tournament)
+    assert item.url == hub_url
     _link_mail(first)
     _link_mail(second, status="error")  # a failed send is not a sent link
     assert _todo_item(league)[0].state == "open"
@@ -172,15 +156,14 @@ def test_the_todo_is_due_at_the_earliest_deadline(league, tournament):
 
 
 def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
-    client, tournament, league, host
+    client, tournament, league, host, hub_url
 ):
     import json
 
     from documents.tests.factories import seed_item
-    from documents.tests.test_materials_description import _item_kwargs
 
     config, _ = seed_item(league, "tdp")
-    url = reverse("documents:settings", kwargs=_item_kwargs(league, config))
+    url = reverse("documents:settings", kwargs=item_kwargs(league, config))
     page = client.get(url).content.decode()
     assert page.index("Anywhere on Earth") < page.index("Tournament zone")  # AoE first
     data = {
@@ -202,7 +185,7 @@ def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
     assert config.default_deadline == datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
     reread = client.get(url).content.decode()
     assert 'value="2027-03-29T23:59"' in reread
-    hub = client.get(_hub(tournament)).content.decode()
+    hub = client.get(hub_url).content.decode()
     assert "Mon 29 Mar 23:59 AoE" in hub and "data-deadline=" in hub
     data["deadline_zone"] = "Europe/Berlin"
     data["default_deadline"] = "2027-03-29T23:59"
@@ -210,19 +193,18 @@ def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
     config.refresh_from_db()
     assert config.deadline_zone == ""
     assert config.default_deadline == datetime.datetime(2027, 3, 29, 21, 59, tzinfo=datetime.UTC)
-    assert "Mon 29 Mar 23:59 Europe/Berlin" in client.get(_hub(tournament)).content.decode()
+    assert "Mon 29 Mar 23:59 Europe/Berlin" in client.get(hub_url).content.decode()
 
 
 def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
-    client, tournament, league, host
+    client, tournament, league, host, hub_url
 ):
     import json
 
     from documents.tests.factories import seed_item
-    from documents.tests.test_materials_description import _item_kwargs
 
     config, _ = seed_item(league, "tdp")
-    url = reverse("documents:settings", kwargs=_item_kwargs(league, config))
+    url = reverse("documents:settings", kwargs=item_kwargs(league, config))
     page = client.get(url).content.decode()
     assert (
         page.index("Anywhere on Earth")
@@ -246,7 +228,7 @@ def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
     config.refresh_from_db()
     assert config.deadline_zone == "Asia/Tokyo"
     assert config.default_deadline == datetime.datetime(2027, 3, 29, 14, 59, tzinfo=datetime.UTC)
-    assert "Mon 29 Mar 23:59 Asia/Tokyo" in client.get(_hub(tournament)).content.decode()
+    assert "Mon 29 Mar 23:59 Asia/Tokyo" in client.get(hub_url).content.decode()
     assert 'value="2027-03-29T23:59"' in client.get(url).content.decode()
     data["deadline_zone"] = "Not/AZone"
     assert client.post(url, data).status_code == 400  # refused

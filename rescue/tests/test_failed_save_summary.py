@@ -8,7 +8,14 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
+from core.tests.factories import (
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
+)
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
 from documents.tests.factories import DocumentFactory
@@ -23,6 +30,7 @@ from rescue.tests.factories import (
     RescueMapFactory,
     RescueMazeMapFactory,
     RescueRunFactory,
+    make_run_stage,
 )
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _editor_post_data
@@ -31,13 +39,9 @@ from rescue.tests.test_views import (
     _edit_version,
     _map_editor_url,
     _maps_url,
-    _member,
-    _rescue_league,
     _run_edit_data,
     _run_edit_url,
-    _run_stage,
     _schedule_url,
-    _staff,
     _stage_create_url,
 )
 from tests.helpers import assert_not_saved
@@ -47,16 +51,16 @@ pytestmark = pytest.mark.django_db
 
 def _login(client, tournament, role=None):
     user = (
-        _member(tournament, TournamentMembership.Role.HOST)
+        add_member(tournament, TournamentMembership.Role.HOST)
         if role is None
-        else _staff(tournament, role)
+        else add_staff(tournament, role)
     )
     client.force_login(user)
 
 
 def test_line_map_editor_save(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, width=4, length=4)
     _login(client, tournament)
     definition = _cms_map_definition()
@@ -79,7 +83,7 @@ def test_line_map_editor_save(client):
 
 def test_maze_map_editor_save(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
+    stage = make_run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
     _login(client, tournament)
     response = client.post(
@@ -91,7 +95,7 @@ def test_maze_map_editor_save(client):
 
 def test_schedule_generator(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     _login(client, tournament, "rescue.committee")
     response = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
     assert_not_saved(response, "id_teams")
@@ -99,7 +103,7 @@ def test_schedule_generator(client):
 
 def test_schedule_csv_import(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     _login(client, tournament, "rescue.committee")
     upload = io.BytesIO(b"Round,Team\nR1,TeamA\n")
     upload.name = "bad.csv"
@@ -130,7 +134,7 @@ def test_survey_list_create(client):
 
 def test_stage_create(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     _login(client, tournament)
     response = client.post(
         _stage_create_url(tournament, league), {"name": "", "stage_type": RESCUE_STAGE_TYPE_LINE}
@@ -140,7 +144,7 @@ def test_stage_create(client):
 
 def test_map_list_create(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     _login(client, tournament, "rescue.committee")
     response = client.post(_maps_url(tournament, stage.league, stage), {"name": ""})
     assert_not_saved(response, "id_name")
@@ -149,7 +153,7 @@ def test_map_list_create(client):
 
 def test_run_edit(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     run = RescueRunFactory(stage=stage)
     _login(client, tournament, "rescue.committee")
     version = _edit_version(client, tournament, stage, run)
@@ -162,7 +166,7 @@ def test_run_edit(client):
 
 def test_technical_challenge_scores(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     stage = StageFactory(
         league=league,
         league_app=RESCUE_APP_LABEL,
@@ -191,7 +195,7 @@ def test_round_and_field_create(client, url_name):
 
 def test_team_document_row(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     TeamFactory(league=league, name="Alpha")
     team = TeamFactory(league=league, name="Beta")
     document = DocumentFactory(league=league)
@@ -214,7 +218,7 @@ def test_cabinet_upload(client, settings, tmp_path, monkeypatch):
     settings.MEDIA_ROOT = tmp_path
     monkeypatch.setattr(CabinetFileUploadForm, "MAX_FILE_BYTES", 5)
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     _login(client, tournament)
     response = client.post(
         reverse("cabinet:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}),

@@ -9,11 +9,16 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory
+from core.tests.factories import (
+    TeamFactory,
+    TournamentFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
+)
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
 from documents.tests.factories import CabinetFileFactory
-from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -80,7 +85,7 @@ def _portal_home_url(tournament, team, token):
 
 def test_full_clean_rejects_both_league_and_team_set():
     tournament = TournamentFactory()
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     cabinet_file = CabinetFile(
         tournament=tournament, league=league, team=team, file=_upload(), original_name="x.txt"
@@ -91,7 +96,7 @@ def test_full_clean_rejects_both_league_and_team_set():
 
 def test_clean_rejects_league_from_a_different_tournament():
     other_tournament = TournamentFactory()
-    league = _rescue_league(TournamentFactory())
+    league = make_rescue_league(TournamentFactory())
     cabinet_file = CabinetFile(
         tournament=other_tournament, league=league, file=_upload(), original_name="x.txt"
     )
@@ -106,11 +111,11 @@ def test_clean_rejects_league_from_a_different_tournament():
 
 def test_cabinet_browse_lists_leagues_and_teams_with_counts(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     CabinetFileFactory(tournament=tournament, league=league)
     CabinetFileFactory(tournament=tournament, team=team)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_browse_url(tournament))
     html = resp.content.decode()
@@ -124,7 +129,7 @@ def test_cabinet_browse_lists_leagues_and_teams_with_counts(client):
 
 def test_judge_forbidden_from_cabinet_browse(client):
     tournament = TournamentFactory(is_public=False)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(add_staff(tournament, "rescue.judge"))
     resp = client.get(_browse_url(tournament))
     assert resp.status_code == 403
 
@@ -137,8 +142,8 @@ def test_judge_forbidden_from_cabinet_browse(client):
 def test_host_can_upload_list_download_league_file(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_folder_league_url(tournament, league), {"file": _upload()})
     assert resp.status_code in (302, 303)
@@ -161,9 +166,9 @@ def test_host_can_upload_list_download_league_file(client, settings, tmp_path):
 def test_host_can_upload_list_download_delete_team_file(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_folder_team_url(tournament, team), {"file": _upload(name="report.pdf")})
     assert resp.status_code in (302, 303)
@@ -190,8 +195,8 @@ def test_deleting_cabinet_file_removes_file_from_storage(
 ):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     client.post(_folder_league_url(tournament, league), {"file": _upload()})
     cabinet_file = CabinetFile.objects.get(tournament=tournament, league=league)
     stored = cabinet_file.file.path
@@ -210,8 +215,8 @@ def test_oversize_upload_is_rejected(client, settings, tmp_path, monkeypatch):
     settings.MEDIA_ROOT = tmp_path
     monkeypatch.setattr(CabinetFileUploadForm, "MAX_FILE_BYTES", 5)
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_folder_league_url(tournament, league), {"file": _upload()}, follow=True)
     assert CabinetFile.objects.count() == 0
@@ -220,8 +225,8 @@ def test_oversize_upload_is_rejected(client, settings, tmp_path, monkeypatch):
 
 def test_judge_forbidden_from_cabinet_upload(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    league = make_rescue_league(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.post(_folder_league_url(tournament, league), {"file": _upload()})
     assert resp.status_code == 403
@@ -230,9 +235,9 @@ def test_judge_forbidden_from_cabinet_upload(client):
 
 def test_judge_forbidden_from_cabinet_delete(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     cabinet_file = CabinetFileFactory(tournament=tournament, league=league)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.post(_folder_league_url(tournament, league), {"delete": cabinet_file.pk})
     assert resp.status_code == 403
@@ -246,7 +251,7 @@ def test_judge_forbidden_from_cabinet_delete(client):
 
 def test_team_portal_lists_own_league_and_team_files_only(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     other_team = TeamFactory(league=league)
     league_file = CabinetFileFactory(tournament=tournament, league=league)
@@ -265,7 +270,7 @@ def test_team_portal_lists_own_league_and_team_files_only(client):
 def test_team_portal_can_download_own_league_and_team_files(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     league_file = CabinetFileFactory(tournament=tournament, league=league)
     team_file = CabinetFileFactory(tournament=tournament, team=team)
@@ -283,7 +288,7 @@ def test_team_portal_can_download_own_league_and_team_files(client, settings, tm
 def test_team_portal_cannot_download_another_teams_team_file(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     other_team = TeamFactory(league=league)
     other_team_file = CabinetFileFactory(tournament=tournament, team=other_team)
@@ -296,8 +301,8 @@ def test_team_portal_cannot_download_another_teams_team_file(client, settings, t
 
 def test_team_portal_cannot_download_another_leagues_file(client):
     tournament = TournamentFactory(is_public=False)
-    league_a = _rescue_league(tournament, abbrev="RSA")
-    league_b = _rescue_league(tournament, abbrev="RSB")
+    league_a = make_rescue_league(tournament, abbrev="RSA")
+    league_b = make_rescue_league(tournament, abbrev="RSB")
     team = TeamFactory(league=league_a)
     other_league_file = CabinetFileFactory(tournament=tournament, league=league_b)
     token = _team_token(team)
@@ -309,7 +314,7 @@ def test_team_portal_cannot_download_another_leagues_file(client):
 
 def test_wrong_token_gets_404_on_portal_cabinet(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     _team_token(team)  # ensure the profile (and a real token) exist
 
@@ -320,7 +325,7 @@ def test_wrong_token_gets_404_on_portal_cabinet(client):
 
 def test_valid_token_needs_no_login_for_portal_cabinet(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     token = _team_token(team)
 
@@ -336,7 +341,7 @@ def test_valid_token_needs_no_login_for_portal_cabinet(client):
 
 def test_portal_home_hides_cabinet_card_without_files(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     token = _team_token(team)
 
@@ -349,7 +354,7 @@ def test_portal_home_hides_cabinet_card_without_files(client):
 @pytest.mark.parametrize("scope", ["league", "team"])
 def test_portal_home_shows_cabinet_card_with_file(client, scope):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     CabinetFileFactory(tournament=tournament, **{scope: league if scope == "league" else team})
     token = _team_token(team)
@@ -370,10 +375,10 @@ def test_landing_page_links_to_cabinet_browse_for_hosts_only(client):
     tournament = TournamentFactory(is_public=False)
     landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
 
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     assert _browse_url(tournament).encode() in client.get(landing).content
 
     # The cabinet is for hosts and the rescue committee, so a judge must not get a link
     # that 403s (#241).
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(add_staff(tournament, "rescue.judge"))
     assert _browse_url(tournament).encode() not in client.get(landing).content

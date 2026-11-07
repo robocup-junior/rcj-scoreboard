@@ -1,9 +1,16 @@
 """factory-boy factories for the documents models."""
 
+import copy
+import io
 from datetime import timedelta
 
 import factory
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
+
+from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 
 
 class CabinetFileFactory(factory.django.DjangoModelFactory):
@@ -289,3 +296,121 @@ def first_document_pk(league):
         .first()
         or 0
     )
+
+
+def migrate_documents(targets=None):
+    """Move the documents app to ``targets`` (default: its latest migration), every other
+    app at its latest. Returns the historical apps for that state."""
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    leaves = executor.loader.graph.leaf_nodes()
+    goal = [
+        *(targets or [n for n in leaves if n[0] == "documents"]),
+        *(n for n in leaves if n[0] != "documents"),
+    ]
+    executor.migrate(goal)
+    return executor.loader.project_state(goal).apps
+
+
+REQUIRED_TEXT_QUESTION = {
+    "question_id": "q_text",
+    "type": "input",
+    "title": "Describe your robot",
+    "required": True,
+    "max_length": 10,
+}
+SCALE_QUESTION = {
+    "question_id": "q_scale",
+    "type": "scale",
+    "title": "Confidence",
+    "required": True,
+    "scale": {"least": 1, "most": 5},
+}
+SELECT_QUESTION = {
+    "question_id": "q_select",
+    "type": "select",
+    "title": "Team category",
+    "required": True,
+    "options": [{"key": "junior", "label": "Junior"}, {"key": "senior", "label": "Senior"}],
+}
+PDF_QUESTION = {
+    "question_id": "q_pdf",
+    "type": "pdf",
+    "title": "Team description PDF",
+    "required": True,
+}
+
+
+INPUT_QUESTION = {"question_id": "q_text", "type": "input", "title": "Describe your team"}
+
+
+def team_document_url(tournament, team, token):
+    return reverse(
+        "portal:document",
+        kwargs={
+            "slug": tournament.slug,
+            "team_pk": team.pk,
+            "token": token,
+            "item": first_document_pk(team.league),
+        },
+    )
+
+
+def setup_document(question, document_kwargs=None):
+    """One league with a single-question enabled config, one team with a
+    portal profile, and (optionally) a pre-created Submission."""
+    tournament = TournamentFactory(is_public=False)
+    league = make_rescue_league(tournament)
+    blocks = [{"block_id": "b1", "title": "Block", "questions": [copy.deepcopy(question)]}]
+    DocumentFactory(league=league, blocks=blocks)
+    team = TeamFactory(league=league)
+    profile = team.portal
+    if document_kwargs is not None:
+        SubmissionFactory(portal=profile, **document_kwargs)
+    return tournament, team, profile
+
+
+def png_upload(name="image.png"):
+    buf = io.BytesIO()
+    Image.new("RGB", (10, 10), "red").save(buf, format="PNG")
+    buf.seek(0)
+    return SimpleUploadedFile(name, buf.read(), content_type="image/png")
+
+
+def team_survey_url(tournament, team, token, survey):
+    return reverse(
+        "portal:survey",
+        kwargs={
+            "slug": tournament.slug,
+            "team_pk": team.pk,
+            "token": token,
+            "survey_pk": survey.pk,
+        },
+    )
+
+
+def setup_survey(question, survey_kwargs=None, league=None, team=None):
+    """One tournament with a single-question enabled tournament-wide survey
+    (no leagues/teams set), one team with a portal profile."""
+    tournament = TournamentFactory(is_public=False)
+    league = league or make_rescue_league(tournament)
+    team = team or TeamFactory(league=league)
+    kwargs = {"tournament": tournament, "questions": [copy.deepcopy(question)]}
+    kwargs.update(survey_kwargs or {})
+    survey = SurveyFactory(**kwargs)
+    profile = team.portal
+    return tournament, league, team, survey, profile
+
+
+def portal_home_url(tournament, team, token):
+    return reverse(
+        "portal:home",
+        kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
+    )
+
+
+def item_kwargs(league, config):
+    """URL kwargs of one document's pages (settings, files, ...)."""
+    return {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": config.pk}

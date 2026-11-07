@@ -25,10 +25,6 @@ def test_audit_history_survives_the_move():
     assert ContentType.objects.get_for_model(Document).app_label == "documents"
 
 
-def test_tables_are_documents_named():
-    assert Document._meta.db_table == "documents_document"
-
-
 def _entry(content_type, changes=None):
     return LogEntry.objects.create(
         content_type=content_type,

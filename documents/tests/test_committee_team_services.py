@@ -8,17 +8,27 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.factories import (
+    LeagueFactory,
+    TeamFactory,
+    TournamentFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
+)
 from documents.models import CabinetFile, Survey
-from documents.tests import test_documents as documents_tests
-from documents.tests import test_surveys as surveys_tests
 from documents.tests.factories import (
+    INPUT_QUESTION,
+    REQUIRED_TEXT_QUESTION,
     CabinetFileFactory,
     SurveyAnswerFactory,
     SurveyFactory,
     SurveyFileAnswerFactory,
+    setup_document,
+    setup_survey,
+    team_document_url,
+    team_survey_url,
 )
-from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +43,7 @@ _BUILDER_BASE = {
 @pytest.fixture
 def world():
     tournament = TournamentFactory(is_public=False)
-    rescue = _rescue_league(tournament)
+    rescue = make_rescue_league(tournament)
     soccer = LeagueFactory(tournament=tournament, abbrev="SC", league_type=League.Type.SOCCER)
     return {
         "tournament": tournament,
@@ -49,12 +59,12 @@ def _kw(world, **extra):
 
 
 def _committee(world, role="rescue.committee"):
-    return _staff(world["tournament"], role)
+    return add_staff(world["tournament"], role)
 
 
 @pytest.mark.parametrize("name", ["cabinet:browse", "surveys:list"])
 def test_roles_without_team_services_are_refused(client, world, name):
-    client.force_login(_staff(world["tournament"], "rescue.judge"))
+    client.force_login(add_staff(world["tournament"], "rescue.judge"))
     assert client.get(reverse(name, kwargs=_kw(world))).status_code == 403
 
 
@@ -77,7 +87,7 @@ def test_committee_browses_only_rescue_folders(client, world):
 
 
 def test_host_browses_every_cabinet_folder(client, world):
-    client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
+    client.force_login(add_member(world["tournament"], TournamentMembership.Role.HOST))
 
     everything = client.get(reverse("cabinet:browse", kwargs=_kw(world))).content.decode()
     assert "RescueTeam" in everything and "SoccerTeam" in everything  # no sport: every league
@@ -132,7 +142,7 @@ def test_committee_cannot_open_soccer_cabinet_folders(client, world, settings, t
 
 
 def test_host_opens_soccer_cabinet_folder(client, world):
-    client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
+    client.force_login(add_member(world["tournament"], TournamentMembership.Role.HOST))
     url = reverse("cabinet:team", kwargs=_kw(world, team_pk=world["soccer_team"].pk))
     assert client.get(url).status_code == 200
 
@@ -169,7 +179,7 @@ def test_committee_lists_only_rescue_targeted_surveys(client, world):
 def test_host_lists_every_survey(client, world):
     SurveyFactory(tournament=world["tournament"], name="Everybody")
     SurveyFactory(tournament=world["tournament"], name="Soccer", leagues=[world["soccer"]])
-    client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
+    client.force_login(add_member(world["tournament"], TournamentMembership.Role.HOST))
 
     resp = client.get(reverse("surveys:list", kwargs=_kw(world)))
 
@@ -245,7 +255,7 @@ def test_builder_choices_never_offer_soccer(client, world):
 
 def test_host_edits_untargeted_survey(client, world):
     survey = SurveyFactory(tournament=world["tournament"])
-    client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
+    client.force_login(add_member(world["tournament"], TournamentMembership.Role.HOST))
     url = _survey_url("surveys:edit", world, survey)
     assert client.get(url).status_code == 200
     assert client.post(url, _BUILDER_BASE).status_code == 302
@@ -263,14 +273,14 @@ def test_committee_created_survey_starts_on_rescue_leagues(client, world):
 
 
 def test_host_created_survey_stays_untargeted(client, world):
-    client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
+    client.force_login(add_member(world["tournament"], TournamentMembership.Role.HOST))
     client.post(reverse("surveys:list", kwargs=_kw(world)), {"name": "Fresh"})
     assert not Survey.objects.get(name="Fresh").leagues.exists()
 
 
 def test_committee_cannot_create_a_survey_without_rescue_leagues(client):
     tournament = TournamentFactory(is_public=False)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.post(reverse("surveys:list", kwargs={"slug": tournament.slug}), {"name": "Fresh"})
 
@@ -292,31 +302,29 @@ PREVIEW_ROLES = [
 
 @pytest.mark.parametrize(("role", "allowed"), PREVIEW_ROLES)
 def test_survey_portal_deadline_bypass_follows_the_capability(client, role, allowed):
-    tournament, _league, team, survey, profile = surveys_tests._setup(
-        surveys_tests.INPUT_QUESTION,
+    tournament, _league, team, survey, profile = setup_survey(
+        INPUT_QUESTION,
         survey_kwargs={
             "opens_at": timezone.now() - timedelta(days=2),
             "deadline": timezone.now() - timedelta(days=1),
         },
     )
-    client.force_login(_staff(tournament, role))
+    client.force_login(add_staff(tournament, role))
 
-    resp = client.get(
-        surveys_tests._team_survey_url(tournament, team, profile.access_token, survey)
-    )
+    resp = client.get(team_survey_url(tournament, team, profile.access_token, survey))
 
     assert (b'name="q_text"' in resp.content) is allowed
 
 
 @pytest.mark.parametrize(("role", "allowed"), PREVIEW_ROLES)
 def test_document_portal_deadline_bypass_follows_the_capability(client, role, allowed):
-    tournament, team, profile = documents_tests._setup(
-        documents_tests.REQUIRED_TEXT_QUESTION,
+    tournament, team, profile = setup_document(
+        REQUIRED_TEXT_QUESTION,
         document_kwargs={"deadline": timezone.now() - timedelta(days=1)},
     )
-    client.force_login(_staff(tournament, role))
+    client.force_login(add_staff(tournament, role))
 
-    resp = client.get(documents_tests._team_document_url(tournament, team, profile.access_token))
+    resp = client.get(team_document_url(tournament, team, profile.access_token))
 
     assert (b'name="q_text"' in resp.content) is allowed
 
@@ -334,16 +342,16 @@ def test_landing_and_league_pages_link_the_three_areas_for_the_committee_only(cl
     assert all(link in html for link in links)
     assert links[1] in client.get(league).content.decode()
 
-    client.force_login(_staff(world["tournament"], "rescue.judge"))
+    client.force_login(add_staff(world["tournament"], "rescue.judge"))
     html = client.get(landing).content.decode()
     assert not any(link in html for link in links)
 
     # The soccer committee gets the Cabinet and surveys as soccer tools, only.
-    client.force_login(_staff(world["tournament"], "soccer.committee"))
+    client.force_login(add_staff(world["tournament"], "soccer.committee"))
     html = client.get(landing).content.decode()
     assert reverse("cabinet:browse", kwargs=_kw(world)) in html and links[1] in html
 
-    client.force_login(_staff(world["tournament"], "soccer.committee"))
+    client.force_login(add_staff(world["tournament"], "soccer.committee"))
     html = client.get(landing).content.decode()
     assert reverse("rescue:rounds", kwargs=_kw(world)) not in html
     assert reverse("rescue:fields", kwargs=_kw(world)) not in html

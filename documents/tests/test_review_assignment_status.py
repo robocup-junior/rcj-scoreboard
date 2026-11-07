@@ -27,7 +27,14 @@ from django.utils import timezone
 
 from core.mail_models import OutboundEmail
 from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import (
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
+)
 from documents.models import Review, ReviewAssignment, SubmissionFile, TeamPortal
 from documents.tests.factories import (
     DocumentFactory,
@@ -39,7 +46,6 @@ from documents.tests.factories import (
     SubmissionFactory,
     TeamPortalFactory,
 )
-from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -116,10 +122,10 @@ def _session_key(league):
 
 def test_add_blank_team_creates_all_teams_assignment(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league)
     reviewer = ReviewerFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _assignments_url(tournament, league),
@@ -133,11 +139,11 @@ def test_add_blank_team_creates_all_teams_assignment(client):
 
 def test_add_with_team_creates_team_scoped_assignment(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league)
     reviewer = ReviewerFactory(league=league)
     team = TeamFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _assignments_url(tournament, league),
@@ -150,10 +156,10 @@ def test_add_with_team_creates_team_scoped_assignment(client):
 
 def test_add_duplicate_does_not_create_second_row_shows_info(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league)
     reviewer = ReviewerFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     payload = {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": ""}
 
     client.post(_assignments_url(tournament, league), payload)
@@ -165,11 +171,11 @@ def test_add_duplicate_does_not_create_second_row_shows_info(client):
 
 def test_remove_deletes_assignment_in_same_league(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league)
     reviewer = ReviewerFactory(league=league)
     assignment = ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _assignments_url(tournament, league), {"action": "remove", "assignment_pk": assignment.pk}
@@ -180,12 +186,12 @@ def test_remove_deletes_assignment_in_same_league(client):
 
 def test_remove_cross_league_assignment_is_not_deletable(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    other_league = _rescue_league(tournament, abbrev="RSB", name="Other Rescue")
+    league = make_rescue_league(tournament)
+    other_league = make_rescue_league(tournament, abbrev="RSB", name="Other Rescue")
     other_block = ReviewBlockFactory(league=other_league)
     other_reviewer = ReviewerFactory(league=other_league)
     other_assignment = ReviewAssignmentFactory(review_block=other_block, reviewer=other_reviewer)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _assignments_url(tournament, league),
@@ -202,12 +208,12 @@ def test_remove_cross_league_assignment_is_not_deletable(client):
 
 def test_csv_preview_valid_stashes_session_without_writing_db(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league, title="Technical")
     reviewer_user = UserFactory(email="reviewer@example.test")
     ReviewerFactory(league=league, user=reviewer_user)
     team = TeamFactory(league=league, name="Falcons")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     upload = _csv_upload(
         [
@@ -227,12 +233,12 @@ def test_csv_preview_valid_stashes_session_without_writing_db(client):
 
 def test_csv_execute_commits_previewed_rows(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league, title="Technical")
     reviewer_user = UserFactory(email="reviewer@example.test")
     reviewer = ReviewerFactory(league=league, user=reviewer_user)
     team = TeamFactory(league=league, name="Falcons")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload(
         [
             f"{reviewer_user.email},{block.title},{team.name}",
@@ -256,8 +262,8 @@ def test_csv_execute_commits_previewed_rows(client):
 
 def test_csv_execute_without_pending_preview_shows_error_and_no_op(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
     assert resp.status_code in (302, 303)
@@ -267,11 +273,11 @@ def test_csv_execute_without_pending_preview_shows_error_and_no_op(client):
 
 def test_csv_execute_second_run_after_consumed_session_is_a_no_op(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league, title="Technical")
     reviewer_user = UserFactory(email="reviewer@example.test")
     ReviewerFactory(league=league, user=reviewer_user)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload([f"{reviewer_user.email},{block.title},"])
     client.post(_assignments_url(tournament, league), {"action": "csv_preview", "file": upload})
     client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
@@ -284,8 +290,8 @@ def test_csv_execute_second_run_after_consumed_session_is_a_no_op(client):
 
 def test_csv_preview_missing_required_column_shows_error_no_session(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload(["a@example.test,"], header="ReviewerEmail,TeamName")
 
     resp = client.post(
@@ -298,8 +304,8 @@ def test_csv_preview_missing_required_column_shows_error_no_session(client):
 
 def test_csv_preview_with_nul_shows_file_error_no_session(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload(["a@example.test\x00,Block"])
 
     resp = client.post(
@@ -313,9 +319,9 @@ def test_csv_preview_with_nul_shows_file_error_no_session(client):
 
 def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league, title="Technical")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload([f"nobody@example.test,{block.title},"])
 
     resp = client.post(
@@ -328,10 +334,10 @@ def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
 
 def test_csv_preview_unknown_block_title_shows_error_no_session(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     reviewer_user = UserFactory(email="reviewer@example.test")
     ReviewerFactory(league=league, user=reviewer_user)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload([f"{reviewer_user.email},Nonexistent Block,"])
 
     resp = client.post(
@@ -343,11 +349,11 @@ def test_csv_preview_unknown_block_title_shows_error_no_session(client):
 
 def test_csv_preview_unknown_team_name_shows_error_no_session(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league, title="Technical")
     reviewer_user = UserFactory(email="reviewer@example.test")
     ReviewerFactory(league=league, user=reviewer_user)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload([f"{reviewer_user.email},{block.title},Ghost Team"])
 
     resp = client.post(
@@ -359,8 +365,8 @@ def test_csv_preview_unknown_team_name_shows_error_no_session(client):
 
 def test_assignment_view_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    league = make_rescue_league(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.get(_assignments_url(tournament, league))
     assert resp.status_code == 403
@@ -373,7 +379,7 @@ def test_assignment_view_judge_forbidden(client):
 
 def test_status_submitted_review_clears_all_pending_rows_for_that_team(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block_x = ReviewBlockFactory(league=league)
     block_y = ReviewBlockFactory(league=league)
@@ -385,7 +391,7 @@ def test_status_submitted_review_clears_all_pending_rows_for_that_team(client):
     ReviewFactory(
         submission=document, reviewer=reviewer.user, submitted_at=timezone.now(), scores={}
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_status_url(tournament, league))
     row = next(r for r in resp.context["rows"] if r["reviewer"] == reviewer)
@@ -396,14 +402,14 @@ def test_status_submitted_review_clears_all_pending_rows_for_that_team(client):
 
 def test_status_pending_one_row_per_assigned_block_when_no_review_submitted(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block_x = ReviewBlockFactory(league=league)
     block_y = ReviewBlockFactory(league=league)
     reviewer = ReviewerFactory(league=league)
     ReviewAssignmentFactory(review_block=block_x, reviewer=reviewer, team=team)
     ReviewAssignmentFactory(review_block=block_y, reviewer=reviewer, team=team)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_status_url(tournament, league))
     row = next(r for r in resp.context["rows"] if r["reviewer"] == reviewer)
@@ -414,9 +420,9 @@ def test_status_pending_one_row_per_assigned_block_when_no_review_submitted(clie
 
 def test_status_has_assignments_false_for_reviewer_with_none(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     reviewer = ReviewerFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_status_url(tournament, league))
     row = next(r for r in resp.context["rows"] if r["reviewer"] == reviewer)
@@ -426,12 +432,12 @@ def test_status_has_assignments_false_for_reviewer_with_none(client):
 
 def test_status_post_sends_reminder_email_for_reviewer_with_pending_work(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     reviewer = ReviewerFactory(league=league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_status_url(tournament, league), {"reviewer_pk": reviewer.pk})
     assert resp.status_code in (302, 303)
@@ -447,12 +453,12 @@ def test_status_post_sends_reminder_email_for_reviewer_with_pending_work(client)
 
 def test_status_reminder_escapes_names_in_html_body_only(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league, name="<script>x</script>")
     block = ReviewBlockFactory(league=league)
     reviewer = ReviewerFactory(league=league)
     ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     client.post(_status_url(tournament, league), {"reviewer_pk": reviewer.pk})
     row = OutboundEmail.objects.get(to_email=reviewer.user.email)
@@ -464,9 +470,9 @@ def test_status_reminder_escapes_names_in_html_body_only(client):
 
 def test_status_post_no_pending_work_sends_no_email_shows_info(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     reviewer = ReviewerFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_status_url(tournament, league), {"reviewer_pk": reviewer.pk})
     assert resp.status_code in (302, 303)
@@ -477,8 +483,8 @@ def test_status_post_no_pending_work_sends_no_email_shows_info(client):
 
 def test_status_view_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    league = make_rescue_league(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.get(_status_url(tournament, league))
     assert resp.status_code == 403
@@ -492,7 +498,7 @@ def test_status_view_judge_forbidden(client):
 
 def test_queue_no_league_wide_assignments_returns_none_for_any_reviewer(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     ReviewBlockFactory(league=league)  # exists, but nobody assigned anywhere yet
     reviewer_user = UserFactory()
     ReviewerFactory(league=league, user=reviewer_user)
@@ -505,7 +511,7 @@ def test_queue_no_league_wide_assignments_returns_none_for_any_reviewer(client):
 
 def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_reviewer(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league)
     other_reviewer = ReviewerFactory(league=league)
     ReviewAssignmentFactory(review_block=block, reviewer=other_reviewer)
@@ -532,7 +538,7 @@ def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_revie
 
 def test_form_assignment_exists_elsewhere_unassigned_true_zero_questions_status_200(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(league=league)
     ReviewQuestionFactory(review_block=block)
     other_reviewer = ReviewerFactory(league=league)
@@ -550,7 +556,7 @@ def test_form_assignment_exists_elsewhere_unassigned_true_zero_questions_status_
 
 def test_form_team_scoped_assignment_visible_only_for_that_team(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team_a = TeamFactory(league=league)
     team_b = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
@@ -571,7 +577,7 @@ def test_form_team_scoped_assignment_visible_only_for_that_team(client):
 
 def test_form_all_teams_assignment_visible_for_every_team(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team_a = TeamFactory(league=league)
     team_b = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
@@ -589,13 +595,13 @@ def test_form_all_teams_assignment_visible_for_every_team(client):
 
 def test_form_host_sees_everything_regardless_of_assignment_state(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     question = ReviewQuestionFactory(review_block=block)
     other_reviewer = ReviewerFactory(league=league)
     ReviewAssignmentFactory(review_block=block, reviewer=other_reviewer)  # someone else only
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_form_url(tournament, league, team))
     assert resp.status_code == 200
@@ -610,7 +616,7 @@ def _archive(tournament):
 
 def test_form_on_an_archived_tournament_shows_the_saved_review_and_inserts_nothing(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     question = ReviewQuestionFactory(review_block=ReviewBlockFactory(league=league))
     reviewer_user = UserFactory()
@@ -635,10 +641,10 @@ def test_form_on_an_archived_tournament_shows_the_saved_review_and_inserts_nothi
 
 def test_form_on_an_archived_tournament_404s_a_team_without_a_document(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     _archive(tournament)
     team = TeamFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     assert client.get(_form_url(tournament, league, team)).status_code == 404
     assert not TeamPortal.objects.filter(team=team).exists()
@@ -646,8 +652,8 @@ def test_form_on_an_archived_tournament_404s_a_team_without_a_document(client):
 
 def test_queue_judge_without_reviewer_grant_forbidden(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    league = make_rescue_league(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.get(_queue_url(tournament, league))
     assert resp.status_code == 403
@@ -660,7 +666,7 @@ def test_queue_judge_without_reviewer_grant_forbidden(client):
 
 def test_form_post_draft_saves_scores_keyed_by_question_id(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     question = ReviewQuestionFactory(
@@ -681,7 +687,7 @@ def test_form_post_draft_saves_scores_keyed_by_question_id(client):
 
 def test_form_post_submit_action_stamps_submitted_at(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     question = ReviewQuestionFactory(review_block=block, scale_least=1, scale_most=6, required=True)
@@ -700,7 +706,7 @@ def test_form_post_submit_action_stamps_submitted_at(client):
 
 def test_form_post_out_of_range_value_returns_400_with_inline_error(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     question = ReviewQuestionFactory(
@@ -722,7 +728,7 @@ def test_form_post_out_of_range_value_returns_400_with_inline_error(client):
 
 def test_form_post_non_integer_value_returns_400_with_inline_error(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     question = ReviewQuestionFactory(
@@ -742,7 +748,7 @@ def test_form_post_non_integer_value_returns_400_with_inline_error(client):
 
 def test_form_post_required_question_blocks_submit_when_unscored(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     ReviewQuestionFactory(review_block=block, required=True)
@@ -759,7 +765,7 @@ def test_form_post_required_question_blocks_submit_when_unscored(client):
 
 def test_form_post_draft_allows_gaps_for_required_question(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     ReviewQuestionFactory(review_block=block, required=True)
@@ -783,7 +789,7 @@ def test_form_post_draft_allows_gaps_for_required_question(client):
 def _review_form_setup(client):
     """A logged-in reviewer on a league with one required 1-6 question."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     block = ReviewBlockFactory(league=league)
     question = ReviewQuestionFactory(review_block=block, scale_least=1, scale_most=6, required=True)
@@ -953,7 +959,7 @@ def test_form_shows_submitted_answers_and_file_link_to_covering_reviewer(
 ):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     document_file = _submission(league, team)
     block = ReviewBlockFactory(league=league)
@@ -974,7 +980,7 @@ def test_form_shows_submitted_answers_and_file_link_to_covering_reviewer(
 def test_form_hides_submission_from_reviewer_not_covering_team(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team, other_team = TeamFactory(league=league), TeamFactory(league=league)
     _submission(league, team)
     block = ReviewBlockFactory(league=league)
@@ -992,7 +998,7 @@ def test_form_hides_submission_from_reviewer_not_covering_team(client, settings,
 
 def _file_access_setup():
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team, other_team = TeamFactory(league=league), TeamFactory(league=league)
     document_file = _submission(league, team)
     return tournament, league, team, other_team, document_file
@@ -1001,7 +1007,7 @@ def _file_access_setup():
 def test_file_serve_host_downloads_original_file(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament, league, team, _other, document_file = _file_access_setup()
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_file_url(tournament, league, team, document_file))
 
@@ -1049,8 +1055,8 @@ def test_file_serve_reviewer_assigned_to_other_team_404(client, settings, tmp_pa
 def test_file_serve_wrong_team_or_league_in_url_404(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament, league, team, other_team, document_file = _file_access_setup()
-    other_league = _rescue_league(tournament, abbrev="OTHR")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    other_league = make_rescue_league(tournament, abbrev="OTHR")
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     assert client.get(_file_url(tournament, league, other_team, document_file)).status_code == 404
     assert client.get(_file_url(tournament, other_league, team, document_file)).status_code == 404
@@ -1062,13 +1068,13 @@ def test_file_serve_reviewer_of_other_league_or_judge_denied(client, settings, t
     url = _file_url(tournament, league, team, document_file)
 
     other_reviewer = UserFactory()
-    other_league = _rescue_league(tournament, abbrev="OTHR")
+    other_league = make_rescue_league(tournament, abbrev="OTHR")
     ReviewerFactory(league=other_league, user=other_reviewer)
     client.force_login(other_reviewer)
     # A reviewer grant elsewhere in the tournament makes it visible, but not this file.
     assert client.get(url).status_code == 403
 
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(add_staff(tournament, "rescue.judge"))
     assert client.get(url).status_code == 403
 
     client.logout()
@@ -1077,10 +1083,10 @@ def test_file_serve_reviewer_of_other_league_or_judge_denied(client, settings, t
 
 def test_several_blocks_and_reviewers_give_one_assignment_each(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     blocks = [ReviewBlockFactory(league=league) for _ in range(2)]
     reviewers = [ReviewerFactory(league=league) for _ in range(2)]
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     payload = {
         "action": "add",
         "review_block": [b.pk for b in blocks],

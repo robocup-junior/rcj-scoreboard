@@ -9,7 +9,7 @@ import pytest
 from django.urls import reverse
 
 from core.team_schedule import team_schedule
-from core.tests.factories import TeamFactory, TournamentFactory
+from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import TeamPortal
 from documents.portal import team_portal_url
 from rescue.models import RescueRun
@@ -18,8 +18,8 @@ from rescue.tests.factories import (
     RescueMapFactory,
     RescueRoundFactory,
     RescueRunFactory,
+    make_run_stage,
 )
-from rescue.tests.test_views import _rescue_league, _run_stage
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +33,7 @@ def _portal_url(tournament, team, token):
 
 def test_portal_home_renders_for_valid_token(client):
     tournament = TournamentFactory(is_public=False)
-    team = TeamFactory(league=_rescue_league(tournament), name="Alpha")
+    team = TeamFactory(league=make_rescue_league(tournament), name="Alpha")
     profile = team.portal
 
     resp = client.get(_portal_url(tournament, team, profile.access_token))
@@ -43,8 +43,8 @@ def test_portal_home_renders_for_valid_token(client):
 
 def test_portal_home_schedules_rescue_run_using_round_slot_not_course_or_run_time(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    stage = _run_stage(tournament, league=league)
+    league = make_rescue_league(tournament)
+    stage = make_run_stage(tournament, league=league)
     team = TeamFactory(league=league, name="Alpha")
     round_ = RescueRoundFactory(tournament=tournament, slot_minutes=12)
     field = RescueFieldFactory(tournament=tournament)
@@ -81,7 +81,7 @@ def test_portal_home_schedules_rescue_run_using_round_slot_not_course_or_run_tim
 
 def test_portal_home_404s_for_wrong_token(client):
     tournament = TournamentFactory(is_public=True)
-    team = TeamFactory(league=_rescue_league(tournament))
+    team = TeamFactory(league=make_rescue_league(tournament))
 
     resp = client.get(_portal_url(tournament, team, "not-the-real-token"))
     assert resp.status_code == 404
@@ -90,7 +90,7 @@ def test_portal_home_404s_for_wrong_token(client):
 def test_portal_home_404s_for_team_in_a_different_tournament(client):
     tournament_a = TournamentFactory(is_public=True)
     tournament_b = TournamentFactory(is_public=True)
-    team = TeamFactory(league=_rescue_league(tournament_a))
+    team = TeamFactory(league=make_rescue_league(tournament_a))
     profile = team.portal
 
     resp = client.get(_portal_url(tournament_b, team, profile.access_token))
@@ -99,7 +99,7 @@ def test_portal_home_404s_for_team_in_a_different_tournament(client):
 
 def test_team_portal_url_builds_absolute_link(rf):
     tournament = TournamentFactory()
-    team = TeamFactory(league=_rescue_league(tournament))
+    team = TeamFactory(league=make_rescue_league(tournament))
     request = rf.get("/")
     request.META["HTTP_HOST"] = "testserver"
 

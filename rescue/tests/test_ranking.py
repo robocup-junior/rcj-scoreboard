@@ -17,12 +17,13 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    add_member,
+    add_staff,
 )
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, effective_score
-from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _member, _run_stage, _staff
+from rescue.tests.factories import RescueRunFactory, make_run_stage
 
 pytestmark = pytest.mark.django_db
 
@@ -58,7 +59,7 @@ def test_effective_score_applies_adjustment_percentage():
 
 
 def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs():
-    stage = _run_stage()
+    stage = make_run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=10, adjustment=0)
     _played_run(stage=stage, team=team, score=30, adjustment=0)
@@ -77,7 +78,7 @@ def test_compute_ranking_sum_of_best_n_uses_only_the_top_n_runs():
 
 
 def test_compute_ranking_breaks_score_ties_by_faster_time():
-    stage = _run_stage()
+    stage = make_run_stage()
     team = TeamFactory(league=stage.league)
     slow = _played_run(stage=stage, team=team, score=50, time_seconds=120)
     fast = _played_run(stage=stage, team=team, score=50, time_seconds=60)
@@ -90,7 +91,7 @@ def test_compute_ranking_breaks_score_ties_by_faster_time():
 
 
 def test_compute_ranking_applies_adjustment_before_ranking():
-    stage = _run_stage()
+    stage = make_run_stage()
     team_a = TeamFactory(league=stage.league, name="A")
     team_b = TeamFactory(league=stage.league, name="B")
     _played_run(stage=stage, team=team_a, score=100, adjustment=0)  # effective 100
@@ -105,7 +106,7 @@ def test_compute_ranking_applies_adjustment_before_ranking():
 
 
 def test_compute_ranking_normalized_mode_scales_by_group_max():
-    stage = _run_stage()
+    stage = make_run_stage()
     team_a = TeamFactory(league=stage.league, name="A")
     team_b = TeamFactory(league=stage.league, name="B")
     # Group "G1": max score is 200 (team_a). team_b's 100 normalizes to 0.5.
@@ -124,7 +125,7 @@ def test_compute_ranking_normalized_mode_scales_by_group_max():
 
 
 def test_compute_ranking_normalized_group_max_is_zero_normalizes_to_zero():
-    stage = _run_stage()
+    stage = make_run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=0, normalization_group="G1")
     config = RescueRankingConfig(
@@ -139,7 +140,7 @@ def test_compute_ranking_mean_uses_actual_game_count_not_best_n():
     """A team with fewer runs than best_n still gets a correct mean (source:
     ``gameSum.normalizedScoreMean = gameSum.normalizedScore / bestRuns.length``,
     dividing by the actual selected count, not the configured N)."""
-    stage = _run_stage()
+    stage = make_run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=100, normalization_group="G1")
     config = RescueRankingConfig(
@@ -151,7 +152,7 @@ def test_compute_ranking_mean_uses_actual_game_count_not_best_n():
 
 
 def test_compute_ranking_excludes_runs_without_a_team():
-    stage = _run_stage()
+    stage = make_run_stage()
     _played_run(stage=stage, team=None, score=999)
     config = RescueRankingConfig(mode=RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, best_n=1)
 
@@ -160,7 +161,7 @@ def test_compute_ranking_excludes_runs_without_a_team():
 
 
 def test_compute_ranking_defaults_when_no_config():
-    stage = _run_stage()
+    stage = make_run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=10)
 
@@ -181,7 +182,7 @@ def test_compute_ranking_games_document_challenge_mode_blends_game_document_and_
     from rescue.constants import RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
     from rescue.technical_challenge import RescueTechnicalChallengeScore
 
-    stage = _run_stage()
+    stage = make_run_stage()
     league = stage.league
     team_a = TeamFactory(league=league, name="A")
     team_b = TeamFactory(league=league, name="B")
@@ -213,7 +214,7 @@ def test_compute_ranking_games_document_challenge_mode_blends_game_document_and_
     [RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.CANCELLED],
 )
 def test_compute_ranking_ignores_unplayed_runs_in_normalized_mean(status):
-    stage = _run_stage()
+    stage = make_run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=100, normalization_group="G1")
     _played_run(stage=stage, team=team, score=0, normalization_group="G1", status=status)
@@ -231,7 +232,7 @@ def test_compute_ranking_ignores_unplayed_runs_in_normalized_mean(status):
     [RescueRun.Status.RUNNING, RescueRun.Status.SCORED, RescueRun.Status.SIGNED],
 )
 def test_compute_ranking_counts_played_runs(status):
-    stage = _run_stage()
+    stage = make_run_stage()
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=40, status=status)
     config = RescueRankingConfig(mode=RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, best_n=5)
@@ -247,7 +248,7 @@ def test_compute_ranking_blend_query_count_does_not_grow_with_teams():
     config = RescueRankingConfig(mode=RescueRankingConfig.Mode.GAMES_DOCUMENT_CHALLENGE, best_n=5)
 
     def query_count(team_count):
-        stage = _run_stage()
+        stage = make_run_stage()
         for i in range(team_count):
             team = TeamFactory(league=stage.league, name=f"T{i}")
             _played_run(stage=stage, team=team, score=10 + i, normalization_group="G")
@@ -266,10 +267,10 @@ def test_compute_ranking_blend_query_count_does_not_grow_with_teams():
 
 def test_ranking_view_renders_standings_for_member(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     team = TeamFactory(league=stage.league, name="Alpha")
     _played_run(stage=stage, team=team, score=50)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
     assert resp.status_code == 200
@@ -278,7 +279,7 @@ def test_ranking_view_renders_standings_for_member(client):
 
 def test_ranking_view_hides_undisclosed_ranking_from_anonymous_on_public_tournament(client):
     tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     RescueRankingConfig.objects.create(stage=stage, disclose=False)
 
     resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
@@ -287,7 +288,7 @@ def test_ranking_view_hides_undisclosed_ranking_from_anonymous_on_public_tournam
 
 def test_ranking_view_shows_disclosed_ranking_to_anonymous(client):
     tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     RescueRankingConfig.objects.create(stage=stage, disclose=True)
     team = TeamFactory(league=stage.league, name="PublicTeam")
     _played_run(stage=stage, team=team, score=10)
@@ -299,9 +300,9 @@ def test_ranking_view_shows_disclosed_ranking_to_anonymous(client):
 
 def test_ranking_view_undisclosed_still_visible_to_committee(client):
     tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     RescueRankingConfig.objects.create(stage=stage, disclose=False)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
     assert resp.status_code == 200
@@ -309,8 +310,8 @@ def test_ranking_view_undisclosed_still_visible_to_committee(client):
 
 def test_ranking_view_host_can_save_settings(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    stage = make_run_stage(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _stage_ranking_url(tournament, stage.league, stage),
@@ -329,8 +330,8 @@ def test_ranking_view_host_can_save_settings(client):
 
 def test_ranking_view_non_host_cannot_save_settings(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    stage = make_run_stage(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.post(
         _stage_ranking_url(tournament, stage.league, stage),
@@ -357,7 +358,7 @@ def _stage_ranking_print_url(tournament, league, stage):
 
 def test_ranking_print_view_shows_disclosed_ranking_to_anonymous(client):
     tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     RescueRankingConfig.objects.create(stage=stage, disclose=True)
     team = TeamFactory(league=stage.league, name="PublicTeam")
     _played_run(stage=stage, team=team, score=10)
@@ -371,7 +372,7 @@ def test_ranking_print_view_shows_disclosed_ranking_to_anonymous(client):
 
 def test_ranking_print_view_hides_undisclosed_ranking_from_anonymous(client):
     tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     RescueRankingConfig.objects.create(stage=stage, disclose=False)
 
     resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
@@ -380,10 +381,10 @@ def test_ranking_print_view_hides_undisclosed_ranking_from_anonymous(client):
 
 def test_ranking_print_view_undisclosed_still_visible_to_committee(client):
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     team = TeamFactory(league=stage.league, name="MemberTeam")
     _played_run(stage=stage, team=team, score=10)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
     assert resp.status_code == 200

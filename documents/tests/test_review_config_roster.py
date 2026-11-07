@@ -18,10 +18,12 @@ from django.urls import reverse
 from core.models import TournamentMembership
 from core.tests.factories import (
     TournamentFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
 )
 from documents.models import ReviewBlock
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewQuestionFactory
-from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -71,7 +73,7 @@ def _valid_payload():
 
 def test_review_config_get_seeds_context_from_existing_blocks_and_questions(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     block = ReviewBlockFactory(
         league=league, client_key="b1", title="Block One", weight=Decimal("2.50")
     )
@@ -84,7 +86,7 @@ def test_review_config_get_seeds_context_from_existing_blocks_and_questions(clie
         scale_most=6,
         required=True,
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_review_config_url(tournament, league))
     assert resp.status_code == 200
@@ -112,8 +114,8 @@ def test_review_config_get_seeds_context_from_existing_blocks_and_questions(clie
 
 def test_review_config_get_seed_empty_when_no_blocks_exist(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_review_config_url(tournament, league))
     assert resp.status_code == 200
@@ -127,8 +129,8 @@ def test_review_config_get_seed_empty_when_no_blocks_exist(client):
 
 def test_review_config_post_valid_json_saves_and_redirects(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _review_config_url(tournament, league), {"blocks_json": json.dumps(_valid_payload())}
@@ -147,9 +149,9 @@ def test_review_config_post_valid_json_saves_and_redirects(client):
 
 def test_review_config_post_valid_json_removes_blocks_missing_from_payload(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     ReviewBlockFactory(league=league, client_key="stale", title="Stale block")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _review_config_url(tournament, league), {"blocks_json": json.dumps(_valid_payload())}
@@ -161,8 +163,8 @@ def test_review_config_post_valid_json_removes_blocks_missing_from_payload(clien
 
 def test_review_config_post_invalid_json_rerenders_with_invalid_json_error(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_review_config_url(tournament, league), {"blocks_json": "{not valid json"})
     assert resp.status_code == 400
@@ -174,8 +176,8 @@ def test_review_config_post_invalid_json_rerenders_with_invalid_json_error(clien
 
 def test_review_config_post_invalid_shape_rerenders_with_validation_errors(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     payload = [{"title": "Missing client_key", "questions": []}]
     resp = client.post(_review_config_url(tournament, league), {"blocks_json": json.dumps(payload)})
@@ -195,9 +197,9 @@ def test_review_config_failed_save_reseeds_builder_with_submitted_blocks(client)
     """A failed save keeps the host's unsaved edits in the builder instead
     of reseeding it from the saved rows (same idea as the document config)."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     _saved_review_block(league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     payload = _valid_payload()
     payload.append({"client_key": "b2", "title": "", "weight": 1, "questions": []})
 
@@ -217,9 +219,9 @@ def test_review_config_failed_save_builder_cannot_load_reopens_raw_json(client, 
     """JSON the builder cannot load keeps the saved seed and reopens the
     submitted text in the raw editor, so saving again does not write ``[]``."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     _saved_review_block(league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_review_config_url(tournament, league), {"blocks_json": blocks_json})
 
@@ -234,9 +236,9 @@ def test_review_config_failed_raw_editor_save_stays_in_raw_editor(client):
     """The builder keeps only the keys it models, so a failed save from the
     raw editor reopens there with the exact text."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     _saved_review_block(league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     payload = _valid_payload()
     payload[0]["title"] = ""
     payload[0]["note"] = "only in raw JSON"
@@ -256,8 +258,8 @@ def test_review_config_failed_raw_editor_save_stays_in_raw_editor(client):
 
 def test_review_config_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    league = make_rescue_league(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.get(_review_config_url(tournament, league))
     assert resp.status_code == 403
@@ -265,8 +267,8 @@ def test_review_config_judge_forbidden(client):
 
 def test_review_config_judge_forbidden_post(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    league = make_rescue_league(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.post(
         _review_config_url(tournament, league), {"blocks_json": json.dumps(_valid_payload())}

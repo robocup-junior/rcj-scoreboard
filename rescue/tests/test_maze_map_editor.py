@@ -12,25 +12,23 @@ import json
 import pytest
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory
+from core.tests.factories import TournamentFactory, add_member, add_staff
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
-from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
-from rescue.tests.test_views import (
-    _map_editor_url,
-    _map_export_url,
-    _map_import_url,
-    _member,
-    _run_stage,
-    _staff,
+from rescue.tests.factories import (
+    RescueMapFactory,
+    RescueMazeMapFactory,
+    RescueRunFactory,
+    make_run_stage,
 )
+from rescue.tests.test_views import _map_editor_url, _map_export_url, _map_import_url
 
 pytestmark = pytest.mark.django_db
 
 
 def _maze_stage(tournament=None):
-    return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
+    return make_run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
 
 
 def _cms_maze_map_definition(**overrides):
@@ -210,7 +208,7 @@ def test_maze_map_editor_get_renders_maze_template(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -222,9 +220,9 @@ def test_maze_map_editor_get_renders_maze_template(client):
 def test_line_stage_still_uses_line_template_after_dispatch_refactor(client):
     """Boundary check: adding Maze dispatch must not change Line's editor."""
     tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_LINE)
+    stage = make_run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_LINE)
     map_ = RescueMapFactory(stage=stage)
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -237,7 +235,7 @@ def test_maze_map_editor_post_persists_cells_walls_and_league_type(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2, name="Old Name")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition()
     resp = client.post(
@@ -266,7 +264,7 @@ def test_maze_map_editor_blocks_save_without_start_tile(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition(startTile={"x": 0, "y": 0, "z": 0})
     resp = client.post(
@@ -282,7 +280,7 @@ def test_maze_map_editor_rejects_victim_sharing_a_black_tile(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition()
     definition["cells"]["1,3,0"]["tile"] = {"black": True, "victims": {"top": "PSI"}}
@@ -297,7 +295,7 @@ def test_maze_map_editor_rejects_black_and_checkpoint_on_same_tile(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition()
     definition["cells"]["1,3,0"]["tile"] = {"black": True, "checkpoint": True}
@@ -312,7 +310,7 @@ def test_maze_map_editor_entry_league_strips_elevated_terrain_on_save(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition(leagueType="entry")
     definition["cells"]["3,3,0"]["tile"] = {"ramp": True, "steps": True, "blue": True}
@@ -335,7 +333,7 @@ def test_maze_map_editor_duplicate_carries_league_type(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2, name="Original")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition(leagueType="entry")
     resp = client.post(
@@ -353,7 +351,7 @@ def test_maze_map_editor_blocked_after_run_started(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition()
     resp = client.post(
@@ -371,7 +369,7 @@ def test_maze_map_editor_rejects_victim_on_tile_with_active_elevator(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2, height=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition(height=2)
     definition["cells"]["1,3,0"] = {"tile": {"changeFloorTo": 1, "victims": {"top": "PHI"}}}
@@ -386,7 +384,7 @@ def test_maze_map_editor_saves_cognitive_target_rings(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     definition = _cms_maze_map_definition()
     definition["cells"]["3,1,0"]["tile"] = {
@@ -422,7 +420,7 @@ def test_maze_map_export_returns_cell_definition_without_line_victim_capsule(cli
     map_ = RescueMazeMapFactory(
         stage=stage, name="Exported", width=2, length=2, definition=_cms_maze_map_definition()
     )
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -437,7 +435,7 @@ def test_maze_map_import_accepts_cms_definition_and_updates_columns(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     upload = io.BytesIO(json.dumps(_cms_maze_map_definition()).encode())
     upload.name = "maze-map.json"
@@ -458,7 +456,7 @@ def test_maze_map_import_deduplicates_name_colliding_with_another_map(client):
     stage = _maze_stage(tournament)
     RescueMazeMapFactory(stage=stage, name="Maze Final")
     target = RescueMazeMapFactory(stage=stage, name="Blank", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     upload = io.BytesIO(json.dumps(_cms_maze_map_definition()).encode())
     upload.name = "maze-map.json"
@@ -477,7 +475,7 @@ def test_maze_map_import_rejects_line_shaped_file(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     upload = io.BytesIO(json.dumps({"name": "Line shaped", "tiles": {}}).encode())
     upload.name = "line-map.json"
@@ -491,7 +489,7 @@ def test_maze_map_import_with_escaped_nul_is_refused_and_map_unchanged(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     upload = io.BytesIO(json.dumps({**_cms_maze_map_definition(), "name": "a\x00b"}).encode())
     assert b"\\u0000" in upload.getvalue()
@@ -507,7 +505,7 @@ def test_maze_map_import_of_deeply_nested_json_is_refused_and_map_unchanged(clie
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     upload = io.BytesIO(b"[" * 200_000)
     upload.name = "maze-map.json"
@@ -523,7 +521,7 @@ def test_maze_map_import_accepts_legacy_pre_2026_victim_export(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     legacy_definition = _cms_maze_map_definition(width=1, length=1)
     legacy_definition["cells"] = {

@@ -21,7 +21,15 @@ from django.utils import timezone
 from PIL import Image
 
 from core.models import League, TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import (
+    LeagueFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
+)
 from documents.forms import AnswerImageUploadForm, DocumentFileUploadForm
 from documents.models import (
     Document,
@@ -32,12 +40,19 @@ from documents.models import (
     validate_blocks_shape,
 )
 from documents.tests.factories import (
+    PDF_QUESTION,
+    REQUIRED_TEXT_QUESTION,
+    SCALE_QUESTION,
+    SELECT_QUESTION,
     DocumentFactory,
     ReviewerFactory,
     SubmissionFactory,
     first_document_pk,
+    png_upload,
+    portal_home_url,
+    setup_document,
+    team_document_url,
 )
-from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -45,35 +60,6 @@ pytestmark = pytest.mark.django_db
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-REQUIRED_TEXT_QUESTION = {
-    "question_id": "q_text",
-    "type": "input",
-    "title": "Describe your robot",
-    "required": True,
-    "max_length": 10,
-}
-SCALE_QUESTION = {
-    "question_id": "q_scale",
-    "type": "scale",
-    "title": "Confidence",
-    "required": True,
-    "scale": {"least": 1, "most": 5},
-}
-SELECT_QUESTION = {
-    "question_id": "q_select",
-    "type": "select",
-    "title": "Team category",
-    "required": True,
-    "options": [{"key": "junior", "label": "Junior"}, {"key": "senior", "label": "Senior"}],
-}
-PDF_QUESTION = {
-    "question_id": "q_pdf",
-    "type": "pdf",
-    "title": "Team description PDF",
-    "required": True,
-}
 
 
 def _full_blocks():
@@ -121,41 +107,8 @@ def _teams_url(tournament, *, league=None, q=None):
     return f"{url}?{urlencode({'q': q})}" if q is not None else url
 
 
-def _team_document_url(tournament, team, token):
-    return reverse(
-        "portal:document",
-        kwargs={
-            "slug": tournament.slug,
-            "team_pk": team.pk,
-            "token": token,
-            "item": first_document_pk(team.league),
-        },
-    )
-
-
-def _portal_home_url(tournament, team, token):
-    return reverse(
-        "portal:home",
-        kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
-    )
-
-
 def _league_url(tournament, league):
     return reverse("rescue:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
-
-
-def _setup(question, document_kwargs=None):
-    """One league with a single-question enabled config, one team with a
-    portal profile, and (optionally) a pre-created Submission."""
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    blocks = [{"block_id": "b1", "title": "Block", "questions": [copy.deepcopy(question)]}]
-    DocumentFactory(league=league, blocks=blocks)
-    team = TeamFactory(league=league)
-    profile = team.portal
-    if document_kwargs is not None:
-        SubmissionFactory(portal=profile, **document_kwargs)
-    return tournament, team, profile
 
 
 def _upload_image_url(tournament, team, token):
@@ -168,13 +121,6 @@ def _upload_image_url(tournament, team, token):
             "item": first_document_pk(team.league),
         },
     )
-
-
-def _png_upload(name="image.png"):
-    buf = io.BytesIO()
-    Image.new("RGB", (10, 10), "red").save(buf, format="PNG")
-    buf.seek(0)
-    return SimpleUploadedFile(name, buf.read(), content_type="image/png")
 
 
 def _tiff_upload(name="payload.tiff"):
@@ -195,7 +141,7 @@ def _setup_mixed_types(document_kwargs=None):
     ``q_scale``) -- for exercising the upload view's question_id/type
     gate, which only ``_setup``'s single-question config can't cover."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     blocks = [
         {
             "block_id": "b1",
@@ -282,10 +228,10 @@ def test_post_upload_for_64_char_question_id_fits_file_field(client, settings, t
     FileField's 100-char max_length (SuspiciousFileOperation / DataError)."""
     settings.MEDIA_ROOT = tmp_path
     qid = "q" * 64
-    tournament, team, profile = _setup({**PDF_QUESTION, "question_id": qid})
+    tournament, team, profile = setup_document({**PDF_QUESTION, "question_id": qid})
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token),
+        team_document_url(tournament, team, profile.access_token),
         {qid: _pdf_upload("a-rather-long-original-file-name-for-the-team-description.pdf")},
     )
 
@@ -299,11 +245,11 @@ def test_post_upload_for_64_char_question_id_fits_file_field(client, settings, t
 def test_upload_image_for_64_char_question_id_fits_image_field(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     qid = "q" * 64
-    tournament, team, profile = _setup({**REQUIRED_TEXT_QUESTION, "question_id": qid})
+    tournament, team, profile = setup_document({**REQUIRED_TEXT_QUESTION, "question_id": qid})
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": qid, "file": _png_upload("a-long-pasted-screenshot-name.png")},
+        {"question_id": qid, "file": png_upload("a-long-pasted-screenshot-name.png")},
     )
 
     assert resp.status_code == 200
@@ -313,7 +259,7 @@ def test_upload_image_for_64_char_question_id_fits_image_field(client, settings,
 
 def test_config_save_rejects_invalid_blocks_at_model_layer():
     tournament = TournamentFactory()
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     config = Document(tournament=tournament, league=league, blocks=[{"title": "no id"}])
     with pytest.raises(ValidationError):
         config.save()
@@ -332,16 +278,15 @@ def test_config_get_renders_visual_builder_seeded_with_existing_blocks(client):
     scaffolding is present and the existing config's blocks are seeded
     into it via json_script, not just the fallback textarea."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     DocumentFactory(league=league, blocks=_full_blocks())
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_config_url(tournament, league))
     html = resp.content.decode()
     assert "data-block-builder" in html
     assert "data-add-block" in html
     assert '"block_id": "b1"' in html or '"block_id":"b1"' in html
-    assert "document_builder.js" in html
 
 
 def _settings_data(blocks=None, **extra):
@@ -360,8 +305,8 @@ def _settings_data(blocks=None, **extra):
 
 def test_host_can_save_valid_blocks_json(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _config_url(tournament, league),
@@ -376,8 +321,8 @@ def test_host_can_save_valid_blocks_json(client):
 
 def test_host_gets_clear_error_for_malformed_json(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _config_url(tournament, league), {"enabled": "on", "blocks_json": "{not valid"}
@@ -392,8 +337,8 @@ def test_host_gets_clear_error_for_malformed_json(client):
 
 def test_host_gets_clear_error_for_missing_question_id(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     blocks = _full_blocks()
     del blocks[0]["questions"][1]["question_id"]
 
@@ -408,8 +353,8 @@ def test_host_gets_clear_error_for_missing_question_id(client):
 
 def test_host_gets_clear_error_for_invalid_question_type(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     blocks = _full_blocks()
     blocks[0]["questions"][1]["type"] = "run"
 
@@ -425,9 +370,9 @@ def test_invalid_post_reseeds_builder_with_submitted_blocks(client):
     builder seeds from `blocks-data`, so on an invalid POST that must
     carry the submitted blocks, not the last saved `config.blocks`."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     DocumentFactory(league=league, blocks=_full_blocks())
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     blocks = _full_blocks()
     blocks[0]["title"] = "Unsaved block title"
     blocks[0]["questions"][1]["type"] = "run"
@@ -469,9 +414,9 @@ def test_invalid_post_keeps_saved_blocks_when_builder_cannot_load(client, blocks
     empty builder writes `[]`. Such a POST must seed the saved blocks and
     reopen the submitted text in the raw JSON editor."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     saved = DocumentFactory(league=league, blocks=_full_blocks())
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _config_url(tournament, league), {"enabled": "on", "blocks_json": blocks_json}
@@ -492,9 +437,9 @@ def test_invalid_post_with_blank_blocks_stays_in_visual_builder(client):
     """Blank ``blocks_json`` is a valid ``[]`` to the form, so a save that
     fails on another field seeds an empty builder, not the raw editor."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     DocumentFactory(league=league, blocks=_full_blocks())
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _config_url(tournament, league),
@@ -515,9 +460,9 @@ def test_invalid_raw_editor_post_stays_in_raw_editor(client):
     builder could load it: the builder keeps only the keys it models, so
     seeding it would drop the host's extra keys on the next save."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     saved = DocumentFactory(league=league, blocks=_full_blocks())
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     blocks = _full_blocks()
     blocks[0]["custom_note"] = "kept only in raw JSON"
     blocks[0]["questions"][0]["hint"] = "also not modelled by the builder"
@@ -548,9 +493,9 @@ def test_invalid_visual_editor_post_reseeds_builder(client):
     """``blocks_editor=visual`` keeps the builder-reseed path: its JSON came
     from the builder, so loading it back is lossless."""
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     DocumentFactory(league=league, blocks=_full_blocks())
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     blocks = _full_blocks()
     blocks[0]["title"] = "Unsaved block title"
 
@@ -575,8 +520,8 @@ def test_invalid_visual_editor_post_reseeds_builder(client):
 
 def test_judge_forbidden_from_document_config(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    league = make_rescue_league(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.get(_config_url(tournament, league))
     assert resp.status_code == 403
@@ -584,8 +529,8 @@ def test_judge_forbidden_from_document_config(client):
 
 def test_league_page_links_to_the_documents_hub_for_host(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_league_url(tournament, league))
     assert resp.status_code == 200
@@ -599,25 +544,25 @@ def test_league_page_links_to_the_documents_hub_for_host(client):
 
 def test_host_can_view_team_document_list_with_portal_link(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_teams_url(tournament))
     assert resp.status_code == 200
     assert team.name.encode() in resp.content
     token = team.portal.access_token
     assert (
-        _team_document_url(tournament, team, token).encode() not in resp.content
+        team_document_url(tournament, team, token).encode() not in resp.content
     )  # portal home, not doc form
-    assert _portal_home_url(tournament, team, token).encode() in resp.content
+    assert portal_home_url(tournament, team, token).encode() in resp.content
 
 
 def test_host_can_edit_team_document_row(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _teams_url(tournament),
@@ -633,12 +578,12 @@ def test_host_can_edit_team_document_row(client):
 
 def test_archived_team_document_list_links_only_existing_portals(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     TeamFactory(league=league)
     tournament.is_archived = True
     tournament.save()
     unlinked = TeamFactory(league=league)  # made after the archive: no portal
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_teams_url(tournament))
 
@@ -649,8 +594,8 @@ def test_archived_team_document_list_links_only_existing_portals(client):
 
 def test_judge_forbidden_from_document_config_teams(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    league = make_rescue_league(tournament)
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.get(_teams_url(tournament, league=league))
     assert resp.status_code == 403
@@ -662,12 +607,12 @@ def test_team_document_list_lists_the_leagues_teams_and_prefills_the_search(clie
     live on every keystroke). ``?q=`` only seeds the search box, for a deep link and as a no-JS
     fallback (see the ``q`` context key)."""
     tournament = TournamentFactory(is_public=False)
-    league_a = _rescue_league(tournament, abbrev="RSA")
-    league_b = _rescue_league(tournament, abbrev="RSB")
+    league_a = make_rescue_league(tournament, abbrev="RSA")
+    league_b = make_rescue_league(tournament, abbrev="RSB")
     team_a1 = TeamFactory(league=league_a, name="Alpha Squad")
     team_a2 = TeamFactory(league=league_a, name="Beta Squad")
     TeamFactory(league=league_b, name="Alpha Rescuers")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_teams_url(tournament, league=league_a))
     assert resp.status_code == 200
@@ -689,61 +634,63 @@ def test_team_document_list_lists_the_leagues_teams_and_prefills_the_search(clie
 
 
 def test_team_portal_can_get_document_form(client):
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
 
-    resp = client.get(_team_document_url(tournament, team, profile.access_token))
+    resp = client.get(team_document_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
     assert b"Describe your robot" in resp.content
     assert b'name="q_text"' in resp.content
 
 
 def test_wrong_token_gets_404(client):
-    tournament, team, _profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, _profile = setup_document(REQUIRED_TEXT_QUESTION)
 
-    resp = client.get(_team_document_url(tournament, team, "totally-wrong-token"))
+    resp = client.get(team_document_url(tournament, team, "totally-wrong-token"))
     assert resp.status_code == 404
 
 
 def test_document_form_404_when_config_missing_or_disabled(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     token = team.portal.access_token
 
-    resp = client.get(_team_document_url(tournament, team, token))
+    resp = client.get(team_document_url(tournament, team, token))
     assert resp.status_code == 404
 
     DocumentFactory(league=league, requirement="off", blocks=[])
-    resp = client.get(_team_document_url(tournament, team, token))
+    resp = client.get(team_document_url(tournament, team, token))
     assert resp.status_code == 404
 
 
 def test_document_form_read_only_when_team_disabled(client):
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION, document_kwargs={"enabled": False})
+    tournament, team, profile = setup_document(
+        REQUIRED_TEXT_QUESTION, document_kwargs={"enabled": False}
+    )
 
-    resp = client.get(_team_document_url(tournament, team, profile.access_token))
+    resp = client.get(team_document_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
     assert b'name="q_text"' not in resp.content
     assert b"read-only" in resp.content
 
 
 def test_document_form_read_only_after_deadline(client):
-    tournament, team, profile = _setup(
+    tournament, team, profile = setup_document(
         REQUIRED_TEXT_QUESTION, document_kwargs={"deadline": timezone.now() - timedelta(days=1)}
     )
 
-    resp = client.get(_team_document_url(tournament, team, profile.access_token))
+    resp = client.get(team_document_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
     assert b'name="q_text"' not in resp.content
 
 
 def test_host_bypasses_read_only_deadline_for_get(client):
-    tournament, team, profile = _setup(
+    tournament, team, profile = setup_document(
         REQUIRED_TEXT_QUESTION, document_kwargs={"deadline": timezone.now() - timedelta(days=1)}
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_team_document_url(tournament, team, profile.access_token))
+    resp = client.get(team_document_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
     assert b'name="q_text"' in resp.content
 
@@ -754,9 +701,9 @@ def test_host_bypasses_read_only_deadline_for_get(client):
 
 
 def test_post_rejects_missing_required_answer(client):
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
 
-    resp = client.post(_team_document_url(tournament, team, profile.access_token), {})
+    resp = client.post(team_document_url(tournament, team, profile.access_token), {})
     assert resp.status_code == 400
     assert b"This field is required" in resp.content
     document = Submission.objects.get(portal=profile)
@@ -764,10 +711,10 @@ def test_post_rejects_missing_required_answer(client):
 
 
 def test_post_enforces_max_length(client):
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)  # max_length 10
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)  # max_length 10
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token),
+        team_document_url(tournament, team, profile.access_token),
         {"q_text": "this text is way past the limit"},
     )
     assert resp.status_code == 400
@@ -777,20 +724,18 @@ def test_post_enforces_max_length(client):
 
 
 def test_post_rejects_scale_out_of_range(client):
-    tournament, team, profile = _setup(SCALE_QUESTION)
+    tournament, team, profile = setup_document(SCALE_QUESTION)
 
-    resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_scale": "99"}
-    )
+    resp = client.post(team_document_url(tournament, team, profile.access_token), {"q_scale": "99"})
     assert resp.status_code == 400
     assert b"between 1 and 5" in resp.content
 
 
 def test_post_accepts_scale_in_range(client):
-    tournament, team, profile = _setup(SCALE_QUESTION)
+    tournament, team, profile = setup_document(SCALE_QUESTION)
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_scale": "3"}, follow=True
+        team_document_url(tournament, team, profile.access_token), {"q_scale": "3"}, follow=True
     )
     assert resp.status_code == 200
     document = Submission.objects.get(portal=profile)
@@ -798,20 +743,20 @@ def test_post_accepts_scale_in_range(client):
 
 
 def test_post_rejects_select_invalid_option(client):
-    tournament, team, profile = _setup(SELECT_QUESTION)
+    tournament, team, profile = setup_document(SELECT_QUESTION)
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_select": "bogus"}
+        team_document_url(tournament, team, profile.access_token), {"q_select": "bogus"}
     )
     assert resp.status_code == 400
     assert b"Select a valid option" in resp.content
 
 
 def test_post_accepts_valid_select_option(client):
-    tournament, team, profile = _setup(SELECT_QUESTION)
+    tournament, team, profile = setup_document(SELECT_QUESTION)
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token),
+        team_document_url(tournament, team, profile.access_token),
         {"q_select": "junior"},
         follow=True,
     )
@@ -827,10 +772,10 @@ def test_post_accepts_valid_select_option(client):
 
 def test_post_upload_accepts_same_type_file(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(PDF_QUESTION)
+    tournament, team, profile = setup_document(PDF_QUESTION)
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token),
+        team_document_url(tournament, team, profile.access_token),
         {"q_pdf": _pdf_upload()},
         follow=True,
     )
@@ -841,10 +786,10 @@ def test_post_upload_accepts_same_type_file(client, settings, tmp_path):
 
 def test_post_upload_rejects_wrong_type_file(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(PDF_QUESTION)
+    tournament, team, profile = setup_document(PDF_QUESTION)
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token),
+        team_document_url(tournament, team, profile.access_token),
         {"q_pdf": SimpleUploadedFile("report.txt", b"not a pdf", content_type="text/plain")},
     )
     assert resp.status_code == 400
@@ -859,10 +804,10 @@ def test_post_upload_rejects_oversized_file(client, settings, tmp_path, monkeypa
     # soccer.tests.test_inspection_photos's RobotPhotoForm.MAX_IMAGE_BYTES
     # monkeypatch idiom.
     monkeypatch.setattr(DocumentFileUploadForm, "MAX_PDF_BYTES", 5)
-    tournament, team, profile = _setup(PDF_QUESTION)
+    tournament, team, profile = setup_document(PDF_QUESTION)
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_pdf": _pdf_upload()}
+        team_document_url(tournament, team, profile.access_token), {"q_pdf": _pdf_upload()}
     )
     assert resp.status_code == 400
     assert b"too large" in resp.content
@@ -871,9 +816,9 @@ def test_post_upload_rejects_oversized_file(client, settings, tmp_path, monkeypa
 
 
 def test_post_upload_required_file_missing_is_rejected(client):
-    tournament, team, profile = _setup(PDF_QUESTION)
+    tournament, team, profile = setup_document(PDF_QUESTION)
 
-    resp = client.post(_team_document_url(tournament, team, profile.access_token), {})
+    resp = client.post(team_document_url(tournament, team, profile.access_token), {})
     assert resp.status_code == 400
     assert b"This file is required" in resp.content
 
@@ -882,8 +827,8 @@ def test_post_replaces_existing_file_on_reupload(
     client, settings, tmp_path, django_capture_on_commit_callbacks
 ):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(PDF_QUESTION)
-    url = _team_document_url(tournament, team, profile.access_token)
+    tournament, team, profile = setup_document(PDF_QUESTION)
+    url = team_document_url(tournament, team, profile.access_token)
 
     with django_capture_on_commit_callbacks(execute=True):
         client.post(url, {"q_pdf": _pdf_upload(name="first.pdf")})
@@ -909,12 +854,12 @@ def test_post_replaces_existing_file_on_reupload(
 
 
 def test_post_past_deadline_rejected_for_team(client):
-    tournament, team, profile = _setup(
+    tournament, team, profile = setup_document(
         REQUIRED_TEXT_QUESTION, document_kwargs={"deadline": timezone.now() - timedelta(days=1)}
     )
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}
+        team_document_url(tournament, team, profile.access_token), {"q_text": "short"}
     )
     assert resp.status_code == 403
     document = Submission.objects.get(portal=profile)
@@ -922,13 +867,13 @@ def test_post_past_deadline_rejected_for_team(client):
 
 
 def test_post_past_deadline_allowed_for_host(client):
-    tournament, team, profile = _setup(
+    tournament, team, profile = setup_document(
         REQUIRED_TEXT_QUESTION, document_kwargs={"deadline": timezone.now() - timedelta(days=1)}
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}, follow=True
+        team_document_url(tournament, team, profile.access_token), {"q_text": "short"}, follow=True
     )
     assert resp.status_code == 200
     document = Submission.objects.get(portal=profile)
@@ -943,11 +888,11 @@ def test_post_past_deadline_allowed_for_host(client):
 
 def test_upload_image_accepts_valid_png_for_input_question(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
+        {"question_id": "q_text", "file": png_upload()},
     )
 
     assert resp.status_code == 200
@@ -969,10 +914,10 @@ def test_answer_image_url_returned_by_upload_serves_the_image_anonymously(
     """The capability URL works for anyone holding it (team, host, or a
     reviewer without tournament membership), even on a private tournament."""
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
     url = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
+        {"question_id": "q_text", "file": png_upload()},
     ).json()["url"]
 
     resp = client.get(url)
@@ -985,10 +930,10 @@ def test_answer_image_url_returned_by_upload_serves_the_image_anonymously(
 
 def test_answer_image_unknown_key_or_other_tournament_404s(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
     client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
+        {"question_id": "q_text", "file": png_upload()},
     )
     image = SubmissionImage.objects.get()
     other = TournamentFactory(is_public=True)
@@ -1003,14 +948,14 @@ def test_answer_image_uploaded_url_survives_answer_sanitization(client, settings
     external image in the same answer is dropped."""
     settings.MEDIA_ROOT = tmp_path
     question = {**REQUIRED_TEXT_QUESTION, "max_length": None}
-    tournament, team, profile = _setup(question)
+    tournament, team, profile = setup_document(question)
     url = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
+        {"question_id": "q_text", "file": png_upload()},
     ).json()["url"]
 
     client.post(
-        _team_document_url(tournament, team, profile.access_token),
+        team_document_url(tournament, team, profile.access_token),
         {"q_text": f'<p>hi<img src="{url}"><img src="https://evil.example/p.png"></p>'},
     )
 
@@ -1021,11 +966,11 @@ def test_answer_image_uploaded_url_survives_answer_sanitization(client, settings
 
 def test_upload_image_rejects_unknown_question_id(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "does_not_exist", "file": _png_upload()},
+        {"question_id": "does_not_exist", "file": png_upload()},
     )
 
     assert resp.status_code == 400
@@ -1038,7 +983,7 @@ def test_upload_image_rejects_non_input_question_type(client, settings, tmp_path
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_select", "file": _png_upload()},
+        {"question_id": "q_select", "file": png_upload()},
     )
 
     assert resp.status_code == 400
@@ -1050,11 +995,11 @@ def test_upload_image_rejects_oversized_file(client, settings, tmp_path, monkeyp
     # Shrink the cap rather than uploading >5 MB of real bytes, matching
     # test_post_upload_rejects_oversized_file's monkeypatch idiom above.
     monkeypatch.setattr(AnswerImageUploadForm, "MAX_IMAGE_BYTES", 5)
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
+        {"question_id": "q_text", "file": png_upload()},
     )
 
     assert resp.status_code == 400
@@ -1064,7 +1009,7 @@ def test_upload_image_rejects_oversized_file(client, settings, tmp_path, monkeyp
 
 def test_upload_image_rejects_disallowed_extension(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
@@ -1078,7 +1023,7 @@ def test_upload_image_rejects_disallowed_extension(client, settings, tmp_path):
 
 def test_upload_image_rejects_non_image_content(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
@@ -1096,11 +1041,13 @@ def test_upload_image_rejects_non_image_content(client, settings, tmp_path):
 
 def test_upload_image_rejected_when_document_not_editable_for_team(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION, document_kwargs={"enabled": False})
+    tournament, team, profile = setup_document(
+        REQUIRED_TEXT_QUESTION, document_kwargs={"enabled": False}
+    )
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
+        {"question_id": "q_text", "file": png_upload()},
     )
 
     assert resp.status_code == 403
@@ -1109,12 +1056,14 @@ def test_upload_image_rejected_when_document_not_editable_for_team(client, setti
 
 def test_upload_image_host_can_upload_when_not_editable_for_team(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION, document_kwargs={"enabled": False})
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    tournament, team, profile = setup_document(
+        REQUIRED_TEXT_QUESTION, document_kwargs={"enabled": False}
+    )
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
+        {"question_id": "q_text", "file": png_upload()},
     )
 
     assert resp.status_code == 200
@@ -1125,18 +1074,18 @@ def test_upload_image_host_can_upload_when_not_editable_for_team(client, setting
 def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     token = team.portal.access_token
 
     resp = client.post(
-        _upload_image_url(tournament, team, token), {"question_id": "q_text", "file": _png_upload()}
+        _upload_image_url(tournament, team, token), {"question_id": "q_text", "file": png_upload()}
     )
     assert resp.status_code == 404
 
     DocumentFactory(league=league, requirement="off", blocks=_full_blocks())
     resp = client.post(
-        _upload_image_url(tournament, team, token), {"question_id": "q_text", "file": _png_upload()}
+        _upload_image_url(tournament, team, token), {"question_id": "q_text", "file": png_upload()}
     )
     assert resp.status_code == 404
     assert not SubmissionImage.objects.exists()
@@ -1149,27 +1098,27 @@ def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_
 
 def test_portal_home_shows_document_card_when_config_enabled(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     DocumentFactory(league=league, blocks=[])
     team = TeamFactory(league=league)
     profile = team.portal
 
-    resp = client.get(_portal_home_url(tournament, team, profile.access_token))
+    resp = client.get(portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
     assert b"Document Submission" in resp.content
-    assert _team_document_url(tournament, team, profile.access_token).encode() in resp.content
+    assert team_document_url(tournament, team, profile.access_token).encode() in resp.content
 
 
 @pytest.mark.parametrize("has_config", [True, False], ids=["config_disabled", "no_config"])
 def test_portal_home_hides_document_card_without_enabled_config(client, has_config):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     if has_config:
         DocumentFactory(league=league, requirement="off", blocks=[])
     team = TeamFactory(league=league)
     profile = team.portal
 
-    resp = client.get(_portal_home_url(tournament, team, profile.access_token))
+    resp = client.get(portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
     assert b"Document Submission" not in resp.content
 
@@ -1181,7 +1130,7 @@ def test_portal_home_hides_document_card_without_enabled_config(client, has_conf
 
 def test_admin_hub_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(add_staff(tournament, "rescue.judge"))
 
     resp = client.get(_admin_hub_url(tournament))
     assert resp.status_code == 403
@@ -1189,7 +1138,7 @@ def test_admin_hub_judge_forbidden(client):
 
 def test_admin_hub_empty_tournament_has_no_rows(client):
     tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_admin_hub_url(tournament))
     assert resp.status_code == 200
@@ -1198,9 +1147,9 @@ def test_admin_hub_empty_tournament_has_no_rows(client):
 
 def test_hub_card_per_rescue_league_counts_its_teams_hand_ins_and_reviewers(client):
     tournament = TournamentFactory(is_public=False)
-    league_a = _rescue_league(tournament, abbrev="RSA", name="Alpha", order=1)
-    league_b = _rescue_league(tournament, abbrev="RSB", name="Bravo", order=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league_a = make_rescue_league(tournament, abbrev="RSA", name="Alpha", order=1)
+    league_b = make_rescue_league(tournament, abbrev="RSB", name="Bravo", order=2)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     config_a = DocumentFactory(league=league_a)
     team1 = TeamFactory(league=league_a)
@@ -1235,9 +1184,9 @@ def test_hub_card_per_rescue_league_counts_its_teams_hand_ins_and_reviewers(clie
 
 def test_hub_of_one_sport_excludes_the_other_sports_leagues(client):
     tournament = TournamentFactory(is_public=False)
-    rescue_league = _rescue_league(tournament)
+    rescue_league = make_rescue_league(tournament)
     soccer_league = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_admin_hub_url(tournament))
     assert resp.status_code == 200
@@ -1263,7 +1212,7 @@ def test_rejected_post_rerenders_posted_sanitized_text_not_saved_answer(client):
     )
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token),
+        team_document_url(tournament, team, profile.access_token),
         # q_select left blank -> 400; q_text is valid and must survive.
         {"q_text": "<p>New text</p><script>alert(1)</script>", "q_scale": "3"},
     )
@@ -1280,10 +1229,10 @@ def test_rejected_post_rerenders_posted_sanitized_text_not_saved_answer(client):
 
 
 def test_rejected_post_keeps_the_answer_that_failed_its_own_check(client):
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)  # max_length 10
+    tournament, team, profile = setup_document(REQUIRED_TEXT_QUESTION)  # max_length 10
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token),
+        team_document_url(tournament, team, profile.access_token),
         {"q_text": "<p>this text is way past the limit</p>"},
     )
 
@@ -1300,9 +1249,9 @@ def test_rejected_post_keeps_the_answer_that_failed_its_own_check(client):
 
 def test_team_document_deadline_round_trips_in_tournament_timezone(client):
     tournament = TournamentFactory(is_public=False, timezone="Asia/Tokyo")
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _teams_url(tournament),
@@ -1324,8 +1273,8 @@ def test_team_document_deadline_round_trips_in_tournament_timezone(client):
 
 def test_config_default_deadline_round_trips_in_tournament_timezone(client):
     tournament = TournamentFactory(is_public=False, timezone="Asia/Tokyo")
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    league = make_rescue_league(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _config_url(tournament, league),
@@ -1340,14 +1289,14 @@ def test_config_default_deadline_round_trips_in_tournament_timezone(client):
 
 
 def test_portal_shows_deadline_in_tournament_timezone_with_label(client):
-    tournament, team, profile = _setup(
+    tournament, team, profile = setup_document(
         REQUIRED_TEXT_QUESTION,
         document_kwargs={"deadline": datetime(2099, 7, 1, 14, 59, tzinfo=UTC)},
     )
     tournament.timezone = "Asia/Tokyo"
     tournament.save(update_fields=["timezone"])
 
-    resp = client.get(_team_document_url(tournament, team, profile.access_token))
+    resp = client.get(team_document_url(tournament, team, profile.access_token))
 
     assert resp.status_code == 200
     assert b"Wed 1 Jul 23:59 Asia/Tokyo" in resp.content

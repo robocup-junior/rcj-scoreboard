@@ -8,8 +8,6 @@ import mongomock
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 
@@ -17,6 +15,7 @@ from core.csv_import import COLUMNS
 from core.models import Team
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.models import TeamPortal
+from documents.tests.factories import migrate_documents
 
 BLANK = {
     "contacts-TOTAL_FORMS": "0",
@@ -86,17 +85,9 @@ def test_archived_tournament_team_gets_none():
     assert not TeamPortal.objects.filter(team=team).exists()
 
 
-def _migrate(targets):
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
-    leaves = [n for n in executor.loader.graph.leaf_nodes() if n[0] != "documents"]
-    executor.migrate([*targets, *leaves])
-    return executor.loader.project_state([*targets, *leaves]).apps
-
-
 @pytest.mark.django_db(transaction=True)
 def test_migration_backfills_live_teams_only():
-    apps = _migrate(BEFORE)
+    apps = migrate_documents(BEFORE)
     try:
         Tournament = apps.get_model("core", "Tournament")
         League = apps.get_model("core", "League")
@@ -118,14 +109,13 @@ def test_migration_backfills_live_teams_only():
         live_team = Team.objects.create(league=mk(live, "LV"), name="A")
         old_team = Team.objects.create(league=mk(old, "OD"), name="B")
 
-        apps = _migrate([("documents", "0004_portal_for_every_team")])
+        apps = migrate_documents([("documents", "0004_portal_for_every_team")])
         Portal = apps.get_model("documents", "TeamPortal")
         assert Portal.objects.filter(team_id=live_team.pk).count() == 1
         assert not Portal.objects.filter(team_id=old_team.pk).exists()
         assert len(Portal.objects.get(team_id=live_team.pk).access_token) == 43
     finally:
-        executor = MigrationExecutor(connection)
-        _migrate([n for n in executor.loader.graph.leaf_nodes() if n[0] == "documents"])
+        migrate_documents()
 
 
 @pytest.mark.django_db

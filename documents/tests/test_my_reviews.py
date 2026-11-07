@@ -5,7 +5,13 @@ import pytest
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import (
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+    add_member,
+    make_rescue_league,
+)
 from documents.tests.factories import (
     DocumentFactory,
     ReviewerFactory,
@@ -13,7 +19,6 @@ from documents.tests.factories import (
     SubmissionFileFactory,
     first_document_pk,
 )
-from rescue.tests.test_views import _member, _rescue_league
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -45,9 +50,9 @@ def _docs(response):
 
 def test_lists_each_granted_leagues_documents_linking_to_their_queues(client):
     tournament = TournamentFactory(is_public=False)
-    line = _rescue_league(tournament, abbrev="RL", order=1)
-    maze = _rescue_league(tournament, abbrev="RM", order=2)
-    ungranted = _rescue_league(tournament, abbrev="RX", order=3)
+    line = make_rescue_league(tournament, abbrev="RL", order=1)
+    maze = make_rescue_league(tournament, abbrev="RM", order=2)
+    ungranted = make_rescue_league(tournament, abbrev="RX", order=3)
     poster = DocumentFactory(league=line, name="Poster")
     DocumentFactory(league=line, name="Safety form")
     DocumentFactory(league=maze, name="Poster")
@@ -68,7 +73,7 @@ def test_lists_each_granted_leagues_documents_linking_to_their_queues(client):
 
 def test_a_league_without_documents_says_so(client):
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     client.force_login(_reviewer(league))
 
     response = client.get(_my_reviews_url(tournament))
@@ -82,7 +87,7 @@ def test_file_only_submission_is_not_shown_as_missing_in_the_queue(client, setti
     submission still counts on the per-document queue."""
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     _team, document = _team_with_document(league, "Alpha")
     SubmissionFileFactory(submission=document)
     client.force_login(_reviewer(league))
@@ -101,7 +106,7 @@ def test_file_only_submission_is_not_shown_as_missing_in_the_queue(client, setti
 
 
 def test_access_private_tournament(client_for, client, tournament):
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     url = _my_reviews_url(tournament)
     # Hosts and scorers without a review grant have nothing to list: same 404 as My matches.
     assert_access(client_for, url, anon=404, viewer=404, scorer=404, host=404)
@@ -116,7 +121,7 @@ def test_access_public_tournament(client_for, public_tournament):
 def test_grant_in_another_tournament_does_not_leak(client):
     tournament = TournamentFactory(is_public=False)
     other = TournamentFactory(is_public=False)
-    other_league = _rescue_league(other)
+    other_league = make_rescue_league(other)
     _team_with_document(other_league, "Elsewhere")
     client.force_login(_reviewer(other_league))
 
@@ -125,10 +130,10 @@ def test_grant_in_another_tournament_does_not_leak(client):
 
 def test_sidebar_link_only_for_reviewers(client):
     tournament = TournamentFactory(is_public=True)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
     assert b"My reviews" not in client.get(landing).content
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     assert b"My reviews" not in client.get(landing).content
     client.force_login(_reviewer(league))
     assert b"My reviews" in client.get(landing).content
@@ -136,7 +141,7 @@ def test_sidebar_link_only_for_reviewers(client):
 
 def test_the_documents_tool_is_for_configurers_and_reviewers_use_my_reviews(client):
     tournament = TournamentFactory(is_public=True)
-    league = _rescue_league(tournament)
+    league = make_rescue_league(tournament)
     landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
     admin = reverse("documents:hub", kwargs={"slug": tournament.slug})
     mine = _my_reviews_url(tournament).encode()
@@ -146,7 +151,7 @@ def test_the_documents_tool_is_for_configurers_and_reviewers_use_my_reviews(clie
     assert not any(f'href="{admin}{end}'.encode() in content for end in ('"', "?")), "no 403 link"
     assert mine in content
 
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     content = client.get(landing).content
     assert any(f'href="{admin}{end}'.encode() in content for end in ('"', "?"))
     assert mine not in content

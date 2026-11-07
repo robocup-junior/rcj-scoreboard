@@ -5,13 +5,10 @@ import datetime
 from decimal import Decimal
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.models import Document, Review
 from documents.review import compute_document_scores
 from documents.scoring import league_document_score, weight_problems
@@ -23,11 +20,11 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
     TeamPortalFactory,
+    migrate_documents,
 )
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking
-from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _run_stage
+from rescue.tests.factories import RescueRunFactory, make_run_stage
 
 pytestmark = pytest.mark.django_db
 
@@ -37,21 +34,8 @@ def _problems(league):
 
 
 @pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
 def rescue(tournament):
     return LeagueFactory(tournament=tournament, abbrev="RSC", league_type="rescue", name="Line")
-
-
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
 
 
 def _hub(tournament, sport=None):
@@ -225,7 +209,7 @@ def test_a_weight_set_that_does_not_add_up_is_reported(rescue):
 
 
 def _rescue_stage_with_two_teams(league):
-    stage = _run_stage(league=league)
+    stage = make_run_stage(league=league)
     team_a = TeamFactory(league=league, name="A")
     team_b = TeamFactory(league=league, name="B")
     played = RescueRun.Status.SCORED
@@ -258,24 +242,11 @@ def test_ranking_with_one_counting_document_matches_old_value(rescue):
 BEFORE = [("documents", "0004_portal_for_every_team")]
 
 
-def _migrate(targets):
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
-    leaves = [n for n in executor.loader.graph.leaf_nodes() if n[0] != "documents"]
-    executor.migrate([*targets, *leaves])
-    return executor.loader.project_state([*targets, *leaves]).apps
-
-
-def _documents_leaf():
-    executor = MigrationExecutor(connection)
-    return [n for n in executor.loader.graph.leaf_nodes() if n[0] == "documents"]
-
-
 @pytest.fixture
 def at_before():
-    apps = _migrate(BEFORE)
+    apps = migrate_documents(BEFORE)
     yield apps
-    _migrate(_documents_leaf())
+    migrate_documents()
 
 
 def _old_rows(apps):
@@ -305,7 +276,7 @@ def test_migrated_enabled_rescue_document_is_required_and_counts(at_before):
         tournament=tournament, league=rescue, kind="document", name="", enabled=True
     )
 
-    apps = _migrate(_documents_leaf())
+    apps = migrate_documents()
     row = apps.get_model("documents", "Document").objects.get(league_id=rescue.pk)
     assert row.requirement == "required"
     assert row.counts_toward_ranking and row.ranking_weight == Decimal("100.00")
@@ -322,7 +293,7 @@ def test_migrated_disabled_rescue_document_is_off(at_before):
         tournament=tournament, league=other, kind="document", name="Mine", enabled=False
     )
 
-    apps = _migrate(_documents_leaf())
+    apps = migrate_documents()
     row = apps.get_model("documents", "Document").objects.get(league_id=other.pk)
     assert row.requirement == "off" and row.name == "Mine"
 
@@ -348,7 +319,7 @@ def test_soccer_award_totals_unchanged_after_weight_migration(at_before):
             order=points,
         )
 
-    _migrate(_documents_leaf())
+    migrate_documents()
     from core.models import League
     from documents.models import Document
     from soccer.award_ranking import award_ranking
@@ -395,7 +366,7 @@ def test_migration_backfills_the_maximum_from_the_points(at_before):
     set_ = Document.objects.create(
         name="set", ranking_points=Decimal(5), scoring={"max_points": 9}, order=1, **kw
     )
-    _migrate(_documents_leaf())
+    migrate_documents()
     from documents.models import Document as Real
     from documents.review import document_max_points
 

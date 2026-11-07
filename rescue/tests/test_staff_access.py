@@ -5,20 +5,18 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import TournamentFactory, UserFactory
+from core.tests.factories import TournamentFactory, UserFactory, add_staff
 from documents.tests.factories import ReviewerFactory
 from rescue.models import RescueMap, RescueRun
-from rescue.tests.factories import RescueMapFactory, RescueRunFactory
+from rescue.tests.factories import RescueMapFactory, RescueRunFactory, make_run_stage
 from rescue.tests.test_views import (
     _cms_map_definition,
     _landing_url,
     _map_editor_url,
     _map_export_url,
     _maps_url,
-    _run_stage,
     _runs_url,
     _schedule_url,
-    _staff,
     _stage_url,
 )
 
@@ -34,7 +32,7 @@ def _maps_pdf_url(tournament, league, stage):
 
 def _setup():
     tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_cms_map_definition(), is_finished=True)
     return tournament, stage, map_
 
@@ -77,7 +75,7 @@ def test_signed_in_without_edit_role_is_forbidden(client, route, actor):
 @pytest.mark.parametrize("route", ROUTES)
 def test_committee_can_open(client, route):
     tournament, stage, map_ = _setup()
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
     assert client.get(ROUTES[route](tournament, stage, map_)).status_code == 200
 
 
@@ -118,7 +116,7 @@ def _pdf_page_count(content):
 def test_maps_pdf_leaves_drafts_out_by_default(client):
     tournament, stage, _ = _setup()
     RescueMapFactory(stage=stage, name="Draft", definition=_cms_map_definition(name="Draft"))
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
     url = _maps_pdf_url(tournament, stage.league, stage)
 
     assert _pdf_page_count(client.get(url).content) == 1
@@ -127,9 +125,9 @@ def test_maps_pdf_leaves_drafts_out_by_default(client):
 
 def test_maps_pdf_with_only_drafts_is_404_by_default(client):
     tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     RescueMapFactory(stage=stage, definition=_cms_map_definition())
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     assert client.get(_maps_pdf_url(tournament, stage.league, stage)).status_code == 404
 
@@ -145,7 +143,7 @@ def test_maps_pdf_with_only_drafts_is_404_by_default(client):
 )
 def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plain, show_drafts):
     tournament = TournamentFactory(is_public=True)
-    stage = _run_stage(tournament)
+    stage = make_run_stage(tournament)
     for i, is_finished in enumerate(finished):
         RescueMapFactory(
             stage=stage,
@@ -153,7 +151,7 @@ def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plai
             definition=_cms_map_definition(name=f"Map {i}"),
             is_finished=is_finished,
         )
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
     pdf_url = _maps_pdf_url(tournament, stage.league, stage)
 
     html = client.get(_maps_url(tournament, stage.league, stage)).content.decode()
@@ -203,7 +201,7 @@ def test_hub_pages_hide_staff_links_from_visitors(client, page):
 
 def test_hub_pages_show_staff_links_for_their_capabilities(client):
     tournament, stage, _ = _setup()
-    client.force_login(_staff(tournament, "rescue.committee"))
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     landing = client.get(_landing_url(tournament)).content.decode()
     assert f'href="{_stage_url(tournament, stage.league, stage)}"' in landing

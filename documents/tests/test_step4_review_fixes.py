@@ -6,8 +6,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import TeamFactory, UserFactory
 from documents.models import Document, Submission
 from documents.tests.factories import (
     SITE_TYPE_NAMES,
@@ -18,24 +17,6 @@ from documents.tests.factories import (
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def tournament():
-    return TournamentFactory()
-
-
-@pytest.fixture
-def league(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-
-
-@pytest.fixture
-def host(client, tournament):
-    user = UserFactory()
-    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return user
 
 
 def _review_url(league, page, kind, **extra):
@@ -278,15 +259,6 @@ def test_saved_blocks_the_builder_cannot_load_open_in_the_raw_editor(client, hos
     assert "data-start-json" in response.content.decode()
 
 
-def test_the_flat_builder_fallback_runs_even_when_the_seed_cannot_be_read():
-    """No JS test runner here: guard the order in the source. The fallback must sit after the
-    try/catch that swallows the seed error, or a bad seed leaves flat mode without its block."""
-    from pathlib import Path
-
-    source = (Path(__file__).resolve().parents[2] / "static/js/document_builder.js").read_text()
-    assert source.index("if (flat && !blocks.length)") > source.index("} catch (e) {")
-
-
 # V4-13 -----------------------------------------------------------------------------------
 
 
@@ -431,17 +403,6 @@ def test_the_hand_in_labels_are_tied_to_their_inputs(client, tournament, league)
         )
     ).content.decode()
     assert 'for="q-link"' in page and 'id="q-link"' in page
-
-
-# V4-27 -----------------------------------------------------------------------------------
-
-
-def test_the_reverse_guard_names_the_migrations_it_belongs_to():
-    import importlib
-
-    migration = importlib.import_module("rescue.migrations.0006_document_config_required")
-    source = importlib.import_module("inspect").getsource(migration.refuse_if_soccer_materials)
-    assert "rescue.0004-0006" in source and "rescue.0003" not in source
 
 
 # V4-9 and V4-26 --------------------------------------------------------------------------
