@@ -246,7 +246,7 @@ def delete_category(category, *, move_to=None):
         raise CategoryError("A built-in category cannot be deleted.")
     events = events_in(tournament, category.key)
     if events and move_to is None:
-        raise CategoryError("Choose where to move the events first.")
+        raise CategoryError("Choose where to move the calendar items first.")
     if move_to is not None and (
         move_to.tournament_id != tournament.pk or move_to.pk == category.pk
     ):

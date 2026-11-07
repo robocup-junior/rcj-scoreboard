@@ -231,7 +231,7 @@ def test_days_beyond_the_new_tournament_are_dropped_and_reported(source):
     report = copy_setup(source, target)
     assert target.team_events.count() == 1  # day 3's awards block is gone
     assert target.fields.get().availability.count() == 2
-    assert any("event block" in d for d in report.dropped)
+    assert any("calendar item block" in d for d in report.dropped)
     assert any("table window" in d for d in report.dropped)
     assert "Not copied" in report.summary()
 
@@ -275,7 +275,7 @@ def test_the_saved_mail_texts_are_copied_but_other_templates_are_not(source):
         "handin_link": "Link",
         "handin_reminder": "Reminder",
     }
-    assert "2 mail text" in report.summary()
+    assert "2 message text" in report.summary()
     assert MailTemplate.objects.filter(tournament=source).count() == 3
 
 

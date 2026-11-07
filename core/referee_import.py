@@ -226,7 +226,7 @@ def window_warning(name: str, windows, tz) -> str | None:
             "if that is one stretch of time"
         )
     return (
-        f"{name}: {'. '.join(parts)}. They are kept as separate windows, and auto-place "
+        f"{name}: {'. '.join(parts)}. They are kept as separate windows, and schedule automatically "
         "only assigns a match that fits inside one window."
     )
 
@@ -500,7 +500,7 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
                 if not 0 <= value <= _PAST_EVENTS_MAX:
                     raise ValueError
             except ValueError:
-                errors["past_events"] = f"Not a whole number of events: {past_events!r}"
+                errors["past_events"] = f"Not a whole number of past tournaments: {past_events!r}"
             else:
                 data["past_events"] = value
 

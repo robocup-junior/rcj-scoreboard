@@ -3,10 +3,10 @@
 {% block before_preconditions %}
   {% if plan.rounds %}
     <div class="panel" id="autoplace-rounds">
-      <div class="panel-head"><div class="panel-title">What to place</div></div>
+      <div class="panel-head"><div class="panel-title">What to schedule</div></div>
       <form method="get" action="{{ page_url }}" style="padding:12px 18px">
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-        <label for="autoplace-round">Place</label>
+        <label for="autoplace-round">Schedule</label>
         <select id="autoplace-round" name="round">
           <option value="">The whole stage ({{ plan.rounds|length }} rounds)</option>
           {% for index, n in plan.rounds %}
@@ -15,8 +15,8 @@
         </select>
         <button type="submit" class="btn btn-sm">Show</button>
         <div class="muted" style="margin-top:6px">
-          A Swiss stage has every round planned ahead. Place one round now and the others stay
-          unscheduled until you run auto-place again.
+          A Swiss stage has every round planned ahead. Schedule one round now and the others stay
+          unscheduled until you schedule automatically again.
         </div>
       </form>
     </div>
@@ -36,7 +36,7 @@
         </span>
       </div>
       <div class="muted">
-        {% if plan.required_referee_count %}Auto-place gives every match this many referees.{% else %}Matches are placed without referees; assign them later on the stage schedule.{% endif %}
+        {% if plan.required_referee_count %}Automatic scheduling gives every match this many referees.{% else %}Matches are scheduled without referees; assign them later on the stage schedule.{% endif %}
       </div>
       {% if plan.understaffed_warning %}
         <div class="alert alert-warning" role="status" style="margin:10px 0 0">
@@ -46,10 +46,10 @@
             or
             <form method="post" action="{{ post_url }}" class="precondition-alt" style="display:inline">
               {% csrf_token %}
-              <button type="submit" name="action" value="without_referees" class="btn btn-sm btn-outline-secondary">Place this stage without referees</button>
+              <button type="submit" name="action" value="without_referees" class="btn btn-sm btn-outline-secondary">Schedule this stage without referees</button>
             </form>
           {% else %}
-            or ask an organizer to place this stage without referees.
+            or ask an organizer to schedule this stage without referees.
           {% endif %}
         </div>
       {% endif %}
@@ -74,7 +74,7 @@
   {% if plan.proposed_placed %}
     <div class="panel">
       <div class="panel-head">
-        <div class="panel-title">Will place — {{ plan.proposed_placed|length }} match{{ plan.proposed_placed|length|pluralize:"es" }}</div>
+        <div class="panel-title">Will schedule — {{ plan.proposed_placed|length }} match{{ plan.proposed_placed|length|pluralize:"es" }}</div>
       </div>
       <div class="table-wrap">
         <table class="table table-sm">
@@ -105,7 +105,7 @@
   {% if plan.proposed_unplaced %}
     <div class="panel">
       <div class="panel-head">
-        <div class="panel-title">Won't place — {{ plan.proposed_unplaced|length }} match{{ plan.proposed_unplaced|length|pluralize:"es" }}</div>
+        <div class="panel-title">Won't schedule — {{ plan.proposed_unplaced|length }} match{{ plan.proposed_unplaced|length|pluralize:"es" }}</div>
       </div>
       {% include "stage/_unplaced_table.html" with rows=plan.proposed_unplaced only %}
     </div>
@@ -120,7 +120,7 @@
         {% csrf_token %}
         <p style="margin:0 0 10px">
           Matches with a result keep theirs. Everything else in this stage is cleared
-          and placed again.
+          and scheduled again.
         </p>
         {% include "_replace_confirm.html" with label="Clear the schedule and re-run" replaces=plan.reset_replaces by="a new placement: the matches are placed again by the same auto-place rules, with referees assigned again" confirm="Yes, clear and re-run" name="action" value="reset" %}
       </form>

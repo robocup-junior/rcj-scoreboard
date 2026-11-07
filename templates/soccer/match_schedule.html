@@ -21,7 +21,7 @@
       </form>
       {% include "soccer/_table_hours.html" %}
     </section>
-    <aside class="soccer-edit-aside" aria-label="Current schedule and automatic placement">
+    <aside class="soccer-edit-aside" aria-label="Current schedule and automatic scheduling">
       <section class="soccer-current"><h2>Currently saved</h2><dl><div><dt>Time</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></section>
       {% if can_manage_referees and not match.is_played %}<section class="soccer-auto-place"><h2>Find a slot for me</h2><p>Automatically choose a time, field and referees for this match. Other matches keep their slots.</p><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ match.version }}"><button class="btn" type="submit" name="action" value="resolve"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button></form></section>{% endif %}
     </aside>

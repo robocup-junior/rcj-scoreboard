@@ -152,7 +152,7 @@ STEPS: tuple[Step, ...] = (
         "Reminders",
         "What the app reminds people of on its own, and the least a team may be sent.",
         pages=("notification_settings",),
-        side="Mail",
+        side="Messages",
     ),
     Step(
         "modules",

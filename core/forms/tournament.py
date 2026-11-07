@@ -60,11 +60,11 @@ _DAY_WINDOW_LABELS = {
 _DAY_WINDOW_HELP = {
     "day_starts_at": (
         "The same hours apply to every day of the tournament; different hours per day are not "
-        "supported. To block time on one day, add an Avoid event to the calendar."
+        "supported. To block time on one day, add an Avoid calendar item to the calendar."
     ),
     "day_ends_at": (
         "The same on every day. Set both times or neither. To block time on one day, add a "
-        "Avoid event to the calendar."
+        "Avoid calendar item to the calendar."
     ),
 }
 # The first and last day: plain date inputs, which ``js/date_range.js`` pairs with a small month
@@ -217,7 +217,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         label="Copy the setup of",
         required=False,
         help_text=(
-            "Leagues, fields, Avoid events, stage plans and checklists of an earlier tournament "
+            "Leagues, fields, Avoid calendar items, stage plans and checklists of an earlier tournament "
             "you run, shifted onto the new dates. Teams, referees, people and results are never "
             "copied. This replaces the template above."
         ),
@@ -712,7 +712,7 @@ class StageForm(forms.ModelForm):
         label="Pair the next round automatically when all results are in",
         help_text=(
             "Off by default. When on, the next Swiss round is paired as soon as the last "
-            "result of a round is saved, up to the rounds planned. Placing and publishing "
+            "result of a round is saved, up to the rounds planned. Scheduling and publishing "
             "stay with you."
         ),
     )
@@ -1134,7 +1134,7 @@ class ScheduleTemplateForm(forms.ModelForm):
         help_text=(
             "The time each match reserves on its field, including setup, half-time and a buffer. "
             "Applied to matches with no slot length of their own; also drives referee "
-            "availability checks and auto-placement."
+            "availability checks and automatic scheduling."
         ),
     )
     default_period_duration_minutes = forms.IntegerField(
@@ -1227,8 +1227,8 @@ class ScheduleTemplateForm(forms.ModelForm):
         ]
         help_texts = {
             "autoplace_enabled": (
-                "When on, auto-placement may schedule this tournament's "
-                "matches. Turn off to place every match manually."
+                "When on, automatic scheduling may schedule this tournament's "
+                "matches. Turn off to schedule every match manually."
             ),
         }
 

@@ -52,7 +52,7 @@ class SetupBreaksAddView(TournamentLockedPostMixin, CapabilityRequiredMixin, Vie
             for error in errors:
                 messages.error(request, error)
             if created:
-                messages.success(request, f"Added {len(created)} event(s) to the calendar.")
+                messages.success(request, f"Added {len(created)} calendar item(s) to the calendar.")
             elif not errors:
                 messages.info(request, "Those are on the calendar already.")
         return redirect(

@@ -62,8 +62,7 @@
     <div class="panel-head"><div class="panel-title" id="start-organize">Organize a tournament</div></div>
     <div class="panel-body">
       <p>
-        Set up leagues, fields, referees and the match schedule for your
-        event, then run it from one place.
+        Set up leagues, fields, referees and the match schedule for your tournament, then run it from one place.
       </p>
       {% if not request.user.is_authenticated %}
         <a class="btn btn-primary" href="{{ login_url }}?next={{ create_url|urlencode }}">Sign in to organize</a>
