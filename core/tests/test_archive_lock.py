@@ -317,8 +317,8 @@ ALLOWED = {
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
     "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
-    "tournament:event_plan": "computes where events would go; writes nothing",
-    "tournament:event_probe": "computes the warnings of proposed events; writes nothing",
+    "tournament:event_plan": "computes where calendar items would go; writes nothing",
+    "tournament:event_probe": "computes the warnings of proposed calendar items; writes nothing",
 }
 
 # What each root-mounted route does to an archived tournament's data.

@@ -46,10 +46,10 @@
 {% endif %}
 {% if other_events %}
 <div class="panel" id="other-events">
-  <div class="panel-head"><div class="panel-title">Other events <span class="muted">· {{ other_events|length }}</span></div></div>
+  <div class="panel-head"><div class="panel-title">Other calendar items <span class="muted">· {{ other_events|length }}</span></div></div>
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Other events">
-      <thead><tr><th>When</th><th>Event</th><th>Where</th><th>For</th></tr></thead>
+    <table class="table table-sm table-borderless stack" aria-label="Other calendar items">
+      <thead><tr><th>When</th><th>Calendar item</th><th>Where</th><th>For</th></tr></thead>
       <tbody>
         {% for event in other_events %}
           <tr>

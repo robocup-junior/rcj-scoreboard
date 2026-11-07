@@ -122,7 +122,7 @@
     const own = D.matches.filter((m) => m.stage === STAGE).length, free = D.unplaced.filter((m) => m.stage === STAGE).length;
     const step = $('.fx2-step:nth-child(3)');
     if (step && own + free) {
-      $('.fx2-st', step).textContent = own + ' of ' + (own + free) + ' placed';
+      $('.fx2-st', step).textContent = own + ' of ' + (own + free) + ' scheduled';
       step.classList.toggle('is-done', !free); step.classList.toggle('is-warn', !!free);
     }
   }

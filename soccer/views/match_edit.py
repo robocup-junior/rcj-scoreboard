@@ -287,7 +287,7 @@ class MatchEditView(MatchEditAccessMixin, View):
         if (paired := auto_pair_next_round(match, actor=request.user)) is not None:
             messages.info(
                 request,
-                f"Round {paired.index} was paired automatically. Place and publish its matches.",
+                f"Round {paired.index} was paired automatically. Schedule and publish its matches.",
             )
         return self.dashboard()
 

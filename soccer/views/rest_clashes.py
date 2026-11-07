@@ -100,7 +100,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
     def post(self, request, *args, **kwargs):
         if request.POST.get("confirm") != "1":
             return self.render_page(
-                errors=["Nothing was placed. Choose Place it anyway on one of the options."]
+                errors=["Nothing was scheduled. Choose Schedule it anyway on one of the options."]
             )
         match = get_object_or_404(
             Match.objects.select_related("stage__league__tournament__schedule_template"),
@@ -158,6 +158,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         for ref in unavailable:
             messages.warning(request, f"Referee {ref} is not available at this time.")
         messages.success(
-            request, f"{match.code} placed, dangerously close to another match for the teams named."
+            request,
+            f"{match.code} scheduled, dangerously close to another match for the teams named.",
         )
         return redirect(rest_clashes_url(self.stage))

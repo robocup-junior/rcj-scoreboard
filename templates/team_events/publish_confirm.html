@@ -1,18 +1,18 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block page_title %}Publish Events · {% endblock %}
-{% block tournament_heading %}Publish events{% endblock %}
+{% block page_title %}Publish Calendar items · {% endblock %}
+{% block tournament_heading %}Publish calendar items{% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 {% if ready %}
   <div class="alert alert-warning">
-    <strong>Publishing {{ ready|length }} event{{ ready|length|pluralize }} for {{ team_total }} team{{ team_total|pluralize }}.</strong>
-    They will appear on each team's schedule; the ones ticked Public also on the public schedule. A draft stays staff-only, and a change to a published event stays unseen, until you do this.
+    <strong>Publishing {{ ready|length }} calendar item{{ ready|length|pluralize }} for {{ team_total }} team{{ team_total|pluralize }}.</strong>
+    They will appear on each team's schedule; the ones ticked Public also on the public schedule. A draft stays staff-only, and a change to a published calendar item stays unseen, until you do this.
     {% if notify %}
       <span class="d-block mt-1"><strong>This notifies about {{ notify.addresses }} address{{ notify.addresses|pluralize:"es" }}</strong>
-        ({{ notify.teams }} team{{ notify.teams|pluralize }}{% if notify.staff %}, {{ notify.staff }} running {{ notify.staff|pluralize:"it,them" }}{% endif %}), in one batched message each within about {{ notify.batch_minutes }} minutes{% if notify.reminders %}, and each gets a reminder before its event{% endif %}.</span>
+        ({{ notify.teams }} team{{ notify.teams|pluralize }}{% if notify.staff %}, {{ notify.staff }} running {{ notify.staff|pluralize:"it,them" }}{% endif %}), in one batched message each within about {{ notify.batch_minutes }} minutes{% if notify.reminders %}, and each gets a reminder before its calendar item{% endif %}.</span>
     {% else %}
-      <span class="small d-block mt-1">Notifications are off for this tournament: nobody is mailed.</span>
+      <span class="small d-block mt-1">Notifications are off for this tournament: nobody is messaged.</span>
     {% endif %}
   </div>
 {% else %}
@@ -30,7 +30,7 @@
   <input type="hidden" name="league" value="{{ league }}">
   <input type="hidden" name="event" value="{{ event_pk }}">
   <div class="d-flex gap-2">
-    {% if ready %}<button type="submit" class="btn btn-primary">Publish {{ ready|length }} event{{ ready|length|pluralize }}</button>{% endif %}
+    {% if ready %}<button type="submit" class="btn btn-primary">Publish {{ ready|length }} calendar item{{ ready|length|pluralize }}</button>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
