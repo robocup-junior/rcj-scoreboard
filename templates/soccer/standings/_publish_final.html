@@ -2,7 +2,7 @@
 {% if can_publish_overall and final_ready and not tournament.is_archived %}
   <form method="post" action="{% url 'soccer:final_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}"
         class="d-inline-flex flex-wrap gap-2 align-items-center" data-final-ranking-publish
-        {% if not final_published %}data-confirm="Publish the final ranking of {{ league.name }}? Everyone who can see this tournament will see this table as the final ranking. You can make it internal again."{% endif %}>
+        {% if not final_published %}data-confirm-label="Publish the final ranking" data-confirm="Publish the final ranking of {{ league.name }}? Everyone who can see this tournament will see this table as the final ranking. You can make it internal again."{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.path }}">
     {% if final_published %}
@@ -18,7 +18,7 @@
   {% if final_published and unpublished_ranking_change %}
     <form method="post" action="{% url 'soccer:final_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}"
           class="d-inline-flex" data-final-ranking-republish
-          data-confirm="Publish the changes to the final ranking of {{ league.name }}? The public will see the places as they are now, replacing the ones published before.">
+          data-confirm-label="Publish the changes" data-confirm="Publish the changes to the final ranking of {{ league.name }}? The public will see the places as they are now, replacing the ones published before.">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.path }}">
       <button type="submit" class="btn btn-sm btn-primary" name="action" value="publish">Publish the changes</button>

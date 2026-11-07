@@ -7,7 +7,7 @@
   "use strict";
   var approved = new WeakSet();
 
-  function ask(message, onYes) {
+  function ask(message, onYes, yesLabel) {
     var dialog = document.createElement("dialog");
     dialog.className = "confirm-dialog";
     dialog.setAttribute("role", "alertdialog");
@@ -21,7 +21,7 @@
     var yes = document.createElement("button");
     yes.type = "button";
     yes.className = "btn btn-primary";
-    yes.textContent = "Yes, go ahead";
+    yes.textContent = yesLabel || "Yes, go ahead";
     var no = document.createElement("button");
     no.type = "button";
     no.className = "btn btn-outline-secondary";
@@ -56,7 +56,8 @@
     no.focus();
   }
 
-  // For scripts that act without a form (the calendar's publish button).
+  // For scripts that act without a form (the calendar's publish button, the volunteer role
+  // ticks, the mail composer). rcjConfirm(message, onYes, yesLabel): yesLabel names the action.
   window.rcjConfirm = ask;
 
   document.addEventListener("submit", function (e) {
@@ -68,11 +69,16 @@
     // A button can ask on its own (data-confirm-button), for one action of a bigger form.
     var button = e.submitter;
     var message = null;
+    var label = null;
     if (button && button.hasAttribute("data-confirm-button")) {
       message = button.getAttribute("data-confirm-button");
+      label = button.getAttribute("data-confirm-label");
     } else {
       var marked = form.closest && form.closest("form[data-confirm]");
-      if (marked) message = marked.getAttribute("data-confirm");
+      if (marked) {
+        message = marked.getAttribute("data-confirm");
+        label = marked.getAttribute("data-confirm-label");
+      }
     }
     if (message === null) return;
     e.preventDefault();
@@ -80,6 +86,6 @@
       approved.add(form);
       if (form.requestSubmit) form.requestSubmit(button || undefined);
       else form.submit();
-    });
+    }, label);
   });
 })();

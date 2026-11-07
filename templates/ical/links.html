@@ -35,7 +35,7 @@
               </td>
               <td>{% if row.link.last_used_at %}{% timezone tournament.timezone %}{{ row.link.last_used_at|date:"j M, H:i T" }}{% endtimezone %}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
               <td class="stack-actions" style="text-align:right">
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.url|escapejs }}')">Copy</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ row.url }}">Copy</button>
                 <a class="btn btn-sm btn-outline-secondary" href="{{ row.webcal }}">Open in calendar app</a>
                 {% if row.manage %}
                 {% include "ical/_link_confirm.html" with link=row.link label=row.label %}

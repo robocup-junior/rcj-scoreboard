@@ -177,11 +177,12 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
         link (``kind``, ``name``, ``when``, ``instances``). The form validates every value."""
         get = self.request.GET
         initial = {}
-        for param in ("kind", "name"):
-            if get.get(param):
-                initial[param] = get[param]
+        if get.get("name"):
+            initial["name"] = get["name"]
+        if get.get("kind"):
+            initial["categories"] = [get["kind"]]
         if get.get("categories"):  # the first category is the primary one
-            initial["kind"] = get["categories"].split(",")[0].strip()
+            initial["categories"] = [c.strip() for c in get["categories"].split(",") if c.strip()]
         if get.get("length", "").isdigit() and 1 <= int(get["length"]) <= 480:
             initial["length"] = int(get["length"])
         if get.get("table", "").isdigit():
@@ -341,7 +342,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
         }
         return {
             "name": event.name,
-            "kind": event.kind,
+            "categories": list(event.categories or [event.kind]),
             "place": event.place,
             "tables": list(event.fields.all()),
             "audience": audience_module.effective(event),

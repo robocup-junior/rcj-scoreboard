@@ -40,6 +40,11 @@ def _referee_leagues_html():
     return str(RefereeForm(instance=referee, tournament=tournament)["leagues"])
 
 
+def _checkbox_html():
+    field = forms.MultipleChoiceField(choices=CHOICES, widget=forms.CheckboxSelectMultiple)
+    return str(one_field_form(field)["f"])
+
+
 def _radio_html():
     field = forms.ChoiceField(choices=CHOICES, widget=forms.RadioSelect)
     return str(one_field_form(field)["f"])
@@ -47,7 +52,7 @@ def _radio_html():
 
 @pytest.mark.parametrize(
     ("render", "input_type"),
-    [(_referee_leagues_html, "checkbox"), (_radio_html, "radio")],
+    [(_checkbox_html, "checkbox"), (_radio_html, "radio")],
 )
 def test_choice_groups_render_as_form_check_rows(render, input_type):
     html = render()

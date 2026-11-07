@@ -123,7 +123,7 @@ class JoinForm(forms.Form):
     )
     wanted_leagues = forms.ModelMultipleChoiceField(
         queryset=None,
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList,
         required=False,
         label="Want to referee",
         help_text=(

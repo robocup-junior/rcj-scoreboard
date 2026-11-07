@@ -148,8 +148,9 @@
       };
       $('[data-confirm-no]').onclick = () => done(false);
       dlg.oncancel = (e) => { e.preventDefault(); done(false); };
-      dlg.classList.toggle('cal2-semi', !!o.semi);
-      if (o.semi) dlg.show(); else dlg.showModal();
+      // Every calendar question is semi-modal (the calendar stays visible and scrollable behind it).
+      dlg.classList.add('cal2-semi');
+      dlg.show();
       yes.focus();
     });
   }
@@ -1163,7 +1164,7 @@
       dlg.close(); shiftPost(ms, minutes);
     };
     $('[data-shift-no]').onclick = () => dlg.close();
-    dlg.showModal();
+    dlg.classList.add('cal2-semi'); dlg.show();
   }
 
   /* ---- the unplaced tray ---- */

@@ -30,6 +30,7 @@ from core.models import (
 from core.regions import timezone_aliases
 from core.roles import ROLES, Sport
 from core.scopes import tournaments_editable_by
+from core.widgets import PickList
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
@@ -169,7 +170,7 @@ class TournamentSettingsForm(forms.ModelForm):
     default_roles = forms.MultipleChoiceField(
         label="Default roles for people added to this tournament",
         required=False,
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="roles selected"),
         choices=[
             (
                 sport.value.title(),

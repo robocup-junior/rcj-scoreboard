@@ -8,7 +8,7 @@
     <a class="btn btn-primary" href="{{ data.urls.eventNew }}?next={{ return_to|urlencode }}">Add events</a>
   {% endif %}
   <a class="btn" href="{% url 'tournament:event_categories' slug=tournament.slug %}">Event categories</a>
-  <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar feeds</a>
+  <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
 {% endblock %}
 
 {% block tournament_content %}

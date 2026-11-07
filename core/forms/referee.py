@@ -119,14 +119,14 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="leagues selected"),
         required=False,
         label="Can referee",
         help_text="Leagues this referee may officiate.",
     )
     wanted_leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="leagues selected"),
         required=False,
         label="Wants to referee",
         help_text=(
