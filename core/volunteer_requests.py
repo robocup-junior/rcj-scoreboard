@@ -105,7 +105,7 @@ SENTENCES = {
         "page, so they can show them to someone who turns up."
     ),
     "shown_on_no_link": "Members would see the join links on the tournament page, but none is on.",
-    "shown_off": "Only hosts see the join links (on the Volunteer Accounts page).",
+    "shown_off": "Only hosts see the join links (on the Users & roles page).",
     "warning": (
         "Volunteer-to-volunteer approval is on, but there is nothing for volunteers to approve "
         "and nothing they can show: the application form is off (or the tournament is private) "
