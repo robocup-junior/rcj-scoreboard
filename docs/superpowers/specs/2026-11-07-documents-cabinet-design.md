@@ -16,6 +16,7 @@ but not their screens, URLs, permissions or names:
   rules, points, Hand-ins by team, Mail texts, Reviewers, attach-from-Cabinet, award vote.
 - The code lives in the `rescue` app under `Rescue*` names, though Soccer uses it too.
 - Permissions are split over `RESCUE_TEAM_SERVICES`, `DOCS_CONFIGURE` and `TEAM_RESOURCES`.
+- Rescue Reservations exist but are not needed (#294).
 - A team's portal link exists only after someone presses "Create portal link".
 - "Open as host" opens the portal with the host's staff access and says nothing about it.
 - The standard item types (TDP, poster, video, journal, award vote) are hard-coded in
@@ -58,7 +59,7 @@ OnStage has no tools yet; it should be able to use this feature later without ne
 
 ## Non-goals
 
-- Reservations: stay in `rescue`, untouched (#294 removes them).
+- Interview scheduling that replaces Reservations (#294 plans it separately).
 - An OnStage committee role or OnStage-specific screens. The feature is sport-agnostic, so
   OnStage only needs a role with the three capabilities later.
 - Interviews, technical challenge, presentations (#435).
@@ -137,7 +138,9 @@ sport-neutral. Tables keep their current names via `db_table`.
 
 URL namespaces: `documents:`, `cabinet:`, `portal:`, `surveys:` (my call). All `rescue:document_*`,
 `rescue:cabinet_*`, `rescue:team_portal_*`, `rescue:survey_*` and `materials:*` names go.
-Everything else in `rescue` (rounds, fields, maps, runs, schedule, reservations) stays.
+Rescue Reservations are removed entirely (user): models (migration dropping the tables), views,
+URLs, templates, JS/CSS, portal card, sidebar entry, tests. Everything else in `rescue` (rounds,
+fields, maps, runs, schedule) stays.
 
 ### Documents per league
 
@@ -151,10 +154,9 @@ Everything else in `rescue` (rounds, fields, maps, runs, schedule, reservations)
   stays.
 - The per-team table from Rescue (`document_teams.html`: enabled, public, deadline, penalty %,
   portal link) stays, per document.
-- "Add document": from a tournament type, or empty. "Use the standard types" adds every type
-  the tournament marked standard for that sport that the league does not have yet (my call:
-  pressing it again re-adds a deleted standard document, as the code does today; the unread
-  `MaterialsSeeded` marker goes).
+- "Add document": from a type, or empty. There are no default or standard documents: nothing
+  is added to a league by itself and there is no "Use the standard items" button (user: each
+  league sets up its own documents, they differ per league). `MaterialsSeeded` goes.
 - "Created together" documents (`shared_key`, "shared with X" on the hub) stay (my call: it is
   a visible Soccer feature; nothing is lost).
 - Document settings page: today's shared item page (`document_config.html` + builder), with
@@ -171,16 +173,14 @@ Everything else in `rescue` (rounds, fields, maps, runs, schedule, reservations)
   form), default blocks (questions), default requirement, points, counts-toward-ranking,
   unscored flag, scope (league / everyone), default rubric, sport (blank = any sport), year,
   `tournament` (null = site library), `source` (the site type a tournament copy came from),
-  `standard` flag (part of "Use the standard types" for its sport).
+  no "standard" flag (no default documents).
 - Site library: edited by site admins (superusers) on a site-level page. Seeded by a data
-  migration from today's `CATALOGUE` + `material_templates/2026/*.json` (Soccer) and one Rescue
-  type (see Open questions). Types also carry the score mode (normalized / absolute), late
+  migration from today's `CATALOGUE` + `material_templates/2026/*.json` (Soccer) as plain
+  templates to pick from. Types also carry the score mode (normalized / absolute), late
   policy and penalty, deadline zone, formats and max size. `soccer/materials.py` `CATALOGUE`,
   `load_template`, `blocks_for` and the JSON files are deleted afterwards.
 - Tournament types: a host copies site types into the tournament (all of a sport's, or picked
-  ones) and edits the copies. The tournament gets copies of the current year's standard site
-  types for a sport when its first league of that sport is created (my call: pages must not
-  write on GET, so not on first visit); "Copy from library" adds more later.
+  ones, with "Copy from library") and edits the copies. Nothing is copied by itself.
 - A league's document keeps a link to the tournament type it came from. "Reset to type" copies
   the type's settings and rubric back (today's "Reset to template").
 - Editing a type never changes existing documents.
@@ -225,8 +225,8 @@ Everything else in `rescue` (rounds, fields, maps, runs, schedule, reservations)
 | `TEAM_RESOURCES` | Cabinet, surveys, portal links, View as team | hosts, each sport's committee |
 | site admin (superuser) | the site type library | site admins |
 
-- `RESCUE_TEAM_SERVICES` keeps only Reservations (until #294 removes them); its portal-link
-  duties move to `TEAM_RESOURCES`.
+- `RESCUE_TEAM_SERVICES` is removed with Reservations; its portal-link duties move to
+  `TEAM_RESOURCES`. Role and access-matrix entries are updated.
 - All three checks are per league (`can(user, tournament, cap, league=...)`); lists filter to
   leagues where the user holds the cap. Tournament-wide (Everyone / sport-wide) documents and
   folders: edit needs the cap in every league they reach, or host (today's rule for wide items).
@@ -246,7 +246,7 @@ Everything else in `rescue` (rounds, fields, maps, runs, schedule, reservations)
 From Rescue: league cards and buttons, per-team table (enabled, public, deadline, penalty,
 portal link), surveys, review config/assignments (CSV import)/status/queue/form with versions,
 block-and-question builder, portal document card.
-From Materials (#529): several documents per league, add from type / empty, standard types,
+From Materials (#529): several documents per league, add from type / empty,
 reset to type, requirement Required/Optional/Off, hand-in file/link/form with formats and size,
 scope (league/everyone/sport), deadline bar and shortcuts, deadline zone, late policy and
 penalty, points and counts-toward-ranking, Hand-ins by team with mail selected, Mail texts,
@@ -272,10 +272,9 @@ portal cards per document.
 2. **Late hand-ins in View as team** (proposal, not objected): staff keep today's bypass of
    deadline, disabled and closed-survey gates. A hand-in is still marked late by the clock and
    late penalties apply as for the team. The banner adds "Closed for teams since <time>".
-3. **The Rescue standard type is the Team description paper** (user). The site library seeds
-   "Team description paper" for Rescue and for Soccer as two types (my call: their questions
-   and rubrics differ; the Soccer one is today's `tdp`). Migrated Rescue documents are named
-   and linked as the Rescue TDP; enabled ones become Required, disabled ones Off.
+3. **No default documents** (user). Each league sets up its own documents; there is no
+   standard type for any sport. Migrated Rescue documents stay ordinary documents of their
+   league (name kept, no type link); enabled ones become Required, disabled ones Off.
 4. **Missing hand-ins are not a host to-do, in every league** (user). The "Required materials
    still missing" to-do items and panel (`soccer/todo.py` `_item_rows`, `rescue/materials.py`
    `materials_todo` / `TODO_GROUPS`) go. Missing hand-ins appear only in the mail filter "Still
