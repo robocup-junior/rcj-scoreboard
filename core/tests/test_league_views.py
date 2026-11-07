@@ -334,7 +334,7 @@ def test_detail_unfreeze_button(client_for, public_tournament, stage, role, froz
     if frozen:
         StageEntryFactory(stage=stage, frozen_at=FROZEN)
     body = client_for(role).get(_league_url("league_detail", stage.league)).content
-    assert (b"Unfreeze" in body) is shown
+    assert (b"Unlock the team list" in body) is shown
 
 
 # --- detail: "Up next" panel -----------------------------------------------

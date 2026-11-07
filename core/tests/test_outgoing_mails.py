@@ -217,21 +217,21 @@ def test_send_now_on_a_held_change_queues_it_at_once(world):
 def test_a_scheduled_mailing_is_one_row_and_dont_send_makes_it_a_draft(world):
     mailing = Mailing.objects.create(
         tournament=world.tournament,
-        subject="Zebra hand-in notice",
+        subject="Zebra document notice",
         fixed=True,
         fixed_recipients=[{"email": "a@example.test", "team_id": world.home.pk}],
         send_at=world.now + dt.timedelta(hours=3),
         status="scheduled",
     )
     page = html(world)
-    assert "Zebra hand-in notice" in page and "1 recipient (fixed)" in page and "scheduled" in page
+    assert "Zebra document notice" in page and "1 recipient (fixed)" in page and "scheduled" in page
     key = f"mailing-{mailing.pk}"
     confirm = world.client.get(world.act, {"row": key, "do": "dont_send"}).content.decode()
     assert "goes to Drafts" in confirm
     world.client.post(world.act, {"row": key, "do": "dont_send"})
     mailing.refresh_from_db()
     assert mailing.status == "draft"
-    assert "Zebra hand-in notice" not in html(world)
+    assert "Zebra document notice" not in html(world)
 
 
 def test_a_committee_cannot_act_on_another_sports_row(client, world):

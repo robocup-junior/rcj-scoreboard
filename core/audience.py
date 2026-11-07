@@ -712,7 +712,7 @@ def people_choices(directory: Directory) -> list:
         (f"u:{i}", label(users[i])) for i in sorted(set(host_ids), key=lambda i: label(users[i]))
     ]
     if hosts:
-        groups.append((PickGroup(f"Hosts · {len(hosts)}"), hosts))
+        groups.append((PickGroup(f"Organizers · {len(hosts)}"), hosts))
     for discipline, ids in sorted(directory.grants.items()):
         rows = [(f"u:{i}", label(users[i])) for i in sorted(ids, key=lambda i: label(users[i]))]
         if rows:

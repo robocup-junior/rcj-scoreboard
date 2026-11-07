@@ -183,7 +183,7 @@ def place(tournament, params: Params) -> list[dict]:
     length = datetime.timedelta(minutes=params.length)
     tables = list(Field.objects.filter(tournament=tournament, pk__in=params.tables))
     if len(tables) != len(set(params.tables)):
-        raise PlanError("Choose tables of this tournament.")
+        raise PlanError("Choose fields of this tournament.")
     day = params.day if params.day in days else days[0]
     # With no start given, an item starts when the chosen tables open that day (their hours),
     # else at 09:00.
@@ -270,7 +270,7 @@ def items_from_json(tournament, raw: list) -> list[dict]:
             raise PlanError("An item must end after it starts.")
         wanted = [int(t) for t in item.get("tables", []) if str(t).isdigit()]
         if any(t not in tables for t in wanted):
-            raise PlanError("Choose tables of this tournament.")
+            raise PlanError("Choose fields of this tournament.")
         team = item.get("team")
         if team and int(team) not in teams:
             raise PlanError("A team of another tournament cannot be added.")

@@ -366,7 +366,7 @@ def test_the_create_and_edit_forms_carry_the_date_range_hooks(
 
 def test_the_day_times_are_labelled_earliest_start_and_latest_end(host_client, tournament):
     html = host_client.get(_url("edit", tournament)).content.decode()
-    assert "Earliest match start" in html and "Latest match end" in html
+    assert "Hours: from" in html and "Hours: to" in html
     assert "Day starts at" not in html and "Day ends at" not in html
 
 

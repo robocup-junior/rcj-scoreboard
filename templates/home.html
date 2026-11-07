@@ -77,7 +77,7 @@
       {% else %}
         <p class="text-muted">
           Tournaments belong to a region. Send your region's admins a request;
-          once approved, you are the tournament's host.
+          once approved, you are one of the tournament's organizers.
         </p>
         {% if has_organizer_requests %}
           <a href="{% url 'core:organizer_request_list' %}">Your requests</a>
@@ -94,7 +94,7 @@
         <p>Enter results, see your matches and manage your tournaments.</p>
       {% else %}
         <p>
-          Hosts, scorekeepers, referees and region admins: sign in to enter
+          Organizers, scorekeepers, referees and region admins: sign in to enter
           results, see your matches and manage your tournaments.
         </p>
       {% endif %}
@@ -102,7 +102,7 @@
         <p class="mb-2" data-pending-request>
           <span class="pill warn">Waiting for approval</span>
           Your request to join <strong>{{ pending.tournament.name }}</strong> is waiting for
-          a host. You get an email as soon as it is decided.
+          an organizer. You get an email as soon as it is decided.
         </p>
       {% endfor %}
       {% if not request.user.is_authenticated %}
@@ -180,7 +180,7 @@
               {% if t.is_archived %}
                 <span class="pill mute" title="Archived">archived</span>
               {% endif %}
-              {% if t.pk in pending_tournament_ids %}<span class="pill warn" title="Your request to join is waiting for a host">request pending</span>{% endif %}
+              {% if t.pk in pending_tournament_ids %}<span class="pill warn" title="Your request to join is waiting for an organizer">request pending</span>{% endif %}
             </td>
           </tr>
         {% endfor %}

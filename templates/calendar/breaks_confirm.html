@@ -3,6 +3,7 @@
   The Breaks step found overlaps (core.views.setup_breaks): nothing is written until the host presses
   "Add them anyway". The ticked lines, their start times and lengths are posted back as they were.
 {% endcomment %}
+{% block page_title %}Add the Usual Events · {% endblock %}
 {% block tournament_heading %}Add the usual events{% endblock %}
 {% block tournament_content %}
 {% include "soccer/_warning_confirm.html" with part="banner" errors=warnings needs_confirm=True level="amber" verb_phrase="add them" change_phrase="Go back and change the times" %}

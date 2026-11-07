@@ -8,7 +8,7 @@
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ return_to }}">
     {% include "_hours_note.html" %}
-    <p class="text-muted">Tick what the competition has and check the start time and length. The events land on the calendar, where you can move them, change their scope or draw more by dragging in the Events lane. A line that is already on the calendar is marked and left alone.</p>
+    <p class="text-muted">Tick what the tournament has and check the start time and length. The events land on the calendar, where you can move them, change their scope or draw more by dragging in the Events lane. A line that is already on the calendar is marked and left alone.</p>
     <ul class="list-unstyled mb-2">
       {% for line in breaks_lines %}
         <li class="mb-1">
@@ -27,6 +27,6 @@
     </ul>
     <button type="submit" class="btn btn-primary">Add the ticked events</button>
     <a class="btn" href="{% url 'tournament:team_event_create' slug=tournament.slug %}?next={{ return_to|urlencode }}">Add Custom Event</a>
-    <p class="text-muted small mt-2 mb-0">An event warns on matches in its scope and below it: a whole-competition event warns on everything, a Soccer event on every Soccer league, a Vision event on Vision only. A Soccer event never warns on OnStage.</p>
+    <p class="text-muted small mt-2 mb-0">An event warns on matches in its scope and below it: a whole-tournament event warns on everything, a Soccer event on every Soccer league, a Vision event on Vision only. A Soccer event never warns on OnStage.</p>
   </form>
 </section>

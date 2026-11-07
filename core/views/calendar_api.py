@@ -237,7 +237,7 @@ class CalendarMoveView(_Api):
         table = table.first() if str(body.get("table", "")).isdigit() else None
         version = body.get("version")
         if table is None or not isinstance(version, int):
-            raise _BadRequest("Name a table and the match's version.")
+            raise _BadRequest("Name a field and the match's version.")
         confirm = _confirm(body)
         stage_hint = body.get("stage")
         faded = bool(body.get("faded")) or (
@@ -604,7 +604,7 @@ class CalendarRemindersView(_Api):
             return {"type": "league", "league": league.pk}
         if kind == "discipline":
             if raw.get("discipline") not in TeamEvent.Discipline.values:
-                raise _BadRequest("Choose a discipline.")
+                raise _BadRequest("Choose Soccer, Rescue or OnStage.")
             return {"type": "discipline", "discipline": raw["discipline"]}
         if kind in ("items", "tournament"):
             return {"type": kind}
@@ -616,7 +616,7 @@ class CalendarRemindersView(_Api):
         if host:
             return ""
         if level["type"] in ("discipline", "tournament"):
-            return "Only hosts can set reminders for a discipline or the whole tournament."
+            return "Only organizers can set reminders for Soccer, Rescue or OnStage or the whole tournament."
         if level["type"] == "team":
             leagues = {Team.objects.get(pk=level["team"]).league_id}
         elif level["type"] == "items":
@@ -752,7 +752,7 @@ class CalendarMoveColumnView(_Api):
         body = self.body()
         target = self.tournament.fields.filter(pk=_int(body.get("target"))).first()
         if target is None:
-            raise _BadRequest("Choose the table to move to.")
+            raise _BadRequest("Choose the field to move to.")
         confirm = [int(i) for i in body.get("confirm", []) if str(i).isdigit()]
         apply = not body.get("preview")
         staff = self.staff
@@ -785,7 +785,7 @@ class CalendarMoveColumnView(_Api):
             else:
                 source = self.tournament.fields.filter(pk=_int(body.get("source"))).first()
                 if source is None:
-                    raise _BadRequest("Choose the table that is out.")
+                    raise _BadRequest("Choose the field that is out.")
                 source_pk = source.pk
                 since = self.local_time(body.get("since"))
                 plan = run_swap(

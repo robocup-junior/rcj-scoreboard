@@ -47,7 +47,7 @@ _PROBLEM_TEXT = {key: kind.name for key, kind in registry.REGISTRY.items()}
 def table_badge(field) -> str:
     parts = [] if field.table_type == "other" else [field.get_table_type_display()]
     if field.is_test:
-        parts.append("Test table")
+        parts.append("Test field")
     return " \u00b7 ".join(parts)
 
 
@@ -249,7 +249,7 @@ class SoccerCalendar:
             for field in self._fields(ctx)
         ]
         if any(match.field_id is None for match in self._matches(ctx)):
-            lanes.append(Lane(NO_TABLE, "No table", "Soccer"))
+            lanes.append(Lane(NO_TABLE, "No field", "Soccer"))
         return lanes
 
     def items(self, ctx: CalendarContext) -> list[CalItem]:

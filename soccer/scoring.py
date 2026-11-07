@@ -86,7 +86,7 @@ def result_warnings(scheme, home: int, away: int, home_points=None, away_points=
                 "code": "at_cap",
                 "message": (
                     f"{home}:{away} is exactly the {scheme.goal_diff_cap}-goal cap. "
-                    "Some people enter a score already cut to the cap. If the game really "
+                    "Some people enter a score already cut to the cap. If the match really "
                     f"ended {home}:{away}, save it as it is: the actual score is kept and "
                     "only the standings count it as capped."
                 ),

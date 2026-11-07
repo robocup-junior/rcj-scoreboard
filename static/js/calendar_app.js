@@ -273,7 +273,7 @@
 
   /* ---- scope text ---- */
   function scopeText(sc) {
-    if (sc.kind === 'competition') return 'Whole competition';
+    if (sc.kind === 'competition') return 'Whole tournament';
     const parts = sc.disciplines.map((d) => (D.disciplines.find((x) => x.key === d) || { label: d }).label)
       .concat(sc.leagues.filter((i) => LG[i]).map((i) => LG[i].name))
       .concat(sc.teams.length === 1 ? [(TEAM[sc.teams[0]] || { name: 'a team' }).name] : sc.teams.length ? [sc.teams.length + ' teams'] : []);
@@ -390,7 +390,7 @@
         cols.map((c) => {
           const t = TBL[c.id];
           return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''),
-            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test table)' : '') },
+            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
           c.col ? '' : t.short || t.name, c.col ? null : h('small', {}, test(c) ? 'test' : t.badge));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
@@ -961,7 +961,7 @@
       const s = Math.min(a0, a1), z = Math.min(Math.max(a0, a1), 1435), cs = span();
       if (z - s < step) { toast('Drag over the hours you want to change.', 'bad'); return; }
       const tables = cs.map((c) => TBL[c.id]), mine = tables.filter((t) => t.paintable);
-      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these tables.' : tables[0].name + '.'), 'bad'); return; }
+      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these fields.' : tables[0].name + '.'), 'bad'); return; }
       paintHours(mine, day.date, s, z, tables.filter((t) => !t.paintable));
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
@@ -1018,7 +1018,7 @@
       const others = D.tables.filter((t) => t.id !== +id).map((t) => [t.id, t.name]);
       if (!others.length) continue;
       const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
-        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the table below', strong: false, select: { label: 'Table', options: others } });
+        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
       if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
     }
   }
@@ -1031,7 +1031,7 @@
     const j = await sendHours(fd);
     if (!j) return;
     let msg = j.message;
-    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their table; they stay where they are';
+    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their field; they stay where they are';
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
     if (j.stranded_from && Object.keys(j.stranded_from).length) await offerMove(j.stranded_from);

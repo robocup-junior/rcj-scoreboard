@@ -177,7 +177,7 @@ class TestForms:
 
         help_text = host_client.get(url).context["form"]["day_starts_at"].help_text
         assert "Set both times" in help_text
-        assert "tournament has no daily hours" in host_client.get(url).content.decode()
+        assert "tournament has no hours" in host_client.get(url).content.decode()
 
         tournament.day_starts_at, tournament.day_ends_at = NINE, FIVE_PM
         tournament.save()

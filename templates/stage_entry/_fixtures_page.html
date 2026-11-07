@@ -138,7 +138,7 @@
       {% endfor %}
       </div>
       {% if fx.generated %}<p class="fx2-muted fx2-hint"><a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Progress</a>.</p>{% endif %}
-      {% if fx.generated %}<p class="fx2-muted fx2-hint">Drag a match from the calendar back here to take it off the calendar. To change the pairings, unfreeze the stage.</p>{% endif %}
+      {% if fx.generated %}<p class="fx2-muted fx2-hint">Drag a match from the calendar back here to take it off the calendar. To change the pairings, unlock the team list.</p>{% endif %}
     </section>
   </div>
 

@@ -404,7 +404,7 @@ def test_the_setup_page_lists_the_built_in_roles_read_only(host_client, tourname
     assert [role.key for role in response.context["builtin_roles"]] == list(ROLES)
     assert list(response.context["volunteer_roles"]) == [custom]
     # Only the custom role has a delete link: the built-in ones are not stored.
-    assert body.count("btn-outline-danger") == 1, "no past events exist, so one delete: custom"
+    assert body.count("btn-outline-danger") == 1, "no past tournaments exist, so one delete: custom"
     assert _url("volunteer_role_delete", tournament, pk=custom.pk) in body
 
 
@@ -604,7 +604,7 @@ def test_import_preview_counts_grants_accounts_and_emails(host_client, tournamen
     assert (summary["staff_grants"], summary["new_accounts"], summary["emails"]) == (3, 1, 3)
     body = preview.content.decode()
     assert "3 staff roles granted" in body
-    assert "1 login account created" in body
+    assert "1 sign-in account created" in body
     assert "3 emails sent" in body
     assert 'name="confirm_staff"' in body
     assert 'id="import-go" disabled' in body

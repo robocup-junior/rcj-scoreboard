@@ -1015,7 +1015,7 @@ def test_experience_and_past_events_import_round_trip(host_client, tournament, l
     )
     html = response.content.decode()
     assert "experience 2.5 → 3.5" in html
-    assert "past events 4 → 6" in html
+    assert "past tournaments 4 → 6" in html
     assert "data-past-events-choice" in html  # a stored number is asked about, not replaced
     _confirm(host_client, tournament, confirm_overwrite="on", past_events_choice_2="file")
     mia.refresh_from_db()
@@ -1069,7 +1069,7 @@ def test_notify_consent_without_a_login_email_warns_and_records_nothing(host_cli
 
     RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     response = _consent_upload(host_client, tournament, "Mia,Schulz,yes", "New,Person,yes")
-    assert response.content.decode().count("has no login email") == 2
+    assert response.content.decode().count("has no sign-in email") == 2
     _confirm(host_client, tournament, confirm_overwrite="on")
     assert not NotificationOptIn.objects.exists()
 
@@ -1136,8 +1136,8 @@ def test_login_email_is_validated_and_unique(host_client, tournament):
     )
     html = response.content.decode()
     assert "Not an email address" in html
-    assert "Already the login email of another referee" in html
-    assert "Also the login email of row" in html
+    assert "Already the sign-in email of another referee" in html
+    assert "Also the sign-in email of row" in html
 
 
 def test_login_email_overwrite_shows_the_change_and_blank_clears_but_absent_keeps(

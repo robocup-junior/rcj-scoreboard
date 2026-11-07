@@ -401,7 +401,7 @@ def test_the_wildcard_source_says_it_covers_every_event_category(host_client, to
     _set_top(tournament, "", [30])
     page = _team_page(host_client, tournament, team)
     assert page.context["reminder_source"] == (
-        "These come from the tournament's reminders for every event category."
+        "These come from the tournament's reminders for every calendar item category."
     )
 
 
