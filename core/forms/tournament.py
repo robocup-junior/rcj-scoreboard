@@ -48,17 +48,17 @@ _DAY_WINDOW_WIDGETS = {
     "day_ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
 }
 _DAY_WINDOW_LABELS = {
-    "day_starts_at": "Earliest match start",
-    "day_ends_at": "Latest match end",
+    "day_starts_at": "Hours: from",
+    "day_ends_at": "Hours: to",
 }
 _DAY_WINDOW_HELP = {
     "day_starts_at": (
         "The same hours apply to every day of the tournament; different hours per day are not "
-        "supported. To block time on one day, add a blocking event to the calendar."
+        "supported. To block time on one day, add an Avoid event to the calendar."
     ),
     "day_ends_at": (
         "The same on every day. Set both times or neither. To block time on one day, add a "
-        "blocking event to the calendar."
+        "Avoid event to the calendar."
     ),
 }
 # The first and last day: plain date inputs, which ``js/date_range.js`` pairs with a small month
@@ -164,10 +164,10 @@ class TournamentSettingsForm(forms.ModelForm):
             if any(role.sport == sport for role in ROLES.values())
         ],
         help_text=(
-            "Applies to every person added to this tournament by a host or by anyone else who "
+            "Applies to every person added to this tournament by an organizer or by anyone else who "
             "may add people: the volunteer manager, its CSV import, Volunteer Accounts, and when a "
-            "referee's login is linked. These roles come pre-ticked; whoever adds a person can "
-            "untick any, and can only give roles they may grant. Host is never a default."
+            "referee's sign-in is linked. These roles come pre-ticked; whoever adds a person can "
+            "untick any, and can only give roles they may grant. Organizer is never a default."
         ),
     )
 
@@ -202,7 +202,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         label="Start from",
         required=False,
         help_text=(
-            "A template fills in the daily hours, the slot length and the other defaults you "
+            "A template fills in the hours, the slot length and the other defaults you "
             "would otherwise set by hand; you can change everything afterwards."
         ),
     )
@@ -211,7 +211,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         label="Copy the setup of",
         required=False,
         help_text=(
-            "Leagues, tables, event blocks, stage plans and checklists of an earlier tournament "
+            "Leagues, fields, Avoid events, stage plans and checklists of an earlier tournament "
             "you run, shifted onto the new dates. Teams, referees, people and results are never "
             "copied. This replaces the template above."
         ),
@@ -308,7 +308,7 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
     if existing:
         submitted = cleaned_data.get("league_type")
         if submitted is not None and submitted != instance.league_type and add_error is not None:
-            add_error("league_type", "The league type cannot be changed after creation.")
+            add_error("league_type", "What a league plays cannot be changed after creation.")
         cleaned_data["league_type"] = instance.league_type
     league_type = cleaned_data.get("league_type")
     if league_type == League.Type.SOCCER:
@@ -359,8 +359,9 @@ class LeagueForm(forms.ModelForm):
     league_type = forms.ChoiceField(
         choices=League.Type.ordered_choices(),
         initial=League.Type.SOCCER,
+        label="What does this league play?",
         help_text=(
-            "Choose Rescue, OnStage, or Soccer before setting app-specific options. "
+            "Soccer, Rescue or OnStage: choose before setting league-specific options. "
             "Cannot be changed after the league is created."
         ),
     )
@@ -439,6 +440,7 @@ class LeagueForm(forms.ModelForm):
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
             self.fields["league_type"].help_text = "Fixed when the league was created."
+            self.fields["table_type"].label = "Field type"
             del self.fields["rescue_subleague"]
             if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
@@ -685,7 +687,7 @@ class StageForm(forms.ModelForm):
             third.disabled = True
             # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
             third.widget.attrs["data-locked"] = "true"
-            third.help_text = "Fixtures exist; unfreeze to change."
+            third.help_text = "Fixtures exist; unlock the team list to change."
 
     def _set_up_feeds(self):
         """The stages that take their teams from this one, and the cut they take (read-only).
@@ -726,7 +728,9 @@ class StageForm(forms.ModelForm):
             # Seeded from this source already: changing it needs an unfreeze.
             for name in ("seed_source_stage", "takes_left_out"):
                 self.fields[name].disabled = True
-            self.fields["seed_source_stage"].help_text = "Fixtures exist; unfreeze to change."
+            self.fields[
+                "seed_source_stage"
+            ].help_text = "Fixtures exist; unlock the team list to change."
 
     def clean(self):
         cleaned = super().clean()

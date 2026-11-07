@@ -28,10 +28,10 @@
 <h3 class="h5 mt-4 mb-2">Roles</h3>
 <p class="text-muted">
   <strong>Built-in roles</strong> are the staff roles every tournament has (Rescue judge,
-  Scorekeeper, …). Giving one to a volunteer gives their login account that role, the same
+  Scorekeeper, …). Giving one to a volunteer gives their sign-in account that role, the same
   as granting it under
   <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Volunteer Accounts</a>;
-  it covers the whole sport.
+  it covers all of Soccer or all of Rescue.
   <strong>Custom roles</strong> are only labels for staffing and have no effect: one belongs
   to one league and is shown with its short name in front (e.g. “RMZ Judge”); without a
   league it is a general role anyone can be given. A custom role that means a built-in
@@ -43,7 +43,7 @@
     <thead>
       <tr>
         <th scope="col">Role</th>
-        <th scope="col">Sport</th>
+        <th scope="col">Covers</th>
         <th scope="col">Effect</th>
       </tr>
     </thead>
@@ -98,7 +98,7 @@
      href="{% url 'tournament:volunteer_role_create' slug=tournament.slug %}">New custom role</a>
 </div>
 
-<h3 class="h5 mt-4 mb-2">Past events</h3>
+<h3 class="h5 mt-4 mb-2">Past tournaments</h3>
 {% if volunteer_events %}
   <div class="table-wrap">
     <table class="table table-sm align-middle">
@@ -128,7 +128,7 @@
     </table>
   </div>
 {% else %}
-  <p class="text-muted">No past events defined.</p>
+  <p class="text-muted">No past tournaments defined.</p>
 {% endif %}
 <div class="mt-2">
   <a class="btn btn-primary btn-sm"

@@ -1,6 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load team_tags %}{% load form_extras %}{% load wizard_extras %}
 
+{% block page_title %}Teams · {% endblock %}
 {% block tournament_heading %}
   Teams <span class="muted">· {{ total_count }}</span>
 {% endblock %}

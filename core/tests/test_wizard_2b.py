@@ -275,10 +275,10 @@ def test_the_hand_in_step_is_the_materials_page_with_no_frame_of_its_own(host_cl
     _at(started, "handin")
     html = host_client.get(url).content.decode()
     # The wizard shows the same view with its header prompts (MAT-C b): no guide above it.
-    assert "Step 10 of 11: Hand-in materials" in html
+    assert "Step 10 of 11: Documents" in html
     assert "data-handin-guide" not in html and "in five parts" not in html
     assert "Add item" in html  # the page's own item rows are there
-    assert 'aria-label="Materials"' in html  # and its tab bar
+    assert 'aria-label="Documents"' in html  # and its tab bar
 
 
 def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client, started, two):
@@ -309,7 +309,7 @@ def test_a_wide_item_page_carries_the_hand_in_step_bar(host_client, started, two
     _at(started, "handin")
     url = reverse("materials:config_wide", kwargs={"slug": started.slug, "pk": item.pk})
     html = host_client.get(url).content.decode()
-    assert "Step 10 of 11: Hand-in materials" in html
+    assert "Step 10 of 11: Documents" in html
 
 
 def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, started):

@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static %}
 
-{% block title %}Calendar · {{ tournament.name }}{% endblock %}
+{% block title %}Calendar · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_heading %}Calendar{% endblock %}
 {% block tournament_actions %}
   {% if block_add_url %}<a class="btn" href="{{ block_add_url }}">Add an event</a>{% endif %}

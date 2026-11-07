@@ -856,7 +856,7 @@ def test_q3_match_form_offers_every_table_and_a_wrong_league_one_asks_in_red(hos
     body = asked.content.decode()
     assert asked.status_code == 400
     assert "is not set up for" in body and 'data-confirm-level="red"' in body
-    assert "the table does not serve this league" in body
+    assert "the field does not serve this league" in body
     match.refresh_from_db()
     assert match.scheduled_start is None
     # The amber button never covers it; the red one does, and it is logged.

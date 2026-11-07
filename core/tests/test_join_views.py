@@ -410,9 +410,9 @@ class TestHostPanel:
         ("members", "joining", "note"),
         [
             (True, True, "also see it on its main page, even referees you deactivate or delete"),
-            (True, False, "Once it is on, hosts, editors and referees"),
-            (False, True, "Only hosts see the link, on this page."),
-            (False, False, "Only hosts see the link, on this page."),
+            (True, False, "Once it is on, organizers, editors and referees"),
+            (False, True, "Only organizers see the link, on this page."),
+            (False, False, "Only organizers see the link, on this page."),
         ],
     )
     def test_says_who_else_sees_the_link(self, client_for, tournament, members, joining, note):

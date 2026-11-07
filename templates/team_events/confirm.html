@@ -1,6 +1,7 @@
 {% extends "tournament/_base_confirm.html" %}
 {% load tz %}
 
+{% block page_title %}{{ heading }} · {% endblock %}
 {% block tournament_heading %}{{ heading }}{% endblock %}
 {% block confirm_heading %}{{ heading }}: {{ event.name }}{% endblock %}
 {% block confirm_lead %}
