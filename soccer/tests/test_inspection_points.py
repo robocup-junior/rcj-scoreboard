@@ -228,7 +228,7 @@ class TestMigration0062:
         from soccer.models import InspectionChecklist
 
         version = new_apps.get_model("soccer", "InspectionChecklistVersion").objects.get()
-        assert version.content_hash == InspectionChecklist.objects.get(pk=shared.pk).content_hash()
+        assert version.content_hash == InspectionChecklist(pk=shared.pk).content_hash()
 
 
 BEFORE_63 = [("core", "0056_league_tiebreak_order"), ("soccer", "0062_inspection_points")]
@@ -291,7 +291,7 @@ class TestMigration0063:
         return tournament, made
 
     def test_each_profile_gets_its_point_and_its_own_checklist(self, apps_at_62):
-        tournament, made = self._world(apps_at_62)
+        _tournament, made = self._world(apps_at_62)
         new_apps = _migrate(AFTER_63)
         Point = new_apps.get_model("soccer", "InspectionPoint")
         rows = {

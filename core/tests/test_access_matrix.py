@@ -401,6 +401,11 @@ CAPABILITIES = {
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
+    "soccer:inspection_checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "soccer:inspection_checklist_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "soccer:inspection_checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "soccer:inspection_checklist_copy": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "soccer:inspection_checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_items": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -912,6 +917,7 @@ class World:
     volunteer_request: object
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
+    inspection_checklist: object
     event_category: object  # a custom (deletable) event category
 
 
@@ -984,6 +990,8 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     survey = SurveyFactory(tournament=tournament, leagues=[rl])
     reservation = RescueReservationFactory(tournament=tournament, teams=[rl_team])
 
+    from soccer.tests.factories import InspectionChecklistFactory
+
     return World(
         tournament=tournament,
         league={SOCCER: so, RESCUE: rl},
@@ -1048,12 +1056,14 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: _team_event(tournament, so, so_team),
             RESCUE: _team_event(tournament, rl, rl_team),
         },
+        inspection_checklist=InspectionChecklistFactory(tournament=tournament),
         event_category=add_category(tournament, "Jury walk"),
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/materials/items/<int:pk>/", "wide_item"),
     ("/materials/<int:pk>/", "item"),
     ("/calendar/links/<int:pk>/", "export_link"),
@@ -1125,6 +1135,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "item": world.material_file.document.config,
             "wide_item": world.wide_item,
             "event_category": world.event_category,
+            "inspection_checklist": world.inspection_checklist,
         }[kind].pk
 
     def file_pk():
@@ -1137,6 +1148,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         return world.cabinet_file.pk
 
     values = {
+        "kind": "blank",
         "slug": world.tournament.slug,
         "sport": sport,
         "item": _team_item_pk(world, sport, path),
@@ -1671,6 +1683,7 @@ def test_a_survey_for_every_team_is_host_only(kind, settings, tmp_path):
 
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
+        "kind": "blank",
         "pk": world.shortlink.pk,
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern

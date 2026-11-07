@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from core.models import tournament_tz
-from soccer.inspection import day_bounds, tournament_today
+from soccer.inspection import day_bounds, robots_per_team, tournament_today
 
 
 class Need(StrEnum):
@@ -218,7 +218,7 @@ def _resolve(requests) -> dict:
                 _robot_clearance(
                     req, number, robots.get(req.team.pk, {}), by_robot, conditions, pregame
                 )
-                for number in range(1, req.profile.robots_per_team + 1)
+                for number in range(1, robots_per_team(req.profile) + 1)
             ),
             req.side,
             req.match,
@@ -420,7 +420,7 @@ def pregame_match_error(robot, profile, match, *, correcting=False) -> str | Non
         return f"Match {match.code} is not an upcoming match."
     if robot.team_id not in (match.home_team_id, match.away_team_id):
         return f"Match {match.code} is not a match of this team."
-    if match.stage.league_id != robot.team.league_id or robot.number > profile.robots_per_team:
+    if match.stage.league_id != robot.team.league_id or robot.number > robots_per_team(profile):
         return "This robot does not play that match."
     return None
 
