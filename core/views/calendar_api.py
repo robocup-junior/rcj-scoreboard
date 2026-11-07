@@ -486,7 +486,7 @@ class CalendarPublishView(_Api):
             return archived_response(request, exc.tournament)
         text = f"{PUBLISH_LABELS[verb]} {changed} match(es)."
         if events:
-            text = f"{PUBLISH_LABELS[verb]} {changed} match(es) and {len(done_events)} event(s)."
+            text = f"{PUBLISH_LABELS[verb]} {changed} match(es) and {len(done_events)} calendar item(s)."
         if skipped:
             text += " Skipped: " + "; ".join(skipped[:6]) + "."
         return _json({"ok": True, "message": text})

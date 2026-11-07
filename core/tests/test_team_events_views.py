@@ -277,7 +277,7 @@ def test_the_old_publish_page_hands_the_drafts_to_the_calendars_popup(
     assert {i["code"] for i in preview["items"]} == {"Ready 1", "Ready 2", "Nobody"}
     assert all(i["kind"] == "event" and i["what"] == "is new" for i in preview["items"])
     refused = publish_items(host_client, tournament, [("event", ready1.pk), ("event", nobody.pk)])
-    assert refused.status_code == 400 and "no place or table" in refused.content.decode()
+    assert refused.status_code == 400 and "no location or field" in refused.content.decode()
     assert not TeamEvent.objects.filter(published_at__isnull=False).exists()
     done = publish_items(host_client, tournament, [("event", ready1.pk), ("event", ready2.pk)])
     assert done.status_code == 200 and "2 calendar item(s)" in done.json()["message"]

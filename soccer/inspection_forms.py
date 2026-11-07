@@ -32,7 +32,7 @@ from soccer.models import (
 MODE_HELP = (
     "Once per tournament: a robot's latest inspection counts for the rest of the tournament. "
     "Once a day: each match day needs its own inspection. "
-    "Before every game: each robot needs a full inspection right before each game "
+    "Before every match: each robot needs a full inspection right before each match "
     "(soccer only, the default); a robot without one shows as blocked until it is inspected. "
     "An open Conditional carries over in every mode until it is cleared or the robot is inspected again. Changing this applies to matches from now on; "
     "past results stay as they are."

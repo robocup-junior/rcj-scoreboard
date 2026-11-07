@@ -767,7 +767,7 @@ class EventCategoryDeleteView(_EventAccessMixin, TemplateView):
             request,
             f"Deleted {self.category.label}"
             + (
-                f"; moved {moved} event{'s' if moved != 1 else ''} to {move_to.label}."
+                f"; moved {moved} calendar item{'s' if moved != 1 else ''} to {move_to.label}."
                 if moved
                 else "."
             ),

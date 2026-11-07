@@ -66,7 +66,7 @@ def test_the_first_mail_texts_visit_creates_the_texts_and_shows_a_preview(
     _team(league, "Alpha")
     html = client.get(_texts(tournament)).content.decode()
     assert MailTemplate.objects.filter(tournament=tournament).exclude(purpose="").count() == 2
-    assert "Mail texts" in html and "Document link" in html and "Hi Alpha" in html
+    assert "Message texts" in html and "Document link" in html and "Hi Alpha" in html
 
 
 def test_a_saved_text_is_edited_and_sanitized(client, tournament, league, host):

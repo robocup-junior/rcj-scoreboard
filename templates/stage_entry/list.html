@@ -52,7 +52,7 @@
     {% endif %}
   {% elif stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and unplaced_count %}
     {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}
-    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Auto-place schedule" primary_url=autoplace_url %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Schedule automatically" primary_url=autoplace_url %}
   {% else %}
     {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
   {% endif %}

@@ -771,7 +771,7 @@ class TestNothingLeftToPlace:
         _place_all(ready_stage)
         for name in ("soccer:stage_progress", "tournament:entry_list"):
             body = host_client.get(_url(ready_stage, name)).content.decode()
-            assert "Schedule automatically" not in body, name
+            assert "Schedule automatically</a>" not in body, name
             assert "Schedule automatically again" in body, name
 
 

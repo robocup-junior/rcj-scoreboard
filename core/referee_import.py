@@ -226,7 +226,7 @@ def window_warning(name: str, windows, tz) -> str | None:
             "if that is one stretch of time"
         )
     return (
-        f"{name}: {'. '.join(parts)}. They are kept as separate windows, and schedule automatically "
+        f"{name}: {'. '.join(parts)}. They are kept as separate windows, and automatic scheduling "
         "only assigns a match that fits inside one window."
     )
 

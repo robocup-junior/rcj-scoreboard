@@ -726,7 +726,7 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
     assert "is-unplaced" not in body
     assert "Generating fixtures only pairs the teams" not in body
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
-    assert "Schedule automatically" not in body
+    assert "Schedule automatically</a>" not in body
     assert "Schedule automatically again" in body
 
 

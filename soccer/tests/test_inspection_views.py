@@ -170,7 +170,7 @@ class TestModeSetting:
         assert profile.mode == "every_game"
         assert LogEntry.objects.filter(object_pk=str(profile.pk), changes__has_key="mode").exists()
         page = html(host_client.get(league_url("soccer:inspection_dashboard", league)))
-        assert "before every game" in page
+        assert "before every match" in page
 
     def test_leaving_the_mode_out_keeps_it(self, host_client, league):
         self.post_profile(host_client, league, mode="once")

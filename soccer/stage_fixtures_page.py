@@ -270,7 +270,7 @@ def _steps(page: FixturesPage) -> list[dict]:
     if not page.total:
         placement, placement_state = "Nothing to schedule yet", "todo"
     else:
-        placement = f"{page.placed} of {page.total} placed"
+        placement = f"{page.placed} of {page.total} scheduled"
         placement_state = "warn" if page.unplaced else "done"
     return [
         {

@@ -131,7 +131,7 @@ def test_an_event_without_a_place_is_refused_with_the_words(host_client, world):
     row.place = ""
     row.save()
     refused = publish_items(host_client, world.tournament, [("event", row.pk)])
-    assert refused.status_code == 400 and "no place or table" in refused.content.decode()
+    assert refused.status_code == 400 and "no location or field" in refused.content.decode()
 
 
 def test_nothing_selected_is_refused_and_a_committee_publishes_only_its_own(client_for, world):
