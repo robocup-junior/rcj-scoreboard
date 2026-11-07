@@ -315,7 +315,7 @@ class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
         cleanup = []
         if entries:
             in_use.append(f"{entries} stage(s)")
-            cleanup.append("its stage entries are withdrawn")
+            cleanup.append("its place in its stages is withdrawn")
         if matches:
             in_use.append(f"{matches} match(es)")
             cleanup.append("its matches are removed")
@@ -325,7 +325,7 @@ class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
                 f"blocked until {' and '.join(cleanup)}."
             )
         else:
-            warning = "This team has no stage entries or matches; deletion will succeed."
+            warning = "This team is in no stage and has no matches; deletion will succeed."
         ctx.update(
             confirm_heading=f"Delete team: {self.object.name}",
             confirm_warning=warning,
@@ -339,7 +339,7 @@ class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
         remedies = []
         if entries:
             reasons.append("is entered in one or more stages")
-            remedies.append("withdraw its stage entries")
+            remedies.append("withdraw it from its stages")
         if matches:
             reasons.append("plays in one or more matches")
             remedies.append("remove its matches")

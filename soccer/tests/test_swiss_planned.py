@@ -185,7 +185,7 @@ def test_discarding_unpaired_rounds_removes_them_one_entry_each():
 
 
 def _lower_cap(stage, rounds):
-    with unlogged_writes("test data: the host lowered swiss_rounds"):
+    with unlogged_writes("test data: an organizer lowered swiss_rounds"):
         stage.soccer_config.swiss_rounds = rounds
         stage.soccer_config.save()
 

@@ -143,7 +143,7 @@ class CalendarMarksView(_Api):
         if kind == "event":
             event = self._event(request.GET.get("id", ""))
             if not can_edit_event(self.staff, event):
-                return _json({"error": "You may not change this event."}, 403)
+                return _json({"error": "You may not change this calendar item."}, 403)
             return _json(
                 event_marks(event, self.days(), minutes_from=minutes_from, minutes_to=minutes_to)
             )
@@ -161,7 +161,7 @@ class CalendarMarksView(_Api):
 
     def _event(self, raw):
         if not str(raw).isdigit():
-            raise _BadRequest("Name an event.")
+            raise _BadRequest("Name a calendar item.")
         event = (
             self.tournament.team_events.filter(pk=int(raw))
             .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users", "fields")
@@ -237,7 +237,7 @@ class CalendarMoveView(_Api):
         table = table.first() if str(body.get("table", "")).isdigit() else None
         version = body.get("version")
         if table is None or not isinstance(version, int):
-            raise _BadRequest("Name a table and the match's version.")
+            raise _BadRequest("Name a field and the match's version.")
         confirm = _confirm(body)
         stage_hint = body.get("stage")
         faded = bool(body.get("faded")) or (
@@ -394,7 +394,7 @@ class CalendarUnplaceView(_Api):
             )
         except ScheduleChangeError as exc:
             return _refuse(exc.errors, stale=exc.stale)
-        return _json({"ok": True, "message": f"{match.code} is unplaced."})
+        return _json({"ok": True, "message": f"{match.code} is unscheduled."})
 
 
 class CalendarEventMoveView(_Api):
@@ -416,7 +416,7 @@ class CalendarEventMoveView(_Api):
             raise Http404
         mine = editable_leagues(self.staff, self.tournament)
         if not can_edit_event(self.staff, event, editable=mine):
-            return _json({"error": "You may not change this event."}, 403)
+            return _json({"error": "You may not change this calendar item."}, 403)
         starts_at = self.local_time(body.get("start"))
         confirm = _confirm(body)
         foreign = unschedulable_leagues(
@@ -430,7 +430,7 @@ class CalendarEventMoveView(_Api):
                     "strong": False,
                     "leagues": True,
                     "warnings": [
-                        f"This event touches {names}, whose schedule you may not edit. "
+                        f"This calendar item touches {names}, whose schedule you may not edit. "
                         "Change it anyway?"
                     ],
                 },
@@ -596,7 +596,7 @@ class CalendarRemindersView(_Api):
             return {"type": "league", "league": league.pk}
         if kind == "discipline":
             if raw.get("discipline") not in TeamEvent.Discipline.values:
-                raise _BadRequest("Choose a discipline.")
+                raise _BadRequest("Choose Soccer, Rescue or OnStage.")
             return {"type": "discipline", "discipline": raw["discipline"]}
         if kind in ("items", "tournament"):
             return {"type": kind}
@@ -608,7 +608,7 @@ class CalendarRemindersView(_Api):
         if host:
             return ""
         if level["type"] in ("discipline", "tournament"):
-            return "Only hosts can set reminders for a discipline or the whole tournament."
+            return "Only organizers can set reminders for Soccer, Rescue or OnStage or the whole tournament."
         leagues = {s.league_id for s in sel} if level["type"] == "items" else {level["league"]}
         by_id = {lg.pk: lg for lg in self.tournament.leagues.all()}
         for league_id in leagues:

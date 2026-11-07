@@ -168,8 +168,8 @@
           const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
             strong: j.strong, neutral, silence: neutral,
-            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Place it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unplace anyway (red)' : 'Place it anyway (red)') : j.referees ? 'Unplace and remove referees' : 'Place it anyway',
+            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?',
+            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway (red)' : 'Schedule it anyway (red)') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway',
           });
           ok = res.ok;
           if (res.silence) S.silentUntil = Date.now() + 300000;
@@ -270,7 +270,7 @@
 
   /* ---- scope text ---- */
   function scopeText(sc) {
-    if (sc.kind === 'competition') return 'Whole competition';
+    if (sc.kind === 'competition') return 'Whole tournament';
     const parts = sc.disciplines.map((d) => (D.disciplines.find((x) => x.key === d) || { label: d }).label)
       .concat(sc.leagues.filter((i) => LG[i]).map((i) => LG[i].name))
       .concat(sc.teams.length === 1 ? [(TEAM[sc.teams[0]] || { name: 'a team' }).name] : sc.teams.length ? [sc.teams.length + ' teams'] : []);
@@ -383,11 +383,11 @@
     g.append(h('div', { class: 'cal2-dhead' },
       h('div', { class: 'cal2-dtitle' }, day.full),
       h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + LW + 'px ' + cols.map((c) => c.w + 'px').join(' ') },
-        LW ? h('div', { class: 'cal2-lh lane' }, 'Events') : null,
+        LW ? h('div', { class: 'cal2-lh lane' }, 'Calendar items') : null,
         cols.map((c) => {
           const t = TBL[c.id];
           return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''),
-            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test table)' : '') },
+            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
           c.col ? '' : t.short || t.name, c.col ? null : h('small', {}, test(c) ? 'test' : t.badge));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
@@ -685,7 +685,7 @@
     const okShift = ms.length > 0 && ms.every((s) => s.kind === 'match' && s.item.edit) && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0]);
     const sb = $('[data-shift-btn]');
     sb.disabled = !okShift;
-    sb.title = okShift ? 'Move the selected matches earlier or later, with a preview of what it collides with (events in the selection stay where they are)'
+    sb.title = okShift ? 'Move the selected matches earlier or later, with a preview of what it collides with (calendar items in the selection stay where they are)'
       : 'Select matches of one stage that you may move to shift them';
     for (const b of bulk) {
       const btn = $('[data-bulk="' + b.id + '"]');
@@ -952,7 +952,7 @@
       const s = Math.min(a0, a1), z = Math.min(Math.max(a0, a1), 1435), cs = span();
       if (z - s < step) { toast('Drag over the hours you want to change.', 'bad'); return; }
       const tables = cs.map((c) => TBL[c.id]), mine = tables.filter((t) => t.paintable);
-      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these tables.' : tables[0].name + '.'), 'bad'); return; }
+      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these fields.' : tables[0].name + '.'), 'bad'); return; }
       paintHours(mine, day.date, s, z, tables.filter((t) => !t.paintable));
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
@@ -988,7 +988,7 @@
     const j = await sendHours(fd);
     if (!j) return;
     let msg = j.message;
-    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their table; they stay where they are';
+    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their field; they stay where they are';
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
   }
@@ -1101,7 +1101,7 @@
   function openShift() {
     const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
     const dlg = $('#cal2-shift');
-    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Events in the selection are not shifted.';
+    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Calendar items in the selection are not shifted.';
     $('[data-shift-go]').onclick = () => {
       const minutes = parseInt($('[data-shift-minutes]').value, 10);
       if (!minutes || minutes % 5) { toast('Enter a shift in steps of 5 minutes.', 'bad'); return; }
@@ -1165,7 +1165,7 @@
   function counts() {
     const ms = D.matches.filter((m) => matchState(m) !== 'hide').length;
     const es = D.events.filter((e) => eventState(e) !== 'hide').length;
-    $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' event' + (es === 1 ? '' : 's') + ' shown';
+    $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
   }
   function setLevel(level) { S.level = level; renderAll(); }
   function renderAll() {

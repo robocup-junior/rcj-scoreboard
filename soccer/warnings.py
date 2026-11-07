@@ -110,12 +110,12 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             OUTSIDE_WINDOW,
-            "Outside the field's availability",
+            "Outside the field's hours",
             RED,
-            "The match does not fit inside one of the table's playing times.",
+            "The match does not fit inside one of the field's Hours.",
             detail="the match is outside the hours the field is open",
-            collision="ends outside the field's availability",
-            button_reason="the table is closed then",
+            collision="ends outside the field's hours",
+            button_reason="the field is closed then",
         ),
         WarningKind(
             TEAM_REST,
@@ -138,11 +138,11 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             BLOCKED_PERIOD,
-            "During a blocked period",
+            "During an Avoid calendar item",
             AMBER,
-            "this is during a blocked period: {label}.",
+            "this is during an Avoid calendar item: {label}.",
             detail="{label}",
-            collision="is during a blocked period",
+            collision="is during an Avoid calendar item",
         ),
         WarningKind(
             BEFORE_FEEDERS,
@@ -160,28 +160,28 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             TEAM_EVENT_OVERLAP,
-            "Overlaps a team event",
+            "Overlaps a calendar item",
             AMBER,
-            "this overlaps a team event: {what}.",
+            "this overlaps a calendar item: {what}.",
             detail="{label}",
-            collision="overlaps a team event with",
-            unplaced="Would overlap a team event",
+            collision="overlaps a calendar item with",
+            unplaced="Would overlap a calendar item",
         ),
         WarningKind(
             SOFT_BLOCK,
-            "During a soft block",
+            "During a Try to avoid calendar item",
             AMBER,
-            "this is during a soft block (a time the calendar asks you to avoid): {label}.",
+            "this is during a Try to avoid calendar item (a time the calendar asks you to try to avoid): {label}.",
             detail="{label}",
-            collision="is during a soft block",
+            collision="is during a Try to avoid calendar item",
         ),
         WarningKind(
             FIELD_EVENT_OVERLAP,
-            "Table held by an event",
+            "Field held by a calendar item",
             AMBER,
-            "the table is held by an event: {label}.",
+            "the field is held by a calendar item: {label}.",
             detail="{label}",
-            collision="is on a table an event holds",
+            collision="is on a field a calendar item holds",
             placement=False,
         ),
         WarningKind(
@@ -194,13 +194,13 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             WRONG_LEAGUE_TABLE,
-            "Table does not serve this league",
+            "Field does not serve this league",
             RED,
             "{table} is not set up for {league} matches (it serves {serves}). The match would "
-            "be played on a table meant for other leagues.",
-            detail="the match is on a table that does not serve its league",
-            collision="is on a table that does not serve the league of",
-            button_reason="the table does not serve this league",
+            "be played on a field meant for other leagues.",
+            detail="the match is on a field that does not serve its league",
+            collision="is on a field that does not serve the league of",
+            button_reason="the field does not serve this league",
         ),
         WarningKind(
             OUTSIDE_TOURNAMENT_DATES,
@@ -323,6 +323,6 @@ def legend() -> str:
         k.name.lower() for k in REGISTRY.values() if k.level == AMBER and k.key in AMBER_KINDS
     )
     return (
-        f"A placement with a warning ({amber}) asks you to confirm it; a team in two places at "
+        f"A slot with a warning ({amber}) asks you to confirm it; a team in two places at "
         f"once asks for a stronger confirmation. Nothing is lost: {LOGGED_NOTE}."
     )

@@ -2,9 +2,10 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Advance · placement</span>
+  <span class="cur">Advance · scheduling</span>
 {% endblock %}
 
+{% block page_title %}{{ league.abbrev }} Advance · {{ stage.name }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   Advance · <span class="mono">{{ stage.name }}</span>
@@ -12,7 +13,7 @@
 
 {% block tournament_content %}
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Placement · {{ stage.name }}</div></div>
+    <div class="panel-head"><div class="panel-title">Scheduling · {{ stage.name }}</div></div>
     {% include "soccer/advance/_steps.html" %}
 
     {% if not summary.total %}
@@ -28,23 +29,23 @@
           {% if summary.unplaced %}
             {{ summary.unplaced }} still {{ summary.unplaced|pluralize:"needs,need" }} a time.
           {% else %}
-            Nothing is left to place.
+            Nothing is left to schedule.
           {% endif %}
         {% else %}
-          None of them has a time yet. Pick how you want to place them.
+          None of them has a time yet. Pick how you want to schedule them.
         {% endif %}
       </p>
 
       {% if summary.unplaced or not summary.keeps_planned_times %}
-        <div class="panel-subhead">Place the {% if summary.keeps_planned_times %}rest{% else %}matches{% endif %}</div>
+        <div class="panel-subhead">Schedule the {% if summary.keeps_planned_times %}rest{% else %}matches{% endif %}</div>
         <ul class="progress-list" id="placement-tools">
           <li class="progress-row">
             <a class="btn btn-primary"
-               href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Place them for me</a>
-            <span class="muted">Suggested: this is Auto-place. You see the plan first and can change anything afterwards.</span>
+               href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them for me</a>
+            <span class="muted">Suggested: this is Schedule automatically. You see the plan first and can change anything afterwards.</span>
           </li>
           <li class="progress-row">
-            <a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Place them by hand</a>
+            <a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them by hand</a>
             <span class="muted">The stage schedule: choose a time and a field for each match. {% include "soccer/_warning_confirm.html" with part="legend" %}</span>
           </li>
           {% if calendar_url %}

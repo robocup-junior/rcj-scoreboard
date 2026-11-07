@@ -73,7 +73,7 @@ def test_login_form_and_sent_page_render(client):
     form = client.get(LOGIN_URL).content
     assert b'name="email"' in form
     assert b"csrfmiddlewaretoken" in form
-    assert b"a login link has been sent" in client.get(SENT_URL).content
+    assert b"a sign-in link has been sent" in client.get(SENT_URL).content
 
 
 def test_post_mails_a_link_carrying_the_session_challenge(client):
@@ -275,7 +275,7 @@ def test_ceiling_says_honestly_that_it_could_not_send_without_revealing_accounts
         assert response["Location"] == SENT_URL
         pages.append(client.get(SENT_URL).content)
     for page in pages:
-        assert b"Too many login requests right now" in page
+        assert b"Too many sign-in requests right now" in page
         assert b"try again later" in page
         assert b"If that email is registered" in page
 
@@ -283,7 +283,7 @@ def test_ceiling_says_honestly_that_it_could_not_send_without_revealing_accounts
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
 def test_sent_page_has_no_ceiling_notice_while_under_the_ceiling(client):
     _post(client, "one@example.test")
-    assert b"Too many login requests" not in client.get(SENT_URL).content
+    assert b"Too many sign-in requests" not in client.get(SENT_URL).content
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")

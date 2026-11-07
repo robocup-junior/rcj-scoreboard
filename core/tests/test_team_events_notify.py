@@ -409,5 +409,5 @@ def test_a_host_records_an_accounts_consent_and_it_welcomes_at_once(client, worl
     assert response.status_code == 302
     assert optins.has_active_optin(world.tournament, user.email)
     welcome = deliveries("welcome").get()
-    assert welcome.to_email == user.email and "log in" in " ".join(welcome.payload["lines"])
+    assert welcome.to_email == user.email and "sign in" in " ".join(welcome.payload["lines"])
     assert client.get(url).status_code == 200

@@ -46,7 +46,7 @@ URGENCY_LABELS = {
     Urgency.OVERDUE: "Overdue",
     Urgency.NOW: "Now",
     Urgency.TODAY: "Today",
-    Urgency.BEFORE_EVENT: "Before the event",
+    Urgency.BEFORE_EVENT: "Before the tournament",
     Urgency.NO_DATE: "No date",
 }
 
