@@ -157,12 +157,12 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
             status=status,
         )
         leagues = sorted({r.team.league for r in rows}, key=lambda lg: (lg.order, lg.name))
-        from documents.hub import materials_tabs
+        from documents.hub import documents_tabs
 
         ctx.update(
             {
                 "tournament": self.tournament,
-                "tabs": materials_tabs(self.tournament, "submissions", sport),
+                "tabs": documents_tabs(self.tournament, "submissions", sport),
                 "rows": shown,
                 "chips": [
                     {

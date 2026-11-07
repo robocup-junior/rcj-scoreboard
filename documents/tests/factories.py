@@ -213,9 +213,6 @@ def seed_item(league, key, tournament=None, deadline=None):
     return add_document(league, tournament_type(tournament, key), deadline=deadline), True
 
 
-ensure_material = seed_item
-
-
 def seed_wide_item(tournament, key, name=None):
     """``(document, created)``: the document for everyone made from the type ``key``."""
     from documents.models import Document
@@ -274,14 +271,14 @@ def _key_of(document):
     return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
 
 
-def rescue_document(league):
+def first_document(league):
     """The league's (first) document, for tests that talk about "the document"."""
     from documents.models import Document
 
     return Document.objects.filter(league=league).order_by("order", "id").first()
 
 
-def rescue_document_pk(league):
+def first_document_pk(league):
     """The pk of the league's first document, or 0 (no such document) when it has none."""
     from documents.models import Document
 

@@ -11,8 +11,8 @@ from django.utils import timezone
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document, Review, Reviewer, Submission
-from documents.review import compute_material_scores, material_max_points
-from documents.tests.factories import SITE_TYPE_NAMES, ensure_material, item_pk, seed_standard
+from documents.review import compute_document_scores, document_max_points
+from documents.tests.factories import SITE_TYPE_NAMES, item_pk, seed_item, seed_standard
 from soccer import award_ranking as ar
 
 pytestmark = pytest.mark.django_db
@@ -64,18 +64,18 @@ def _post_data(config, **over):
 
 
 def test_v4_6_the_maximum_is_saved_and_there_is_no_separate_points_input(client, host, league):
-    config, _ = ensure_material(league, "poster")
-    assert material_max_points(config) == Decimal(5)
+    config, _ = seed_item(league, "poster")
+    assert document_max_points(config) == Decimal(5)
     data = _post_data(config, scoring_max_points="8", counts_toward_ranking="on")
     assert client.post(_config_url(league, "poster"), data).status_code == 302
     config.refresh_from_db()
-    assert material_max_points(config) == Decimal(8)
+    assert document_max_points(config) == Decimal(8)
     # The old, separate input is gone from the page.
     assert 'name="ranking_points"' not in client.get(_config_url(league, "poster")).content.decode()
 
 
 def test_v4_6_the_bonus_cannot_exceed_the_maximum(client, host, league):
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
     data = _post_data(config, scoring_max_points="3", scoring_bonus_points="4")
     response = client.post(_config_url(league, "poster"), data)
     assert response.status_code == 400
@@ -107,7 +107,7 @@ def test_v4_16_the_journal_defaults_to_unscored_and_shows_no_number(league):
 
 
 def test_v4_16_any_material_can_be_made_unscored(client, host, league):
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
     data = _post_data(config, unscored="on", counts_toward_ranking="on")
     assert client.post(_config_url(league, "poster"), data).status_code == 302
     config.refresh_from_db()
@@ -134,7 +134,7 @@ def test_v4_16_the_award_ranking_page_says_reviewed_without_a_number(client, hos
 def test_v4_15_a_review_by_a_later_conflicted_reviewer_still_counts_but_is_flagged(
     client, host, tournament, league
 ):
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
     team = TeamFactory(league=league, name="Alpha")
     document = Submission.objects.create(portal=team.portal, document=config)
     reviewer = UserFactory(email="rev@example.org")
@@ -155,7 +155,7 @@ def test_v4_15_a_review_by_a_later_conflicted_reviewer_still_counts_but_is_flagg
     page = client.get(status).content.decode()
     assert "Reviews with a conflict of interest" in page
     assert "rev@example.org" in page and "Alpha" in page
-    assert compute_material_scores(config)[team.pk]["score"] == Decimal("5.00")
+    assert compute_document_scores(config)[team.pk]["score"] == Decimal("5.00")
 
 
 def test_n81_saving_a_material_in_the_hand_in_step_returns_to_the_materials_list(
@@ -163,7 +163,7 @@ def test_n81_saving_a_material_in_the_hand_in_step_returns_to_the_materials_list
 ):
     from core import wizard
 
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
     data = _post_data(config)
     url = _config_url(league, "poster")
     # Outside the wizard a save stays on the page.

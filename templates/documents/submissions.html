@@ -10,20 +10,20 @@
 
 {% block tournament_content %}
 {% include "documents/_tabs.html" %}
-<p class="muted">One row per team and item, including the ones not handed in yet. Tick teams and mail them; nothing is sent from this page.</p>
+<p class="muted">One row per team and document, including the ones not handed in yet. Tick teams and mail them; nothing is sent from this page.</p>
 
 <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2" aria-label="Filter the hand-ins">
   <div><label class="form-label" for="f-league">League</label>
     <select class="form-select" id="f-league" name="league" multiple size="{{ leagues|length|default:1 }}">
       {% for league in leagues %}<option value="{{ league.pk }}"{% if league.pk in selected_leagues %} selected{% endif %}>{{ league.abbrev }}</option>{% endfor %}
     </select></div>
-  <div><label class="form-label" for="f-item">Item</label>
+  <div><label class="form-label" for="f-item">Document</label>
     <select class="form-select" id="f-item" name="item"><option value="">All items</option>
       {% for name in item_names %}<option value="{{ name }}"{% if name == item %} selected{% endif %}>{{ name }}</option>{% endfor %}
     </select></div>
   <div><label class="form-label" for="f-q">Team</label>
     <input class="form-control" id="f-q" type="search" name="q" value="{{ q }}" placeholder="Search by name"></div>
-  <label class="d-block"><input type="checkbox" name="required" value="1"{% if required %} checked{% endif %}> Required items only</label>
+  <label class="d-block"><input type="checkbox" name="required" value="1"{% if required %} checked{% endif %}> Required documents only</label>
   {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
   <button type="submit" class="btn btn-outline-secondary">Filter</button>
 </form>
@@ -43,7 +43,7 @@
   {% if rows %}
   <div class="table-responsive">
     <table class="table table-sm" aria-label="Hand-ins">
-      <thead><tr><th scope="col"><span class="visually-hidden">Mail</span></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Item</th><th scope="col">Status</th><th scope="col">Deadline</th></tr></thead>
+      <thead><tr><th scope="col"><span class="visually-hidden">Mail</span></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Document</th><th scope="col">Status</th><th scope="col">Deadline</th></tr></thead>
       <tbody>
       {% for row in rows %}
         <tr>

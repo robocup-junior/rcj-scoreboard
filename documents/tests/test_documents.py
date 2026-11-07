@@ -35,7 +35,7 @@ from documents.tests.factories import (
     DocumentFactory,
     ReviewerFactory,
     SubmissionFactory,
-    rescue_document_pk,
+    first_document_pk,
 )
 from rescue.tests.test_views import _member, _rescue_league, _staff
 
@@ -102,7 +102,7 @@ def _admin_hub_url(tournament):
 
 def _doc_pk(league):
     """The league's document (made disabled when it has none, as the old pages did)."""
-    return rescue_document_pk(league) or DocumentFactory(league=league, requirement="off").pk
+    return first_document_pk(league) or DocumentFactory(league=league, requirement="off").pk
 
 
 def _config_url(tournament, league):
@@ -128,7 +128,7 @@ def _team_document_url(tournament, team, token):
             "slug": tournament.slug,
             "team_pk": team.pk,
             "token": token,
-            "item": rescue_document_pk(team.league),
+            "item": first_document_pk(team.league),
         },
     )
 
@@ -165,7 +165,7 @@ def _upload_image_url(tournament, team, token):
             "slug": tournament.slug,
             "team_pk": team.pk,
             "token": token,
-            "item": rescue_document_pk(team.league),
+            "item": first_document_pk(team.league),
         },
     )
 
@@ -341,7 +341,7 @@ def test_config_get_renders_visual_builder_seeded_with_existing_blocks(client):
     assert "data-block-builder" in html
     assert "data-add-block" in html
     assert '"block_id": "b1"' in html or '"block_id":"b1"' in html
-    assert "rescue_document_builder.js" in html
+    assert "document_builder.js" in html
 
 
 def _settings_data(blocks=None, **extra):
@@ -658,7 +658,7 @@ def test_judge_forbidden_from_document_config_teams(client):
 
 def test_team_document_list_lists_the_leagues_teams_and_prefills_the_search(client):
     """One document of one league: ``rows`` always spans every team of the league regardless of
-    ``?q=`` -- narrowing is entirely client-side (``static/js/rescue_team_access_filter.js``,
+    ``?q=`` -- narrowing is entirely client-side (``static/js/team_access_filter.js``,
     live on every keystroke). ``?q=`` only seeds the search box, for a deep link and as a no-JS
     fallback (see the ``q`` context key)."""
     tournament = TournamentFactory(is_public=False)

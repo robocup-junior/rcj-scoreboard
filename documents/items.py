@@ -221,8 +221,6 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
         pk = config.pk
         ctx.update(
             {
-                "material": True,
-                "material_label": config.name,
                 "has_type_rubric": bool(config.type_id and config.type.rubric),
                 "type_name": config.type.name if config.type_id else "",
                 "picker_url": self.item_url("files", config),
@@ -235,7 +233,6 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
                 )
                 if league is not None
                 else None,
-                "not_set_up": False,
                 "scope_label": config.scope_label,
                 "import_teams_url": reverse(
                     "documents:import_teams", kwargs={"slug": self.tournament.slug}
@@ -257,7 +254,7 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
                 ]
                 if league is not None
                 else [],
-                "material_fields": [form[name] for name in DocumentForm.ORDER],
+                "form_fields": [form[name] for name in DocumentForm.ORDER],
             }
         )
         return ctx

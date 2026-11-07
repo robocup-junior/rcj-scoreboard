@@ -2045,36 +2045,26 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .sport-league-stages a.pill { text-decoration: none; }
 .sport-league-stages a.pill:hover { border-color: var(--accent); color: var(--accent); }
 
-/* ═══ Rescue document admin (card grid, one card per league —
- * CMS migration plan follow-up: "very technical," cramped small
- * buttons weren't taking advantage of the page's available width;
- * mirrors the card language of ``.rescue-common-card`` on the sport
- * overview page above) ═══ */
-.rescue-doc-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
-  gap: 16px;
-  margin-bottom: 6px;
-}
-.rescue-doc-card {
+/* ═══ Documents hub (a card per league, a row per document) ═══ */
+.doc-card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 20px 22px;
 }
-.rescue-doc-card-head {
+.doc-card-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 16px;
 }
-.rescue-doc-card-title {
+.doc-card-title {
   font-size: 17px;
   font-weight: 700;
   color: var(--ink);
 }
-.rescue-doc-stats {
+.doc-stats {
   display: flex;
   flex-wrap: wrap;
   gap: 26px;
@@ -2082,14 +2072,14 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
-.rescue-doc-stat { min-width: 76px; }
-.rescue-doc-stat-value {
+.doc-stat { min-width: 76px; }
+.doc-stat-value {
   font-size: 18px;
   font-weight: 700;
   color: var(--ink);
   line-height: 1.2;
 }
-.rescue-doc-stat-label {
+.doc-stat-label {
   font-size: 11px;
   font-weight: 600;
   color: var(--mute);
@@ -2097,41 +2087,16 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   letter-spacing: .04em;
   margin-top: 1px;
 }
-.rescue-doc-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.rescue-doc-action-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.rescue-doc-action-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--mute);
-  text-transform: uppercase;
-  letter-spacing: .04em;
-  min-width: 74px;
-}
-.rescue-doc-btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-  border: 1px solid var(--line-2);
-  background: var(--surface-2);
-  color: var(--ink-2);
-  transition: border-color .15s ease, background .15s ease, color .15s ease;
-}
-.rescue-doc-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-.rescue-doc-btn.accent { background: var(--accent); border-color: var(--accent); color: #fff; }
-.rescue-doc-btn.accent:hover { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+.doc-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.doc-hint { font-size: .85em; color: var(--warn); }
+.doc-inline { display: inline; margin: 0; }
+.doc-inline select { min-width: 8.5rem; }
+.doc-inline input[type=date] { min-width: 10rem; }
+.doc-league { margin-top: 1rem; }
+.doc-league > summary { cursor: pointer; list-style: none; }
+.doc-league > summary .doc-card-head { margin-bottom: 0; }
+.doc-league[open] > summary .doc-card-head { margin-bottom: 16px; }
+.doc-weight { width: 5.5rem; display: inline-block; }
 
 /* ═══ Rescue Line map editor ═══ */
 .map-editor-shell {

@@ -1200,10 +1200,10 @@ class ReviewBlock(models.Model):
     """A scorable rubric section within one league's review configuration.
 
     ``client_key`` is a UUID minted once by the browser-side builder
-    (``static/js/rescue_review_builder.js``) and never regenerated -- it
+    (``static/js/review_builder.js``) and never regenerated -- it
     is the stable identity ``sync_review_blocks`` diffs the posted tree
     against on every save (this feature reuses the "single big POST, JS
-    builder" UX from ``rescue_document_builder.js``, but persists into
+    builder" UX from ``document_builder.js``, but persists into
     real relational rows rather than a JSONField, since block/question
     identity here is referenced by ``ReviewAssignment`` and joined
     against for scoring -- the migration plan's JSON-vs-column rule:

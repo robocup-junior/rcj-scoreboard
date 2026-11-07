@@ -10,7 +10,7 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document, Submission, items_for_team
 from documents.submissions import missing_items_by_team, submission_rows
-from documents.tests.factories import ensure_material
+from documents.tests.factories import seed_item
 from documents.types import add_wide_document
 
 pytestmark = pytest.mark.django_db
@@ -57,8 +57,8 @@ def _portal_home(client, team):
 def test_the_resolver_gives_a_team_its_league_its_sport_and_everyone(
     tournament, se, sl, rescue_league
 ):
-    own, _ = ensure_material(se, "poster")
-    other, _ = ensure_material(sl, "poster")
+    own, _ = seed_item(se, "poster")
+    other, _ = seed_item(sl, "poster")
     everyone = add_wide_document(tournament, None, "Code of conduct")
     soccer = add_wide_document(tournament, None, "Venue rules", "soccer")
     team = TeamFactory(league=se)
@@ -201,19 +201,19 @@ def _scope_choices(client, league, config):
 
 
 def test_a_scored_item_is_not_offered_a_wider_scope(client, se, host):
-    config, _ = ensure_material(se, "poster")
+    config, _ = seed_item(se, "poster")
     choices = _scope_choices(client, se, config)
     assert choices == [f"league:{se.pk}", "together"]
 
 
 def test_a_reviewed_unscored_item_is_not_offered_a_wider_scope(client, se, host):
-    journal, _ = ensure_material(se, "journal")  # unscored, but it has a rubric
+    journal, _ = seed_item(se, "journal")  # unscored, but it has a rubric
     assert journal.is_unscored and journal.review_blocks.exists()
     assert "everyone" not in _scope_choices(client, se, journal)
 
 
 def test_nothing_refuses_a_scored_item_it_just_is_not_offered(client, tournament, se, host):
-    config, _ = ensure_material(se, "poster")
+    config, _ = seed_item(se, "poster")
     response = client.post(
         reverse(
             "documents:settings",
@@ -295,7 +295,7 @@ def test_the_wide_settings_page_has_no_review_links_and_deletes(client, tourname
 
 
 def test_a_wide_item_url_never_opens_a_league_row(client, tournament, se, host):
-    config, _ = ensure_material(se, "poster")
+    config, _ = seed_item(se, "poster")
     response = client.get(
         reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": config.pk})
     )

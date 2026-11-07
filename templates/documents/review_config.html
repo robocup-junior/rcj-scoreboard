@@ -29,7 +29,7 @@
   <div class="panel-body">
     <form method="post" id="review-config-form" novalidate>
       {% csrf_token %}
-      {# Set on submit by rescue_review_builder.js: "json" when saved from the raw editor. #}
+      {# Set on submit by review_builder.js: "json" when saved from the raw editor. #}
       <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
       <div data-blocks-list></div>
       <div data-json-fallback style="display:none;">
@@ -115,5 +115,5 @@
   </div>
 </template>
 
-<script src="{% static 'js/rescue_review_builder.js' %}"></script>
+<script src="{% static 'js/review_builder.js' %}"></script>
 {% endblock %}

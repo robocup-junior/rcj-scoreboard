@@ -134,7 +134,6 @@ def test_add_document_from_type_copies_settings_and_rubric(tournament, league):
     assert document.counts_toward_ranking and document.scoring["max_points"] == 5
     questions = [q for b in document.review_blocks.all() for q in b.questions.all()]
     assert questions and all(q.levels for q in questions)
-    assert add_document(league, copy).name == "Poster (2)"
     blank = add_document(league, name="Safety form")
     assert blank.type_id is None and blank.is_unscored
 

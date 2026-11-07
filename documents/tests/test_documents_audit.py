@@ -8,7 +8,7 @@ from core.activity import who_label
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Reviewer, Submission, sync_reviewer_rows
-from documents.tests.factories import DocumentFactory, rescue_document_pk
+from documents.tests.factories import DocumentFactory, first_document_pk
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +38,7 @@ def test_portal_save_is_logged_as_the_team_portal_with_the_full_old_text(client,
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
             "token": profile.access_token,
-            "item": rescue_document_pk(team.league),
+            "item": first_document_pk(team.league),
         },
     )
     assert client.post(url, {"q_text": "first " + LONG}).status_code == 302
@@ -65,7 +65,7 @@ def test_activity_page_folds_long_values(client, team):
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
             "token": profile.access_token,
-            "item": rescue_document_pk(team.league),
+            "item": first_document_pk(team.league),
         },
     )
     client.post(url, {"q_text": "first " + LONG})

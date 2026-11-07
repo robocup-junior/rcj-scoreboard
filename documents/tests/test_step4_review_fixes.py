@@ -12,8 +12,8 @@ from documents.models import Document, Submission
 from documents.tests.factories import (
     SITE_TYPE_NAMES,
     SubmissionFileFactory,
-    ensure_material,
     item_pk,
+    seed_item,
 )
 from tests.audit_guard import unlogged_writes
 
@@ -59,7 +59,7 @@ def test_review_pages_of_a_material_that_is_not_set_up_create_no_config(
     assert client.post(config_url, {"blocks_json": "[]"}).status_code == 404
     assert not Document.objects.filter(league=league).exists()
     # So the standard set-up still creates the poster with its published rubric.
-    assert ensure_material(league, "poster")[1]
+    assert seed_item(league, "poster")[1]
     poster = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["poster"])
     assert poster.review_blocks.exists()
 
@@ -69,8 +69,8 @@ def test_review_pages_of_a_material_that_is_not_set_up_create_no_config(
 
 def test_a_review_file_is_only_served_under_its_own_material_url(client, host, league):
     team = TeamFactory(league=league)
-    tdp, _ = ensure_material(league, "tdp")
-    ensure_material(league, "poster")
+    tdp, _ = seed_item(league, "tdp")
+    seed_item(league, "poster")
     document = Submission.objects.create(portal=team.portal, document=tdp)
     stored = SubmissionFileFactory(submission=document, question_id="q1")
     kwargs = {"team_pk": team.pk, "file_pk": stored.pk}
@@ -88,7 +88,7 @@ def test_a_review_file_is_only_served_under_its_own_material_url(client, host, l
 
 def test_switching_the_hand_in_swaps_the_questions_after_a_visual_save(client, host, league):
     """The builder serialises extra keys (weight, description, ...): that is not an edit."""
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
     visual = [
         {
             "block_id": block["block_id"],
@@ -135,7 +135,7 @@ def test_switching_the_hand_in_swaps_the_questions_after_a_visual_save(client, h
 
 
 def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, league):
-    poster, _ = ensure_material(league, "poster")
+    poster, _ = seed_item(league, "poster")
     team = TeamFactory(league=league)
     Submission.objects.create(
         portal=team.portal,
@@ -172,7 +172,7 @@ def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
 ):
     from core.archive import TournamentArchived
 
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     team = TeamFactory(league=league)
     kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "item": item_pk(league, "tdp")}
     cfg_kwargs = {"slug": kwargs["slug"], "abbrev": kwargs["abbrev"], "pk": kwargs["item"]}
@@ -260,7 +260,7 @@ def test_a_level_needs_a_label(label):
 
 
 def test_saved_blocks_the_builder_cannot_load_open_in_the_raw_editor(client, host, league):
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     with unlogged_writes("seeding blocks that fail validation, as an older save may have left"):
         Document.objects.filter(pk=config.pk).update(
             blocks=[{"block_id": "main", "title": "T", "questions": [None]}]
@@ -283,9 +283,7 @@ def test_the_flat_builder_fallback_runs_even_when_the_seed_cannot_be_read():
     try/catch that swallows the seed error, or a bad seed leaves flat mode without its block."""
     from pathlib import Path
 
-    source = (
-        Path(__file__).resolve().parents[2] / "static/js/rescue_document_builder.js"
-    ).read_text()
+    source = (Path(__file__).resolve().parents[2] / "static/js/document_builder.js").read_text()
     assert source.index("if (flat && !blocks.length)") > source.index("} catch (e) {")
 
 
@@ -294,7 +292,7 @@ def test_the_flat_builder_fallback_runs_even_when_the_seed_cannot_be_read():
 
 @pytest.mark.parametrize("posted", [{}, {"blocks_json": ""}, {"blocks_json": "  \n"}])
 def test_a_blank_rubric_payload_deletes_nothing(client, host, league, posted):
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     blocks = config.review_blocks.count()
     response = client.post(_review_url(league, "config", "tdp"), posted)
     assert response.status_code == 400
@@ -308,7 +306,7 @@ def test_a_blank_rubric_payload_deletes_nothing(client, host, league, posted):
 def test_reloading_the_rubric_says_which_assignments_went(client, host, league):
     from documents.models import ReviewAssignment, ReviewBlock, Reviewer
 
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     custom = ReviewBlock.objects.create(
         league=league, document=config, client_key="custom", title="Custom", order=99
     )
@@ -335,7 +333,7 @@ def test_reloading_the_rubric_says_which_assignments_went(client, host, league):
 def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tournament, league):
     from datetime import timedelta
 
-    ensure_material(league, "video")
+    seed_item(league, "video")
     team = TeamFactory(league=league)
     profile = team.portal
     config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
@@ -364,7 +362,7 @@ def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tou
 def test_an_optional_leveled_question_can_be_cleared(client, host, league):
     from documents.models import Review, ReviewQuestion
 
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     team = TeamFactory(league=league)
     question = ReviewQuestion.objects.filter(review_block__document=config, bonus=False).first()
     question.required = False
@@ -384,7 +382,7 @@ def test_an_optional_leveled_question_can_be_cleared(client, host, league):
 
 
 def test_a_file_hand_in_needs_a_named_format(client, host, league):
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
     url = reverse(
         "documents:settings",
         kwargs={
@@ -418,7 +416,7 @@ def test_a_file_hand_in_needs_a_named_format(client, host, league):
 
 
 def test_the_hand_in_labels_are_tied_to_their_inputs(client, tournament, league):
-    ensure_material(league, "video")
+    seed_item(league, "video")
     team = TeamFactory(league=league)
     profile = team.portal
     page = client.get(
@@ -469,7 +467,7 @@ def _pdf(content=b"%PDF-1.4 one"):
 
 
 def test_a_double_submit_of_a_link_keeps_one_version(client, league):
-    ensure_material(league, "video")
+    seed_item(league, "video")
     team = TeamFactory(league=league)
     url = _portal(league, team, "video")
     first = client.post(url, {"link": "https://example.org/v"})
@@ -484,7 +482,7 @@ def test_a_double_submit_of_a_link_keeps_one_version(client, league):
 
 
 def test_a_double_submit_of_an_upload_neither_errors_nor_duplicates(client, league):
-    ensure_material(league, "poster")
+    seed_item(league, "poster")
     team = TeamFactory(league=league)
     url = _portal(league, team, "poster")
     assert client.post(url, {"file": _pdf()}).status_code == 302
@@ -501,7 +499,7 @@ def test_a_double_submit_of_an_upload_neither_errors_nor_duplicates(client, leag
 
 
 def test_the_legacy_first_version_is_backfilled_once(client, league):
-    ensure_material(league, "video")
+    seed_item(league, "video")
     team = TeamFactory(league=league)
     config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
     document = Submission.objects.create(
@@ -519,7 +517,7 @@ def test_the_legacy_first_version_is_backfilled_once(client, league):
 def test_a_late_archive_refuses_a_team_hand_in(client, league, monkeypatch):
     from core.archive import TournamentArchived
 
-    ensure_material(league, "video")
+    seed_item(league, "video")
     team = TeamFactory(league=league)
 
     def refuse(*args, **kwargs):
@@ -532,7 +530,7 @@ def test_a_late_archive_refuses_a_team_hand_in(client, league, monkeypatch):
 
 
 def test_the_version_names_the_signed_in_contact_in_account_mode(client, league):
-    ensure_material(league, "video")
+    seed_item(league, "video")
     team = TeamFactory(league=league)
     contact = UserFactory()
     team.contacts.create(email=contact.email, kind="mentor")
@@ -548,7 +546,7 @@ def test_the_version_names_the_signed_in_contact_in_account_mode(client, league)
 
 
 def test_a_private_link_save_stays_anonymous(client, league):
-    ensure_material(league, "video")
+    seed_item(league, "video")
     team = TeamFactory(league=league)
     client.post(_portal(league, team, "video"), {"link": "https://example.org/v"})
     assert Submission.objects.get(document__league=league).versions.get().saved_by is None

@@ -1346,7 +1346,7 @@ def test_survey_editor_uses_the_hand_in_form_builder(client):
     survey = SurveyFactory(tournament=tournament, questions=_full_questions())
     html = _builder_page(client, tournament, survey)
     assert "data-block-builder" in html and "data-flat" in html
-    assert "js/rescue_document_builder.js" in html
+    assert "js/document_builder.js" in html
     assert "raw JSON, not a drag-and-drop" not in html
     # Survey kinds only: no per-format uploads or links; the vote type is offered.
     assert 'value="teamVote"' in html and 'value="picture"' not in html

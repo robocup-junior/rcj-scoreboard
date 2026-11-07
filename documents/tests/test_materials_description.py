@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import CabinetFile
-from documents.tests.factories import CabinetFileFactory, ensure_material
+from documents.tests.factories import CabinetFileFactory, seed_item
 
 pytestmark = pytest.mark.django_db
 
@@ -59,7 +59,7 @@ def _save(client, league, config, description):
 
 
 def test_saving_rebuilds_the_linked_files_from_the_description(client, tournament, league, host):
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     mine = CabinetFileFactory(tournament=tournament, league=league)
     everyone = CabinetFileFactory(tournament=tournament)
     other_league = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
@@ -80,7 +80,7 @@ def test_saving_rebuilds_the_linked_files_from_the_description(client, tournamen
 
 
 def test_the_team_page_links_attached_files_through_its_token(client, tournament, league):
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     cabinet_file = CabinetFileFactory(tournament=tournament, league=league)
     config.description = f'<p>Read <a href="/cabinet-file/{cabinet_file.pk}/">the rules</a></p>'
     config.save()
@@ -109,7 +109,7 @@ def test_the_team_page_links_attached_files_through_its_token(client, tournament
 
 
 def test_the_picker_lists_the_scope_and_uploads_into_a_folder(client, tournament, league, host):
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     CabinetFileFactory(tournament=tournament, league=league, original_name="mine.txt")
     CabinetFileFactory(tournament=tournament, original_name="all.txt")
     CabinetFileFactory(tournament=tournament, sport="rescue", original_name="rescue-only.txt")
@@ -127,7 +127,7 @@ def test_the_picker_lists_the_scope_and_uploads_into_a_folder(client, tournament
 
 
 def test_deleting_a_linked_file_asks_first_and_names_the_items(client, tournament, league, host):
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     cabinet_file = CabinetFileFactory(tournament=tournament, league=league)
     config.description = f'<a href="/cabinet-file/{cabinet_file.pk}/">x</a>'
     config.save()
@@ -144,7 +144,7 @@ def test_deleting_a_linked_file_asks_first_and_names_the_items(client, tournamen
 
 
 def test_the_teams_cabinet_list_says_which_items_use_a_file(client, tournament, league):
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
     cabinet_file = CabinetFileFactory(tournament=tournament, league=league)
     config.linked_files.add(cabinet_file)
     team = TeamFactory(league=league)
@@ -168,7 +168,7 @@ def test_no_native_confirm_in_the_materials_templates():
 def test_the_reload_button_opens_a_dialog_that_says_what_it_replaces(
     client, tournament, league, host
 ):
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     html = client.get(
         reverse("documents:settings", kwargs=_item_kwargs(league, config))
     ).content.decode()

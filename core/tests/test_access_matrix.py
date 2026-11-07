@@ -896,9 +896,9 @@ def _team_event(tournament, league, team):
 def _material_file(league, team):
     """An uploaded file of a soccer team's TDP, for the soccer review file route."""
     from documents.models import Submission
-    from documents.tests.factories import ensure_material
+    from documents.tests.factories import seed_item
 
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     document = Submission.objects.create(portal=TeamPortalFactory(team=team), document=config)
     return SubmissionFileFactory(submission=document, question_id="q")
 

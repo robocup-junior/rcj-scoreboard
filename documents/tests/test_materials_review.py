@@ -13,7 +13,7 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, 
 from documents.conflicts import active_rules, conflict_reasons
 from documents.models import Review, ReviewAssignment, Reviewer, Submission, sync_reviewer_rows
 from documents.review import sync_review_blocks
-from documents.tests.factories import ensure_material
+from documents.tests.factories import seed_item
 from soccer.models import RefereeTeamConflict
 from soccer.tests.factories import RefereeFactory
 
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.django_db
 def world():
     tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     team = TeamFactory(league=league, name="Alpha")
     profile = team.portal
     document = Submission.objects.create(
@@ -251,12 +251,12 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
     own rubric rows and scoring, so editing one never changes another."""
     from documents.models import ReviewQuestion
     from documents.review import sync_review_blocks
-    from documents.tests.factories import ensure_material, tournament_type
+    from documents.tests.factories import seed_item, tournament_type
 
     first = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")
     second = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")
     sibling = LeagueFactory(tournament=first.tournament, abbrev="SV", league_type="soccer")
-    configs = [ensure_material(lg, "tdp")[0] for lg in (first, second, sibling)]
+    configs = [seed_item(lg, "tdp")[0] for lg in (first, second, sibling)]
     edited, *others = configs
 
     payload = copy.deepcopy(tournament_type(first.tournament, "tdp").rubric)

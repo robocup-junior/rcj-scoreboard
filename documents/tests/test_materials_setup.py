@@ -19,8 +19,8 @@ from documents.submit import _validate_answers
 from documents.tests.factories import (
     SITE_TYPE_NAMES,
     TeamPortalFactory,
-    ensure_material,
     item_pk,
+    seed_item,
     seed_standard,
 )
 from documents.types import default_blocks
@@ -167,7 +167,7 @@ def test_hub_needs_the_documents_capability(client, tournament, league):
 
 
 def test_any_material_can_be_switched_off_including_video(client, host, league):
-    config, _ = ensure_material(league, "video")
+    config, _ = seed_item(league, "video")
     url = _config_url(league, "video")
     assert client.get(url).status_code == 200
     data = {
@@ -190,7 +190,7 @@ def test_any_material_can_be_switched_off_including_video(client, host, league):
 
 
 def test_changing_the_hand_in_swaps_the_questions(client, host, league):
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
     data = {
         "requirement": "required",
         "hand_in": "link",
@@ -211,7 +211,7 @@ def test_changing_the_hand_in_swaps_the_questions(client, host, league):
 
 
 def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tournament, league):
-    ensure_material(league, "tdp")
+    seed_item(league, "tdp")
     assert client.get(_config_url(league, 999999)).status_code == 404
     rescue = LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
     url = reverse(
@@ -224,7 +224,7 @@ def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tourn
 def test_an_archived_tournament_shows_an_item_read_only_and_seeds_nothing(
     client, host, tournament, league
 ):
-    ensure_material(league, "tdp")
+    seed_item(league, "tdp")
     tournament.is_archived = True
     tournament.save()
     response = client.get(_config_url(league, "tdp"))
@@ -242,7 +242,7 @@ def _answers(config, **post):
 
 
 def test_link_hand_in_accepts_http_and_https_only(league):
-    config, _ = ensure_material(league, "video")
+    config, _ = seed_item(league, "video")
     for good in ("https://youtu.be/abc", "http://example.org/v.mp4"):
         answers, _, errors = _answers(config, link=good)
         assert not errors and answers["link"] == good
@@ -252,7 +252,7 @@ def test_link_hand_in_accepts_http_and_https_only(league):
 
 
 def test_file_hand_in_follows_the_configured_formats_and_size(league):
-    config, _ = ensure_material(league, "poster")
+    config, _ = seed_item(league, "poster")
 
     def check(name, content_type, size=10, **kwargs):
         upload = SimpleUploadedFile(name, b"x" * size, content_type=content_type)
@@ -273,8 +273,8 @@ def test_file_hand_in_follows_the_configured_formats_and_size(league):
 
 def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, league):
     """P-M1: the settings page edits the existing row; a new name must be unique."""
-    config, _ = ensure_material(league, "tdp")
-    ensure_material(league, "poster")
+    config, _ = seed_item(league, "tdp")
+    seed_item(league, "poster")
     url = _config_url(league, "tdp")
     data = {
         "name": "Paper",

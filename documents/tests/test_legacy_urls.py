@@ -14,7 +14,7 @@ from documents.tests.factories import (
     DocumentFactory,
     SubmissionFactory,
     SurveyFactory,
-    rescue_document_pk,
+    first_document_pk,
     seed_standard,
 )
 
@@ -43,7 +43,7 @@ def test_old_portal_document_link_redirects_with_token(client, rescue_team):
     team, token = rescue_team
     base = _base(team)
     old = f"{base}/rescue/team/{team.pk}/{token}/document/"
-    new = f"{base}/team/{team.pk}/{token}/documents/{rescue_document_pk(team.league)}/"
+    new = f"{base}/team/{team.pk}/{token}/documents/{first_document_pk(team.league)}/"
 
     _assert_308(client.get(old), new)
     assert client.get(old, follow=True).status_code == 200
@@ -105,7 +105,7 @@ def test_redirect_keeps_query_string_and_method(client, rescue_team):
     team, token = rescue_team
     base = _base(team)
     old = f"{base}/rescue/team/{team.pk}/{token}/document/"
-    new = f"{base}/team/{team.pk}/{token}/documents/{rescue_document_pk(team.league)}/"
+    new = f"{base}/team/{team.pk}/{token}/documents/{first_document_pk(team.league)}/"
 
     _assert_308(client.get(old + "?x=1&y=2"), f"{new}?x=1&y=2")
     _assert_308(client.post(old, {"a": "b"}), new)
@@ -155,7 +155,7 @@ def test_old_rescue_hub_path_is_the_hub_on_rescue(client):
 def test_old_rescue_document_config_paths_go_to_the_leagues_first_document(client, rescue_team):
     team, _token = rescue_team
     base = _base(team)
-    pk = rescue_document_pk(team.league)
+    pk = first_document_pk(team.league)
     old = f"{base}/leagues/RSC/rescue/document-config/"
     _assert_308(client.get(old), f"{base}/leagues/RSC/documents/{pk}/")
     _assert_308(

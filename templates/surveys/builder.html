@@ -26,11 +26,11 @@
       {% if field.name != "questions_json" %}{% include "tournament/_form_field.html" with field=field %}{% endif %}
     {% endfor %}
     {{ form.questions_json.errors }}
-    {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
+    {# Set on submit by document_builder.js: "json" when saved from the raw editor. #}
     <input type="hidden" name="questions_editor" value="visual" data-editor-mode>
     {% include "documents/_block_builder.html" with builder_auto_id=form.questions_json.auto_id json_name="questions_json" flat=True %}
     <button type="submit" class="btn btn-primary mt-3">Save</button>
   </form>
 </div>
-<script src="{% static 'js/rescue_document_builder.js' %}"></script>
+<script src="{% static 'js/document_builder.js' %}"></script>
 {% endblock %}

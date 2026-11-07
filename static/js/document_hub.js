@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  document.querySelectorAll("form[data-materials-inline]").forEach(function (form) {
+  document.querySelectorAll("form[data-doc-inline]").forEach(function (form) {
     form.addEventListener("change", function () { form.requestSubmit(); });
     form.querySelectorAll("[data-inline-fallback]").forEach(function (b) { b.hidden = true; });
   });

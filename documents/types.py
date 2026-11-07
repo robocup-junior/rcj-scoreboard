@@ -33,17 +33,6 @@ def default_blocks(hand_in: str, label: str) -> list[dict]:
     return [{"block_id": "main", "title": label, "questions": questions}]
 
 
-def free_name(league, name):
-    """``name``, or ``name (2)``, ``name (3)`` ... when the league already has a document of
-    that name."""
-    taken = set(Document.objects.filter(league=league).values_list("name", flat=True))
-    candidate, n = name, 1
-    while candidate in taken:
-        n += 1
-        candidate = f"{name} ({n})"
-    return candidate
-
-
 @transaction.atomic
 def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
     """Editable copies of ``site_types`` for ``tournament``, linked to their source."""
@@ -101,13 +90,13 @@ def _blank_fields(name: str) -> dict:
 def add_document(league, type=None, name=None, *, deadline=None) -> Document:
     """A new document in ``league``: a copy of ``type``'s settings and rubric (named after the
     type unless ``name`` is given), or an empty one called ``name`` when there is no type. The
-    name gets a number when the league already has one of it. ``deadline`` starts the
+    caller checks the name is free (``documents.forms.name_taken``). ``deadline`` starts the
     hand-in deadline."""
     order = 1000 + Document.objects.filter(league=league).count()
     if type is None:
         fields = _blank_fields(name)
     else:
-        fields = {**_fields_of(type), "name": free_name(league, name or type.name)}
+        fields = {**_fields_of(type), "name": name or type.name}
     document = Document.objects.create(
         league=league,
         tournament=league.tournament,

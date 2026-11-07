@@ -10,7 +10,7 @@ points" in the award ranking).
 from decimal import Decimal
 
 from documents.models import Document
-from documents.review import compute_material_scores, material_max_points
+from documents.review import compute_document_scores, document_max_points
 
 #: How far the weights may be from 100 (they are typed with two decimals).
 TOLERANCE = Decimal("0.01")
@@ -49,16 +49,11 @@ def weight_problems(documents) -> list[str]:
     return problems
 
 
-def validate_weights(league) -> list[str]:
-    """``weight_problems`` of the league's documents."""
-    return weight_problems(Document.objects.filter(league=league))
-
-
 def normalized_percent(config: Document, entry: dict) -> Decimal:
     """One team's score of ``config`` on a 0-100 scale. Normalized documents score 0-1 against
     the league's best (1 is 100%); absolute ones are a share of their maximum points."""
     if config.score_mode == Document.ScoreMode.ABSOLUTE:
-        maximum = material_max_points(config)
+        maximum = document_max_points(config)
         return entry["score"] / maximum * 100 if maximum else Decimal(0)
     return entry["score"] * 100
 
@@ -66,12 +61,12 @@ def normalized_percent(config: Document, entry: dict) -> Decimal:
 def league_document_score(league, scores=None) -> dict[int, Decimal]:
     """``{team_id: 0-100}``: sum of weight/100 x normalized score over the counting documents. A
     team without a score for a document gets 0 for it. ``scores`` is ``{document pk:
-    compute_material_scores(...)}`` when the caller has them already."""
+    compute_document_scores(...)}`` when the caller has them already."""
     documents = counting_documents(league)
     weights = effective_weights(documents)
     total = {pk: Decimal(0) for pk in league.teams.values_list("pk", flat=True)}
     for config in documents:
-        entries = scores[config.pk] if scores else compute_material_scores(config)
+        entries = scores[config.pk] if scores else compute_document_scores(config)
         for team_id, entry in entries.items():
             total[team_id] += weights[config.pk] / 100 * normalized_percent(config, entry)
     return total

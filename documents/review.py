@@ -103,12 +103,12 @@ def _document_blocks(config):
     return ReviewBlock.objects.filter(document=config)
 
 
-def _league_documents(config):
+def _document_submissions(config):
     """The teams' submissions of ``config``."""
     return Submission.objects.filter(document=config)
 
 
-def _material_assignments(config):
+def _review_assignments(config):
     """``config``'s reviewer assignments."""
     return ReviewAssignment.objects.filter(review_block__document=config)
 
@@ -125,7 +125,7 @@ def _is_whole_number(value) -> bool:
 
 def validate_review_blocks_payload(blocks):
     """Validate the shape of a posted review-block JSON tree (the
-    ``rescue_review_builder.js`` POST contract) before
+    ``review_builder.js`` POST contract) before
     ``sync_review_blocks`` touches the database. Returns a list of
     human-readable error strings (empty = valid)."""
     errors = []
@@ -296,7 +296,7 @@ class ReviewConfigView(
     separate structures.
 
     Same visual add/remove/reorder builder pattern as
-    ``rescue_document_builder.js``, posting one whole-tree JSON payload
+    ``document_builder.js``, posting one whole-tree JSON payload
     that :func:`sync_review_blocks` diffs against the existing rows."""
 
     required_caps = Cap.DOCS_CONFIGURE
@@ -509,7 +509,7 @@ class ReviewAssignmentView(
         return self._redirect(league)
 
     def _remove(self, request, league):
-        _material_assignments(self.config).filter(pk=request.POST.get("assignment_pk")).delete()
+        _review_assignments(self.config).filter(pk=request.POST.get("assignment_pk")).delete()
         messages.success(request, "Assignment removed.")
         return self._redirect(league)
 
@@ -613,7 +613,7 @@ class ReviewAssignmentView(
         from documents.forms import ReviewAssignmentCsvImportForm, ReviewAssignmentForm
 
         assignments = list(
-            _material_assignments(self.config)
+            _review_assignments(self.config)
             .select_related("review_block", "reviewer__user", "team")
             .order_by("review_block__order", "reviewer__user__email")
         )
@@ -698,7 +698,7 @@ class ReviewStatusView(DocumentScopedMixin, CapabilityRequiredMixin, LeagueScope
         so "done" is all-or-nothing per team, not per block."""
         teams = list(league.teams.all())
         blocks = list(_document_blocks(self.config))
-        assignments = list(_material_assignments(self.config).filter(reviewer=reviewer))
+        assignments = list(_review_assignments(self.config).filter(reviewer=reviewer))
         if not assignments or not blocks:
             return []
 
@@ -709,7 +709,7 @@ class ReviewStatusView(DocumentScopedMixin, CapabilityRequiredMixin, LeagueScope
                 team_specific[assignment.team_id].add(assignment.review_block_id)
 
         documents_by_team = {
-            d.portal.team_id: d for d in _league_documents(self.config).select_related("portal")
+            d.portal.team_id: d for d in _document_submissions(self.config).select_related("portal")
         }
         done_team_ids = set()
         if documents_by_team:
@@ -740,7 +740,7 @@ class ReviewStatusView(DocumentScopedMixin, CapabilityRequiredMixin, LeagueScope
         lifts the conflict, as it does for new reviews."""
         documents = {
             d.pk: d.portal.team
-            for d in _league_documents(self.config).select_related("portal__team")
+            for d in _document_submissions(self.config).select_related("portal__team")
         }
         if not documents:
             return []
@@ -758,7 +758,7 @@ class ReviewStatusView(DocumentScopedMixin, CapabilityRequiredMixin, LeagueScope
                 continue  # their reviews do not count at all
             conflicts = _conflicts(user, self.config, list(teams.values()))
             confirmed = set(
-                _material_assignments(self.config)
+                _review_assignments(self.config)
                 .filter(reviewer__user=user, conflict_confirmed=True)
                 .values_list("team_id", flat=True)
             )
@@ -772,7 +772,7 @@ class ReviewStatusView(DocumentScopedMixin, CapabilityRequiredMixin, LeagueScope
         reviewers = list(Reviewer.objects.filter(league=league).select_related("user"))
         rows = []
         for reviewer in reviewers:
-            has_assignments = _material_assignments(self.config).filter(reviewer=reviewer).exists()
+            has_assignments = _review_assignments(self.config).filter(reviewer=reviewer).exists()
             pending = self._pending_rows(league, reviewer)
             rows.append(
                 {
@@ -835,7 +835,7 @@ def _assigned_block_ids(user, config, team=None):
     "all teams"."""
     if not user.is_authenticated:
         return set()
-    qs = _material_assignments(config)
+    qs = _review_assignments(config)
     if not qs.exists():
         return None
     qs = qs.filter(reviewer__user=user)
@@ -855,7 +855,7 @@ def is_conflicted(user, config, team) -> list[str]:
     reasons = _conflicts(user, config, [team]).get(team.pk, [])
     if (
         reasons
-        and _material_assignments(config)
+        and _review_assignments(config)
         .filter(reviewer__user=user, team=team, conflict_confirmed=True)
         .exists()
     ):
@@ -914,7 +914,7 @@ class ReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, TemplateV
     def get(self, request, *args, **kwargs):
         league = self.config.league
         documents = (
-            _with_has_files(_league_documents(self.config))
+            _with_has_files(_document_submissions(self.config))
             .select_related("portal__team")
             .order_by("portal__team__name")
         )
@@ -1023,7 +1023,7 @@ class ReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
         _refuse_if_conflicted(request.user, self.config, team)
         if self.tournament.is_archived:
             # Read-only: show what exists, insert nothing (a POST never gets here).
-            document = get_object_or_404(_league_documents(self.config), portal__team=team)
+            document = get_object_or_404(_document_submissions(self.config), portal__team=team)
             review = Review.objects.filter(
                 submission=document, reviewer=request.user
             ).first() or Review(submission=document, reviewer=request.user)
@@ -1216,7 +1216,7 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View)
             raise Http404("Document file is missing from storage.") from exc
 
 
-def compute_material_scores(config):
+def compute_document_scores(config):
     """Compute every team's score for one material (``config``) in one pass --
     gated to submitted reviews from currently authorized reviewers,
     Olympic-trimmed-mean per question at/above ``MINIMUM_REVIEWER``
@@ -1333,7 +1333,7 @@ def _question_average(ratings):
     return Decimal(0)
 
 
-def material_max_points(config) -> Decimal:
+def document_max_points(config) -> Decimal:
     """The most the document can give: its "Maximum points" setting (0 when it has none)."""
     maximum = (config.scoring or {}).get("max_points")
     return Decimal(str(maximum)) if maximum is not None else Decimal(0)
@@ -1353,7 +1353,7 @@ def _compute_absolute_scores(config):
     "block_titles": []}}`` with an entry for every team of the league.
     """
     league = config.league
-    max_points = material_max_points(config)
+    max_points = document_max_points(config)
     bonus_total = Decimal(str((config.scoring or {}).get("bonus_points", 0)))
     questions = [q for block in config.review_blocks.all() for q in block.questions.all()]
     authorized = set(Reviewer.objects.filter(league=league).values_list("user_id", flat=True))

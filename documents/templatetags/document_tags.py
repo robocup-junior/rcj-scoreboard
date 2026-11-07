@@ -6,8 +6,8 @@ from django.db.models import F
 register = template.Library()
 
 
-@register.filter(name="team_materials")
-def team_materials(team, portal_token):
+@register.filter(name="team_documents")
+def team_documents(team, portal_token):
     """The soccer materials of the team's league that are on (required or optional), each
     with the team's hand-in state, for the portal home."""
     from django.urls import reverse

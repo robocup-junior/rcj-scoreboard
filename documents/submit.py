@@ -28,7 +28,7 @@ drag-and-drop despite the "drag-and-drop" shorthand used earlier in this
 migration -- see `rcj-rescue-cms-1/views/document/form_editor.pug`).
 ``DocumentSettingsView`` now ships a scoreboard-native equivalent
 (``templates/documents/settings.html`` +
-``static/js/rescue_document_builder.js``): add/remove/reorder blocks and
+``static/js/document_builder.js``): add/remove/reorder blocks and
 questions, per-question-type fields (max_length/scale/select options),
 with a raw-JSON "Edit as JSON" fallback for power users -- matching
 the source's structural feature set minus i18n (scoreboard is single-
@@ -92,9 +92,9 @@ def choice_labels(question, answer):
 
 
 def builder_can_load(blocks):
-    """Whether ``rescue_document_builder.js`` can seed from ``blocks``.
+    """Whether ``document_builder.js`` can seed from ``blocks``.
 
-    ``rescue_review_builder.js`` reads blocks the same way, so the review
+    ``review_builder.js`` reads blocks the same way, so the review
     config page (``documents.review``) uses this guard too.
 
     The builder reads ``block_id`` on every block and ``question_id`` on

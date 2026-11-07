@@ -11,7 +11,7 @@ from documents.tests.factories import (
     ReviewerFactory,
     SubmissionFactory,
     SubmissionFileFactory,
-    rescue_document_pk,
+    first_document_pk,
 )
 from rescue.tests.test_views import _member, _rescue_league
 from tests.helpers import assert_access
@@ -91,7 +91,7 @@ def test_file_only_submission_is_not_shown_as_missing_in_the_queue(client, setti
         kwargs={
             "slug": tournament.slug,
             "abbrev": league.abbrev,
-            "item": rescue_document_pk(league),
+            "item": first_document_pk(league),
         },
     )
 

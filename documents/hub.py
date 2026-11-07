@@ -59,7 +59,7 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
     POST field on this same URL (mirrors ``CabinetFolderView``'s delete-vs-upload
     discrimination), plus a copy-able portal link per team.
 
-    Searchable by team name entirely client-side (``static/js/rescue_team_access_filter.js``,
+    Searchable by team name entirely client-side (``static/js/team_access_filter.js``,
     live on every keystroke, no server round-trip): the view always renders every team, and
     ``?q=...`` only seeds the search box (a deep link, and the no-JS fallback)."""
 
@@ -155,18 +155,23 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
 #: The two groups above the leagues on the Items tab (P-M3): who they reach, their title and the
 #: line under it. ``sport`` is what ``Document.sport`` holds for their items.
 WIDE_GROUPS = (
-    ("everyone", "", "Everyone", "Items every team hands in, all sports. Unscored items only."),
+    (
+        "everyone",
+        "",
+        "Everyone",
+        "Documents every team hands in, all sports. Unscored documents only.",
+    ),
     (
         "soccer",
         League.Type.SOCCER,
         "All soccer teams",
-        "Items every soccer team hands in. Unscored items only.",
+        "Documents every soccer team hands in. Unscored documents only.",
     ),
 )
 WIDE_SPORTS = {key: sport for key, sport, _title, _sub in WIDE_GROUPS}
 
 
-def materials_tabs(tournament, active, sport=""):
+def documents_tabs(tournament, active, sport=""):
     """The tab bar of the Documents area: Documents, Hand-ins by team, Mail texts, Reviewers,
     Shared files. ``sport`` keeps the sidebar on that sport's entry."""
     slug = tournament.slug
@@ -250,7 +255,7 @@ class DocumentsTabMixin(CapabilityRequiredMixin):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["tabs"] = materials_tabs(self.tournament, self.active_tab, self.sport)
+        ctx["tabs"] = documents_tabs(self.tournament, self.active_tab, self.sport)
         ctx["tournament"] = self.tournament
         ctx["sport"] = self.sport
         return ctx
@@ -557,7 +562,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "documents/deadline_confirm.html",
                 {
                     "tournament": self.tournament,
-                    "tabs": materials_tabs(self.tournament, "items", self.sport),
+                    "tabs": documents_tabs(self.tournament, "items", self.sport),
                     "sport": self.sport,
                     "replaced": [
                         {

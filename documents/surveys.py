@@ -180,7 +180,7 @@ def _questions_builder_can_load(questions):
 
 class SurveyBuilderView(SurveyStaffMixin, View):
     """Survey settings and questions. The questions use the hand-in form's visual builder
-    (``templates/documents/_block_builder.html`` + ``static/js/rescue_document_builder.js``) over
+    (``templates/documents/_block_builder.html`` + ``static/js/document_builder.js``) over
     the flat question list, with its raw-JSON editor as the fallback."""
 
     template_name = "surveys/builder.html"
@@ -216,7 +216,7 @@ class SurveyBuilderView(SurveyStaffMixin, View):
         return render(request, self.template_name, self._context(survey, form), status=400)
 
     def _context(self, survey, form):
-        # Seeds the shared visual builder (``rescue_document_builder.js`` in ``data-flat``
+        # Seeds the shared visual builder (``document_builder.js`` in ``data-flat``
         # mode) like ``DocumentSettingsView._context``: from the submitted questions on
         # a failed save, or, when the builder cannot load them (or the raw editor wrote
         # them), the raw text reopens in the JSON editor.

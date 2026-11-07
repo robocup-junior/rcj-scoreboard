@@ -9,7 +9,7 @@ from django.utils import timezone
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Review, Reviewer, Submission
-from documents.review import compute_material_scores
+from documents.review import compute_document_scores
 from documents.tests.factories import SITE_TYPE_NAMES, seed_standard
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
@@ -52,7 +52,7 @@ def _score(league, team, kind):
     from documents.models import Document
 
     config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[kind])
-    return compute_material_scores(config)[team.pk]["score"]
+    return compute_document_scores(config)[team.pk]["score"]
 
 
 def test_table_1_points():

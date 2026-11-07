@@ -13,8 +13,8 @@ from django.utils import timezone
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document, Review
-from documents.review import compute_material_scores
-from documents.scoring import league_document_score, validate_weights
+from documents.review import compute_document_scores
+from documents.scoring import league_document_score, weight_problems
 from documents.tests.factories import (
     DocumentFactory,
     ReviewBlockFactory,
@@ -30,6 +30,10 @@ from rescue.tests.factories import RescueRunFactory
 from rescue.tests.test_views import _run_stage
 
 pytestmark = pytest.mark.django_db
+
+
+def _problems(league):
+    return weight_problems(Document.objects.filter(league=league))
 
 
 @pytest.fixture
@@ -170,20 +174,20 @@ def test_ranking_weights_two_documents(rescue):
     _scored_document(rescue, "B", Decimal("30"), {best: 10, team: 6})
     # Normalized against the league's best: 80 and 60; 0.7 * 80 + 0.3 * 60.
     assert league_document_score(rescue)[team.pk] == Decimal(74)
-    assert validate_weights(rescue) == []
+    assert _problems(rescue) == []
 
 
 def test_a_single_counting_document_weighs_100_by_itself(rescue):
     best, team = TeamFactory(league=rescue, name="Best"), TeamFactory(league=rescue, name="T")
     _scored_document(rescue, "A", None, {best: 10, team: 8})
-    assert validate_weights(rescue) == []
+    assert _problems(rescue) == []
     assert league_document_score(rescue)[team.pk] == Decimal(80)
 
 
 def test_weights_must_add_up_to_100(client, host, tournament, rescue):
     a = _scored_document(rescue, "A", Decimal("50"), {})
     b = _scored_document(rescue, "B", Decimal("50"), {})
-    assert validate_weights(rescue) == []
+    assert _problems(rescue) == []
     assert "Weights: 100% \u2713" in client.get(_hub(tournament, "rescue")).content.decode()
 
     response = client.post(
@@ -217,7 +221,7 @@ def test_weights_must_add_up_to_100(client, host, tournament, rescue):
 def test_a_weight_set_that_does_not_add_up_is_reported(rescue):
     _scored_document(rescue, "A", Decimal("50"), {})
     _scored_document(rescue, "B", Decimal("37"), {})
-    assert validate_weights(rescue) == ["Weights add up to 87%, must be 100%."]
+    assert _problems(rescue) == ["Weights add up to 87%, must be 100%."]
 
 
 def _rescue_stage_with_two_teams(league):
@@ -236,7 +240,7 @@ def test_ranking_with_one_counting_document_matches_old_value(rescue):
     config = _scored_document(
         rescue, "Document Submission", Decimal("100"), {team_a: 8, team_b: 10}
     )
-    old_document_score = compute_material_scores(config)[team_a.pk]["score"]
+    old_document_score = compute_document_scores(config)[team_a.pk]["score"]
     assert old_document_score == Decimal("0.8")
 
     mode = RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES_NORMALIZED_DOCUMENT
@@ -356,7 +360,7 @@ def test_soccer_award_totals_unchanged_after_weight_migration(at_before):
         Decimal("38.46"),
         Decimal("53.85"),
     ]
-    assert validate_weights(league) == []
+    assert _problems(league) == []
     # Ratings 3 of 6 for the TDP and 6 of 6 for the others: 3.5 + 5 + 1 under the old sum.
     team = TeamFactory(league=league)
     reviewer = ReviewerFactory(league=league)
@@ -369,7 +373,7 @@ def test_soccer_award_totals_unchanged_after_weight_migration(at_before):
             scores={str(question.id): rating},
             submitted_at=timezone.now(),
         )
-    old_total = sum(compute_material_scores(c)[team.pk]["score"] for c in configs)
+    old_total = sum(compute_document_scores(c)[team.pk]["score"] for c in configs)
     assert old_total == Decimal("9.50")
     (row,) = award_ranking(league).rows
     assert row.documents == old_total
@@ -393,7 +397,7 @@ def test_migration_backfills_the_maximum_from_the_points(at_before):
     )
     _migrate(_documents_leaf())
     from documents.models import Document as Real
-    from documents.review import material_max_points
+    from documents.review import document_max_points
 
-    assert material_max_points(Real.objects.get(pk=bare.pk)) == Decimal(7)
-    assert material_max_points(Real.objects.get(pk=set_.pk)) == Decimal(9)
+    assert document_max_points(Real.objects.get(pk=bare.pk)) == Decimal(7)
+    assert document_max_points(Real.objects.get(pk=set_.pk)) == Decimal(9)

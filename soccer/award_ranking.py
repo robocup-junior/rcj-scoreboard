@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from core.models import League, Stage, Team
 from core.stage_summary import fixture_summaries
 from documents.models import Document
-from documents.review import compute_material_scores
+from documents.review import compute_document_scores
 from documents.scoring import league_document_score
 from soccer.models import SOCCER_LEAGUE_APP, AwardScore
 from soccer.ranking import stage_ranking
@@ -165,7 +165,7 @@ def award_ranking(league: League) -> AwardRanking:
     unscored = [c for c in configs if c.is_unscored]
     counted = [c for c in configs if c.counts_toward_ranking and not c.is_unscored]
     review_only = [c for c in configs if not c.counts_toward_ranking and not c.is_unscored]
-    scores = {c.pk: compute_material_scores(c) for c in configs}
+    scores = {c.pk: compute_document_scores(c) for c in configs}
     league_scores = league_document_score(league, scores)
     documents_points = documents_points_for(league)
     criteria = [c.value for c in AwardScore.Criterion]

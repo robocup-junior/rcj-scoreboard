@@ -176,10 +176,10 @@ def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
 ):
     import json
 
-    from documents.tests.factories import ensure_material
+    from documents.tests.factories import seed_item
     from documents.tests.test_materials_description import _item_kwargs
 
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     url = reverse("documents:settings", kwargs=_item_kwargs(league, config))
     page = client.get(url).content.decode()
     assert page.index("Anywhere on Earth") < page.index("Tournament zone")  # AoE first
@@ -218,10 +218,10 @@ def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
 ):
     import json
 
-    from documents.tests.factories import ensure_material
+    from documents.tests.factories import seed_item
     from documents.tests.test_materials_description import _item_kwargs
 
-    config, _ = ensure_material(league, "tdp")
+    config, _ = seed_item(league, "tdp")
     url = reverse("documents:settings", kwargs=_item_kwargs(league, config))
     page = client.get(url).content.decode()
     assert (

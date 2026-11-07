@@ -21,7 +21,7 @@ from core.models import OutboundEmail, StaffGrant, TeamContact
 from core.team_contacts import legacy_contacts, linked_teams, parse_contact_lines
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from documents.models import Document, Submission
-from documents.tests.factories import CabinetFileFactory, SurveyFactory, rescue_document_pk
+from documents.tests.factories import CabinetFileFactory, SurveyFactory, first_document_pk
 from documents.tests.test_documents import REQUIRED_TEXT_QUESTION
 from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.django_db
 
 def portal_url(team, name="home", token="account", **kwargs):
     if name.startswith("document"):
-        kwargs.setdefault("item", rescue_document_pk(team.league))
+        kwargs.setdefault("item", first_document_pk(team.league))
     return reverse(
         f"portal:{name}",
         kwargs={

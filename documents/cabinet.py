@@ -91,10 +91,10 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
         sport = self.page_sport or ""
         files = CabinetFile.objects.filter(tournament=self.tournament, league=None, team=None)
         if Cap.DOCS_CONFIGURE in self.staff.caps(None, sport or None):
-            from documents.hub import materials_tabs
+            from documents.hub import documents_tabs
 
             # Documents managers see the page as the "Shared files" tab of the documents area.
-            ctx["tabs"] = materials_tabs(self.tournament, "files", sport)
+            ctx["tabs"] = documents_tabs(self.tournament, "files", sport)
         ctx.update(
             {
                 "tournament": self.tournament,
