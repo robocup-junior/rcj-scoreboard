@@ -566,7 +566,7 @@ class TeamEventCancelView(_EventConfirmView):
     heading = "Cancel this event"
     warning = (
         "A cancelled event stays on the list and on the team's schedule as cancelled, and it "
-        "stops blocking the teams' time and its table. You can reinstate it by editing it."
+        "stops blocking the teams' time and its field. You can reinstate it by editing it."
     )
     submit_label = "Cancel the event"
 
@@ -580,7 +580,7 @@ class TeamEventDeleteView(_EventConfirmView):
         "The event disappears for good (the change stays in the Activity log). If it was "
         "published to teams or the public, the people who were told about it and have schedule "
         'change notices on get a "No longer on your schedule" notice (drafts, lunch and '
-        "blocked periods tell nobody). If they have seen it, cancel it instead: it then stays "
+        "Avoid events tell nobody). If they have seen it, cancel it instead: it then stays "
         "on the schedule as cancelled."
     )
     submit_label = "Delete the event"
@@ -721,7 +721,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
             return self.render_to_response(
                 self.get_context_data(error=str(exc), new=post), status=400
             )
-        messages.success(request, "Saved the event categories.")
+        messages.success(request, "Saved the calendar item categories.")
         return redirect(self.url("tournament:event_categories"))
 
 

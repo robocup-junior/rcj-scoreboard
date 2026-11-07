@@ -612,7 +612,7 @@ class TestHostSection:
         assert "Ada Pending" in html and "pending@example.test" in html
         assert "Free on Saturday" in html and '<code title="wants">IR</code>' in html
         assert f'action="{_decide_url(pending)}"' in html
-        assert 'value="approve"' in html and 'value="deny"' in html
+        assert 'value="approve"' in html and 'value="decline"' in html
         assert "Decided" not in html and "Elsewhere" not in html
 
     @pytest.mark.parametrize("role", ["scorer", "referee", "viewer", "anon"])

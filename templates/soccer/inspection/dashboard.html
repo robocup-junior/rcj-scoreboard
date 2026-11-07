@@ -6,6 +6,7 @@
   <span class="cur">Inspection</span>
 {% endblock %}
 
+{% block page_title %}{{ league.abbrev }} Inspection · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   Inspection
@@ -70,7 +71,7 @@
         {% if "league.configure" in caps %}
           <a href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up the inspection profile</a>
         {% else %}
-          Ask a tournament host to set one up.
+          Ask an organizer of the tournament to set one up.
         {% endif %}
       </div>
     {% endif %}

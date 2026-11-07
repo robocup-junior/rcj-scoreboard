@@ -101,7 +101,7 @@
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
   window.addEventListener('rcj-proposed-change', reprobe);
   form.addEventListener('submit', (e) => {
-    if (!out.value || out.value === '[]') { e.preventDefault(); const st = $('[data-place-status]'); if (st) st.textContent = 'Place the events first.'; }
+    if (!out.value || out.value === '[]') { e.preventDefault(); const st = $('[data-place-status]'); if (st) st.textContent = 'Schedule the events first.'; }
   });
   syncMode();
   // First paint: a server-side retry keeps its items, otherwise place from what the form says.

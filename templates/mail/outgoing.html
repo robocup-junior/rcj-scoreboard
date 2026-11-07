@@ -1,6 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load picklist_tags %}
 
+{% block page_title %}Outgoing Mails · {% endblock %}
 {% block tournament_heading %}Outgoing mails{% endblock %}
 
 {% block tournament_actions %}
@@ -24,8 +25,8 @@
       {% picklist "team" pick.teams selected=selected.team popover="Teams" noun="teams selected" id="f-team" %}</div>
     <div><label class="form-label">League</label>
       {% picklist "league" pick.leagues selected=selected.league popover="Leagues" noun="leagues selected" id="f-league" %}</div>
-    <div><label class="form-label">Event category</label>
-      {% picklist "category" pick.categories selected=selected.category popover="Event categories" noun="categories selected" id="f-category" %}</div>
+    <div><label class="form-label">Calendar item category</label>
+      {% picklist "category" pick.categories selected=selected.category popover="Calendar item categories" noun="categories selected" id="f-category" %}</div>
     <div><label class="form-label">Mail type</label>
       {% picklist "type" pick.types selected=selected.type popover="Mail types" noun="types selected" id="f-type" %}</div>
     <div><label class="form-label">Status</label>

@@ -69,7 +69,7 @@
   </fieldset>
   <fieldset class="setup-section" aria-describedby="referee-conflicts-help{% if form.conflict_teams.errors %} referee-conflicts-errors{% endif %}">
     <legend>Conflicts of interest</legend>
-    <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Hosts and admins can record why on the referee's page.{% endif %}</p>
+    <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Organizers and admins can record why on the referee's page.{% endif %}</p>
     {% include "referee/_unassign_confirm.html" %}
     {% if form.conflict_teams.field.choices %}
       <div class="setup-conflict-search">
@@ -96,7 +96,7 @@
     <div id="referee-first-window" class="setup-grid setup-window" data-availability-fields>
       {% include "soccer/_setup_field.html" with field=form.availability_start %}
       {% include "soccer/_setup_field.html" with field=form.availability_end %}
-      <p class="setup-note">The initial dates cover the whole event. Adjust the hours before saving.</p>
+      <p class="setup-note">The initial dates cover the whole tournament. Adjust the hours before saving.</p>
     </div>
   </fieldset>
   {% endif %}

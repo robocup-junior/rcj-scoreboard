@@ -121,7 +121,7 @@ def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
     assert len(data["days"]) == 6
     html = host_client.get(page(w.t)).content.decode()
     assert (
-        html.count("data-day-btn=") == 7 and "Whole event" in html
+        html.count("data-day-btn=") == 7 and "Whole tournament" in html
     )  # six days and the whole event
 
 
@@ -304,10 +304,8 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
     assert "Clear selection" not in html  # Select all toggles to Unselect all instead
-    assert (
-        "Hours&hellip;" in html and "Playing times" not in html and "Field availability" not in html
-    )
-    assert "Hold Ctrl or Cmd and click to select or unselect events." in html
+    assert "Hours&hellip;" in html and "Playing times" not in html and "Field hours" not in html
+    assert "Hold Ctrl or Cmd and click to select or unselect calendar items." in html
     assert html.index("Select all") < html.index(
         "Publish drafts"
     )  # publish sits in the selection bar
@@ -542,7 +540,7 @@ def test_hours_mode_has_a_toolbar_and_no_dialog(host_client, w):
     html = host_client.get(page(w.t)).content.decode()
     assert 'data-hours-mode="available"' in html and 'data-hours-mode="unavailable"' in html
     assert "data-hours-every" in html and "data-hours-zoom" in html
-    assert "never stop you" in html  # the Hours note under the toolbar
+    assert "you can always override" in html  # the Hours note under the toolbar
     assert 'id="cal2-paint"' not in html and "On these days" not in html
 
 
@@ -564,7 +562,7 @@ def test_a_slice_lists_its_tables_as_data_flags():
 
 # --- selection polish (P-C10) ------------------------------------------------------------------
 
-CTRL_NOTE = "Hold Ctrl or Cmd and click to select or unselect events"
+CTRL_NOTE = "Hold Ctrl or Cmd and click to select or unselect calendar items"
 
 
 def test_the_ctrl_click_note_and_the_select_buttons_are_on_every_calendar_view(host_client, w):
@@ -577,4 +575,4 @@ def test_the_ctrl_click_note_and_the_select_buttons_are_on_every_calendar_view(h
 def test_the_days_are_tabs_and_whole_event_not_a_drop_down(host_client, w):
     html = host_client.get(page(w.t)).content.decode()
     assert "data-day-select" not in html and "data-day-btn" in html
-    assert 'data-day-btn="tour"' in html and "Whole event" in html and "Both days" not in html
+    assert 'data-day-btn="tour"' in html and "Whole tournament" in html and "Both days" not in html

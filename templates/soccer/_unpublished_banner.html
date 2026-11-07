@@ -5,7 +5,7 @@
 {% endcomment %}
 {% if changes_count %}
 <div class="alert alert-warning d-flex flex-wrap gap-2 align-items-center" role="status" data-unpublished-changes>
-  <span><strong>{{ changes_count }} match{{ changes_count|pluralize:"es" }} {{ changes_count|pluralize:"has,have" }} unpublished changes.</strong>
+  <span><strong>{{ changes_count }} match{{ changes_count|pluralize:"es" }} {{ changes_count|pluralize:"has,have" }} changes not published.</strong>
   Teams and the public still see the published times; nobody is notified until you publish.</span>
   {% if "schedule.edit" in caps %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'soccer:stage_publish' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Review and publish</a>{% endif %}
 </div>

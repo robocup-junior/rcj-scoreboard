@@ -40,7 +40,7 @@ def _internal_matches(stage: Stage, matches: list[Match]) -> list[str]:
 
 def _unpublished_changes(stage: Stage, matches: list[Match]) -> list[str]:
     n = sum(1 for m in matches if m.is_published and m.publish_state == CHANGED)
-    return [f"{plural(n, 'match has', 'matches have')} unpublished changes."] if n else []
+    return [f"{plural(n, 'match has', 'matches have')} changes not published."] if n else []
 
 
 #: ``(stage, matches) -> [text]``: further things Continue should mention.
@@ -108,7 +108,7 @@ def continue_checks(stage: Stage, matches: list[Match] | None = None) -> list[st
     if errors:
         found.append(
             f"{plural(errors, 'scheduling clash is', 'scheduling clashes are')} still open "
-            "(a team, table or referee twice, or a time outside the playing times)."
+            "(a team, field or referee twice, or a time outside the hours)."
         )
     if warnings:
         found.append(

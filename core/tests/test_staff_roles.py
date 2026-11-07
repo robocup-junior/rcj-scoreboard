@@ -64,7 +64,7 @@ def test_role_table_lists_every_capability_with_a_hosts_column(client, tournamen
     html = client.get(_panel(tournament)).content.decode()
 
     assert "What each role can do" in html
-    assert ">Hosts<" in html
+    assert ">Organizers<" in html
     for label in (*(r.label for r in ROLES.values()), *CAP_LABELS.values()):
         assert escape(label) in html
 
@@ -742,7 +742,7 @@ def test_granting_host_with_roles_already_held_is_not_a_server_error(client, tou
     assert TournamentMembership.objects.get(user=person, tournament=tournament).role == "host"
     assert StaffGrant.objects.filter(user=person, tournament=tournament).count() == 1
     shown = [str(m) for m in response.context["messages"]]
-    assert shown == ["both@example.org is now a host."]
+    assert shown == ["both@example.org is now an organizer."]
 
 
 def test_display_labels_name_the_sport_once():
@@ -750,7 +750,7 @@ def test_display_labels_name_the_sport_once():
 
     labels = {key: role.display_label for key, role in ROLES.items()}
     assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
-    assert labels["soccer.reviewer"] == "Soccer: Materials reviewer"
+    assert labels["soccer.reviewer"] == "Soccer: Document reviewer"
     assert labels["soccer.scorekeeper"] == "Soccer: Scorekeeper"
     assert labels["soccer.committee"] == "Soccer committee"
     assert all(label.startswith(("Rescue", "Soccer")) for label in labels.values())

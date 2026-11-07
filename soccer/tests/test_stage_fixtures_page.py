@@ -374,7 +374,7 @@ def test_continue_mentions_internal_matches_and_unpublished_changes(host_client,
     first.save()
     checks = host_client.get(checks_url(rr)).json()["checks"]
     assert "1 match is still internal (teams cannot see them)." in checks
-    assert "1 match has unpublished changes." in checks
+    assert "1 match has changes not published." in checks
 
 
 def test_a_stage_with_no_fixtures_says_so(host_client, rr):
@@ -405,4 +405,4 @@ def test_the_embedded_calendar_has_the_full_calendar_toggle_and_hides_its_toolba
 
 def test_the_embedded_calendar_carries_the_ctrl_click_note(host_client, rr):
     _r, body = get(host_client, rr)
-    assert "Hold Ctrl or Cmd and click to select or unselect events" in body
+    assert "Hold Ctrl or Cmd and click to select or unselect calendar items" in body

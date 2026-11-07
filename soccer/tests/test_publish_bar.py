@@ -101,7 +101,7 @@ def test_events_come_through_the_publish_state_seam(world, monkeypatch):
         )
     assert publish_items.event_counts(world.t) == (2, 1)
     bar = publish_bar.PublishBar(changes=3, draft_events=2)
-    assert bar.parts == ["3 unpublished changes", "2 draft events"]
+    assert bar.parts == ["3 changes not published", "2 draft events"]
 
 
 def test_events_count_with_the_real_publish_state(world):

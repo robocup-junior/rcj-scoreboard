@@ -21,7 +21,7 @@
     <p class="text-muted">The scoreboard sends reminders by itself, so you never send one by hand. People are reminded before the start of something, at the times you list. Choose <strong>what</strong> first, then <strong>where</strong>: a rule at a more specific place wins over the one above it, and each place saves on its own.</p>
     <div class="row g-3">
       <div class="col-md-5">
-        <label class="form-label fw-semibold" for="rem-category">1. Event category</label>
+        <label class="form-label fw-semibold" for="rem-category">1. Calendar item category</label>
         <select class="form-select form-select-sm mb-3" id="rem-category" data-rem-category>
           {% for key, label in reminder_categories %}<option value="{{ key }}"{% if key == "match" %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>

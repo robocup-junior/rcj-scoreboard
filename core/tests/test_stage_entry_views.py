@@ -531,7 +531,7 @@ def test_unfreeze_get_confirms_without_mutating(host_client, stage):
     generate_round_robin(stage)
     response = host_client.get(_url("stage_unfreeze", stage))
     assert b"destructive" in response.content
-    assert b"Yes, unfreeze" in response.content
+    assert b"Yes, unlock the team list" in response.content
     assert b"6 match" in response.content
     assert stage.entries.filter(frozen_at__isnull=False).count() == 4
 
@@ -568,7 +568,7 @@ def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage, with_entry):
     if with_entry:
         StageEntryFactory(stage=stage)
     response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Nothing to unfreeze" in m for m in _messages(response))
+    assert any("Nothing to unlock the team list" in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------

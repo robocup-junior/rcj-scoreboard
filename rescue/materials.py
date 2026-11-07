@@ -235,9 +235,9 @@ TEMPLATE_FIELDS = {
     "ranking_points": "Points",
     "counts_toward_ranking": "Counts toward the ranking",
     "score_mode": "Scoring",
-    "late_policy": "Late hand-ins",
+    "late_policy": "Late documents",
     "rubric": "Rubric",
-    "blocks": "Hand-in form",
+    "blocks": "Document form",
     "description": "Description",
 }
 
@@ -572,7 +572,7 @@ def materials_tabs(tournament, active):
         ("items", "Items", reverse("materials:hub", kwargs={"slug": slug})),
         (
             "submissions",
-            "Hand-ins by team",
+            "Documents by team",
             reverse("materials:submissions", kwargs={"slug": slug}),
         ),
         ("mail_texts", "Mail texts", reverse("materials:mail_texts", kwargs={"slug": slug})),
@@ -772,7 +772,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
             no_rubric = [cell["config"].name for cell in cells if cell["rubric_missing"]]
             prompts = []
             if not configs:
-                prompts.append("No hand-in items yet")
+                prompts.append("No document items yet")
             else:
                 if no_deadline:
                     prompts.append(f"{no_deadline} of {len(on)} items have no deadline")
@@ -1159,7 +1159,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     formats = forms.CharField(
         required=False,
         label="File formats",
-        help_text="Comma-separated, for file hand-in. Pre-filled with the usual ones; remove any you do not want.",
+        help_text="Comma-separated, for file document. Pre-filled with the usual ones; remove any you do not want.",
     )
     scoring_max_points = forms.DecimalField(
         label="Maximum points",
@@ -1339,7 +1339,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             and "formats" in cleaned
             and not cleaned["formats"]
         ):
-            self.add_error("formats", "Name at least one file format for a file hand-in.")
+            self.add_error("formats", "Name at least one file format for a file document.")
         target = cleaned.get("scope")
         name = cleaned.get("name")
         if target and name and target != self._scope_value() and target != "together":
@@ -1999,7 +1999,7 @@ class MaterialsMyReviewsView(TournamentScopedMixin, TemplateView):
             self.ensure_visible(request)
             if not request.user.is_authenticated:
                 return redirect_to_login(request.get_full_path())
-            raise Http404("You are not a materials reviewer in this tournament.")
+            raise Http404("You are not a documents reviewer in this tournament.")
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):

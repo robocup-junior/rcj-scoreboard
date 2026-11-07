@@ -568,7 +568,7 @@ class Replay:
                 step,
                 "seeding",
                 "-",
-                f"auto-seed asked the host to confirm a tie at the cut ({len(tie.tied_teams)} "
+                f"auto-seed asked an organizer to confirm a tie at the cut ({len(tie.tied_teams)} "
                 "teams tied on points, goal difference and head-to-head)",
                 "info",
             )

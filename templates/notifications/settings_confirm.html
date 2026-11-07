@@ -6,7 +6,7 @@
 <div class="alert alert-warning">
   <strong>{{ counts.unactivated }} referee{{ counts.unactivated|pluralize }} without an account yet</strong>
   {{ counts.unactivated|pluralize:"gets,get" }} a welcome email {% if counts.published %}now{% else %}when you first publish a match or event{% endif %}, with a one-click opt-out. From then on
-  they get reminders and change notices. Referees who opted out, were disabled or whose volunteer request was denied are left out.
+  they get reminders and change notices. Referees who opted out, were disabled or whose volunteer request was declined are left out.
   Emails are tracked for sending and opening, and say so.
 </div>
 {% elif turning_on %}
@@ -14,7 +14,7 @@
   <strong>{{ counts.addresses }} {{ counts.addresses|pluralize:"person has,people have" }} opted in</strong>
   ({{ counts.contacts }} team contact{{ counts.contacts|pluralize }} of {{ counts.teams }} team{{ counts.teams|pluralize }}, {{ counts.referees }} referee{{ counts.referees|pluralize }}).
   {{ counts.followers }} visitor{{ counts.followers|pluralize }} follow{{ counts.followers|pluralize:"s," }} teams by email.
-  {{ counts.welcomes }} {{ counts.welcomes|pluralize:"was,were" }} signed up by a host and get a welcome email {% if counts.published %}now{% else %}when you first publish a match or event{% endif %}, with a one-click opt-out.
+  {{ counts.welcomes }} {{ counts.welcomes|pluralize:"was,were" }} signed up by an organizer and get a welcome email {% if counts.published %}now{% else %}when you first publish a match or event{% endif %}, with a one-click opt-out.
   {% if counts.unactivated %}{{ counts.unactivated }} referee{{ counts.unactivated|pluralize }} without an account yet {{ counts.unactivated|pluralize:"is,are" }} added too, and get a welcome email {% if counts.published %}now{% else %}when you first publish a match or event{% endif %}.{% endif %}
   From then on they get reminders and change notices. Emails are tracked for sending and opening, and say so.
 </div>

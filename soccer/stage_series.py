@@ -60,7 +60,7 @@ KNOCKOUT = "knockout"
 KINDS = [
     (SWISS, "Swiss"),
     (ROUND_ROBIN, "Round robin"),
-    (GROUPS, "Group phase"),
+    (GROUPS, "Group stage"),
     (KNOCKOUT, "Finals / knockout"),
 ]
 BEST_N = "best_n"

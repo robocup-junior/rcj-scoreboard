@@ -5,6 +5,7 @@
   <span class="cur">{{ config.name }}: results</span>
 {% endblock %}
 
+{% block page_title %}{{ config.name }} · Results · {% endblock %}
 {% block tournament_heading %}{{ config.name }} &middot; Results{% endblock %}
 
 {% block tournament_actions %}
@@ -12,7 +13,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-<p class="muted">Visible to hosts only. {{ voted }} of {{ reached }} team{{ reached|pluralize }} {{ voted|pluralize:"has,have" }} voted.</p>
+<p class="muted">Visible to organizers only. {{ voted }} of {{ reached }} team{{ reached|pluralize }} {{ voted|pluralize:"has,have" }} voted.</p>
 
 {% for table in tables %}
 <div class="panel mb-3">
@@ -44,7 +45,7 @@
 <div class="panel mb-3">
   <div class="panel-head"><div class="panel-title">Each vote</div></div>
   <div class="panel-body">
-    <p class="muted">Every hand-in on its own, with the other answers (such as the &ldquo;Why?&rdquo;) under it.</p>
+    <p class="muted">Every document on its own, with the other answers (such as the &ldquo;Why?&rdquo;) under it.</p>
     <ul class="list-unstyled mb-0">
     {% for vote in votes %}
       <li class="mb-2">

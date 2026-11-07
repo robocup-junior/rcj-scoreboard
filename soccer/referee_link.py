@@ -42,7 +42,7 @@ def link_referees(user, request=None) -> int:
             referee.tournament,
             user,
             added_by=HOST_ADDED,
-            reason="referee login link",
+            reason="referee sign-in link",
             keys=referee.login_roles,  # the host's ticks; None: the tournament's default roles
         )
     return linked

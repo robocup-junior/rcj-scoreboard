@@ -126,7 +126,7 @@ def test_every_stack_data_migration_writes_a_summary_entry_or_is_exempt_with_a_r
     ]
     assert not unaudited, (
         "Data migrations with no summary audit entry (call core.migration_audit.summary per "
-        "tournament; do not exempt a migration that changes what a host or the public sees): "
+        "tournament; do not exempt a migration that changes what an organizer or the public sees): "
         + ", ".join(unaudited)
     )
 

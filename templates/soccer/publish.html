@@ -12,6 +12,7 @@
   <span class="cur">Publish</span>
 {% endblock %}
 
+{% block page_title %}{{ league.abbrev }} Publish · {{ stage.name }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   Publish · <span class="mono">{{ stage.name }}</span>
@@ -30,13 +31,13 @@
     Standings and results are public whatever is selected here.
   </p>
   <p class="text-muted">
-    A published match keeps the times, table and teams it was published with. Changes you save
-    elsewhere stay unpublished (marked below) until you publish them; only then are teams and
+    A published match keeps the times, field and teams it was published with. Changes you save
+    elsewhere stay not published (marked below) until you publish them; only then are teams and
     followers told.
   </p>
   {% if tournament_changes_count %}
     <div class="alert alert-warning" role="status" data-unpublished-changes>
-      <strong>{{ tournament_changes_count }} match{{ tournament_changes_count|pluralize:"es" }} {{ tournament_changes_count|pluralize:"has,have" }} unpublished changes</strong>{% if tournament_changes_count != changes_count %} ({{ changes_count }} in this stage){% endif %}.
+      <strong>{{ tournament_changes_count }} match{{ tournament_changes_count|pluralize:"es" }} {{ tournament_changes_count|pluralize:"has,have" }} changes not published</strong>{% if tournament_changes_count != changes_count %} ({{ changes_count }} in this stage){% endif %}.
     </div>
   {% endif %}
   {% if not sections %}
@@ -77,7 +78,7 @@
               <td>{% if m.scheduled_start %}{% timezone tournament.timezone %}{{ m.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}<span class="text-muted">no time yet</span>{% endif %}</td>
               <td>{% if m.field %}{{ m.field.name }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
               <td>
-                {% if row.state == "changed" %}<span class="pill warn" data-publish-state="changed" title="Differs from what teams see: {{ m.unpublished_changes|join:', ' }}">Published, with unpublished changes</span>
+                {% if row.state == "changed" %}<span class="pill warn" data-publish-state="changed" title="Differs from what teams see: {{ m.unpublished_changes|join:', ' }}">Published, with changes not published</span>
                   <div class="small text-muted">Changed: {{ m.unpublished_changes|join:", " }}. Teams see
                     {% with p=row.published %}{% if p.scheduled_start %}{% timezone tournament.timezone %}{{ p.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.home_label }} vs {{ p.away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
                 {% elif m.is_published %}<span class="pill ok" data-publish-state="published">Published</span>

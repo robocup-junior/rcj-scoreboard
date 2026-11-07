@@ -42,7 +42,7 @@ class TodoDismissView(_TodoWriteView):
         if item is None:
             return HttpResponseBadRequest("Unknown to-do item.")
         if not can_dismiss(self.staff, item):
-            raise PermissionDenied("Only a host can dismiss this item.")
+            raise PermissionDenied("Only organizers can dismiss this item.")
         if item.state == State.DONE:
             messages.info(request, f"“{item.title}” is already done.")
         else:
@@ -64,9 +64,9 @@ class TodoRestoreView(_TodoWriteView):
             and TodoDismissal.objects.filter(tournament=self.tournament, key=key).exists()
         )
         if stale and Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
-            raise PermissionDenied("Only a host can restore this item.")
+            raise PermissionDenied("Only organizers can restore this item.")
         if item is not None and not can_dismiss(self.staff, item):
-            raise PermissionDenied("Only a host can restore this item.")
+            raise PermissionDenied("Only organizers can restore this item.")
         with transaction.atomic():
             for row in TodoDismissal.objects.filter(tournament=self.tournament, key=key):
                 row.delete()  # one by one, so each removal reaches the audit trail

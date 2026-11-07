@@ -69,7 +69,7 @@ def test_every_created_field_is_in_the_audit_log(host_client, started):
         ({"count": "0"}, "How many"),
         ({"count": "x"}, "How many"),
         ({"count": "61"}, "How many"),
-        ({"table_type": "bogus"}, "Choose a table type"),
+        ({"table_type": "bogus"}, "Choose a field type"),
         ({"prefix": "Pitch", "count": "1", "table_type": "other"}, None),
     ],
 )
@@ -99,7 +99,7 @@ def test_the_form_is_below_the_list_and_the_calendar_embed_is_in_hours_mode(host
     assert 'data-slice-lane="0"' in html
     assert "Reset leagues to the type" in html
     # Gone: the draft rows, the "Add several at once" form, the per-row windows and the fill button.
-    for old in ("data-draft", "Add several at once", "Windows", "Fill Hours", "Set playing times"):
+    for old in ("data-draft", "Add several at once", "Windows", "Fill Hours", "Set hours"):
         assert old not in html, old
 
 

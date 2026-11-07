@@ -366,8 +366,8 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             reasons.append("Notifications are switched off for this tournament.")
         if not teams and not referees:
             reasons.append(
-                "This address is not a team contact or a referee login in this tournament "
-                "(a removed contact stops getting mail; a referee without a linked login gets "
+                "This address is not a team contact or a referee sign-in in this tournament "
+                "(a removed contact stops getting mail; a referee without a linked sign-in gets "
                 "nothing until they sign in once)."
             )
         if optin is None:

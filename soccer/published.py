@@ -36,7 +36,7 @@ CHANGED = "changed"
 STATE_LABELS = {
     INTERNAL: "Internal",
     PUBLISHED: "Published",
-    CHANGED: "Published, with unpublished changes",
+    CHANGED: "Published, with changes not published",
 }
 
 #: Snapshot key -> what it holds, for the "what changed" text of the staff pages.

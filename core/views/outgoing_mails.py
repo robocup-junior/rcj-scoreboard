@@ -308,8 +308,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             replace = (
                 f"'{subject}' to {who} is sent now instead of {upcoming._fmt(when, tz)}."
                 if action == "send_now"
-                else f"'{subject}' to {who} is dropped: it is never sent, and stays in the "
-                "list as dropped."
+                else f"'{subject}' to {who} is not sent, and stays in the list as not sent."
             )
         elif kind == "mailing":
             subject = obj.subject

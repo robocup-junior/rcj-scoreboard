@@ -700,7 +700,7 @@ def test_an_event_can_hold_several_tables_and_each_is_busy_but_it_warns(tourname
     t6, t7 = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_event(tournament, data(tournament, fields=[t6, t7], place=""))
-    assert any("rarely span tables" in w.text for w in asked.value.warnings)
+    assert any("rarely span fields" in w.text for w in asked.value.warnings)
     saved = save_team_event(tournament, data(tournament, fields=[t6, t7], place=""), confirm=True)
     assert saved.field_ids == {t6.pk, t7.pk} and not saved.place
     spans = field_event_spans(tournament)
