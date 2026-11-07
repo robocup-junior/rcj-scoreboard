@@ -293,6 +293,15 @@ class ModuleFactory(factory.django.DjangoModelFactory):
     mac_address = factory.Sequence(lambda n: f"A1:B2:C3:D4:E5:{n % 100:02X}")
 
 
+class InspectionChecklistFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.InspectionChecklist"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    name = factory.Sequence(lambda n: f"Checklist {n}")
+    league_type = "soccer"
+
+
 class InspectionPointFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "soccer.InspectionPoint"

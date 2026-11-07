@@ -25,6 +25,13 @@ def test_list_groups_by_type_and_shows_users(host_client, tournament, league):
     assert "all 1 leagues" in page and "no league" in page
 
 
+def test_list_refuses_post_without_writing(host_client, tournament):
+    before = InspectionChecklist.objects.count()
+    response = host_client.post(u("inspection_checklists", tournament), {})
+    assert response.status_code == 405
+    assert InspectionChecklist.objects.count() == before
+
+
 @pytest.mark.parametrize("kind", ["template", "copy", "blank"])
 def test_create_three_ways(host_client, tournament, kind):
     src = seed_checklist(tournament, "infrared", "Src")

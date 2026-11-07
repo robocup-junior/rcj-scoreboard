@@ -29,7 +29,7 @@ def test_create_from_template_copy_edit_and_assign(host_page, smoke):
     page.locator("tr[data-checklist] >> text=Base").locator("..").get_by_role(
         "button", name="Copy"
     ).click()
-    expect(page.get_by_text("Base (copy)")).to_be_visible()
+    expect(page.get_by_role("cell", name="Base (copy)", exact=True)).to_be_visible()
     regional = InspectionChecklist.objects.get(name="Regional")
     page.locator(f'tr[data-checklist="{regional.pk}"]').get_by_text("Assign this checklist").click()
     expect(page.locator("[data-assign]")).to_be_visible()
