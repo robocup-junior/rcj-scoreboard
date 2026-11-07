@@ -21,6 +21,7 @@ from collections import defaultdict
 
 from django.urls import reverse
 
+from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.event_categories import categories_of
 from core.numbering import natural_name_key
 from core.roles import Cap
@@ -39,7 +40,8 @@ from core.team_events import (
 #: Disciplines in the order they are listed everywhere (Rescue, OnStage, Soccer).
 DISCIPLINES = [(value, label) for value, label in TeamEvent.Discipline.choices]
 WIDE = ("competition", "discipline", "league")
-DEFAULT_FROM, DEFAULT_TO = 8 * 60, 18 * 60
+DEFAULT_FROM = DEFAULT_DAY_START.hour * 60
+DEFAULT_TO = DEFAULT_DAY_END.hour * 60
 #: Minutes added around the tables' playing times in the grid's range, so it can be dropped on.
 RANGE_MARGIN = 60
 

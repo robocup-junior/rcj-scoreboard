@@ -36,10 +36,12 @@ import zoneinfo
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+
 STEP_MINUTES = 5
 ALL_LANES = "*"
-DEFAULT_OPEN = datetime.time(8)
-DEFAULT_CLOSE = datetime.time(18)
+DEFAULT_OPEN = DEFAULT_DAY_START
+DEFAULT_CLOSE = DEFAULT_DAY_END
 
 
 @dataclass(frozen=True)

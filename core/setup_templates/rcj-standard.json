@@ -11,17 +11,18 @@
     ]
   },
   "days": {
-    "hours": ["09:00", "18:00"],
+    "hours": ["09:00", "17:00"],
     "blocks": [
       {"name": "Opening ceremony", "day": "first", "start": "+01:00", "end": "+01:45",
        "kind": "blocked", "grid_after": "restart"},
       {"name": "Lunch", "day": "each", "start": "12:00", "end": "13:00", "kind": "lunch"},
-      {"name": "Awards ceremony", "day": "last", "start": "15:30", "end": "16:30",
+      {"name": "Award / closing ceremony", "day": "last", "start": "15:00", "end": "16:00",
        "kind": "blocked", "grid_after": "keep"}
     ]
   },
   "soccer": {
     "slot_minutes": 40,
+    "transition_minutes": 15,
     "grid_anchor": null,
     "referees_per_match": 1,
     "tables": [

@@ -16,6 +16,8 @@
   --accent: #f26223;
   --accent-h: #d9531a;
   --accent-soft: #fdf2f0;
+  /* The days between a picked first and last day: the accent faded toward the page (WZ-06). */
+  --accent-range: color-mix(in srgb, var(--accent) 25%, var(--bg));
   --emphasis: #4d0b18;
   --emphasis-h: #3a0812;
   --emphasis-soft: #f5e8e8;
@@ -1030,38 +1032,9 @@ textarea.form-control { line-height: 1.5; }
 .date-range-grid .dn { color: var(--mute); padding: 2px 0; }
 .date-range-grid button { border: 0; background: transparent; padding: 4px 0; border-radius: 4px; font: inherit; color: var(--ink); cursor: pointer; }
 .date-range-grid button:hover { background: var(--line); }
-.date-range-grid button.in { background: var(--accent-soft); }
+.date-range-grid button.in { background: var(--accent-range); }
+.date-range-grid button.in:hover { background: color-mix(in srgb, var(--accent) 38%, var(--bg)); }
 .date-range-grid button.s, .date-range-grid button.e { background: var(--accent); color: #fff; }
-.setup-steps { list-style: none; margin: 0; padding: 0; }
-.setup-step {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-  font-size: 13px;
-}
-.setup-step:first-child { border-top: 0; }
-.setup-step-mark {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 1px solid var(--line-2);
-  color: var(--mute);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'Geist Mono', monospace;
-  font-size: 11px;
-}
-.setup-step.done .setup-step-mark { color: var(--ok); border-color: rgba(21,128,61,.3); background: var(--ok-soft); }
-.setup-step-body { flex: 1; min-width: 0; }
-.setup-step-title { font-weight: 500; color: var(--ink); display: flex; gap: 8px; align-items: center; }
-.setup-step-hint { color: var(--mute); margin-top: 2px; }
-.setup-step-hint strong { color: var(--ink-2); font-weight: 600; }
-.setup-step-count { color: var(--mute); font-size: 12px; }
-
 /* Referee join link: QR code beside the copyable URL */
 .join-link { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .join-qr-svg { display: block; width: 168px; height: 168px; border: 1px solid var(--line); border-radius: 6px; }
@@ -2721,3 +2694,15 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .audience-tree .aud-contacts[data-inactive] { opacity: 0.45; }
 .audience-tree.aud-everyone [data-aud-main] .pl-group { opacity: 0.6; }
 .audience-tree .aud-live ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+
+/* Setup options on the tournament form: "default" / "changed" markers (WZ-06, js/setup_options.js) */
+.setup-opt { display: flex; align-items: flex-start; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); }
+.setup-opt:first-of-type { border-top: 0; }
+.setup-opt-body { flex: 1; min-width: 0; }
+.setup-opt-roles { display: block; }
+.setup-opt-head { margin-top: 4px; }
+.setup-opt-chip { flex: none; display: inline-block; font-size: 11px; line-height: 1.6; padding: 0 8px; border-radius: 10px; color: var(--mute); background: var(--surface-2); border: 1px solid var(--line-2); white-space: nowrap; }
+.setup-opt-chip[data-state="changed"] { color: var(--warn); background: var(--warn-soft); border-color: rgba(138,90,0,.3); }
+.setup-opt-foot { padding-top: 8px; border-top: 1px solid var(--line); }
+.pl-row[data-chip]::after { content: attr(data-chip); margin-left: auto; font-size: 11px; padding: 0 8px; border-radius: 10px; color: var(--mute); background: var(--surface-2); border: 1px solid var(--line-2); }
+.pl-row[data-chip="changed"]::after { color: var(--warn); background: var(--warn-soft); border-color: rgba(138,90,0,.3); }

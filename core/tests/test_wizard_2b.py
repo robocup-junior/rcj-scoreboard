@@ -72,8 +72,7 @@ def test_the_calendar_page_carries_the_pre_create_panel_on_this_step_only(host_c
     assert labels == [
         "Lunch",
         "Opening ceremony",
-        "Award ceremony",
-        "Closing ceremony",
+        "Award / closing ceremony",
         "Referee briefing (Rescue)",
         "Referee briefing (Soccer)",
     ]
@@ -96,10 +95,10 @@ def test_ticked_lines_are_added_with_the_edited_time(host_client, started):
     response = host_client.post(
         _url("setup_breaks_add", started),
         {
-            "line": ["lunch", "opening", "closing"],
+            "line": ["lunch", "opening", "award"],
             "start__lunch": "12:30",
             "start__opening": "10:15",
-            "start__closing": "",
+            "start__award": "",
         },
     )
     assert response.status_code == 302
@@ -113,9 +112,9 @@ def test_ticked_lines_are_added_with_the_edited_time(host_client, started):
     opening = events["Opening ceremony"][0]
     assert _local(started, opening.starts_at).time() == datetime.time(10, 15)
     assert _local(started, opening.starts_at).date() == started.start_date
-    closing = events["Closing ceremony"][0]
+    closing = events["Award / closing ceremony"][0]
     assert _local(started, closing.starts_at).date() == started.end_date
-    assert _local(started, closing.starts_at).time() == datetime.time(17, 0)
+    assert _local(started, closing.starts_at).time() == datetime.time(15, 0)
     assert opening.is_competition_wide and opening.kind == TeamEvent.Kind.CEREMONY
     assert events["Lunch"][0].kind == TeamEvent.Kind.LUNCH
 
@@ -149,7 +148,7 @@ def test_a_bad_time_adds_nothing(host_client, started):
 
 def test_a_ceremony_that_would_cross_midnight_is_refused(host_client, started):
     host_client.post(
-        _url("setup_breaks_add", started), {"line": ["closing"], "start__closing": "23:50"}
+        _url("setup_breaks_add", started), {"line": ["award"], "start__award": "23:50"}
     )
     assert not started.team_events.exists()
 
@@ -455,7 +454,7 @@ def test_the_lines_have_editable_lengths(host_client, started):
     assert opening.ends_at - opening.starts_at == datetime.timedelta(minutes=30)  # the suggestion
     _at(started, "breaks")
     html = host_client.get(_url("calendar", started)).content.decode()
-    assert 'name="minutes__closing"' in html
+    assert 'name="minutes__award"' in html
     assert "Add Custom Calendar Item" in html and "Add a calendar item with the form" not in html
 
 

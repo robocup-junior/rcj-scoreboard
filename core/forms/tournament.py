@@ -9,6 +9,7 @@ from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
 from core import setup_templates
+from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
@@ -96,13 +97,8 @@ _SETTINGS_SECTIONS = (
         "Setup options",
         (
             "is_public",
-            "show_join_link_to_members",
-            "accept_volunteer_requests",
-            "volunteers_may_decide_requests",
-            "referees_may_decide_requests",
             "default_roles",
             "default_roles_for_self_added",
-            "setup_checklist_hidden",
         ),
     ),
 )
@@ -116,12 +112,12 @@ _SETTINGS_FIELDS = [
     "timezone",
     "description",
     "is_public",
-    "show_join_link_to_members",
-    "accept_volunteer_requests",
-    "volunteers_may_decide_requests",
-    "referees_may_decide_requests",
     "default_roles_for_self_added",
 ]
+# The setup options are the choices people make when setting up a tournament; each shows
+# whether it is still at the state it starts in (WZ-06, SW3-1 variant 1). The four volunteer
+# switches are not here: they live only on Volunteer Accounts (FU2-Q1 a).
+SETUP_OPTION_NAMES = ("is_public", "default_roles_for_self_added")
 
 
 class TournamentSettingsForm(forms.ModelForm):
@@ -142,13 +138,6 @@ class TournamentSettingsForm(forms.ModelForm):
         }
         labels = {
             **_DAY_WINDOW_LABELS,
-            "setup_checklist_hidden": "Hide the setup checklist on the dashboard",
-            "accept_volunteer_requests": "Show volunteer application on tournament page",
-            "volunteers_may_decide_requests": (
-                "Other volunteers may accept or decline volunteer requests"
-            ),
-            "referees_may_decide_requests": "Referees may accept or decline volunteer requests",
-            "show_join_link_to_members": "Show the referee join link to members",
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
@@ -170,13 +159,16 @@ class TournamentSettingsForm(forms.ModelForm):
     default_roles = forms.MultipleChoiceField(
         label="Default roles for people added to this tournament",
         required=False,
-        widget=PickList(noun="roles selected"),
+        # Every role starts ticked ("default: all ticked, Host never"); ``data-opt-default`` lets
+        # js/setup_options.js mark each role "default" or "changed".
+        widget=PickList(noun="roles selected", option_attrs={"data-opt-default": "1"}),
+        # Rescue, OnStage, Soccer (VA-05; OnStage has no roles yet).
         choices=[
             (
                 sport.value.title(),
                 [(key, role.display_label) for key, role in ROLES.items() if role.sport == sport],
             )
-            for sport in Sport
+            for sport in (Sport.RESCUE, Sport.SOCCER)
             if any(role.sport == sport for role in ROLES.values())
         ],
         help_text=(
@@ -190,6 +182,23 @@ class TournamentSettingsForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.initial["default_roles"] = configured_keys(self.instance)
+
+    @property
+    def setup_option_rows(self):
+        """The Setup options section as rows for ``tournament/_settings_fields.html``:
+        ``{"field": bound field, "default": start state or None, "is_roles": bool}``."""
+        defaults = self.option_defaults
+        return [
+            {"field": self[name], "default": defaults.get(name), "is_roles": name == "default_roles"}
+            for name in dict(_SETTINGS_SECTIONS)["Setup options"]
+            if name in self.fields
+        ]
+
+    @property
+    def option_defaults(self):
+        """The state each setup option starts in: ``{field name: True / False}`` (the model
+        defaults), for the "default" / "changed" markers."""
+        return {name: Tournament._meta.get_field(name).default for name in SETUP_OPTION_NAMES}
 
     def save(self, commit=True):
         # The checklist shows the roles given by default; the unticked ones are stored.
@@ -247,6 +256,10 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         ]
         if not self.is_bound:
             self.fields["start_from"].initial = setup_templates.DEFAULT_KEY
+            # The one default playing time is shown filled in: a suggestion that applies when
+            # the host leaves it alone (LF-03), and one the host types over wins.
+            self.initial.setdefault("day_starts_at", DEFAULT_DAY_START)
+            self.initial.setdefault("day_ends_at", DEFAULT_DAY_END)
         # Hooks for js/tournament_create.js. The browser-timezone default is
         # fresh-form only, so a re-render keeps the zone the user picked.
         self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
@@ -299,11 +312,11 @@ class OrganizerRequestForm(forms.ModelForm):
 
 
 class TournamentUpdateForm(TournamentSettingsForm):
-    """Edit form: the same settings as create, plus hiding the setup checklist. `region` is not
-    editable (transfers are site-admin only), and there is no "Start from"."""
+    """Edit form: the same settings as create. `region` is not editable (transfers are
+    site-admin only), and there is no "Start from"."""
 
     class Meta(TournamentSettingsForm.Meta):
-        fields = [*_SETTINGS_FIELDS, "setup_checklist_hidden"]
+        fields = _SETTINGS_FIELDS
 
 
 _SOCCER_SCORING_DEFAULTS = {
@@ -602,6 +615,7 @@ class LeagueForm(forms.ModelForm):
             for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                 self.initial.setdefault(field_name, default)
         self.tournament_window = None
+        self.suggested_window = None
         self.inherited_minutes = None
         self.inherited_anchor = None
         if tournament is not None:
@@ -618,6 +632,17 @@ class LeagueForm(forms.ModelForm):
                 if window is not None and self.instance.day_starts_at is None:
                     self.initial["day_starts_at"] = window.starts_at
                     self.initial["day_ends_at"] = window.ends_at
+                elif (
+                    window is None
+                    and self.instance.day_starts_at is None
+                    and self.instance.day_ends_at is None
+                ):
+                    # The tournament has no hours: the one default is shown as a suggestion
+                    # that applies when the host leaves it alone (LF-03).
+                    self.suggested_window = (DEFAULT_DAY_START, DEFAULT_DAY_END)
+                    self.initial["day_starts_at"], self.initial["day_ends_at"] = (
+                        self.suggested_window
+                    )
                 if self.initial.get("match_duration_minutes") is None:
                     self.initial["match_duration_minutes"] = self.inherited_minutes
                 if self.initial.get("grid_anchor") is None:

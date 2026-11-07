@@ -36,12 +36,15 @@ def test_visibility_on_the_dashboard_is_a_shortcut_to_edit(host_client, tourname
     assert f'href="{edit}">Edit</a> (Public)' in html
 
 
-def test_the_checklist_switch_lives_in_edit_too(host_client, tournament):
+def test_the_setup_checklist_and_its_switch_are_gone(host_client, tournament):
     from core.forms.tournament import TournamentUpdateForm
 
-    assert "setup_checklist_hidden" in TournamentUpdateForm(instance=tournament).fields
+    assert "setup_checklist_hidden" not in TournamentUpdateForm(instance=tournament).fields
     url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
-    assert "Hide the setup checklist on the dashboard" in host_client.get(url).content.decode()
+    assert "setup checklist" not in host_client.get(url).content.decode()
+    html = _dashboard(host_client, tournament)
+    assert "setup-title" not in html and "Show the setup checklist" not in html
+    assert "setup-checklist" not in html
 
 
 def test_catigoal_refresh_says_what_it_replaces(host_client, tournament):

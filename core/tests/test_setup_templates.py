@@ -30,7 +30,7 @@ def test_the_standard_template_has_the_decided_defaults():
     t = setup_templates.load("rcj-standard")
     assert t.ref == "rcj-standard@1"
     assert setup_templates.load("rcj-standard@1") == t
-    assert t.hours == (datetime.time(9), datetime.time(18))
+    assert t.hours == (datetime.time(9), datetime.time(17))
     assert [(b.name, b.day, b.start, b.end, b.kind, b.grid_after) for b in t.blocks] == [
         # The ceremony is an hour after the day starts, so it moves with the day's start.
         (
@@ -43,15 +43,16 @@ def test_the_standard_template_has_the_decided_defaults():
         ),
         ("Lunch", "each", datetime.time(12), datetime.time(13), "lunch", ""),
         (
-            "Awards ceremony",
+            "Award / closing ceremony",
             "last",
-            datetime.time(15, 30),
-            datetime.time(16, 30),
+            datetime.time(15),
+            datetime.time(16),
             "blocked",
             "keep",
         ),
     ]
     assert t.soccer.slot_minutes == 40
+    assert t.soccer.transition_minutes == 15
     assert [(s.name, s.type, s.rounds, s.format, s.qualifiers) for s in t.soccer.stage_plan] == [
         ("Swiss", "swiss", "auto", None, None),
         ("Finals", "single_elim", None, "bracket", 4),
@@ -129,7 +130,7 @@ class TestApply:
         assert tournament.setup_template == "rcj-standard@1"
         assert (tournament.day_starts_at, tournament.day_ends_at) == (
             datetime.time(9),
-            datetime.time(18),
+            datetime.time(17),
         )
         schedule = tournament.schedule_template
         schedule.refresh_from_db()

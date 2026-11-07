@@ -33,4 +33,12 @@ def apply_template(tournament, template: SetupTemplate, *, keep_hours: bool = Fa
         schedule.default_match_duration = datetime.timedelta(minutes=soccer.slot_minutes)
         schedule.grid_anchor = soccer.grid_anchor
         schedule.referees_per_match = soccer.referees_per_match
-        schedule.save(update_fields=["default_match_duration", "grid_anchor", "referees_per_match"])
+        schedule.transition_minutes = soccer.transition_minutes
+        schedule.save(
+            update_fields=[
+                "default_match_duration",
+                "grid_anchor",
+                "referees_per_match",
+                "transition_minutes",
+            ]
+        )

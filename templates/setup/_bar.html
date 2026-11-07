@@ -46,7 +46,7 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="go">
           <input type="hidden" name="key" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
-          <button type="submit" class="btn btn-sm btn-primary">&larr; Return to step {{ number }}</button>
+          <button type="submit" class="btn btn-sm btn-primary">Go back to Setup Wizard</button>
         </form>
       {% endif %}
       <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and close">
