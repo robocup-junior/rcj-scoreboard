@@ -140,7 +140,7 @@ def create_checklist(tournament, *, name, league_type, template_key="", copy_of=
             raise ValueError("Pick a template.")
         league_type = LEAGUE_TYPE_OF[template_key]
     elif league_type not in League.Type.values:
-        raise ValueError("Pick a league type.")
+        raise ValueError("Choose what the league plays.")
     checklist = InspectionChecklist.objects.create(
         tournament=tournament, name=name, league_type=league_type, template_key=template_key
     )

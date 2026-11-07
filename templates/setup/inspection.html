@@ -3,13 +3,15 @@
   Inspection settings (soccer.views.inspection_settings.InspectionSettingsView), the wizard's
   Inspection step and the same page outside the wizard: one block per league, its robots per
   team and its inspection points (INS-B). Point changes are their own POSTs back to the league's
-  block; "Save inspection" saves the robots numbers.
+  block; "Save" saves the robots numbers.
 {% endcomment %}
 {% block page_title %}Inspection · {% endblock %}
 {% block tournament_heading %}Inspection{% endblock %}
 
 {% block tournament_content %}
 <p class="text-muted">Choose how each league's robots are inspected: its inspection points say when a robot is checked (once, every tournament day, before each match) and against which checklist. Everything stays editable later on the <a href="{{ page_url }}">Inspection page</a>. <a href="{{ checklists_url }}">Manage checklists</a>.</p>
+
+<p class="text-muted">Default values pending review</p>
 
 {% if assign %}
 <div class="alert alert-info" role="dialog" aria-label="Assign this checklist" data-assign>
@@ -143,7 +145,7 @@
 <form method="post" id="robots-form" novalidate>
   {% csrf_token %}
   <input type="hidden" name="action" value="save_robots">
-  <button type="submit" class="btn btn-primary">Save inspection</button>
+  <button type="submit" class="btn btn-primary">Save</button>
   <span class="text-muted small ms-2">Lowering robots per team never deletes robots.</span>
 </form>
 {% else %}

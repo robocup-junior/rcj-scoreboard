@@ -66,6 +66,11 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {},
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "tournament:setup_inspection",
+        "soccer:inspection_checklists",
+        "soccer:inspection_checklist_new",
+        "soccer:inspection_checklist_edit",
+        "soccer:inspection_checklist_copy",
+        "soccer:inspection_checklist_delete",
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",

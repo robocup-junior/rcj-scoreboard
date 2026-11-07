@@ -112,6 +112,7 @@ READ_ONLY = frozenset(
         "soccer:advance_report",
         "soccer:advance_pairings",
         "soccer:advance_placement",
+        "soccer:inspection_checklists",
         "soccer:inspection_dashboard",
         "soccer:inspection_scan_robot",
         "soccer:inspection_profile",
@@ -161,6 +162,10 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "soccer:inspection_checklist_new",
+        "soccer:inspection_checklist_edit",
+        "soccer:inspection_checklist_copy",
+        "soccer:inspection_checklist_delete",
         "tournament:field_detail",
         "tournament:field_detail_all",
         "tournament:edit",

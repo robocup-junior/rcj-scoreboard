@@ -208,11 +208,11 @@ def test_robots_per_team_is_checked_and_saved(host_page, world):
     open_page(page, world)
     field = block(page, "SE").locator('input[name="robots__SE"]')
     field.fill("11")
-    page.get_by_role("button", name="Save inspection").click()
+    page.get_by_role("button", name="Save").click()
     expect(page.get_by_text("Not saved: robots per team must be 1 to 10")).to_be_visible()
     assert LeagueInspectionProfile.objects.get(league=world.se).robots_per_team == 1
     block(page, "SE").locator('input[name="robots__SE"]').fill("3")
-    page.get_by_role("button", name="Save inspection").click()
+    page.get_by_role("button", name="Save").click()
     expect(page.get_by_text("Inspection saved. 2 of 4 leagues are inspected")).to_be_visible()
     assert LeagueInspectionProfile.objects.get(league=world.se).robots_per_team == 3
 

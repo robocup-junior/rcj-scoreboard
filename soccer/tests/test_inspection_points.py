@@ -187,7 +187,7 @@ class TestMigration0062:
         assert chosen[leagues["every_game"].pk] == shared.pk
 
     def test_inspections_are_tied_to_the_current_version_of_their_checklist(self, old_apps):
-        tournament, leagues = self._world(old_apps)
+        tournament, _leagues = self._world(old_apps)
         Checklist = old_apps.get_model("soccer", "InspectionChecklist")
         Item = old_apps.get_model("soccer", "InspectionChecklistItem")
         shared = Checklist.objects.create(
@@ -228,7 +228,7 @@ class TestMigration0062:
         from soccer.models import InspectionChecklist
 
         version = new_apps.get_model("soccer", "InspectionChecklistVersion").objects.get()
-        assert version.content_hash == InspectionChecklist.objects.get(pk=shared.pk).content_hash()
+        assert version.content_hash == InspectionChecklist(pk=shared.pk).content_hash()
 
 
 BEFORE_63 = [("core", "0056_league_tiebreak_order"), ("soccer", "0062_inspection_points")]
@@ -291,7 +291,7 @@ class TestMigration0063:
         return tournament, made
 
     def test_each_profile_gets_its_point_and_its_own_checklist(self, apps_at_62):
-        tournament, made = self._world(apps_at_62)
+        _tournament, made = self._world(apps_at_62)
         new_apps = _migrate(AFTER_63)
         Point = new_apps.get_model("soccer", "InspectionPoint")
         rows = {
