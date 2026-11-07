@@ -1,15 +1,15 @@
 <dl class="cal-legend" aria-label="Legend">
-  <div><dt><span class="cal-swatch cal-blocked"></span></dt><dd>Avoid: nothing is placed automatically</dd></div>
+  <div><dt><span class="cal-swatch cal-blocked"></span></dt><dd>Avoid: nothing is scheduled automatically</dd></div>
   <div><dt><span class="cal-swatch cal-lunch"></span></dt><dd>Lunch window</dd></div>
   <div><dt><span class="cal-swatch cal-info"></span></dt><dd>Note</dd></div>
   <div><dt><span class="cal-swatch cal-match"></span></dt><dd>Match</dd></div>
   <div><dt><span class="cal-swatch cal-pending"></span></dt><dd>Teams not known yet</dd></div>
   <div><dt><span class="cal-swatch cal-run"></span></dt><dd>Rescue run (read-only)</dd></div>
   <div><dt><span class="cal-swatch cal-match is-flagged">&#9888;</span></dt><dd>Clash or warning: point at it for the reason</dd></div>
-  <div><dt><span class="cal-swatch cal-team_event"></span></dt><dd>Event (dashed: draft)</dd></div>
+  <div><dt><span class="cal-swatch cal-team_event"></span></dt><dd>Calendar item (dashed: draft)</dd></div>
   <div><dt><span class="cal-swatch cal-closed"></span></dt><dd>Outside the field's Hours</dd></div>
   {% if pick %}
   <div><dt><span class="cal-swatch cal-candidate">&nbsp;</span></dt><dd>Free slot for {{ pick.code }}</dd></div>
-  <div><dt><span class="cal-swatch cal-candidate is-warn">&#9888;</span></dt><dd>Slot with a warning: you can place it anyway on the form</dd></div>
+  <div><dt><span class="cal-swatch cal-candidate is-warn">&#9888;</span></dt><dd>Slot with a warning: you can schedule it anyway on the form</dd></div>
   {% endif %}
 </dl>

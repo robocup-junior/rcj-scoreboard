@@ -140,11 +140,11 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             BLOCKED_PERIOD,
-            "During an Avoid event",
+            "During an Avoid calendar item",
             AMBER,
-            "this is during an Avoid event: {label}.",
+            "this is during an Avoid calendar item: {label}.",
             detail="{label}",
-            collision="is during an Avoid event",
+            collision="is during an Avoid calendar item",
         ),
         WarningKind(
             BEFORE_FEEDERS,
@@ -162,35 +162,35 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             TEAM_EVENT_OVERLAP,
-            "Overlaps a team event",
+            "Overlaps a calendar item",
             AMBER,
-            "this overlaps a team event: {what}.",
+            "this overlaps a calendar item: {what}.",
             detail="{label}",
-            collision="overlaps a team event with",
-            unplaced="Would overlap a team event",
+            collision="overlaps a calendar item with",
+            unplaced="Would overlap a calendar item",
         ),
         WarningKind(
             SOFT_BLOCK,
-            "During a Try to avoid event",
+            "During a Try to avoid calendar item",
             AMBER,
-            "this is during a Try to avoid event (a time the calendar asks you to try to avoid): {label}.",
+            "this is during a Try to avoid calendar item (a time the calendar asks you to try to avoid): {label}.",
             detail="{label}",
-            collision="is during a Try to avoid event",
+            collision="is during a Try to avoid calendar item",
         ),
         WarningKind(
             FIELD_EVENT_OVERLAP,
-            "Field held by an event",
+            "Field held by a calendar item",
             AMBER,
-            "the field is held by an event: {label}.",
+            "the field is held by a calendar item: {label}.",
             detail="{label}",
-            collision="is on a field an event holds",
+            collision="is on a field a calendar item holds",
             placement=False,
         ),
         WarningKind(
             TEST_TABLE,
             "Test field",
             AMBER,
-            "This is a test field: {name} is not used for matches by auto-place.",
+            "This is a test field: {name} is not used for matches by automatic scheduling.",
             detail="This is a test field",
             collision="is on a test field",
         ),
@@ -333,6 +333,6 @@ def legend() -> str:
         k.name.lower() for k in REGISTRY.values() if k.level == AMBER and k.key in AMBER_KINDS
     )
     return (
-        f"A placement with a warning ({amber}) asks you to confirm it; a team in two places at "
+        f"A slot with a warning ({amber}) asks you to confirm it; a team in two places at "
         f"once asks for a stronger confirmation. Nothing is lost: {LOGGED_NOTE}."
     )

@@ -172,7 +172,7 @@ class TestWalkThrough:
 
         # 5. Placement.
         html = host_client.get(resp.url).content.decode()
-        assert "Step 5 of 5" in html and 'id="placement-tools"' in html
+        assert "Step 5 of 5" in html and 'id="scheduling-tools"' in html
 
     def test_skipping_every_step_gives_what_one_click_advance_gives(
         self,
@@ -660,9 +660,9 @@ class TestPlacementHandOff:
         before = {m.code: m.scheduled_start for m in target.matches.all()}
         assert all(before.values())
         html = host_client.get(_url(target, "soccer:advance_placement")).content.decode()
-        assert 'id="placement-kept"' in html and "3 of them already have a time" in html
-        assert "Nothing is left to place." in html
-        assert 'id="placement-tools"' not in html
+        assert 'id="scheduling-kept"' in html and "3 of them already have a time" in html
+        assert "Nothing is left to schedule." in html
+        assert 'id="scheduling-tools"' not in html
         assert {m.code: m.scheduled_start for m in target.matches.all()} == before
 
     def test_some_planned_times_are_kept_and_the_rest_can_be_placed(
@@ -677,7 +677,7 @@ class TestPlacementHandOff:
         html = host_client.get(_url(target, "soccer:advance_placement")).content.decode()
         assert "2 of them already have a time" in html
         assert "1 still needs a time" in html
-        assert 'id="placement-tools"' in html
+        assert 'id="scheduling-tools"' in html
 
     def test_without_planned_times_the_tools_are_offered_and_nothing_is_placed(
         self,
@@ -687,7 +687,7 @@ class TestPlacementHandOff:
         target = advanceable(n=4, size=4)
         assert _walk(host_client, target).status_code == 302
         html = host_client.get(_url(target, "soccer:advance_placement")).content.decode()
-        assert 'id="placement-kept"' not in html
+        assert 'id="scheduling-kept"' not in html
         assert "None of them has a time yet" in html
         assert _url(target, "tournament:stage_autoplace_confirm") in html
         assert _url(target, "soccer:stage_schedule") in html
@@ -697,7 +697,7 @@ class TestPlacementHandOff:
     def test_a_stage_without_matches_has_nothing_to_place(self, host_client, advanceable):
         target = advanceable(n=4, size=4)
         html = host_client.get(_url(target, "soccer:advance_placement")).content.decode()
-        assert 'id="placement-nothing"' in html
+        assert 'id="scheduling-nothing"' in html
 
     def test_the_one_click_report_hands_over_to_the_same_step(self, host_client, advanceable):
         target = advanceable(n=4, size=4)

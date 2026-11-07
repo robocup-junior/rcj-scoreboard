@@ -50,7 +50,7 @@
     </section>
   {% endif %}
   <details class="team-access-note"><summary>How contact permissions work</summary><p>Removing an address ends its account permissions when you save. Private links keep working until an organizer regenerates them.</p>{% if object %}{% team_portal_actions object %}{% endif %}</details>
-  {% if object.mentor_name or object.mentor_email or object.members %}<details class="team-access-note"><summary>Previous contact details (read only)</summary><p>These details are kept for reference. Use Team contacts above to manage mail and sign-in access.</p><p>{{ object.mentor_name }} {{ object.mentor_email }}</p><div>{{ object.members|linebreaksbr }}</div></details>{% endif %}
+  {% if object.mentor_name or object.mentor_email or object.members %}<details class="team-access-note"><summary>Previous contact details (read only)</summary><p>These details are kept for reference. Use Team contacts above to manage message and sign-in access.</p><p>{{ object.mentor_name }} {{ object.mentor_email }}</p><div>{{ object.members|linebreaksbr }}</div></details>{% endif %}
 </div>
 <script src="{% static 'js/team_contacts.js' %}" defer></script>
 {% endblock %}

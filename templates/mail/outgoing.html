@@ -1,8 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load picklist_tags %}
 
-{% block page_title %}Outgoing Mails · {% endblock %}
-{% block tournament_heading %}Outgoing mails{% endblock %}
+{% block page_title %}Outgoing messages · {% endblock %}
+{% block tournament_heading %}Outgoing messages{% endblock %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_lookup' slug=tournament.slug %}">Why wasn't I notified?</a>
@@ -16,7 +16,7 @@
   <div class="alert alert-warning" id="test-mode-banner">Test mode: nothing is delivered. Rows below that say &ldquo;would have been sent (test mode)&rdquo; were only recorded.</div>
 {% endif %}
 {% if notifications_off %}
-  <div class="alert alert-info">Notifications are switched off, so reminders and change notices are not listed as coming. Composed mail is.</div>
+  <div class="alert alert-info">Notifications are switched off, so reminders and change notices are not listed as coming. Composed messages are.</div>
 {% endif %}
 
 <div class="panel mb-3">
@@ -42,12 +42,12 @@
 
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Outgoing mails
+    <div class="panel-title">Outgoing messages
       <span class="muted">&middot; {{ future|length }} to come &middot; {{ past|length }} gone{% if truncated %} (latest {{ limit }}, narrow the filter){% endif %} &middot; times in {{ tz_name }}</span></div>
   </div>
   {% if future or past %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Outgoing mails">
+    <table class="table table-sm table-borderless stack" aria-label="Outgoing messages">
       <thead><tr>
         <th>Time</th><th>To</th><th>Team</th><th>About</th><th>Subject</th><th>Status</th><th style="text-align:right">Actions</th>
       </tr></thead>
@@ -63,15 +63,15 @@
   {% endif %}
   <div class="panel-body">
     {% if f.show_all %}
-      <a href="?{{ request.GET.urlencode }}">Coming mail is limited to the next 7 days by default</a>
+      <a href="?{{ request.GET.urlencode }}">Coming messages are limited to the next 7 days by default</a>
     {% else %}
       <a id="show-all" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}horizon=all">Show all coming reminders</a>
     {% endif %}
     &middot;
     {% if f.earlier or f.days %}
-      Showing mail gone before today as well.
+      Showing messages gone before today as well.
     {% else %}
-      <a id="show-earlier" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}earlier=1">Show mail from before today</a>
+      <a id="show-earlier" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}earlier=1">Show messages from before today</a>
     {% endif %}
   </div>
 </div>

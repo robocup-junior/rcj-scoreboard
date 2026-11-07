@@ -334,7 +334,7 @@ def removes_referees_sentence(match, count: int, tz=None) -> str:
         f"{count} referee assignment{'' if count == 1 else 's'}" + (f" ({names})" if names else "")
     )
     return (
-        f"Unplacing {match.code} removes "
+        f"Unscheduling {match.code} removes "
         + ", ".join(parts[:-1])
         + (" and " if len(parts) > 1 else "")
         + parts[-1]

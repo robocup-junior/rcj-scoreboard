@@ -68,7 +68,7 @@ def _check_scope_for(form, cleaned):
     if named is None or not (named or any(sec.get("teams") for sec in a.get("sections", ()))):
         form.add_error(
             "audience",
-            "Choose Soccer, Rescue or OnStage, a league or teams: only organizers can add an event for the "
+            "Choose Soccer, Rescue or OnStage, a league or teams: only organizers can add a calendar item for the "
             "whole tournament.",
         )
 
@@ -103,14 +103,14 @@ class _EventFields(_EventFormBase):
         ],
         required=False,
         widget=forms.RadioSelect,
-        help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are placed here "
-        "only with a warning. Avoid: nothing is placed here.",
+        help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are scheduled here "
+        "only with a warning. Avoid: nothing is scheduled here.",
     )
     place = forms.CharField(
         max_length=120,
         required=False,
         label="Location",
-        help_text="Free text, e.g. Room B. Leave empty when the event uses a field.",
+        help_text="Free text, e.g. Room B. Leave empty when the calendar item uses a field.",
     )
     tables = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
@@ -187,7 +187,9 @@ class EditEventForm(_EventFields):
             items = []
             self.add_error(None, str(exc))
         if len(items) != 1 and not self.errors:
-            self.add_error(None, "The event is not placed: drag it on the calendar first.")
+            self.add_error(
+                None, "The calendar item is not scheduled: drag it on the calendar first."
+            )
         self.item = items[0] if len(items) == 1 else None
         ends = self.item["end"] if self.item else None
         if "public_present" not in self.data:
@@ -248,7 +250,7 @@ class AddEventsForm(_EventFields):
     custom_start = None
     grid_after = forms.ChoiceField(
         choices=[
-            ("restart", "Restart the grid at the end of the Avoid event"),
+            ("restart", "Restart the grid at the end of the Avoid calendar item"),
             ("keep", "Keep the day's rhythm"),
         ],
         required=False,
@@ -298,7 +300,7 @@ class AddEventsForm(_EventFields):
         if not self.items and not self.errors:
             self.add_error(
                 None,
-                "Nothing is placed yet: use Schedule the events, then adjust them on the calendar.",
+                "Nothing is scheduled yet: use Schedule the calendar items, then adjust them on the calendar.",
             )
         return cleaned
 

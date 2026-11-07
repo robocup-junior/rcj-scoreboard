@@ -279,11 +279,15 @@ def _copy_blocks(source, target, leagues, shift, report) -> None:
             **values,
         )
         copy.leagues.set(new_leagues)
-        report.add("Avoid events")
+        report.add("Avoid calendar items")
     if dropped:
-        report.dropped.append(f"{dropped} event block(s) on days the new tournament does not have")
+        report.dropped.append(
+            f"{dropped} calendar item block(s) on days the new tournament does not have"
+        )
     if dropped_leagues:
-        report.dropped.append(f"{dropped_leagues} event block(s) of leagues that are not copied")
+        report.dropped.append(
+            f"{dropped_leagues} calendar item block(s) of leagues that are not copied"
+        )
 
 
 def _copy_inspection(source, target, leagues, report) -> None:
@@ -313,4 +317,4 @@ def _copy_mail_texts(source, target, report) -> None:
     event opens the same hand-in link and reminder texts. Sent mail is never copied."""
     for text in MailTemplate.objects.filter(tournament=source).exclude(purpose="").order_by("pk"):
         MailTemplate.objects.create(**_values(text, tournament_id=target.pk))
-        report.add("mail text")
+        report.add("message text")

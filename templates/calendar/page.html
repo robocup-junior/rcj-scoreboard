@@ -4,7 +4,7 @@
 {% block title %}Calendar · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_heading %}Calendar{% endblock %}
 {% block tournament_actions %}
-  {% if block_add_url %}<a class="btn" href="{{ block_add_url }}">Add an event</a>{% endif %}
+  {% if block_add_url %}<a class="btn" href="{{ block_add_url }}">Add a calendar item</a>{% endif %}
   <a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>
 {% endblock %}
 
@@ -48,7 +48,7 @@
   {% if pick %}
     {% include "calendar/_pick.html" %}
   {% elif pick_missing %}
-    <p class="cal-note" role="status">That match can't be placed from here (it is not yours to schedule, or it is no longer waiting for a slot).</p>
+    <p class="cal-note" role="status">That match can't be scheduled from here (it is not yours to schedule, or it is no longer waiting for a slot).</p>
   {% endif %}
 
   <nav class="cal-days" aria-label="Jump to a day">
@@ -80,7 +80,7 @@
   {% endif %}
 
   {% include "calendar/_legend.html" %}
-  {% if block_add_url %}<p class="cal-tz">To add an event, choose an hour on the time column, or use Add an event. Choose an event's name to change it.</p>{% endif %}
+  {% if block_add_url %}<p class="cal-tz">To add a calendar item, choose an hour on the time column, or use Add a calendar item. Choose a calendar item's name to change it.</p>{% endif %}
   <p class="cal-tz">All times in <strong>{{ tournament.timezone }}</strong>.{% if view_name == "week" %} Choose a band to open that league's day.{% endif %}</p>
 </div>
 <script src="{% static 'js/auto-submit.js' %}" defer></script>
