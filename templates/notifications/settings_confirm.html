@@ -52,7 +52,7 @@
   {% if counts %}<input type="hidden" name="{{ confirm_field }}" value="{{ counts.token }}">{% endif %}
   {% if ahead %}<input type="hidden" name="{{ due_field }}" value="{{ ahead.due_now|length }}">{% endif %}
   <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}{% elif only_referees %}Email these referees{% if ahead %}, and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
+    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}{% elif only_referees %}Email these referees{% if ahead %}, and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
     <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Cancel</a>
   </div>
 </form>

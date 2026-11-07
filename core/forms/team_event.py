@@ -117,7 +117,7 @@ class _EventFields(_EventFormBase):
         required=False,
         label="Fields",
         widget=PickList(noun="fields selected"),
-        help_text="Only when the event holds fields that matches use: each is then busy. Events "
+        help_text="Only when the calendar item holds fields that matches use: each is then busy. Calendar items "
         "rarely span fields.",
     )
     audience = AudienceField()

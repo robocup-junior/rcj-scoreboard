@@ -486,7 +486,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
     if quiet_staffing and required:
         # One hint for the whole tournament, not a warning on every match (W-26).
         plan.understaffed_warning = (
-            "No referees have been added to this tournament yet, so the matches are placed "
+            "No referees have been added to this tournament yet, so the matches are scheduled "
             "without referees. Add referees (or approve join requests) and run the referee "
             "plan afterwards."
         )

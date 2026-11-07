@@ -143,7 +143,7 @@ class NotificationSettingsView(
                 messages.info(
                     self.request,
                     f"{added} referee{'s' if added != 1 else ''} without an account yet will get "
-                    "a welcome mail and then the schedule emails.",
+                    "a welcome message and then the schedule emails.",
                 )
         return response
 
