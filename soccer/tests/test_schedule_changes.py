@@ -457,7 +457,7 @@ def test_failed_resolve_keeps_persisted_schedule_in_form(host_client, stage):
     response = host_client.post(url(match), {"action": "resolve", "version": match.version})
 
     assert response.status_code == 400
-    assert b"Automatic placement is disabled" in response.content
+    assert b"Automatic scheduling is disabled" in response.content
     assert b"This field is required" not in response.content
     assert response.context["form"]["field"].value() == field.pk
     local_start = match.scheduled_start.astimezone(zoneinfo.ZoneInfo(tournament.timezone))

@@ -6,7 +6,7 @@
   <input class="form-control" type="email" name="email" value="{{ email }}" placeholder="Address to check" aria-label="Address to check">
   <button class="btn btn-primary" type="submit">Check</button>
 </form>
-{% if notifier_stale %}<div class="alert alert-warning">The notifier is not running, so nothing is being sent. Queued mail waits.</div>{% endif %}
+{% if notifier_stale %}<div class="alert alert-warning">The notifier is not running, so nothing is being sent. Queued messages wait.</div>{% endif %}
 {% if email %}
   <div class="panel mb-3"><div class="panel-body">
     <p class="mb-1"><strong>Roles:</strong>

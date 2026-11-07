@@ -311,7 +311,7 @@ def test_rewrite_links_to_this_server_on_waiting_rows_after_the_confirmation(wor
     page = html(world)
     assert "Rewrite links to this server" in page
     confirm = world.client.get(world.act, {"row": "all", "do": "rewrite_links"}).content.decode()
-    assert "1 waiting mail" in confirm and old in confirm
+    assert "1 waiting message" in confirm and old in confirm
     row.refresh_from_db()
     assert old in row.html_body  # asking changes nothing
     world.client.post(world.act, {"row": "all", "do": "rewrite_links"})
@@ -388,7 +388,7 @@ def test_a_scheduled_mailing_held_back_lands_in_drafts_and_the_count_shows(world
     assert "Poster reminder" in world.client.get(drafts).content.decode()
     dashboard = reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
     side = world.client.get(dashboard).content.decode()
-    assert "Drafts (1)" in side and "Send a mail" in side and "Outgoing mails" in side
+    assert "Drafts (1)" in side and "Send a message" in side and "Outgoing messages" in side
     assert "Notification settings" in side
 
 

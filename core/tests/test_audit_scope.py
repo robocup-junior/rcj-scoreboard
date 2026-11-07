@@ -55,7 +55,7 @@ UNAUDITED = {
     "core.NotificationRecipientState": "planner bookkeeping: who was baselined",
     "core.NotifiedItemState": "planner bookkeeping: what each person was last told",
     "core.TeamFollow": (
-        "a visitor's address, like Volunteer; its own events trail records what happened"
+        "a visitor's address, like Volunteer; its own calendar items trail records what happened"
     ),
     "core.NotifierStatus": "worker heartbeat singleton",
     "core.ShortLink": "redirect rule plus a click counter",

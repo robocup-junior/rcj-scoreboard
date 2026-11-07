@@ -639,7 +639,7 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
         assert match.home_team.name in body
     assert "Generating fixtures only pairs the teams" in body
     autoplace = _url("stage_autoplace_confirm", swiss_stage)
-    assert f'Not scheduled; <a href="{autoplace}">run Auto-place</a>' in body
+    assert f'Not scheduled; <a href="{autoplace}">run Schedule automatically</a>' in body
     assert body.count(">Not scheduled</span>") == 2  # the status pill of each match
     kwargs = {"slug": swiss_stage.league.tournament.slug, "abbrev": swiss_stage.league.abbrev}
     assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
@@ -658,15 +658,15 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
 ):
     field = FieldFactory(tournament=public_tournament, name="Pitch A")
     kickoff = datetime.datetime(2099, 4, 20, 9, 30, tzinfo=datetime.UTC)
-    with unlogged_writes("test data: place the fixtures"):
+    with unlogged_writes("test data: schedule the fixtures"):
         Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
     assert "Not scheduled" not in body
     assert "Generating fixtures only pairs the teams" not in body
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
-    assert "Auto-place schedule" not in body
-    assert "Re-run auto-place" in body
+    assert "Schedule automatically" not in body
+    assert "Schedule automatically again" in body
 
 
 def test_list_without_matches_has_no_fixtures_panel(client_for, entry):

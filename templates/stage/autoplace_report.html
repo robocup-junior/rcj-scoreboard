@@ -2,14 +2,14 @@
 <div class="panel autoplace-report" id="autoplace-report" role="status">
   <div class="panel-head">
     <div class="panel-title">
-      {% if report.reset %}Schedule cleared and re-run: {% else %}Auto-place: {% endif %}
-      {{ report.placed_count }} match{{ report.placed_count|pluralize:"es" }} placed{% if report.unplaced %}, {{ report.unplaced|length }} couldn't be placed{% endif %}
+      {% if report.reset %}Schedule cleared and re-run: {% else %}Schedule automatically: {% endif %}
+      {{ report.placed_count }} match{{ report.placed_count|pluralize:"es" }} scheduled{% if report.unplaced %}, {{ report.unplaced|length }} couldn't be scheduled{% endif %}
     </div>
   </div>
 
   {% if report.placed %}
     <div class="table-wrap">
-      <table class="table table-sm" aria-label="Matches auto-place placed">
+      <table class="table table-sm" aria-label="Matches scheduled automatically">
         <thead><tr><th scope="col">Match</th><th scope="col">Time</th><th scope="col">Field</th><th scope="col">Referees</th><th scope="col">Importance</th></tr></thead>
         <tbody>
           {% for row in report.placed %}
@@ -26,7 +26,7 @@
     </div>
   {% elif not report.unplaced %}
     <div class="panel-empty">
-      {% if report.cancelled_remaining %}Nothing was left to place: the remaining {{ report.cancelled_remaining }} match{{ report.cancelled_remaining|pluralize:"es" }} {{ report.cancelled_remaining|pluralize:"is,are" }} cancelled.{% else %}Nothing was left to place: every match already has a time.{% endif %}
+      {% if report.cancelled_remaining %}Nothing was left to schedule: the remaining {{ report.cancelled_remaining }} match{{ report.cancelled_remaining|pluralize:"es" }} {{ report.cancelled_remaining|pluralize:"is,are" }} cancelled.{% else %}Nothing was left to schedule: every match already has a time.{% endif %}
     </div>
   {% endif %}
 
@@ -74,10 +74,10 @@
       {% endfor %}
       {% if report.rest_clashes %}<a class="btn btn-sm" href="{% url 'soccer:stage_rest_clashes' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Resolve {{ report.rest_clashes }} match{{ report.rest_clashes|pluralize:",es" }} dangerously close to a team's other match</a>{% endif %}
       {% if report.all_waiting_for_teams %}
-        <span class="muted">These matches are placed once the matches before them have a time.</span>
+        <span class="muted">These matches are scheduled once the matches before them have a time.</span>
       {% else %}
         <a class="btn btn-sm" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them by hand</a>
-        {% if not autoplace_fixes %}<span class="muted">Matches that wait for earlier matches are placed once those have a time.</span>{% endif %}
+        {% if not autoplace_fixes %}<span class="muted">Matches that wait for earlier matches are scheduled once those have a time.</span>{% endif %}
       {% endif %}
     {% elif report.placed %}
       <strong>Next:</strong>

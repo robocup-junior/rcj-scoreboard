@@ -73,7 +73,7 @@ def test_a_shorter_batching_window_that_makes_a_notice_due_asks_first(world):
     assert response.status_code == 200
     body = response.content.decode()
     assert 'id="due-now"' in body and "alert-danger" in body
-    assert "1 mail will go out now" in body and "Schedule change for" in body
+    assert "1 message will go out now" in body and "Schedule change for" in body
     assert NotificationSettings.objects.get().batch_minutes == 30  # nothing saved, nothing sent
     assert not OutboundEmail.objects.exists()
     confirmed = world.post(world.url, {**FORM, "batch_minutes": "3", "confirm_due": "1"})

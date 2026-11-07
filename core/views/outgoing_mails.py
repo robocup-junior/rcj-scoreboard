@@ -276,12 +276,12 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         if kind == "links":
             count = len(obj)
             replace = (
-                f"The links in {count} waiting mail{'s' if count != 1 else ''} change from "
+                f"The links in {count} waiting message{'s' if count != 1 else ''} change from "
                 f"{settings.MAIL_TEST_BASE_URL} to {self.new_base(request)}. Nothing is sent; "
-                "mail that already went out is not touched."
+                "message that already went out is not touched."
             )
             return {
-                "subject": f"{count} waiting mail{'s' if count != 1 else ''}",
+                "subject": f"{count} waiting message{'s' if count != 1 else ''}",
                 "replace": replace,
                 "action": action,
                 "title": "Rewrite links to this server",
@@ -340,7 +340,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
     def get(self, request, *args, **kwargs):
         action, found = self._action(request), self.resolve(request)
         if action is None or found is None:
-            messages.error(request, "That mail is not waiting any more.")
+            messages.error(request, "That message is not waiting any more.")
             return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
         ctx = self.describe(*found, action, request)
         ctx.update(tournament=self.tournament, row=request.GET.get("row"))
@@ -350,7 +350,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         action, found = self._action(request), self.resolve(request)
         back = redirect("tournament:mail_outgoing", slug=self.tournament.slug)
         if action is None or found is None:
-            messages.error(request, "That mail is not waiting any more; nothing was changed.")
+            messages.error(request, "That message is not waiting any more; nothing was changed.")
             return back
         kind, obj = found
         done = {
@@ -362,7 +362,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         if done:
             messages.success(request, done)
         else:
-            messages.error(request, "That mail changed meanwhile; nothing was changed.")
+            messages.error(request, "That message changed meanwhile; nothing was changed.")
         return back
 
     # Each returns the message to show, or "" when the row was no longer in the state.
@@ -401,7 +401,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 if OutboundEmail.objects.filter(pk=mail.pk, status=Status.QUEUED).update(**fields):
                     count += 1
                     log_change(mail, action=1, actor=request.user, changes={"links": [old, new]})
-        return f"Links rewritten to {new} in {count} waiting mail{'s' if count != 1 else ''}."
+        return f"Links rewritten to {new} in {count} waiting message{'s' if count != 1 else ''}."
 
     def _mailing(self, request, mailing, action):
         if action == "dont_send":

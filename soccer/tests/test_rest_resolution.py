@@ -150,7 +150,7 @@ def test_confirming_places_the_match_and_logs_the_accepted_rest(client, host, to
     client.force_login(host)
 
     page = client.get(_url(stage))
-    assert page.status_code == 200 and b"Place it anyway" in page.content
+    assert page.status_code == 200 and b"Schedule it anyway" in page.content
 
     response = client.post(
         _url(stage),
@@ -186,7 +186,7 @@ def test_nothing_is_placed_without_the_confirmation(client, host, tournament, le
         },
     )
 
-    assert response.status_code == 200 and b"Nothing was placed" in response.content
+    assert response.status_code == 200 and b"Nothing was scheduled" in response.content
     second.refresh_from_db()
     assert second.scheduled_start is None
 
@@ -230,7 +230,7 @@ def test_accepting_a_rest_clash_does_not_wave_a_blocked_period(tournament, stage
 
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([change], accepted_problems={(match.pk, TEAM_REST)})
-    assert caught.value.needs_confirm and "Avoid event" in caught.value.errors[0]
+    assert caught.value.needs_confirm and "Avoid calendar item" in caught.value.errors[0]
     assert "dangerously close" not in " ".join(caught.value.errors)
 
     change_schedule([change], accepted_problems={(match.pk, TEAM_REST), (match.pk, BLOCKED_PERIOD)})
