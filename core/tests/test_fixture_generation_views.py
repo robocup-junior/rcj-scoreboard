@@ -65,7 +65,7 @@ class TestRoundRobinPlan:
         assert plan.can_run
         assert all(p.status == "ok" for p in plan.preconditions)
         body = resp.content.decode()
-        assert "This will freeze the participant list." in body
+        assert "This locks the list of teams." in body
         assert "Matches to create" in body
         assert "6 · 3 rounds" in body
         assert "Generator" not in body and "Predicted" not in body

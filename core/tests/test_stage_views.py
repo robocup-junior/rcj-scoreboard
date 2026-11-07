@@ -654,7 +654,7 @@ def test_source_and_cut_are_locked_once_the_receiving_stage_has_matches(host_cli
     MatchFactory(stage=finals)
 
     page = host_client.get(_url("stage_edit", league, finals)).content.decode()
-    assert page.count("disabled") >= 2 and "Fixtures exist; unfreeze to change." in page
+    assert page.count("disabled") >= 2 and "Fixtures exist; unlock the team list to change." in page
 
     response = host_client.post(
         _url("stage_edit", league, finals),

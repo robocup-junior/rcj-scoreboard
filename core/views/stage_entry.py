@@ -458,7 +458,7 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         has_fixtures = any(not is_planned_row(m) for m in Match.objects.filter(stage=self.stage))
         if _stage_has_frozen_entries(self.stage) or has_fixtures:
             return (
-                "This stage has fixtures, so its teams can no longer be reset. Unfreeze it "
+                "This stage has fixtures, so its teams can no longer be reset. Unlock the team list "
                 "first if you intend to regenerate fixtures."
             )
         return None

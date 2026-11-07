@@ -306,7 +306,7 @@ def test_match_editor_asks_then_confirms(host_client, stage):
     }
     response = host_client.post(url, data)
     assert response.status_code == 400
-    assert b"during a blocked period" in response.content
+    assert b"during an Avoid event" in response.content
     assert b"Place it anyway" in response.content
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
@@ -367,7 +367,7 @@ def test_a_rest_confirmation_does_not_cover_a_blocked_period_it_never_showed(sta
     with pytest.raises(ScheduleChangeError) as again:
         change_schedule([_move(match, field, 15)], confirmed_kinds={TEAM_REST})
     assert again.value.needs_confirm
-    assert "blocked period" in again.value.errors[0]
+    assert "Avoid event" in again.value.errors[0]
     assert again.value.confirm_kinds == {TEAM_REST, BLOCKED_PERIOD}
     match.refresh_from_db()
     assert match.scheduled_start is None
@@ -399,7 +399,7 @@ def test_the_match_editor_asks_again_when_the_edit_adds_a_warning_kind(host_clie
     # Confirm the rest warning, but change the time to 15:00 (Awards) first.
     second = post(15, 0, confirm_blocked="1", confirm_kinds=[TEAM_REST])
     assert second.status_code == 400
-    assert b"during a blocked period" in second.content
+    assert b"during an Avoid event" in second.content
     assert b'name="confirm_kinds" value="blocked_period"' in second.content
     match.refresh_from_db()
     assert match.scheduled_start is None
@@ -434,6 +434,6 @@ def test_the_stage_board_shift_also_asks_again_for_an_unseen_kind(host_client, s
         url,
         {**data, "minutes": str(int(shift)), "confirm_blocked": "1", "confirm_kinds": [TEAM_REST]},
     )
-    assert again.status_code == 400 and b"during a blocked period" in again.content
+    assert again.status_code == 400 and b"during an Avoid event" in again.content
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 50)

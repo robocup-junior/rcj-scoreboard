@@ -533,7 +533,9 @@ class StageForm(forms.ModelForm):
             # Seeded from this source already: changing it needs an unfreeze.
             for name in ("seed_source_stage", "source_top_n", "source_first_place"):
                 self.fields[name].disabled = True
-            self.fields["seed_source_stage"].help_text = "Fixtures exist; unfreeze to change."
+            self.fields[
+                "seed_source_stage"
+            ].help_text = "Fixtures exist; unlock the team list to change."
 
     def clean(self):
         cleaned = super().clean()

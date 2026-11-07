@@ -1015,7 +1015,7 @@ def test_experience_and_past_events_import_round_trip(host_client, tournament, l
     )
     html = response.content.decode()
     assert "experience 2.5 → 3.5" in html
-    assert "past events 4 → 6" in html
+    assert "past tournaments 4 → 6" in html
     assert "data-past-events-choice" in html  # a stored number is asked about, not replaced
     _confirm(host_client, tournament, confirm_overwrite="on", past_events_choice_2="file")
     mia.refresh_from_db()

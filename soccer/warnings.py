@@ -91,12 +91,12 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             OUTSIDE_WINDOW,
-            "Outside the field's availability",
+            "Outside the field's hours",
             RED,
-            "The whole match must fit inside one field availability window. "
+            "The whole match must fit inside one field hours window. "
             "Choose a time when the field is open.",
             detail="the match is outside the hours the field is open",
-            collision="ends outside the field's availability",
+            collision="ends outside the field's hours",
             refused=True,
         ),
         WarningKind(
@@ -120,11 +120,11 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             BLOCKED_PERIOD,
-            "During a blocked period",
+            "During an Avoid event",
             AMBER,
-            "this is during a blocked period: {label}.",
+            "this is during an Avoid event: {label}.",
             detail="{label}",
-            collision="is during a blocked period",
+            collision="is during an Avoid event",
         ),
         WarningKind(
             BEFORE_FEEDERS,

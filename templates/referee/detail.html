@@ -25,12 +25,12 @@
 {% if "referees.manage" in caps %}
 <p class="text-muted">
   Experience: {% if referee.experience_level is not None %}<strong>{{ referee.experience_level }}</strong> / 5{% if referee.is_experienced %} (experienced){% endif %}{% else %}not assessed{% endif %}
-  {% if referee.past_events is not None %}&middot; <span title="{{ past_events.hover }}" data-past-events>{{ referee.past_events }} past event{{ referee.past_events|pluralize }}</span>{% endif %}
+  {% if referee.past_events is not None %}&middot; <span title="{{ past_events.hover }}" data-past-events>{{ referee.past_events }} past tournament{{ referee.past_events|pluralize }}</span>{% endif %}
 </p>
 {% if past_events_choices %}
   <form method="post" class="alert alert-info py-2" action="{% url 'tournament:referee_past_events' slug=tournament.slug pk=referee.pk %}" data-past-events-ask>
     {% csrf_token %}
-    <div class="mb-1">Past events is {{ referee.past_events }} here, but {{ past_events.hover }}. Which number should it be?</div>
+    <div class="mb-1">Past tournaments is {{ referee.past_events }} here, but {{ past_events.hover }}. Which number should it be?</div>
     {% for n in past_events_choices %}<button type="submit" name="past_events" value="{{ n }}" class="btn btn-sm btn-outline-primary me-1">Use {{ n }}</button>{% endfor %}
     <span class="small text-muted">Or leave {{ referee.past_events }} as it is.</span>
   </form>

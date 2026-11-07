@@ -63,7 +63,7 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
     _assert_previous_round_complete(stage, next_index)
     if len(roster) < 2:
         raise FixtureGenerationError(
-            f"Stage {stage.name!r}: Swiss needs at least 2 active entries, has {len(roster)}."
+            f"Stage {stage.name!r}: Swiss needs at least 2 active teams, has {len(roster)}."
         )
     where = f"Swiss round {next_index} for stage {stage.name!r}"
 

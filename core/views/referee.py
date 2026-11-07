@@ -194,9 +194,9 @@ class RefereePastEventsView(
         if raw.isdigit() and int(raw) <= 32767:
             referee.past_events = int(raw)
             referee.save(update_fields=["past_events"])
-            messages.success(request, f"Past events set to {raw}.")
+            messages.success(request, f"Past tournaments set to {raw}.")
         else:
-            messages.error(request, "Choose a whole number of past events.")
+            messages.error(request, "Choose a whole number of past tournaments.")
         return redirect(self.referee_detail_url())
 
 

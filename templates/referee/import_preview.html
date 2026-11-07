@@ -45,7 +45,7 @@
             {% for label, text in row.changes %}{{ label }} {{ text }}{% if not forloop.last %}; {% endif %}{% empty %}no changes{% endfor %}
             {% if row.past_events_ask %}
               <fieldset class="small mt-1" data-past-events-choice>
-                <legend class="small mb-0">Past events: which number do you want?</legend>
+                <legend class="small mb-0">Past tournaments: which number do you want?</legend>
                 <label class="me-3"><input type="radio" name="past_events_choice_{{ row.row_number }}" value="keep" checked> Keep the stored number</label>
                 <label><input type="radio" name="past_events_choice_{{ row.row_number }}" value="file"> Take the file's number ({{ row.past_events_change }})</label>
               </fieldset>
