@@ -1,6 +1,7 @@
 """StageEntry list / CRUD / withdraw / reset to source / unfreeze views."""
 
 import datetime
+import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -327,7 +328,7 @@ def test_bulk_update_refuses_a_frozen_stage(host_client, frozen_entry):
     entry = frozen_entry
     body = _bulk_body([entry], {entry: (4, 4)})
     response = host_client.post(_url("entry_bulk_update", entry.stage), body, follow=True)
-    assert any("frozen" in m for m in _messages(response))
+    assert any("locked" in m for m in _messages(response))
     entry.refresh_from_db()
     assert (entry.group, entry.seed) == (None, None)
 
@@ -536,7 +537,7 @@ def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage, with_entry):
     if with_entry:
         StageEntryFactory(stage=stage)
     response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Nothing to unlock the team list" in m for m in _messages(response))
+    assert any("Nothing to unlock on this stage." in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------
@@ -665,7 +666,7 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
     assert "Not scheduled" not in body
     assert "Generating fixtures only pairs the teams" not in body
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
-    assert "Schedule automatically" not in body
+    assert not re.search(r">\s*Schedule automatically\s*</a>", body)
     assert "Schedule automatically again" in body
 
 
