@@ -95,7 +95,7 @@ def test_the_sentences_are_not_kept_by_hand_anywhere_else():
     needles = [
         "would be dangerously close",
         "is an unaligned slot",
-        "is during a blocked period",
+        "is during an Avoid event",
         "is already used by another match at this time",
         "already plays at this time",
         "that is not pinned",

@@ -636,7 +636,7 @@ EXCEPTIONS: dict[str, Rule] = {
     ),
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, hosts too)",
+        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),
@@ -645,16 +645,16 @@ EXCEPTIONS: dict[str, Rule] = {
         # opt-in. Contacts of teams and linked referees also pass; only linked referees appear
         # as separate callers in this matrix.
         lambda c, w: c.referee_linked or c.kind == "host" or bool(c.roles),
-        "the caller is a team contact, linked referee, or a host/staff account eligible to run an event",
+        "the caller is a team contact, linked referee, or an organizer/staff account eligible to run an event",
     ),
     "tournament:my_matches_calendar": Rule(
         lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, hosts too)",
+        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
-        "the caller has a document reviewer row (404 for everyone else, hosts too)",
+        "the caller has a document reviewer row (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
 }

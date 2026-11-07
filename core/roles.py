@@ -97,7 +97,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.TOURNAMENT_FIELDS_MANAGE: "Create and change fields and their availability",
     Cap.TOURNAMENT_CATIGOAL_REFRESH: "Re-sync the tournament from CatiGoal",
     Cap.TOURNAMENT_MAPS_COPY: "Copy rescue maps (Save As) into other tournaments",
-    Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove hosts",
+    Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove organizers",
     Cap.TOURNAMENT_ACTIVITY_VIEW: "See every change made in the tournament",
     Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS: (
         "See and edit why a referee has a conflict of interest with a team"

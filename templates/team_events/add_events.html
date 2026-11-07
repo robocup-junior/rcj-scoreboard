@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static %}
-{% block title %}{% if edit %}Edit event{% else %}Add events{% endif %} · {{ tournament.name }}{% endblock %}
+{% block title %}{% if edit %}Edit Event{% else %}Add Events{% endif %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_heading %}{% if edit %}Edit event{% else %}Add events{% endif %}{% endblock %}
 
 {% block tournament_content %}
@@ -56,7 +56,7 @@
       </div>
       <fieldset class="mb-3">
         <legend class="h6">Who is it for?</legend>
-        <p class="text-muted small mb-2">Tick any mix of groups. Everyone in the tournament{% if not form.can_global %} is for hosts{% endif %} reaches all of them.</p>
+        <p class="text-muted small mb-2">Tick any mix of groups. Everyone in the tournament{% if not form.can_global %} is for organizers{% endif %} reaches all of them.</p>
         {% if form.audience.errors %}<div class="text-danger small mb-1" role="alert">{{ form.audience.errors|join:" " }}</div>{% endif %}
         {{ form.audience }}
       </fieldset>
@@ -72,8 +72,8 @@
           <p class="small mb-1"><strong data-slot-count></strong> Untick a team to leave it out.</p>
           <div data-slot-list class="d-flex flex-wrap gap-2"></div>
         </div>
-        <p class="text-muted small mb-1">The events are placed for you and drawn on the calendar below; drag them to the time and table you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
-        <button type="button" class="btn btn-outline-primary btn-sm" data-place>Place the events</button>
+        <p class="text-muted small mb-1">The events are placed for you and drawn on the calendar below; drag them to the time and field you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-place>Schedule the events</button>
         <span class="small text-muted" data-place-status role="status"></span>
       </fieldset>
       {% endif %}

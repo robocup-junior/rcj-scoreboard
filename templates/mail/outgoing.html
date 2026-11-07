@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% block page_title %}Outgoing Mails · {% endblock %}
 {% block tournament_heading %}Outgoing mails{% endblock %}
 
 {% block tournament_actions %}
@@ -27,7 +28,7 @@
       <select id="f-league" name="league" class="form-select" multiple size="3">
         {% for lg in leagues %}<option value="{{ lg.pk }}" {% if lg.pk|stringformat:"s" in selected.league %}selected{% endif %}>{{ lg.name }}</option>{% endfor %}
       </select></div>
-    <div><label class="form-label" for="f-category">Event category</label>
+    <div><label class="form-label" for="f-category">Calendar item category</label>
       <select id="f-category" name="category" class="form-select" multiple size="3">
         {% for value, label in categories %}<option value="{{ value }}" {% if value in selected.category %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select></div>

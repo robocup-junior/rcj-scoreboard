@@ -123,7 +123,7 @@ class TestPreviewThenCommitIntoPlannedKnockoutRows:
         fingerprint = plan_fixtures(stage).fingerprint()
         row = next(m for m in before.values() if m.code.endswith(":F"))
         row.scheduled_start = row.scheduled_start.replace(minute=45)
-        with unlogged_writes("test data: the host moved the final"):
+        with unlogged_writes("test data: an organizer moved the final"):
             row.save()
 
         commit_proposal(stage, fingerprint=fingerprint)

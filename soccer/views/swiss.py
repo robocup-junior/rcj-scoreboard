@@ -107,7 +107,7 @@ def _previous_round_check(stage, target_round_index, checks):
         checks.fail(
             label,
             f"Round {prev.previous_index} has no matches; the round row appears to be "
-            f"hand-created. Ask an operator to inspect or delete it.",
+            f"hand-created. Ask the site administrators to fix this round.",
         )
     elif prev.state == "incomplete":
         checks.fail(
@@ -163,7 +163,7 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
     )
     checks.check(
         active >= 2,
-        "At least 2 active entries",
+        "At least 2 active teams",
         f"{active} active",
         "Swiss needs 2+ active teams.",
         **manage_teams_fix(stage),
@@ -282,7 +282,8 @@ class StageNextRoundView(StageActionView):
             )
             return self.render_error(
                 "A database integrity error occurred while generating the round. The stage "
-                "state appears corrupted; please contact an operator before retrying."
+                "state appears corrupted; please ask the site administrators to look at this stage before "
+                "retrying."
             )
         # The written rows include the bye row; the host counts the matches in the table.
         byes = round_.matches.filter(is_bye=True).count()

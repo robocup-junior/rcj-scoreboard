@@ -902,7 +902,8 @@ def _attempt_match(
         assignments=assignments,
         required=n_referees_per_match,
         warnings=tuple(
-            f"placed in a soft block: {block.name}" for block in soft_overlaps(match, start, state)
+            f"placed in a Try to avoid event: {block.name}"
+            for block in soft_overlaps(match, start, state)
         ),
     )
 

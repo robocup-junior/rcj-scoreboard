@@ -43,10 +43,10 @@ def test_the_screen_is_one_page_with_the_form_and_the_one_calendar(host_client, 
     html = host_client.get(url("team_event_create", tournament)).content.decode()
     assert html.count('id="cal-app"') == 1  # exactly one calendar component
     assert "data-no-draw" in html and 'id="add-events-form"' in html
-    assert "Place the events" in html and "js/add_events.js" in html
+    assert "Schedule the events" in html and "js/add_events.js" in html
     for gone in ('name="starts_at"', 'name="ends_at"', 'name="start"', 'name="day"'):
         assert gone not in html  # no Day, Start or End fields
-    assert "Whole event" in html and "Both days" not in html
+    assert "Whole tournament" in html and "Both days" not in html
 
 
 def test_twelve_interviews_are_placed_back_to_back_on_one_table(
@@ -224,7 +224,7 @@ def test_several_tables_warn_and_the_batch_is_confirmed(tournament):
     ]
     with pytest.raises(TeamEventNeedsConfirmation) as asked:
         save_team_events(tournament, {"name": "Challenge", "kind": "technical_challenge"}, items)
-    assert any("rarely span tables" in w.text for w in asked.value.warnings)
+    assert any("rarely span fields" in w.text for w in asked.value.warnings)
 
 
 def test_an_avoid_period_is_red_on_a_proposed_item(host_client, tournament, league):

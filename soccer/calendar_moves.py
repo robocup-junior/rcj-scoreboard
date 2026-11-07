@@ -325,7 +325,7 @@ def removes_referees_sentence(match, count: int, tz=None) -> str:
         start = match.scheduled_start.astimezone(tz) if tz else match.scheduled_start
         parts.append(f"its time ({start:%a %H:%M})")
     if match.field_id is not None:
-        parts.append(f"its table ({match.field.name})")
+        parts.append(f"its field ({match.field.name})")
     names = "; ".join(
         f"{mr.referee.first_name} {mr.referee.last_name}"
         for mr in match.match_referees.select_related("referee").all()
