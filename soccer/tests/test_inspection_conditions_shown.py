@@ -5,7 +5,7 @@ import datetime
 import pytest
 from django.utils import timezone
 
-from core.tests.factories import StageFactory, TeamFactory, UserFactory
+from core.tests.factories import TeamFactory, UserFactory
 from soccer.models import Inspection, InspectionCondition
 from soccer.tests.factories import (
     InspectionFactory,
