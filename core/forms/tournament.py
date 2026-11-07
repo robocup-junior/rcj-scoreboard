@@ -6,7 +6,7 @@ from django import forms
 from django.conf import settings
 from django.db import transaction
 
-from core import setup_templates
+from core import field_types, setup_templates
 from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
