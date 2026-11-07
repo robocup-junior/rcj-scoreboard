@@ -160,7 +160,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         stage=None,
         phase=PHASE_SETUP + 3,
         title="Inspection profile",
-        hint="Only if robots are inspected before games.",
+        hint="Only if robots are inspected before matches.",
         url=reverse("soccer:inspection_profile", kwargs=league_kw),
         cap=Cap.LEAGUE_CONFIGURE,
         required=False,

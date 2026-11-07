@@ -33,7 +33,7 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
         n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
         if n < 2:
             raise FixtureGenerationError(
-                f"Stage {stage.name!r}: Swiss needs at least 2 active entries, has {n}."
+                f"Stage {stage.name!r}: Swiss needs at least 2 active teams, has {n}."
             )
         where = f"Swiss round {next_index} for stage {stage.name!r}"
 
@@ -102,7 +102,7 @@ def _active_ranked(stage):
     if len(ranked_ids) != len(ranked):
         raise FixtureGenerationError(
             f"Stage {stage.name!r}: standings returned duplicate team ids "
-            f"for active entries ({[team.pk for team in ranked]}); aborting round generation."
+            f"for active teams ({[team.pk for team in ranked]}); aborting round generation."
         )
     if ranked_ids != active_team_ids:
         raise FixtureGenerationError(

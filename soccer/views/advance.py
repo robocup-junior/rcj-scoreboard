@@ -91,7 +91,9 @@ def _advance_state(target: Stage) -> _AdvanceState:
             Reason.TARGET_HAS_PIPELINE_ENTRIES, "Target already has advanced/eliminated entries."
         )
     if target.entries.filter(frozen_at__isnull=False).exists():
-        return state.block(Reason.TARGET_FROZEN, "Target has frozen entries. Unfreeze first.")
+        return state.block(
+            Reason.TARGET_FROZEN, "Target has locked teams. Unlock the team list first."
+        )
 
     state.blocking_count = Match.objects.filter(
         stage=source, is_bye=False, status=Match.Status.SCHEDULED

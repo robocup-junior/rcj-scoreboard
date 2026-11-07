@@ -25,7 +25,7 @@
 {% if "referees.manage" in caps %}
 <p class="text-muted">
   Experience: {% if referee.experience_level is not None %}<strong>{{ referee.experience_level }}</strong> / 5{% if referee.is_experienced %} (experienced){% endif %}{% else %}not assessed{% endif %}
-  {% if referee.past_events is not None %}&middot; {{ referee.past_events }} past event{{ referee.past_events|pluralize }}{% endif %}
+  {% if referee.past_events is not None %}&middot; {{ referee.past_events }} past tournament{{ referee.past_events|pluralize }}{% endif %}
 </p>
 {% endif %}
 {% if "referees.manage" in caps and referee.organizations or "referees.manage" in caps and referee.regions %}
@@ -35,7 +35,7 @@
   {% if referee.regions %}Region{{ referee.regions|pluralize }}: {{ referee.regions|region_names }}{% endif %}
 </p>
 {% endif %}
-{% if "referees.manage" in caps and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
+{% if "referees.manage" in caps and referee.user %}<p class="text-muted">Sign-in account: <code>{{ referee.user.email }}</code></p>{% endif %}
 {% if "referees.manage" in caps and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 
 {% if can_see_availability %}
@@ -117,7 +117,7 @@
       <tr>
         <th scope="col">Team</th>
         <th scope="col">League</th>
-        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(hosts and admins)</span></th>{% endif %}
+        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(organizers and admins)</span></th>{% endif %}
         <th scope="col" class="text-end">Actions</th>
       </tr>
     </thead>

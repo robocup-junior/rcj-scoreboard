@@ -56,7 +56,7 @@
     {% if report.unplaced %}
       <strong>Next:</strong>
       {% for fix in autoplace_fixes %}
-        {% if fix.cap in caps %}<a class="btn btn-sm" href="{{ fix.url }}">{{ fix.label }}</a>{% else %}<span class="muted">Ask a host to {{ fix.label|lower }}.</span>{% endif %}
+        {% if fix.cap in caps %}<a class="btn btn-sm" href="{{ fix.url }}">{{ fix.label }}</a>{% else %}<span class="muted">Ask an organizer to {{ fix.label|lower }}.</span>{% endif %}
       {% endfor %}
       {% if report.all_waiting_for_teams %}
         <span class="muted">These matches are placed once earlier results are in.</span>

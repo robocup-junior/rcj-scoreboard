@@ -51,7 +51,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         required=False,
         help_text=(
             "If this custom role means one of the built-in roles, replace it: everyone who "
-            "holds it gets the staff role instead, with its access. This custom role is "
+            "holds it gets the staff role instead, with its permissions. This custom role is "
             "then removed."
         ),
     )
@@ -172,19 +172,19 @@ class VolunteerForm(_TournamentPinnedForm):
         widget=forms.CheckboxSelectMultiple,
         required=False,
         label="RoboCup experience",
-        help_text="Tick every past event this volunteer worked at.",
+        help_text="Tick every past tournament this volunteer worked at.",
     )
     assigned_roles = forms.MultipleChoiceField(
         widget=forms.CheckboxSelectMultiple,
         required=False,
         help_text=(
             "The roles this volunteer actually got, regardless of what they asked for. "
-            "Built-in roles take effect: a staff role gives their login account access."
+            "Built-in roles take effect: a staff role gives their sign-in account its permissions."
         ),
     )
     link_account = forms.BooleanField(
         required=False,
-        label="Give this person a login account",
+        label="Give this person a sign-in account",
         help_text=(
             "Links (or creates) the account for the email above, so they can sign in "
             "to this tournament. Once linked, the account stays with this person even "
@@ -310,7 +310,7 @@ class VolunteerForm(_TournamentPinnedForm):
                 "link_account",
                 f"{', '.join(staff)} "
                 f"{'is a staff role' if len(staff) == 1 else 'are staff roles'}, given to a "
-                "login account: keep this ticked, or untick the staff roles.",
+                "sign-in account: keep this ticked, or untick the staff roles.",
             )
         if not cleaned.get("link_account"):
             return

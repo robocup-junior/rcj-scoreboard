@@ -8,7 +8,7 @@
 {% endcomment %}
 <select class="form-select form-select-sm" data-row-type
         name="row_type_{{ volunteer.pk }}"
-        aria-label="League type for {{ volunteer.full_name }}"{% if not is_host %} disabled title="Only a host can change the league"{% endif %}>
+        aria-label="What this volunteer helps with: {{ volunteer.full_name }}"{% if not is_host %} disabled title="Only organizers can change the league"{% endif %}>
   <option value="">— not set —</option>
   {% for value, label in filter_league_types %}
     <option value="{{ value }}" {% if value == volunteer.league_type %}selected{% endif %}>{{ label }}</option>

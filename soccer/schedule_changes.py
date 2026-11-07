@@ -83,7 +83,7 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
     elif not (allow_unconfigured_field and not windows) and not any(
         ws <= start and end <= we for ws, we in windows
     ):
-        problems.append("The whole match must fit inside one field availability window.")
+        problems.append("The whole match must fit inside one field hours window.")
     tournament = match.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     first = datetime.datetime.combine(tournament.start_date, datetime.time(), tzinfo=tz)
@@ -234,7 +234,7 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
         by_pk = {p.match.pk: p.match for p in placements}
         raise ScheduleChangeError(
             [
-                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
+                f"{by_pk[pk].code}: this is during an Avoid event: {label}. "
                 "Confirm to place it there anyway."
                 for pk, label in confirmed.items()
             ],

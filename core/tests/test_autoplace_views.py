@@ -33,12 +33,12 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 LABELS = [
-    "Stage frozen",
+    "Team list locked",
     "Stage has matches",
     "Schedule template configured",
     "Auto-placement enabled",
     "Timezone valid",
-    "Field availability present",
+    "Field hours present",
     "Referee availability present",
 ]
 
@@ -145,7 +145,7 @@ class TestConfirmPage:
         slug = frozen_stage.league.tournament.slug
         assert reverse("tournament:referee_list", kwargs={"slug": slug}) in body
         assert "Add referees" in body
-        assert "Add field availability" in body
+        assert "Add field hours" in body
         assert "disabled" in body
 
     def test_host_only_fix_links_become_hints_for_a_soccer_committee(
@@ -169,14 +169,14 @@ class TestConfirmPage:
         assert response.status_code == 200
         assert edit_url in host_body and fields_url in host_body
         assert edit_url not in body and fields_url not in body
-        assert "Ask a host to edit tournament settings." in body
-        assert "Ask a host to add field availability." in body
+        assert "Ask an organizer to edit tournament settings." in body
+        assert "Ask an organizer to add field hours." in body
         # The committee manages referees itself, so that fix stays a link.
         assert "Add referees</a>" in body
 
 
 def _unfreeze(stage):
-    with unlogged_writes("test data: unfreeze the entries"):
+    with unlogged_writes("test data: unlock the team list the entries"):
         stage.entries.update(frozen_at=None)
 
 
@@ -228,7 +228,7 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
 @pytest.mark.parametrize(
     "label,breaker,fix,loops_back",
     [
-        ("Stage frozen", _unfreeze, _GENERATE, False),
+        ("Team list locked", _unfreeze, _GENERATE, False),
         ("Stage has matches", _delete_matches, _GENERATE, False),
         (
             "Auto-placement enabled",
@@ -238,7 +238,7 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
         ),
         ("Timezone valid", _break_timezone, ("tournament:edit", ("slug",)), False),
         (
-            "Field availability present",
+            "Field hours present",
             _drop_fields,
             ("tournament:field_list", ("slug", "abbrev")),
             True,
@@ -396,8 +396,8 @@ class TestRefereeRule:
         )
         client.force_login(committee)
         body = client.get(_url(frozen_stage)).content.decode()
-        assert "Ask a host to change it" in body
-        assert "ask a host to place this stage without referees" in body
+        assert "Ask an organizer to change it" in body
+        assert "ask an organizer to place this stage without referees" in body
         resp = client.post(_url(frozen_stage), {"action": "without_referees"})
         assert resp.status_code == 403
         resp = client.post(_url(frozen_stage), {"action": "default_referees"})
@@ -796,7 +796,7 @@ class TestOldReportUrl:
             "SF1",
             "No valid field + time slot",
             "0 of 1 needed at Field 1",
-            "Add field availability",
+            "Add field hours",
             "Add referees",
             "Change referees per match",
         ):

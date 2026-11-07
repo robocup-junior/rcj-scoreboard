@@ -25,7 +25,7 @@ CONFLICT_HELP = (
 CONFLICT_EDIT_HELP = (
     f"{CONFLICT_HELP} Unticking a team removes its conflict and deletes its reason too."
 )
-REASON_HELP = "Optional. Only hosts and admins see this. Don't enter health or ID data."
+REASON_HELP = "Optional. Only organizers and admins see this. Don't enter health or ID data."
 REASON_RECORDED = "reason recorded"
 
 # The confirm step's checkbox: its value lists the match pks the user saw (see
@@ -110,9 +110,9 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     )
     email = forms.EmailField(
         required=False,
-        label="Login email",
+        label="Sign-in email",
         help_text=(
-            "Optional. The referee's login account is linked when they first log in "
+            "Optional. The referee's sign-in account is linked when they first sign in "
             "with this email, so they can see their own schedule. Leave blank to keep "
             "them unlinked."
         ),
@@ -127,7 +127,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     add_initial_availability = forms.BooleanField(
         required=False,
         label="Add a first availability window",
-        help_text="Optional. The dates below cover the whole event. Adjust the hours before saving.",
+        help_text="Optional. The dates below cover the whole tournament. Adjust the hours before saving.",
     )
     availability_start = TournamentDateTimeField(required=False, label="Available from")
     availability_end = TournamentDateTimeField(required=False, label="Available until")
@@ -218,7 +218,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             )
             if other is not None:
                 raise forms.ValidationError(
-                    "That login email is already set on another referee in this "
+                    "That sign-in email is already set on another referee in this "
                     "tournament (%(name)s). Only one referee can use it.",
                     params={"name": f"{other.first_name} {other.last_name}"},
                 )

@@ -218,7 +218,7 @@ class TestFixLinks:
         ("tweak", "label", "url_name", "loops_back"),
         [
             (_drop_config, "Number of Swiss rounds", "tournament:stage_edit", True),
-            (_leave_one_team, "At least 2 active entries", "tournament:entry_list", False),
+            (_leave_one_team, "At least 2 active teams", "tournament:entry_list", False),
             (None, "Round 1 has been generated", "tournament:stage_generate_fixtures_confirm",
              False),
             (_leave_round_1_open, "Previous round complete", "soccer:stage_progress", False),

@@ -34,7 +34,8 @@ class PinnedParentUniqueMixin:
 class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
     pinned_field = "league"
     organizations = OrganizationsField(
-        help_text=ORGANIZATIONS_HELP + " Staff only: hosts, committees and scorekeepers see it."
+        help_text=ORGANIZATIONS_HELP
+        + " Staff only: organizers, committees and scorekeepers see it."
     )
 
     class Meta:

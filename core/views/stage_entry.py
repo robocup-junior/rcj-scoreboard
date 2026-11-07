@@ -221,7 +221,7 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
     def refuse_frozen(self):
         messages.error(
             self.request,
-            "This stage is frozen. Unfreeze it first if you intend to change groups or "
+            "This stage's team list is locked. Unlock the team list first if you intend to change groups or "
             "seeds; no changes were saved.",
         )
         return redirect(self.list_url())
@@ -295,7 +295,7 @@ class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
             return None
         messages.error(
             self.request,
-            "This stage is frozen. Withdraw teams instead, or use 'Unfreeze' on the "
+            "This stage's team list is locked. Withdraw teams instead, or use 'Unlock the team list' on the "
             "league page if you intend to regenerate fixtures.",
         )
         return redirect(self.list_url())
@@ -319,7 +319,7 @@ class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
             return None
         form.add_error(
             None,
-            "This stage was frozen while you were editing. "
+            "This stage was locked while you were editing. "
             f"Reload the page; {self.frozen_outcome}.",
         )
         return self.form_invalid(form)
@@ -420,8 +420,11 @@ class _EntryStatusView(_EntryPageMixin, View):
                 messages.error(
                     request,
                     f"Cannot change status of {entry.team.name}: the fixtures pipeline "
-                    f"marked it '{status_label}'. Override manually through the admin only "
-                    "if you know the invariant is still satisfied.",
+                    f"marked it '{status_label}'. The status follows the stage's fixtures and results, "
+                    "and a change by hand can leave the stage inconsistent (an invariant: for "
+                    "example a team marked as advanced that has no match to show it). Only a "
+                    "site administrator should change it, in the Django admin, and only after "
+                    "checking that the fixtures and results still agree with the new status.",
                 )
             elif entry.status == self.target_status:
                 messages.info(request, f"{entry.team.name} is already {status_label}.")
@@ -451,7 +454,7 @@ class StageEntryBulkCopyView(_EntryPageMixin, View):
             if _stage_has_frozen_entries(stage):
                 messages.error(
                     request,
-                    "This stage is frozen. Unfreeze it first if you intend to regenerate fixtures.",
+                    "This stage's team list is locked. Unlock the team list first if you intend to regenerate fixtures.",
                 )
                 return redirect(self.list_url())
             new_entries = [
@@ -494,7 +497,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
             self.template_name,
             {
                 **self.scope_context(),
-                "breadcrumbs": self.entry_breadcrumbs("Unfreeze"),
+                "breadcrumbs": self.entry_breadcrumbs("Unlock the team list"),
                 "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
                 "match_count": Match.objects.filter(stage=stage).count(),
             },
@@ -516,7 +519,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
 
         count = len(entries)
         if count == 0 and match_count == 0:
-            messages.info(request, "Nothing to unfreeze on this stage.")
+            messages.info(request, "Nothing to unlock on this stage.")
         elif match_count == 0:
             messages.success(
                 request, f"Unfroze {count} entry/entries. Regenerate fixtures from Fixtures."
