@@ -144,7 +144,7 @@ class TestRoundRobinGeneration:
 
     def test_single_entry_refuses_without_freezing(self):
         stage, (entry,) = make_soccer_stage(entries=1)
-        with pytest.raises(FixtureGenerationError, match="at least 2 active entries"):
+        with pytest.raises(FixtureGenerationError, match="at least 2 active teams"):
             generate_round_robin(stage)
         assert not Match.objects.filter(stage=stage).exists()
         entry.refresh_from_db()
@@ -154,7 +154,7 @@ class TestRoundRobinGeneration:
         stage, _ = make_soccer_stage()
         StageEntryFactory(stage=stage, group=1)
         StageEntryFactory(stage=stage, group=2)
-        with pytest.raises(FixtureGenerationError, match="at least 2 active entries"):
+        with pytest.raises(FixtureGenerationError, match="at least 2 active teams"):
             generate_round_robin(stage)
         assert not Match.objects.filter(stage=stage).exists()
         assert not stage.entries.filter(frozen_at__isnull=False).exists()

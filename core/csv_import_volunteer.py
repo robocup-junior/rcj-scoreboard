@@ -361,7 +361,7 @@ def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
     if refused:
         problem = refused_message(refused)
     elif not email:
-        problem = "Staff roles are given to a login account, which needs an email address."
+        problem = "Staff roles are given to a sign-in account, which needs an email address."
     else:
         problem = catalog.staff_account_problem(email, staff_keys)
     if problem:

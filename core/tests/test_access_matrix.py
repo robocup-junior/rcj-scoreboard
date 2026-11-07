@@ -512,7 +512,7 @@ EXCEPTIONS: dict[str, Rule] = {
     "rescue:document_review_file": _DOCS,
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, hosts too)",
+        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),
@@ -524,7 +524,7 @@ EXCEPTIONS: dict[str, Rule] = {
     ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
-        "the caller has a document reviewer row (404 for everyone else, hosts too)",
+        "the caller has a document reviewer row (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
 }

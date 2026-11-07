@@ -230,7 +230,7 @@ def test_accepting_a_rest_clash_does_not_wave_a_blocked_period(tournament, stage
 
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([change], accepted_problems={(match.pk, TEAM_REST)})
-    assert caught.value.needs_confirm and "blocked period" in caught.value.errors[0]
+    assert caught.value.needs_confirm and "Avoid event" in caught.value.errors[0]
     assert "dangerously close" not in " ".join(caught.value.errors)
 
     change_schedule([change], accepted_problems={(match.pk, TEAM_REST), (match.pk, BLOCKED_PERIOD)})

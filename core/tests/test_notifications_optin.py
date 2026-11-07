@@ -423,7 +423,7 @@ def test_host_consent_with_a_known_login_email_welcomes_at_once_with_login_and_s
     assert (
         welcome.payload["link_path"].endswith("/login/") or "login" in welcome.payload["link_path"]
     )
-    assert any("log in" in line for line in welcome.payload["lines"])
+    assert any("sign in" in line for line in welcome.payload["lines"])
     assert welcome.payload["manage_path"].startswith("/notify/")
     assert audience(tournament)["ref@example.test"].referee_ids == {referee.pk}
 

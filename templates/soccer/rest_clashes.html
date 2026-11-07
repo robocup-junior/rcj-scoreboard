@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load tz %}
-{% block title %}Dangerously close scheduling · {{ stage.name }} · {{ tournament.name }}{% endblock %}
+{% block title %}Dangerously Close Scheduling · {{ stage.name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a><span class="sep">/</span><span class="cur">Rest clashes</span>{% endblock %}
 {% block tournament_heading %}{{ stage.name }}: dangerously close scheduling{% endblock %}
 {% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage schedule</a> <a class="btn" href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Auto-place</a>{% endblock %}

@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static tz %}
-{% block title %}Schedule {{ match.code }} · {{ tournament.name }}{% endblock %}
+{% block title %}Schedule {{ match.code }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{{ return_url }}">{{ match.stage.league.abbrev }} schedule</a><span class="sep">/</span><span class="cur">{{ match.code }}</span>{% endblock %}
 {% block tournament_heading %}Schedule match{% endblock %}
 {% block tournament_actions %}<a class="btn" href="{{ return_url }}">Back to stage schedule</a>{% endblock %}

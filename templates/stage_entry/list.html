@@ -6,10 +6,11 @@
   <span class="cur">Fixtures</span>
 {% endblock %}
 
+{% block page_title %}Fixtures — {{ stage.name }} {% if is_frozen %} {% endif %} · {% endblock %}
 {% block tournament_heading %}
   Fixtures — {{ stage.name }}
   {% if is_frozen %}
-    <span class="pill warn" title="Fixtures have been generated">❄ frozen</span>
+    <span class="pill warn" title="Fixtures have been generated">team list locked</span>
   {% endif %}
 {% endblock %}
 
@@ -28,7 +29,7 @@
   {% endif %}
   {% if "league.configure" in caps and is_frozen %}
     <a class="btn btn-outline-warning"
-       href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
+       href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
   {% endif %}
   {% if stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and not unplaced_count and rerunnable_count %}
     <a class="btn"
@@ -59,10 +60,10 @@
 
 {% if is_frozen %}
   <div class="alert alert-warning" role="alert" id="frozen-help" style="margin:0 0 14px">
-    <strong>Stage is frozen.</strong>
+    <strong>The team list is locked.</strong>
     Fixtures have been generated. Use <em>Withdraw</em> on individual
     entries; <em>Add</em> and <em>Remove</em> are unavailable until you
-    unfreeze.
+    unlock the team list.
   </div>
 {% endif %}
 
@@ -92,7 +93,7 @@
   {% include "stage_entry/_fixtures_panel.html" %}
   <details class="panel teams-collapsed" style="margin-top:14px">
     <summary class="panel-head" style="cursor:pointer">
-      <span class="panel-title">Teams · {{ entries|length }} (frozen)</span>
+      <span class="panel-title">Teams · {{ entries|length }} (team list locked)</span>
     </summary>
     {% include "stage_entry/_teams_panel.html" %}
   </details>
