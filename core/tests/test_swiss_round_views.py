@@ -223,7 +223,7 @@ class TestFixLinks:
         ("tweak", "label", "url_name", "loops_back"),
         [
             (_drop_config, "Number of Swiss rounds", "tournament:stage_edit", True),
-            (_leave_one_team, "At least 2 active entries", "tournament:entry_list", False),
+            (_leave_one_team, "At least 2 active teams", "tournament:entry_list", False),
             (None, "Round 1 has been generated", "tournament:stage_generate_fixtures_confirm",
              False),
             (_leave_round_1_open, "Previous round complete", "soccer:stage_progress", False),
@@ -359,7 +359,7 @@ class TestPostGeneratorErrors:
         body = resp.content.decode()
         assert resp.status_code == 200
         assert "database integrity error" in body
-        assert "contact an operator" in body
+        assert "site administrators" in body
         assert "secret-schema-detail" not in body
         assert any(
             "IntegrityError" in r.getMessage() and "secret-schema-detail" in r.getMessage()

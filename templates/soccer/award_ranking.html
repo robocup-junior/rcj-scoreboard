@@ -5,6 +5,7 @@
   <span class="cur">Award ranking</span>
 {% endblock %}
 
+{% block page_title %}{{ league.abbrev }} Award Ranking · {% endblock %}
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Award ranking{% endblock %}
 
 {% block tournament_actions %}
@@ -12,7 +13,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% if not ranking.scoring.disclosed %}<p class="muted"><span class="pill mute">Awards internal</span> Only staff can see this page until a host publishes the awards. Review the scores first: they can still be edited.</p>{% endif %}
+{% if not ranking.scoring.disclosed %}<p class="muted"><span class="pill mute">Awards internal</span> Only staff can see this page until an organizer publishes the awards. Review the scores first: they can still be edited.</p>{% endif %}
 {% if can_configure and not tournament.is_archived %}
   <form method="post" action="{% url 'soccer:award_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}" class="mb-3" data-awards-publish
         {% if not ranking.scoring.disclosed %}data-confirm-label="Publish the awards" data-confirm="Publish the awards? The award ranking becomes visible to everyone for every league of {{ tournament.name }}. You can make it internal again."{% endif %}>

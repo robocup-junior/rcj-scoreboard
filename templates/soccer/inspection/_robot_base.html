@@ -8,6 +8,7 @@
   <span class="cur">{{ team.name }} · Robot {{ robot.number }}</span>
 {% endblock %}
 
+{% block page_title %}{{ league.abbrev }} {{ team.name }} — Robot {{ robot.number }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   {{ team.name }} — Robot {{ robot.number }}{% if robot.name %} · {{ robot.name }}{% endif %}

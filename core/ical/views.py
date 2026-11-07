@@ -62,7 +62,7 @@ def _scope_label(link) -> str:
         return link.team.name
     if link.scope == "referee":
         return "My matches"
-    return "Whole event" if link.scope == "event" else link.get_scope_display()
+    return "Whole tournament" if link.scope == "event" else link.get_scope_display()
 
 
 def build_body(link, *, current) -> bytes:
@@ -178,7 +178,7 @@ class ICalLinksView(_LinksAccess, TemplateView):
         }
         rows = []
         if self.is_host:
-            rows.append(self._row("event", None, "Whole event", active.get(("event", None))))
+            rows.append(self._row("event", None, "Whole tournament", active.get(("event", None))))
         for league in self.viewable_leagues:
             rows.append(
                 self._row(
@@ -239,7 +239,7 @@ class ICalLinkCreateView(_LinkAction):
                 return redirect(self.url("tournament:ical_links"))
         elif scope == "event":
             if not self.is_host:
-                raise PermissionDenied(role_denied_message("hosts", self.tournament))
+                raise PermissionDenied(role_denied_message("organizers", self.tournament))
         else:
             messages.error(request, "Choose what the link is for.")
             return redirect(self.url("tournament:ical_links"))
@@ -268,7 +268,7 @@ class _ObjectAction(_LinkAction):
         )
 
     def permission_denied_message(self) -> str:
-        return role_denied_message("hosts", self.tournament)
+        return role_denied_message("organizers", self.tournament)
 
 
 class ICalLinkRotateView(_ObjectAction):

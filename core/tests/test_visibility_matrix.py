@@ -53,7 +53,7 @@ MATRIX = {
     "Match, published": ("yes", "yes", "yes", "yes", "yes", "yes", "yes"),
     "Match, internal": ("no", "no", "yes", "no", "no", "no", "no"),
     # "published": the values as published; "working": the values staff are editing.
-    "Match, published, with unpublished changes": (
+    "Match, published, with changes not published": (
         "published",
         "published",
         "working",
@@ -161,7 +161,7 @@ def _block(w, *, public):
 
 
 def _build(w, row):
-    if row.startswith("Match, published, with unpublished changes"):
+    if row.startswith("Match, published, with changes not published"):
         match = _match(w, visibility="published")
         # The working copy moves to a new opponent; the published snapshot stays with "Rival".
         publishing.set_visibility(w["t"], [match.pk], publishing.PUBLISH)
@@ -318,7 +318,7 @@ def probe(w, row, column):
         texts = _staff_texts(w, kind, obj)
     else:
         texts = _public_texts(w, kind, obj) or []
-    return _verdict(kind, texts, named=named, changed="unpublished changes" in row)
+    return _verdict(kind, texts, named=named, changed="changes not published" in row)
 
 
 CELLS = [(row, column) for row in MATRIX for column in COLUMNS]

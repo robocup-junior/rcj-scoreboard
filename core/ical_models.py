@@ -25,7 +25,7 @@ class CalendarExportLink(models.Model):
     """
 
     class Scope(models.TextChoices):
-        EVENT = "event", "Whole event (staff)"
+        EVENT = "event", "Whole tournament (staff)"
         LEAGUE = "league", "League"
         TEAM = "team", "Team"
         REFEREE = "referee", "Referee"

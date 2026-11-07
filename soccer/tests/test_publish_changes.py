@@ -235,14 +235,14 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
         follow=True,
     )
     html = page.content.decode()
-    assert "1 match has unpublished changes" in html
+    assert "1 match has changes not published" in html
     table = host_client.get(
         reverse(
             "soccer:stage_publish",
             kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
         )
     ).content.decode()
-    assert "Published, with unpublished changes" in table and "Publish all" not in table
+    assert "Published, with changes not published" in table and "Publish all" not in table
     assert "start time, table, home team" in table
 
 

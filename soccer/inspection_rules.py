@@ -393,7 +393,7 @@ def pregame_match_error(robot, profile, match, *, correcting=False) -> str | Non
     from soccer.models import Match
 
     if profile.mode != profile.Mode.EVERY_GAME:
-        return "This league does not inspect before every game."
+        return "This league does not inspect before every match."
     if match.is_bye or (not correcting and match.status != Match.Status.SCHEDULED):
         return f"Match {match.code} is not an upcoming game."
     if robot.team_id not in (match.home_team_id, match.away_team_id):

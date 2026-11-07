@@ -373,7 +373,7 @@ class _PaintWriter(View):
             raise Http404
         for field in fields:
             if not may_write_field(self.staff, field, self.tournament):
-                raise PermissionDenied("You may not change this table's times.")
+                raise PermissionDenied("You may not change this field's times.")
         hours = TournamentHours(self.tournament, fields)
         stale = [f.name for f in fields if hours.digest(f) != data["digests"].get(str(f.pk))]
         if stale:
@@ -436,7 +436,7 @@ class _PaintWriter(View):
             messages.warning(
                 request,
                 f"{stranded} match{'es' if stranded != 1 else ''} now sit outside the Hours "
-                "of their table. They stay where they are; move them or add the time back.",
+                "of their field. They stay where they are; move them or add the time back.",
             )
         return redirect(back)
 

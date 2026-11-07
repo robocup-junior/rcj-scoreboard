@@ -40,7 +40,7 @@ def _internal_matches(stage: Stage, matches: list[Match]) -> list[str]:
 
 def _unpublished_changes(stage: Stage, matches: list[Match]) -> list[str]:
     n = sum(1 for m in matches if m.is_published and m.publish_state == CHANGED)
-    return [f"{plural(n, 'match has', 'matches have')} unpublished changes."] if n else []
+    return [f"{plural(n, 'match has', 'matches have')} changes not published."] if n else []
 
 
 #: ``(stage, matches) -> [text]``: further things Continue should mention.
@@ -95,7 +95,7 @@ def continue_checks(stage: Stage, matches: list[Match] | None = None) -> list[st
     unplaced = sum(1 for m in matches if m.is_unscheduled)
     if unplaced:
         found.append(
-            f"{plural(unplaced, 'match is', 'matches are')} not placed on the calendar yet."
+            f"{plural(unplaced, 'match is', 'matches are')} not scheduled on the calendar yet."
         )
     empty = sum(1 for m in matches if has_empty_slot(m))
     if empty:
@@ -108,7 +108,7 @@ def continue_checks(stage: Stage, matches: list[Match] | None = None) -> list[st
     if errors:
         found.append(
             f"{plural(errors, 'scheduling clash is', 'scheduling clashes are')} still open "
-            "(a team, table or referee twice, or a time outside the playing times)."
+            "(a team, field or referee twice, or a time outside the hours)."
         )
     if warnings:
         found.append(
@@ -268,9 +268,9 @@ def _steps(page: FixturesPage) -> list[dict]:
     else:
         fixtures, fixtures_state = "Not generated", "todo"
     if not page.total:
-        placement, placement_state = "Nothing to place yet", "todo"
+        placement, placement_state = "Nothing to schedule yet", "todo"
     else:
-        placement = f"{page.placed} of {page.total} placed"
+        placement = f"{page.placed} of {page.total} scheduled"
         placement_state = "warn" if page.unplaced else "done"
     return [
         {
@@ -291,7 +291,7 @@ def _steps(page: FixturesPage) -> list[dict]:
         },
         {
             "key": "placement",
-            "title": "Placement",
+            "title": "Scheduling",
             "state": placement_state,
             "text": placement,
             "href": "#fx-calendar",

@@ -47,9 +47,9 @@ class NotificationSettings(models.Model):
         default=False,
         verbose_name="Also email referees who haven't activated their account yet",
         help_text=(
-            "Active referees with a login email but no account yet get the schedule emails "
-            "too, after one welcome mail with an opt-out link. Disabled referees and "
-            "referees whose request was rejected are never emailed. Off by default."
+            "Active referees with a sign-in email but no account yet get the schedule emails "
+            "too, after one welcome message with an opt-out link. Disabled referees and "
+            "referees whose request was declined are never emailed. Off by default."
         ),
     )
     public_follow_enabled = models.BooleanField(
@@ -57,7 +57,9 @@ class NotificationSettings(models.Model):
         verbose_name="Let visitors follow a team by email",
         help_text="Adds a follow form to the public team schedule; addresses are confirmed first.",
     )
-    reply_to = models.EmailField(blank=True, help_text="Optional Reply-To for notification mail.")
+    reply_to = models.EmailField(
+        blank=True, help_text="Optional Reply-To for notification message."
+    )
     enabled_at = models.DateTimeField(null=True, blank=True, editable=False)
     enabled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -201,7 +203,7 @@ class NotificationOptIn(models.Model):
 
     class Source(models.TextChoices):
         SELF = "self", "The person themself"
-        HOST = "host", "Recorded by a host"
+        HOST = "host", "Recorded by an organizer"
         CSV_IMPORT = "csv_import", "CSV import"
 
     tournament = models.ForeignKey(

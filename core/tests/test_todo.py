@@ -241,7 +241,7 @@ def test_enter_results_is_a_during_the_event_item(soccer):
     now = datetime.datetime(2025, 1, 1, tzinfo=UTC)  # before the event starts
     item = _by_step(_items(soccer, now=now), "enter_results", stage)
     assert item.urgency(now) == Urgency.DURING_EVENT
-    assert URGENCY_LABELS[Urgency.DURING_EVENT] == "During the event"
+    assert URGENCY_LABELS[Urgency.DURING_EVENT] == "During the tournament"
     # Set-up items still fall before the event.
     assert _by_step(_items(soccer, now=now), "teams").urgency(now) == Urgency.BEFORE_EVENT
 
@@ -751,14 +751,14 @@ def test_a_panel_with_nothing_held_has_no_line(soccer):
 
 
 def test_the_stage_to_do_titles_are_these_and_none_says_auto(soccer):
-    """H-N122 a: no "(auto)" label; "Place <stage> on the calendar" stays."""
+    """H-N122 a: no "(auto)" label; "Schedule <stage> on the calendar"."""
     _setup_done(soccer)
     stage = _swiss(soccer, rounds=3)
     titles = {i.title for i in _items(soccer) if i.stage is not None}
     assert titles == {
         f"Add teams to {stage.name}",
         f"Generate fixtures for {stage.name}",
-        f"Place {stage.name} on the calendar",
+        f"Schedule {stage.name} on the calendar",
         f"Enter results for {stage.name}",
         "Generate round 2 of 3",
         "Publish the next round (Round 1)",

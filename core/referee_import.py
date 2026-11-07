@@ -226,7 +226,7 @@ def window_warning(name: str, windows, tz) -> str | None:
             "if that is one stretch of time"
         )
     return (
-        f"{name}: {'. '.join(parts)}. They are kept as separate windows, and auto-place "
+        f"{name}: {'. '.join(parts)}. They are kept as separate windows, and automatic scheduling "
         "only assigns a match that fits inside one window."
     )
 
@@ -500,7 +500,7 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
                 if not 0 <= value <= _PAST_EVENTS_MAX:
                     raise ValueError
             except ValueError:
-                errors["past_events"] = f"Not a whole number of events: {past_events!r}"
+                errors["past_events"] = f"Not a whole number of past tournaments: {past_events!r}"
             else:
                 data["past_events"] = value
 
@@ -791,9 +791,11 @@ def _check_login_emails(rows, existing: dict, tournament) -> None:
             others = [r for r in group if r is not row]
             if others:
                 names = ", ".join(str(r.row_number) for r in others)
-                row.errors["login_email"] = f"Also the login email of row(s) {names} in this file."
+                row.errors["login_email"] = (
+                    f"Also the sign-in email of row(s) {names} in this file."
+                )
             elif (holder := holders.get(email)) is not None and holder != row.existing_pk:
-                row.errors["login_email"] = "Already the login email of another referee here."
+                row.errors["login_email"] = "Already the sign-in email of another referee here."
             elif (seat := seated.get(accounts.get(email))) is not None and seat != row.existing_pk:
                 row.errors["login_email"] = "That account is already linked to another referee."
             if "login_email" in row.errors:
@@ -817,7 +819,7 @@ def _check_notify_consent(row: ParsedRow, tournament) -> None:
     email = row.data.get("login_email") or ""
     if not email:
         row.warnings["notify_consent"] = (
-            "Schedule emails not switched on: this referee has no login email yet."
+            "Schedule emails not switched on: this referee has no sign-in email yet."
         )
         row.data["notify_consent"] = False
         return
@@ -826,7 +828,7 @@ def _check_notify_consent(row: ParsedRow, tournament) -> None:
     if has_opted_out(tournament, email):
         # Only the host can switch emails back on, on the person's page (never by a re-import).
         row.warnings["notify_consent"] = (
-            "Schedule emails not switched on: this address opted out. Only the host can switch "
+            "Schedule emails not switched on: this address opted out. Only organizers can switch "
             "them on again, on the referee's page."
         )
         row.data["notify_consent"] = False

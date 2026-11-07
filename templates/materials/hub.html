@@ -3,10 +3,11 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Materials</span>
+  <span class="cur">Documents</span>
 {% endblock %}
 
-{% block tournament_heading %}Team materials{% endblock %}
+{% block page_title %}Team Documents · {% endblock %}
+{% block tournament_heading %}Team documents{% endblock %}
 
 {% block tournament_content %}
 {% include "materials/_tabs.html" %}
@@ -120,8 +121,8 @@
       {% endif %}
       {% if row.mail and not tournament.is_archived %}
       <p class="mb-2">
-        {% if row.mail.sent %}<span class="pill ok">Sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"j M H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}</span>{% else %}<span class="pill accent">Hand-in links not sent yet</span>{% endif %}
-        {% if row.mail.sent and row.mail.new_teams %}<span class="muted">&middot; {{ row.mail.new_teams|length }} added since</span> <a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}{% for pk in row.mail.new_teams %}&amp;teams={{ pk }}{% endfor %}">Send to the {{ row.mail.new_teams|length }} new team{{ row.mail.new_teams|length|pluralize }}</a>{% elif not row.mail.sent %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}">Write the hand-in mail</a>{% endif %}
+        {% if row.mail.sent %}<span class="pill ok">Sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"j M H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}</span>{% else %}<span class="pill accent">Document links not sent yet</span>{% endif %}
+        {% if row.mail.sent and row.mail.new_teams %}<span class="muted">&middot; {{ row.mail.new_teams|length }} added since</span> <a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}{% for pk in row.mail.new_teams %}&amp;teams={{ pk }}{% endfor %}">Send to the {{ row.mail.new_teams|length }} new team{{ row.mail.new_teams|length|pluralize }}</a>{% elif not row.mail.sent %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}">Write the document message</a>{% endif %}
         {% if row.mail.sent %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_reminder&amp;league={{ row.league.pk }}">Send a reminder</a>{% endif %}
       </p>
       {% endif %}
@@ -149,7 +150,7 @@
 
 {% if todo %}
 <section class="panel mt-3" aria-labelledby="todo-title">
-  <div class="panel-head"><div class="panel-title" id="todo-title">Required materials still missing</div></div>
+  <div class="panel-head"><div class="panel-title" id="todo-title">Required documents still missing</div></div>
   <div class="panel-body">
     {% for group in todo %}
       <h3>{{ group.label }} <span class="pill {% if group.key == 'overdue' %}accent{% else %}mute{% endif %}">{{ group.items|length }}</span></h3>

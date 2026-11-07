@@ -104,14 +104,14 @@ def test_the_calendar_links_blocks_the_caller_may_edit(client_for, tournament, l
 
     host = client_for("host").get(target).content.decode()
     assert all(edit(b) in host for b in (global_block, own, foreign))
-    assert "Add an event" in host
+    assert "Add a calendar item" in host
 
     committee = client_for("soccer.committee").get(target).content.decode()
     assert edit(global_block) not in committee  # a whole-competition event is hosts only
     assert edit(own) in committee and edit(foreign) in committee  # any league: C-CAL-1
     scorer = client_for("soccer.scorekeeper").get(target).content.decode()
     assert not any(edit(b) in scorer for b in (global_block, own, foreign))
-    assert "Add an event" not in scorer
+    assert "Add a calendar item" not in scorer
 
 
 def test_an_archived_tournament_offers_no_block_editing(host_client, tournament):
@@ -119,7 +119,7 @@ def test_an_archived_tournament_offers_no_block_editing(host_client, tournament)
     tournament.is_archived = True
     tournament.save()
     html = host_client.get(cal(tournament, view="day", date=tournament.start_date)).content.decode()
-    assert "Add an event" not in html
+    assert "Add a calendar item" not in html
     assert (
         reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": block.pk})
         not in html

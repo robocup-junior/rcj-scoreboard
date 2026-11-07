@@ -52,7 +52,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         required=False,
         help_text=(
             "If this custom role means one of the built-in roles, replace it: everyone who "
-            "holds it gets the staff role instead, with its access. This custom role is "
+            "holds it gets the staff role instead, with its permissions. This custom role is "
             "then removed."
         ),
     )
@@ -170,31 +170,31 @@ class VolunteerEventForm(_TournamentPinnedForm):
 class VolunteerForm(_TournamentPinnedForm):
     disciplines = forms.MultipleChoiceField(
         required=False,
-        label="Disciplines",
+        label="Which of Soccer, Rescue and OnStage do they help with?",
         widget=PickList(rows=4),
         help_text=(
-            "The sports they help with; the volunteer list sorts and filters by them. Most "
+            "Soccer, Rescue and OnStage: the volunteer list sorts and filters by them. Most "
             "volunteers help with one."
         ),
     )
     experience = forms.ModelMultipleChoiceField(
         queryset=VolunteerEvent.objects.none(),
-        widget=PickList(noun="events selected"),
+        widget=PickList(noun="past tournaments selected"),
         required=False,
         label="RoboCup experience",
-        help_text="Tick every past event this volunteer worked at.",
+        help_text="Tick every past tournament this volunteer worked at.",
     )
     assigned_roles = forms.MultipleChoiceField(
         widget=PickList(noun="roles selected"),
         required=False,
         help_text=(
             "The roles this volunteer actually got, regardless of what they asked for. "
-            "Built-in roles take effect: a staff role gives their login account access."
+            "Built-in roles take effect: a staff role gives their sign-in account its permissions."
         ),
     )
     link_account = forms.BooleanField(
         required=False,
-        label="Give this person a login account",
+        label="Give this person a sign-in account",
         help_text=(
             "Links (or creates) the account for the email above, so they can sign in "
             "to this tournament. Once linked, the account stays with this person even "
@@ -271,7 +271,7 @@ class VolunteerForm(_TournamentPinnedForm):
         """Said after saving when more than one discipline is ticked (it still saves)."""
         if len(self.cleaned_data.get("disciplines") or []) > 1:
             return (
-                "Saved with more than one discipline. A volunteer rarely helps with more than "
+                "Saved with more than one of Soccer, Rescue and OnStage. A volunteer rarely helps with more than "
                 "one: check that this is right."
             )
         return ""
@@ -320,7 +320,7 @@ class VolunteerForm(_TournamentPinnedForm):
                 "link_account",
                 f"{', '.join(staff)} "
                 f"{'is a staff role' if len(staff) == 1 else 'are staff roles'}, given to a "
-                "login account: keep this ticked, or untick the staff roles.",
+                "sign-in account: keep this ticked, or untick the staff roles.",
             )
         if not cleaned.get("link_account"):
             return

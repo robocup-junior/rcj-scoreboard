@@ -164,7 +164,7 @@ def test_unticking_an_unused_league_deletes_it(host_client, tournament):
     [
         (lambda league: TeamFactory(league=league), "1 team"),
         (lambda league: TeamFactory.create_batch(2, league=league), "2 teams"),
-        (lambda league: StageEntryFactory(stage=StageFactory(league=league)), "1 stage entry"),
+        (lambda league: StageEntryFactory(stage=StageFactory(league=league)), "1 team in a stage"),
         (lambda league: MatchFactory(stage=StageFactory(league=league)), "1 match"),
         (
             lambda league: RescueRunFactory(stage=StageFactory(league=league, league_app="rescue")),
@@ -263,7 +263,7 @@ def test_a_soccer_league_with_stage_entries_stays_locked_with_its_stages(host_cl
     )
     StageEntryFactory(stage=swiss)
     row = _rows(host_client.get(_url(tournament)))["SV"]
-    assert row.disabled and "1 stage entry" in row.blocked
+    assert row.disabled and "1 team in a stage" in row.blocked
     _save(host_client, tournament)
     assert _abbrevs(tournament) == ["SV"]
     assert league.stages.count() == 2

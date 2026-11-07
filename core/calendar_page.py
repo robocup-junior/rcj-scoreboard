@@ -555,7 +555,7 @@ def list_days(data: dict) -> list[dict]:
                 "time": f"{hhmm(match['start'])}-{hhmm(match['start'] + match['dur'])}",
                 "title": match["code"],
                 "detail": f"{match['home']} - {match['away']}" if match["away"] else match["home"],
-                "where": table["name"] if table else "No table",
+                "where": table["name"] if table else "No field",
                 "league": leagues[match["league"]]["abbrev"],
                 "hue": leagues[match["league"]]["hue"],
                 "id": match["id"],

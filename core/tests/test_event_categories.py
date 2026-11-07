@@ -178,7 +178,9 @@ def test_delete_view_asks_where_the_items_go(host_client, tournament):
     row = tournament.event_categories.get(key="interview")
     page = host_client.get(url("event_category_delete", tournament, pk=row.pk))
     assert (
-        page.status_code == 200 and b"1 event" in page.content and b"Move them to" in page.content
+        page.status_code == 200
+        and b"1 calendar item" in page.content
+        and b"Move them to" in page.content
     )
     refused = host_client.post(url("event_category_delete", tournament, pk=row.pk))
     assert refused.status_code == 400 and EventCategory.objects.filter(pk=row.pk).exists()

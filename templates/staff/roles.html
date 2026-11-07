@@ -66,7 +66,7 @@
                    placeholder="Invite by e-mail: name@example.org" autocomplete="off" aria-label="Invite by e-mail" required>
             <datalist id="staff-known-accounts">{% for account in known_accounts %}<option value="{{ account.email }}">{% if account.get_full_name %}{{ account.get_full_name }}{% endif %}</option>{% endfor %}</datalist>
           </form>
-          {% if is_host %}<label class="form-check small mb-0"><input class="form-check-input" type="checkbox" form="invite-form" name="roles" value="host"> Host: the whole tournament</label>{% endif %}
+          {% if is_host %}<label class="form-check small mb-0"><input class="form-check-input" type="checkbox" form="invite-form" name="roles" value="host"> Organizer: the whole tournament</label>{% endif %}
         </th>
         {% for cell in invite_cells %}
           <td>{% if cell.offered %}<input class="form-check-input" type="checkbox" form="invite-form" name="roles" value="{{ cell.role.key }}" id="invite-{{ cell.role.key }}"{% if cell.checked %} checked{% endif %}>
@@ -140,17 +140,17 @@
 </div>
 {% endif %}
 
-<h3 class="h6">Tournament access</h3>
+<h3 class="h6">Tournament permissions</h3>
 <div class="table-wrap mb-4">
 <table class="table table-sm align-middle stack">
   <thead>
-    <tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col">Source</th><th scope="col" class="text-end">Actions</th></tr>
+    <tr><th scope="col">Person</th><th scope="col">Permissions</th><th scope="col">Source</th><th scope="col" class="text-end">Actions</th></tr>
   </thead>
   <tbody>
     {% for m in memberships %}
       <tr>
         <td class="stack-title">{{ m.user.email }}</td>
-        <td data-label="Access">Host — everything</td>
+        <td data-label="Permissions">Organizer — everything</td>
         <td data-label="Source">Direct</td>
         <td class="text-end stack-actions" data-label="">
           {% if is_host and m.user_id != request.user.pk %}
@@ -168,7 +168,7 @@
     {% for ra in inherited_admins %}
       <tr>
         <td class="stack-title">{{ ra.user.email }}</td>
-        <td data-label="Access">Everything</td>
+        <td data-label="Permissions">Everything</td>
         <td data-label="Source"><span class="pill mute">Inherited: region admin</span></td>
         <td></td>
       </tr>
@@ -181,14 +181,14 @@
 </div>
 
 <h3 class="h6">What each role can do</h3>
-<p class="small text-muted">Generated from the roles defined in code. Hosts, region admins and site admins hold every capability.</p>
+<p class="small text-muted">Generated from the roles defined in code. Organizers, region admins and site admins hold every capability.</p>
 <div class="table-wrap mb-4">
 <table class="table table-sm align-middle">
   <thead>
     <tr>
       <th scope="col" rowspan="2">Capability</th>
       {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}" class="text-center">{{ group.sport }}</th>{% endfor %}
-      <th scope="col" rowspan="2" class="text-center">Hosts</th>
+      <th scope="col" rowspan="2" class="text-center">Organizers</th>
     </tr>
     <tr>
       {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.display_label }}</th>{% endfor %}{% endfor %}

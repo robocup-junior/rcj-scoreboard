@@ -209,10 +209,14 @@ def _contact_teams_and_referee(optin: NotificationOptIn):
 
 
 def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
-    who = "a host recorded your agreement" if optin.source != Source.SELF else "you asked for them"
+    who = (
+        "an organizer recorded your agreement"
+        if optin.source != Source.SELF
+        else "you asked for them"
+    )
     lines = [
         f"You will get reminders and change notices about your matches by email, because {who}.",
-        "You can stop them at any time with the link below; it needs no login.",
+        "You can stop them at any time with the link below; it needs no sign-in.",
     ]
     link = {
         "manage_path": f"/notify/{optin.manage_token}/",
@@ -222,11 +226,11 @@ def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
         # A referee or staff member: the schedule they are told about is behind a login.
         lines.insert(
             1,
-            "To see your own schedule, log in with this email address: you get a sign-in link "
+            "To see your own schedule, sign in with this email address: you get a sign-in link "
             "by email, there is no password.",
         )
         link["link_path"] = reverse("accounts:login")
-        link["link_label"] = "Log in to see your schedule"
+        link["link_label"] = "Sign in to see your schedule"
     return {"heading": "Schedule emails for " + tournament.name, "lines": lines, **link}
 
 

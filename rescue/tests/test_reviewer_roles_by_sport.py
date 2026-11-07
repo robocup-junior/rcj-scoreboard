@@ -34,7 +34,7 @@ def test_soccer_reviewer_grant_covers_only_soccer_leagues(world):
     snapshot = staff_snapshot(user, tournament)
     assert Cap.DOCS_REVIEW in snapshot.caps(sport="soccer")
     assert Cap.DOCS_REVIEW not in snapshot.caps(sport="rescue")
-    assert snapshot.role_labels() == ["Materials reviewer"]
+    assert snapshot.role_labels() == ["Document reviewer"]
 
 
 def test_rescue_reviewer_grant_does_not_reach_soccer(world):

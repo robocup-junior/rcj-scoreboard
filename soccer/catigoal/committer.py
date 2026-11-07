@@ -510,7 +510,7 @@ def _sync_events(plan, tournament, team_by_cid, cat_slug, warnings):
             warnings.append(
                 ImportWarning(
                     "event_hand_edited",
-                    f"Event {pe.name!r} (CatiGoal entry {pe.number}) was edited here since the "
+                    f"Calendar item {pe.name!r} (CatiGoal entry {pe.number}) was edited here since the "
                     "last import, so the feed's change was not applied.",
                 )
             )

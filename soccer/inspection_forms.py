@@ -30,9 +30,9 @@ from soccer.models import (
 )
 
 MODE_HELP = (
-    "Once per event: a robot's latest inspection counts for the rest of the event. "
+    "Once per tournament: a robot's latest inspection counts for the rest of the tournament. "
     "Once a day: each match day needs its own inspection. "
-    "Before every game: each robot needs a full inspection right before each game "
+    "Before every match: each robot needs a full inspection right before each match "
     "(soccer only, the default); a robot without one shows as blocked until it is inspected. "
     "An open Conditional carries over in every mode until it is cleared or the robot is inspected again. Changing this applies to matches from now on; "
     "past results stay as they are."
@@ -96,7 +96,7 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         allowed_values = {value for value, _label in self.allowed_category_choices}
         if category not in allowed_values:
             raise forms.ValidationError(
-                "Inspection category is not available for this league type."
+                "Inspection category is not available for this kind of league."
             )
         # Measurements are keyed by the category's criteria; switching categories
         # would hide every recorded measurement on the history pages.

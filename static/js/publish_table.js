@@ -23,7 +23,7 @@
     var published = ticked.filter(function (c) { return c.dataset.state !== "internal"; });
     if (verb === "publish" && changed.length) {
       return "Publishing replaces what teams and the public see for " + changed.length + " match" +
-        (changed.length === 1 ? "" : "es") + " (" + names(changed) + ") with their current times, tables and teams. " +
+        (changed.length === 1 ? "" : "es") + " (" + names(changed) + ") with their current times, fields and teams. " +
         "Teams and followers are told about the changes.";
     }
     if (verb === "unpublish" && published.length) {

@@ -237,7 +237,7 @@ def test_saving_the_series_creates_the_stages_and_the_fixtures(host_client, star
     assert finals.soccer_config.takes_to_place == 4
     # Saving the same page again edits, never repeats.
     again = {
-        **_row("SV", 0, id=first.pk, name="Group phase", kind="group", groups="2", legs="1"),
+        **_row("SV", 0, id=first.pk, name="Group stage", kind="group", groups="2", legs="1"),
         **_row(
             "SV",
             1,
@@ -250,7 +250,7 @@ def test_saving_the_series_creates_the_stages_and_the_fixtures(host_client, star
         ),
     }
     host_client.post(_url("stage_series", started), again)
-    assert league.stages.count() == 2 and league.stages.get(order=1).name == "Group phase"
+    assert league.stages.count() == 2 and league.stages.get(order=1).name == "Group stage"
 
 
 def test_a_series_that_does_not_fit_shows_the_problem_and_saves_nothing(host_client, started):

@@ -17,9 +17,9 @@
     {% include "soccer/_setup_field.html" with field=form.league_type %}
   </fieldset>
   <fieldset class="setup-section">
-    <legend>Daily hours</legend>
+    <legend>Hours</legend>
     {% if form.tournament_window %}<p class="setup-intro">The tournament's hours ({{ form.tournament_window }}) are filled in. Change both times to give this league its own hours; leaving them as they are keeps following the tournament.</p>
-    {% else %}<p class="setup-intro">The tournament has no daily hours. Set both times to give this league its own hours, or leave both blank.</p>{% endif %}
+    {% else %}<p class="setup-intro">The tournament has no hours. Set both times to give this league its own hours, or leave both blank.</p>{% endif %}
     <div class="setup-grid">
       {% include "soccer/_setup_field.html" with field=form.day_starts_at hide_help=True %}
       {% include "soccer/_setup_field.html" with field=form.day_ends_at hide_help=True %}
@@ -36,7 +36,7 @@
       </div>
     </fieldset>
     <fieldset class="setup-section">
-      <legend>Tables</legend>
+      <legend>Fields</legend>
       {% include "soccer/_setup_field.html" with field=form.table_type %}
     </fieldset>
     <fieldset class="setup-section">
@@ -50,7 +50,7 @@
         {% include "soccer/_setup_field.html" with field=form.tiebreak_order %}
       </div>
       <p class="setup-intro" data-bye-line>A bye counts as a <strong data-bye-goals>{{ form.bye_home_goals.value|default_if_none:"" }}</strong>:0 win, worth <strong data-bye-points>{{ form.points_win.value|default_if_none:"" }}</strong> points. (The points are the win points.)</p>
-      <p class="setup-intro" data-cap-example>Try it: a finished game
+      <p class="setup-intro" data-cap-example>Try it: a finished match
         <input type="number" min="0" value="15" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-home aria-label="Home goals in the example">
         :
         <input type="number" min="0" value="3" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-away aria-label="Away goals in the example">
@@ -60,7 +60,7 @@
   <fieldset class="setup-section" data-league-type-rescue-config>
     <legend>Rescue league</legend>
     {% if form.rescue_subleague %}
-      <p class="setup-intro">Choose the Rescue competition. This creates its Main competition and Technical Challenge stages. The choice cannot be changed later.</p>
+      <p class="setup-intro">Choose which Rescue league. This creates its Main competition and Technical Challenge stages. The choice cannot be changed later.</p>
       {% include "soccer/_setup_field.html" with field=form.rescue_subleague %}
     {% elif object.rescue_config %}
       <p class="setup-intro">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong>. This choice was fixed when the league was created.</p>

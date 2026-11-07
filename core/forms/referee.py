@@ -27,13 +27,13 @@ from soccer.past_events import counts_for
 
 CONFLICT_HELP = (
     "Teams this referee must not officiate, e.g. their own school's or a relative's team. "
-    "Auto-place never picks them for these teams' matches, and assigning them by hand "
+    "Automatic scheduling never picks them for these teams' matches, and assigning them by hand "
     "asks for a confirmation."
 )
 CONFLICT_EDIT_HELP = (
     f"{CONFLICT_HELP} Unticking a team removes its conflict and deletes its reason too."
 )
-REASON_HELP = "Optional. Only hosts and admins see this. Don't enter health or ID data."
+REASON_HELP = "Optional. Only organizers and admins see this. Don't enter health or ID data."
 REASON_RECORDED = "reason recorded"
 
 # The confirm step's checkbox: its value lists the match pks the user saw (see
@@ -137,9 +137,9 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     )
     email = forms.EmailField(
         required=False,
-        label="Login email",
+        label="Sign-in email",
         help_text=(
-            "Optional. The referee's login account is linked when they first log in "
+            "Optional. The referee's sign-in account is linked when they first sign in "
             "with this email, so they can see their own schedule. Leave blank to keep "
             "them unlinked."
         ),
@@ -151,7 +151,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     notify_consent = forms.BooleanField(
         required=False,
         label="The referee agreed to receive schedule emails",
-        help_text="Needs the login email above. The referee can switch the emails off themselves.",
+        help_text="Needs the sign-in email above. The referee can switch the emails off themselves.",
     )
 
     conflict_teams = conflict_teams_field(
@@ -161,7 +161,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     add_initial_availability = forms.BooleanField(
         required=False,
         label="Add a first availability window",
-        help_text="Optional. The dates below cover the whole event. Adjust the hours before saving.",
+        help_text="Optional. The dates below cover the whole tournament. Adjust the hours before saving.",
     )
     availability_start = TournamentDateTimeField(required=False, label="Available from")
     availability_end = TournamentDateTimeField(required=False, label="Available until")
@@ -282,7 +282,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             )
             if other is not None:
                 raise forms.ValidationError(
-                    "That login email is already set on another referee in this "
+                    "That sign-in email is already set on another referee in this "
                     "tournament (%(name)s). Only one referee can use it.",
                     params={"name": f"{other.first_name} {other.last_name}"},
                 )
@@ -294,7 +294,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             return
         email = cleaned.get("email")
         if not email:
-            self.add_error("notify", "Schedule emails need the referee's login email above.")
+            self.add_error("notify", "Schedule emails need the referee's sign-in email above.")
         elif not optin.has_active_optin(self._tournament, email) and not cleaned.get(
             "notify_consent"
         ):

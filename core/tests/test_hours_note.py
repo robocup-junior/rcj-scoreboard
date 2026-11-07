@@ -8,7 +8,7 @@ from core.tests.factories import LeagueFactory
 
 pytestmark = pytest.mark.django_db
 
-NOTE = "These hours guide automatic scheduling and give warnings when broken; they never stop you."
+NOTE = "Hours never prevent scheduling outside them; you can always override."
 
 
 def _get(client, name, tournament, **kwargs):

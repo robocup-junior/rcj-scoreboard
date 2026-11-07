@@ -80,7 +80,7 @@ def test_the_edit_page_is_the_add_events_screen_with_one_item(host_client, tourn
     assert (
         "data-when" not in html and 'name="starts_at"' not in html and 'name="length"' not in html
     )
-    assert "Both days" not in html and "Whole event" in html
+    assert "Both days" not in html and "Whole tournament" in html
     assert html.count('id="cal-app"') == 1 and f'data-hide-event="{briefing.pk}"' in html
     assert "data-edit-line" in html and "Calendar</a> &rarr; Referee briefing" in html
 
@@ -89,7 +89,17 @@ def test_the_old_form_template_is_gone():
     import subprocess
 
     out = subprocess.run(
-        ["git", "grep", "-n", "team_events/form.html", "--", "core", "templates", "tests", ":!core/tests/test_event_edit_screen.py"],
+        [
+            "git",
+            "grep",
+            "-n",
+            "team_events/form.html",
+            "--",
+            "core",
+            "templates",
+            "tests",
+            ":!core/tests/test_event_edit_screen.py",
+        ],
         capture_output=True,
         text=True,
         check=False,

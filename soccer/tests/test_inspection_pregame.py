@@ -202,7 +202,7 @@ class TestReporting:
     ):
         two_matches(stage, team)
         page = self.dashboard(inspector_client, team)
-        assert "Next match" in page and "before every game" in page
+        assert "Next match" in page and "before every match" in page
         # Both matches may fall on another local day; the column still renders without a match.
         assert "Can&#x27;t play next match" in page or "Can't play next match" in page
 

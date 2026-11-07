@@ -19,7 +19,7 @@ def table_label(field) -> str:
     """ "Table 5 · 1v1" for a typed table, the bare name for "other"."""
     parts = [] if field.table_type == "other" else [field.get_table_type_display()]
     if field.is_test:
-        parts.append("test table")
+        parts.append("test field")
     return " \u00b7 ".join([field.name, *parts])
 
 

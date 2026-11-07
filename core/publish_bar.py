@@ -45,10 +45,10 @@ class PublishBar:
         out = []
         if self.total_changes:
             n = self.total_changes
-            out.append(f"{n} unpublished change{'s' if n != 1 else ''}")
+            out.append(f"{n} change{'s' if n != 1 else ''} not published")
         if self.draft_events:
             n = self.draft_events
-            out.append(f"{n} draft event{'s' if n != 1 else ''}")
+            out.append(f"{n} draft calendar item{'s' if n != 1 else ''}")
         return out
 
     @property

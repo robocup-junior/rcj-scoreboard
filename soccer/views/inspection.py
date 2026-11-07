@@ -110,7 +110,7 @@ class LeagueInspectionProfileView(
             in [value for value, _label in ctx["form"].fields["mode"].choices]
         )
         already = saved.pk is not None and saved.mode == LeagueInspectionProfile.Mode.EVERY_GAME
-        # Shown while "before every game" is selected and not yet saved (JS follows the radios).
+        # Shown while "before every match" is selected and not yet saved (JS follows the radios).
         ctx["pregame_today"] = 0 if already else pregame_matches_today(self.league)
         ctx["pregame_warning"] = pregame_warning_text(ctx["pregame_today"])
         ctx["pregame_selected"] = ctx["form"]["mode"].value() == "every_game"
@@ -224,7 +224,9 @@ class InspectionItemUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, View)
                 tournament=self.tournament,
             )
             if item.league_id is None and not self.holds(Cap.TOURNAMENT_SETTINGS):
-                raise PermissionDenied("Only hosts change an item that applies to every league.")
+                raise PermissionDenied(
+                    "Only organizers change an item that applies to every league."
+                )
             action = request.POST.get("action")
             if action == "toggle":
                 item.active = not item.active

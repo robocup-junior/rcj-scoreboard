@@ -38,7 +38,7 @@ def test_the_bar_is_absent_when_nothing_waits_and_shows_the_count_when_something
     resave(m, scheduled_start=m.scheduled_start + dt.timedelta(hours=2))
     for page in ("dashboard", "calendar"):
         html = _page(host_client, world, page)
-        assert "data-publish-bar" in html and "1 unpublished change" in html, page
+        assert "data-publish-bar" in html and "1 change not published" in html, page
 
 
 def test_a_never_published_match_is_not_a_change(host_client, world):
@@ -101,7 +101,7 @@ def test_events_come_through_the_publish_state_seam(world, monkeypatch):
         )
     assert publish_items.event_counts(world.t) == (2, 1)
     bar = publish_bar.PublishBar(changes=3, draft_events=2)
-    assert bar.parts == ["3 unpublished changes", "2 draft events"]
+    assert bar.parts == ["3 changes not published", "2 draft calendar items"]
 
 
 def test_events_count_with_the_real_publish_state(world):

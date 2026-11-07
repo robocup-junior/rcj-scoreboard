@@ -363,7 +363,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         stage=None,
         phase=PHASE_SETUP + 3,
         title="Inspection profile",
-        hint="Only if robots are inspected before games.",
+        hint="Only if robots are inspected before matches.",
         url=reverse("soccer:inspection_profile", kwargs=league_kw),
         cap=Cap.LEAGUE_CONFIGURE,
         required=False,
@@ -391,12 +391,12 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             key=f"league:{league.pk}:handin_links",
             stage=None,
             phase=PHASE_SETUP + 5,
-            title="Send the hand-in links to teams",
+            title="Send the document links to teams",
             hint=(
-                "Each team has a private link to hand in its materials; send it with the "
-                "hand-in link mail."
+                "Each team has a private link to hand in its documents; send it with the "
+                "document link message."
                 if links.unsent
-                else "The hand-in links were sent."
+                else "The document links were sent."
             ),
             url=reverse("materials:hub", kwargs={"slug": slug}),
             cap=Cap.DOCS_CONFIGURE,
@@ -416,7 +416,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
                 f"{missing_deadlines} item{'s' if missing_deadlines != 1 else ''} in "
                 f"{league.abbrev} {'have' if missing_deadlines != 1 else 'has'} no deadline"
             ),
-            hint="Tick them on the materials page and set one deadline from the bar on top.",
+            hint="Tick them on the documents page and set one deadline from the bar on top.",
             url=reverse("materials:hub", kwargs={"slug": slug}),
             cap=Cap.DOCS_CONFIGURE,
             required=False,
@@ -735,7 +735,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "autoplace",
             3,
-            title=f"Place {stage.name} on the calendar",
+            title=f"Schedule {stage.name} on the calendar",
             hint=(
                 f"{summary.unscheduled_count} match(es) without a time."
                 if summary and summary.unscheduled_count
@@ -760,7 +760,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                 else f"All matches in {stage.name} are published"
             ),
             hint=(
-                "Teams and the public cannot see the times and tables of internal matches. "
+                "Teams and the public cannot see the times and fields of internal matches. "
                 "Results and standings are public already. Optional: publish when ready."
             ),
             url=reverse("soccer:stage_publish", kwargs=kw),
@@ -804,7 +804,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                 add(
                     "swiss_round_ready",
                     5,
-                    title=f"Round {summary.current_round} is paired: place and publish its matches",
+                    title=f"Round {summary.current_round} is paired: schedule and publish its matches",
                     hint=(
                         f"{summary.unscheduled_count} match(es) without a time."
                         if summary.unscheduled_count
