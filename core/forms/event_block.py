@@ -27,7 +27,7 @@ class EventBlockForm(forms.ModelForm):
         }
         labels = {
             "league": "Applies to",
-            "grid_after": "After an Avoid event",
+            "grid_after": "After an Avoid calendar item",
             "custom_start": "Grid restarts at",
         }
 

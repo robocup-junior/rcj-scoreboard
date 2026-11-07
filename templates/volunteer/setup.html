@@ -104,7 +104,7 @@
     <table class="table table-sm align-middle">
       <thead>
         <tr>
-          <th scope="col">Event</th>
+          <th scope="col">Past tournament</th>
           <th scope="col">Year</th>
           <th scope="col" class="text-end">Actions</th>
         </tr>
@@ -132,6 +132,6 @@
 {% endif %}
 <div class="mt-2">
   <a class="btn btn-primary btn-sm"
-     href="{% url 'tournament:volunteer_event_create' slug=tournament.slug %}">New event</a>
+     href="{% url 'tournament:volunteer_event_create' slug=tournament.slug %}">New past tournament</a>
 </div>
 {% endblock %}

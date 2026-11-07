@@ -495,7 +495,7 @@ class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
 
     def get_confirm_warning(self):
         warning = (
-            f"Auto-place may then pick {_full_name(self.referee)} for "
+            f"Automatic scheduling may then pick {_full_name(self.referee)} for "
             f"{self.object.team.name}'s matches, and assigning them by hand no longer asks "
             "for a confirmation."
         )

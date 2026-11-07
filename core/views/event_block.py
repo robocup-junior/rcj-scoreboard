@@ -114,7 +114,7 @@ class EventBlockCreateView(
     submit_label = "Add block"
 
     def get_form_title(self):
-        return "New event block"
+        return "New calendar item block"
 
     def get_success_url(self):
         return self.url("tournament:event_block_list")
@@ -133,6 +133,6 @@ class EventBlockDeleteView(_BlockObjectMixin, ConfirmDeleteView):
 
     def get_confirm_warning(self):
         return (
-            "Matches already placed stay where they are; the block just stops applying "
-            "to automatic placement."
+            "Matches already scheduled stay where they are; the block just stops applying "
+            "to automatic scheduling."
         )

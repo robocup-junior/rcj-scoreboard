@@ -2,8 +2,8 @@
 <div class="panel autoplace-report" id="autoplace-report" role="status">
   <div class="panel-head">
     <div class="panel-title">
-      {% if report.reset %}Schedule cleared and re-run: {% else %}Auto-place: {% endif %}
-      {{ report.placed_count }} match{{ report.placed_count|pluralize:"es" }} placed{% if report.unplaced %}, {{ report.unplaced|length }} couldn't be placed{% endif %}
+      {% if report.reset %}Schedule cleared and re-run: {% else %}Schedule automatically: {% endif %}
+      {{ report.placed_count }} match{{ report.placed_count|pluralize:"es" }} scheduled{% if report.unplaced %}, {{ report.unplaced|length }} couldn't be scheduled{% endif %}
     </div>
   </div>
 
@@ -26,7 +26,7 @@
     </div>
   {% elif not report.unplaced %}
     <div class="panel-empty">
-      {% if report.cancelled_remaining %}Nothing was left to place: the remaining {{ report.cancelled_remaining }} match{{ report.cancelled_remaining|pluralize:"es" }} {{ report.cancelled_remaining|pluralize:"is,are" }} cancelled.{% else %}Nothing was left to place: every match already has a time.{% endif %}
+      {% if report.cancelled_remaining %}Nothing was left to schedule: the remaining {{ report.cancelled_remaining }} match{{ report.cancelled_remaining|pluralize:"es" }} {{ report.cancelled_remaining|pluralize:"is,are" }} cancelled.{% else %}Nothing was left to schedule: every match already has a time.{% endif %}
     </div>
   {% endif %}
 

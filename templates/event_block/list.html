@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block page_title %}Event Blocks · {% endblock %}
-{% block tournament_heading %}Event blocks{% endblock %}
+{% block page_title %}Calendar item Blocks · {% endblock %}
+{% block tournament_heading %}Calendar item blocks{% endblock %}
 
 {% block tournament_actions %}
   {% if can_add %}<a class="btn btn-primary" href="{% url 'tournament:event_block_create' slug=tournament.slug %}">Add block</a>{% endif %}
@@ -9,7 +9,7 @@
 
 {% block tournament_content %}
 <p class="text-muted">
-  Ceremonies, photos, lunch and notes for the whole event. Blocked periods keep auto-place away
+  Ceremonies, photos, lunch and notes for the whole tournament. Blocked periods keep schedule automatically away
   (a hand edit asks you to confirm); lunch is a soft window; info blocks change nothing.
   A block with no league applies to every league.
 </p>

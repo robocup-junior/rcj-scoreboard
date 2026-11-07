@@ -33,7 +33,7 @@
         </div>
         {% if m.status == "scheduled" %}
         <div id="editor-{{ m.pk }}" class="soccer-quick-editor" data-quick-editor hidden>
-          <div class="soccer-editor-heading"><h3>Schedule {{ m.code }}</h3><a href="{{ row.url }}">Full match editor &amp; automatic placement</a></div>
+          <div class="soccer-editor-heading"><h3>Schedule {{ m.code }}</h3><a href="{{ row.url }}">Full match editor &amp; automatic scheduling</a></div>
           <form method="post" action="{{ row.url }}" data-schedule-form>
             {% include "soccer/_schedule_form.html" with form=row.form schedule_url=row.url quick_edit=True %}
           </form>
@@ -44,7 +44,7 @@
   </div>
   <p class="soccer-footer-help">Completed matches stay in the timetable. Add a time and field to a match before selecting it for a shift.</p>
   {% else %}
-  <div class="soccer-empty"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="8" width="30" height="27" rx="3"/><path d="M5 16h30M13 4v8M27 4v8M12 23h6M22 23h6M12 29h6"/></svg><h2>No matches to schedule yet</h2><p>Generate this stage's fixtures first. Then set times and fields here, or place them automatically.</p><a class="btn btn-primary" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Go to stage progress</a></div>
+  <div class="soccer-empty"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="8" width="30" height="27" rx="3"/><path d="M5 16h30M13 4v8M27 4v8M12 23h6M22 23h6M12 29h6"/></svg><h2>No matches to schedule yet</h2><p>Generate this stage's fixtures first. Then set times and fields here, or schedule them automatically.</p><a class="btn btn-primary" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Go to stage progress</a></div>
   {% endif %}
 </div>
 <script src="{% static 'js/schedule_preview.js' %}" defer></script>
