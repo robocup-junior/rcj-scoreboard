@@ -575,7 +575,7 @@ def materials_tabs(tournament, active):
             "Documents by team",
             reverse("materials:submissions", kwargs={"slug": slug}),
         ),
-        ("mail_texts", "Mail texts", reverse("materials:mail_texts", kwargs={"slug": slug})),
+        ("mail_texts", "Message texts", reverse("materials:mail_texts", kwargs={"slug": slug})),
         ("reviewers", "Reviewers", reverse("materials:reviewers", kwargs={"slug": slug})),
         ("files", "Shared files", reverse("materials:cabinet_browse", kwargs={"slug": slug})),
     ]
@@ -1051,7 +1051,7 @@ class MaterialsMailTextsView(MaterialsTabMixin, TemplateView):
         text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
         back = redirect("materials:mail_texts", slug=self.tournament.slug)
         if text is None:
-            messages.error(request, "Pick one of the mail texts to save.")
+            messages.error(request, "Pick one of the message texts to save.")
             return back
         subject = (request.POST.get("subject") or "").strip()
         if not subject:

@@ -179,7 +179,7 @@ class VolunteerForm(_TournamentPinnedForm):
     )
     experience = forms.ModelMultipleChoiceField(
         queryset=VolunteerEvent.objects.none(),
-        widget=PickList(noun="events selected"),
+        widget=PickList(noun="past tournaments selected"),
         required=False,
         label="RoboCup experience",
         help_text="Tick every past tournament this volunteer worked at.",

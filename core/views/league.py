@@ -452,7 +452,7 @@ _SETUP_PARTS = [
     ("inspection_custom_items", "custom inspection item", "custom inspection items"),
     ("schedule_overrides", "schedule override", "schedule overrides"),
     ("volunteer_roles", "volunteer role", "volunteer roles"),
-    ("team_events", "team event", "team events"),
+    ("team_events", "calendar item", "calendar items"),
     ("document_configs", "document setting", "document settings"),
     ("cabinet_files", "cabinet file", "cabinet files"),
 ]

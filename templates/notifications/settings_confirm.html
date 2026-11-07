@@ -5,7 +5,7 @@
 {% if only_referees %}
 <div class="alert alert-warning">
   <strong>{{ counts.unactivated }} referee{{ counts.unactivated|pluralize }} without an account yet</strong>
-  {{ counts.unactivated|pluralize:"gets,get" }} a welcome email {% if counts.published %}now{% else %}when you first publish a match or event{% endif %}, with a one-click opt-out. From then on
+  {{ counts.unactivated|pluralize:"gets,get" }} a welcome email {% if counts.published %}now{% else %}when you first publish a match or calendar item{% endif %}, with a one-click opt-out. From then on
   they get reminders and change notices. Referees who opted out, were disabled or whose volunteer request was declined are left out.
   Emails are tracked for sending and opening, and say so.
 </div>
@@ -14,14 +14,14 @@
   <strong>{{ counts.addresses }} {{ counts.addresses|pluralize:"person has,people have" }} opted in</strong>
   ({{ counts.contacts }} team contact{{ counts.contacts|pluralize }} of {{ counts.teams }} team{{ counts.teams|pluralize }}, {{ counts.referees }} referee{{ counts.referees|pluralize }}).
   {{ counts.followers }} visitor{{ counts.followers|pluralize }} follow{{ counts.followers|pluralize:"s," }} teams by email.
-  {{ counts.welcomes }} {{ counts.welcomes|pluralize:"was,were" }} signed up by an organizer and get a welcome email {% if counts.published %}now{% else %}when you first publish a match or event{% endif %}, with a one-click opt-out.
-  {% if counts.unactivated %}{{ counts.unactivated }} referee{{ counts.unactivated|pluralize }} without an account yet {{ counts.unactivated|pluralize:"is,are" }} added too, and get a welcome email {% if counts.published %}now{% else %}when you first publish a match or event{% endif %}.{% endif %}
+  {{ counts.welcomes }} {{ counts.welcomes|pluralize:"was,were" }} signed up by an organizer and get a welcome email {% if counts.published %}now{% else %}when you first publish a match or calendar item{% endif %}, with a one-click opt-out.
+  {% if counts.unactivated %}{{ counts.unactivated }} referee{{ counts.unactivated|pluralize }} without an account yet {{ counts.unactivated|pluralize:"is,are" }} added too, and get a welcome email {% if counts.published %}now{% else %}when you first publish a match or calendar item{% endif %}.{% endif %}
   From then on they get reminders and change notices. Emails are tracked for sending and opening, and say so.
 </div>
 {% endif %}
 {% if ahead %}
 <div class="alert alert-danger" id="due-now">
-  <strong>{{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} will go out now</strong>
+  <strong>{{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} will go out now</strong>
   if you save, because of this change. Nothing is sent before you confirm.
   <ul class="mb-0 mt-2">
     {% for subject in ahead.subjects %}<li>{{ subject }}</li>{% endfor %}
@@ -42,7 +42,7 @@
 {% if base_url_missing %}
 <div class="alert alert-danger" id="base-url-missing">
   <strong>This server has no <code>PUBLIC_BASE_URL</code>,</strong> so the links in the emails cannot be built.
-  You can save anyway: every mail then waits in the outbox, marked
+  You can save anyway: every message then waits in the outbox, marked
   &ldquo;PUBLIC_BASE_URL is not set&rdquo;, and goes out once whoever runs the server has set it.
 </div>
 {% endif %}
@@ -52,7 +52,7 @@
   {% if counts %}<input type="hidden" name="{{ confirm_field }}" value="{{ counts.token }}">{% endif %}
   {% if ahead %}<input type="hidden" name="{{ due_field }}" value="{{ ahead.due_now|length }}">{% endif %}
   <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}{% elif only_referees %}Email these referees{% if ahead %}, and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
+    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}{% elif only_referees %}Email these referees{% if ahead %}, and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
     <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Cancel</a>
   </div>
 </form>

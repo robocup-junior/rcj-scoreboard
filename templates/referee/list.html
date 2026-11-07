@@ -182,7 +182,7 @@
     {% if "referees.manage" in caps %}
       <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one yourself</a>
       (you tick their roles on the form), or share a join link above and approve the requests
-      here. Matches can be placed first and staffed later.
+      here. Matches can be scheduled first and staffed later.
     {% endif %}
   </p>
 {% endif %}

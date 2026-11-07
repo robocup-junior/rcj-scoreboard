@@ -218,7 +218,7 @@ class AutoplacePlan(ActionPlan):
             if total == 1:
                 return f"The stage's only match already has {what}."
             return f"All {total} matches already have {what}."
-        return "There are no matches to place."
+        return "There are no matches to schedule."
 
     @property
     def understaffed_rows(self) -> list[_ProposedRow]:
@@ -229,7 +229,7 @@ class AutoplacePlan(ActionPlan):
         windows = self.field_window_count
         return [
             ("Stage type", self.stage_type_display),
-            ("Matches to place", f"{self.pending_match_count} / {self.total_match_count}"),
+            ("Matches to schedule", f"{self.pending_match_count} / {self.total_match_count}"),
             (
                 "Field hours",
                 f"{windows} window{pluralize(windows)}, {self.field_window_hours:.1f} h total",
@@ -430,7 +430,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
     checks.check(
         stage.entries.filter(frozen_at__isnull=False).exists(),
         "Team list locked",
-        fail_detail="Generate fixtures first; auto-placement runs after generation.",
+        fail_detail="Generate fixtures first; automatic scheduling runs after generation.",
         **generate,
     )
     checks.check(
@@ -455,8 +455,8 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         plan.tournament_referee_count = template.referees_per_match
         checks.check(
             template.autoplace_enabled,
-            "Auto-placement enabled",
-            fail_detail="Enable auto-placement on the tournament's schedule template.",
+            "Automatic scheduling enabled",
+            fail_detail="Enable automatic scheduling on the tournament's schedule template.",
             fix_url=settings_url,
             fix_label="Edit schedule settings",
             fix_cap=Cap.TOURNAMENT_SETTINGS,
@@ -486,7 +486,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
     if quiet_staffing and required:
         # One hint for the whole tournament, not a warning on every match (W-26).
         plan.understaffed_warning = (
-            "No referees have been added to this tournament yet, so the matches are placed "
+            "No referees have been added to this tournament yet, so the matches are scheduled "
             "without referees. Add referees (or approve join requests) and run the referee "
             "plan afterwards."
         )
@@ -499,7 +499,7 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         # Not a blocker: auto-place still places the matches, with the referees available.
         plan.understaffed_warning = (
             f"{referees} active league-eligible referee{pluralize(referees)} with availability; "
-            f"each match needs {required}. Matches are still placed, with the referees "
+            f"each match needs {required}. Matches are still scheduled, with the referees "
             "available, and listed as understaffed."
         )
         checks.warn("Referee availability present", plan.understaffed_warning)
@@ -520,8 +520,8 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
 
 class StageAutoplaceView(StageActionView, SessionReportMixin):
     template_name = "stage/autoplace_confirm.html"
-    title = "Auto-place schedule"
-    error_title = "Auto-place failed."
+    title = "Schedule automatically"
+    error_title = "Automatic scheduling failed."
     submit_label = "Auto-place"
     post_url_name = "tournament:stage_autoplace_confirm"
     session_key_prefix = SESSION_KEY_PREFIX
@@ -596,9 +596,9 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         if back := safe_next_url(request):
             # Sent here from the stage's fixtures page: say what happened there, and go back.
             n_left = len(result.unplaced)
-            text = f"Auto-placed {result.placed_count} match{pluralize(result.placed_count, 'es')}."
+            text = f"Scheduled automatically {result.placed_count} match{pluralize(result.placed_count, 'es')}."
             if n_left:
-                text += f" {n_left} could not be placed; place them by hand or see Progress."
+                text += f" {n_left} could not be scheduled; schedule them by hand or see Progress."
             (messages.warning if n_left else messages.success)(request, text)
             return redirect(back)
         # Progress shows what was placed and what's next; no flash, the report panel says it.
@@ -636,7 +636,9 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
             )
         if plan.preconditions.passes:
             return None
-        return self.render_error("Nothing was placed: a check below no longer passes.", plan=plan)
+        return self.render_error(
+            "Nothing was scheduled: a check below no longer passes.", plan=plan
+        )
 
     def _set_stage_referees(self, count: int | None):
         """Set (0) or clear (``None``) this stage's referees-per-match override.
@@ -659,7 +661,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         else:
             text = (
                 "This stage is set to 0 referees per match; other stages and the tournament "
-                "setting are unchanged. Check the preview below, then auto-place. Assign "
+                "setting are unchanged. Check the preview below, then schedule automatically. Assign "
                 "referees per match later on the stage schedule."
             )
         messages.success(self.request, text)

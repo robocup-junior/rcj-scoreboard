@@ -55,7 +55,7 @@ def test_one_changed_event_goes_through_the_popup_and_mails_at_publish(host_clie
         preview(host_client, world.tournament, [f"event:{row.pk}"])["items"][0]["what"] == "is new"
     )
     done = publish_items(host_client, world.tournament, [("event", row.pk)])
-    assert done.status_code == 200 and "1 event(s)" in done.json()["message"]
+    assert done.status_code == 200 and "1 calendar item(s)" in done.json()["message"]
     row.refresh_from_db()
     assert row.publish_state == "published"
     # Move it: the status line's "Publish the change" is the same pop-up.
@@ -157,7 +157,17 @@ def test_the_old_page_redirects_and_the_template_is_gone(host_client, world):
     import subprocess
 
     out = subprocess.run(
-        ["git", "grep", "-n", "publish_confirm", "--", "core", "templates", "tests", ":!core/tests/test_publish_events_popup.py"],
+        [
+            "git",
+            "grep",
+            "-n",
+            "publish_confirm",
+            "--",
+            "core",
+            "templates",
+            "tests",
+            ":!core/tests/test_publish_events_popup.py",
+        ],
         capture_output=True,
         text=True,
         check=False,

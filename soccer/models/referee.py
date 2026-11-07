@@ -52,15 +52,15 @@ class Referee(models.Model):
         blank=True,
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
         help_text=(
-            "0–5, decimals allowed; the tournament's experienced level (3.0 unless a host "  # noqa: RUF001
+            "0–5, decimals allowed; the tournament's experienced level (3.0 unless an organizer "  # noqa: RUF001
             "changed it) or more counts as experienced"
         ),
     )
     past_events = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
-        verbose_name="Past events refereed",
-        help_text="How many events this person has refereed before. For information only.",
+        verbose_name="Past tournaments refereed",
+        help_text="How many tournaments this person has refereed before. For information only.",
     )
     organizations = models.JSONField(
         default=list,
@@ -87,7 +87,7 @@ class Referee(models.Model):
         max_length=1000,
         validators=[MaxLengthValidator(1000)],
         help_text=(
-            "Internal notes for hosts. Don't enter ID or passport numbers, "
+            "Internal notes for organizers. Don't enter ID or passport numbers, "
             "health or emergency-contact data."
         ),
     )
@@ -96,8 +96,8 @@ class Referee(models.Model):
         blank=True,
         default="",
         help_text=(
-            "Email the referee logs in with. The account is linked (``user``) when "
-            "they first log in with it; an existing account is linked at once."
+            "Email the referee signs in with. The account is linked (``user``) when "
+            "they first sign in with it; an existing account is linked at once."
         ),
     )
     login_roles = models.JSONField(
@@ -105,7 +105,7 @@ class Referee(models.Model):
         blank=True,
         default=None,
         help_text=(
-            "Staff role keys the host ticked for this person; granted when the login email "
+            "Staff role keys an organizer ticked for this person; granted when the sign-in email "
             "links to an account. Empty (null) means the tournament's default roles."
         ),
     )
@@ -116,8 +116,8 @@ class Referee(models.Model):
         blank=True,
         related_name="referee_records",
         help_text=(
-            "Login account for this referee, used to show them their own "
-            "match schedule. Optional; linked from ``login_email`` at first login."
+            "Sign-in account for this referee, used to show them their own "
+            "match schedule. Optional; linked from ``login_email`` at first sign-in."
         ),
     )
 

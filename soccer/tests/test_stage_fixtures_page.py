@@ -68,7 +68,7 @@ def generate(client, response):
 
 def test_step_cards_run_top_to_bottom_above_the_calendar(host_client, rr):
     _r, body = get(host_client, rr)
-    order = [body.index(f"<b>{t}</b>") for t in ("Teams", "Fixtures", "Placement", "Continue")]
+    order = [body.index(f"<b>{t}</b>") for t in ("Teams", "Fixtures", "Scheduling", "Continue")]
     assert order == sorted(order)
     assert order[-1] < body.index('id="fx-calendar"')
     assert (
@@ -267,7 +267,7 @@ def test_auto_place_sits_on_the_calendar_box_and_returns_to_the_page(host_client
     calendar = body.split('id="fx-calendar"')[1]
     autoplace = reverse("tournament:stage_autoplace_confirm", kwargs=_kw(placed))
     assert f'id="fx-autoplace" href="{autoplace}?next=' in calendar
-    assert ">Auto-place</a>" in calendar
+    assert ">Schedule automatically</a>" in calendar
     assert 'id="fx-autoplace"' not in body.split('id="fx-calendar"')[0]  # not on the fixtures box
 
 
@@ -311,7 +311,7 @@ def test_continue_lists_what_is_unfinished(host_client, placed):
     r = host_client.get(checks_url(placed))
     assert r.status_code == 200
     checks = r.json()["checks"]
-    assert any("2 matches are not placed" in c for c in checks)
+    assert any("2 matches are not scheduled" in c for c in checks)
     assert any("1 fixture has an empty slot" in c for c in checks)
     assert r.json()["next"]["label"] == "Knockout"
 

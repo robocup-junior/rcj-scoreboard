@@ -171,7 +171,7 @@ class SoccerStageConfig(models.Model):
         help_text=(
             "Swiss only: when the last result of a round is saved, the next round is paired "
             "at once (never beyond the planned rounds). Its matches stay internal, and a "
-            "to-do reminds you to place and publish them."
+            "to-do reminds you to schedule and publish them."
         ),
     )
     se_bracket_size = models.PositiveIntegerField(
@@ -227,7 +227,7 @@ class SoccerStageConfig(models.Model):
         blank=True,
         validators=[MaxValueValidator(5)],
         help_text=(
-            "Auto-place gives each match of this stage this many referees. "
+            "Automatic scheduling gives each match of this stage this many referees. "
             "Blank uses the tournament's schedule setting."
         ),
     )
@@ -425,7 +425,7 @@ class SoccerStageConfig(models.Model):
             n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
             if n < 2:
                 errors["swiss_rounds"] = (
-                    f"A Swiss stage needs at least 2 active entries, stage has {n}."
+                    f"A Swiss stage needs at least 2 active teams, stage has {n}."
                 )
             elif self.swiss_rounds > max_rounds_for(n):
                 errors["swiss_rounds"] = (

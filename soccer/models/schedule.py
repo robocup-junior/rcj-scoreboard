@@ -21,7 +21,7 @@ class FieldAvailability(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        verbose_name_plural = "field availability"
+        verbose_name_plural = "field hours"
         ordering = ["field", "date", "starts_at", "id"]
         constraints = [
             models.CheckConstraint(
@@ -88,7 +88,7 @@ class ScheduleTemplate(models.Model):
         default=1,
         validators=[MaxValueValidator(5)],
         verbose_name="Minimum referees per match",
-        help_text="Referees auto-place assigns to each match (0-5). Zero allows scheduling without referees.",
+        help_text="Referees schedule automatically assigns to each match (0-5). Zero allows scheduling without referees.",
     )
     rest_threshold_minutes = models.PositiveSmallIntegerField(
         default=30,
@@ -96,7 +96,7 @@ class ScheduleTemplate(models.Model):
         verbose_name="Rest between a team's matches (minutes)",
         help_text=(
             "Warn when a team would play two matches less than this many minutes apart. "
-            "Auto-place keeps teams this far apart. A warning never refuses anything: you "
+            "Schedule automatically keeps teams this far apart. A warning never refuses anything: you "
             'confirm it with "anyway". 0 turns the warning off.'
         ),
     )
@@ -141,7 +141,7 @@ class ScheduleTemplate(models.Model):
         verbose_name="Same organization or school",
         help_text=(
             "A referee and a team that share any organization or school conflict. "
-            "Turn off when schools are not a concern at this event."
+            "Turn off when schools are not a concern at this tournament."
         ),
     )
     conflict_rule_region = models.BooleanField(
@@ -149,7 +149,7 @@ class ScheduleTemplate(models.Model):
         verbose_name="Same region",
         help_text=(
             "A referee and a team that share any RCJ region conflict. Turn off for a "
-            "regional event, where everyone is from the same region."
+            "regional tournament, where everyone is from the same region."
         ),
     )
     rest_suggest_candidates = models.BooleanField(
@@ -175,8 +175,8 @@ class ScheduleTemplate(models.Model):
     autoplace_enabled = models.BooleanField(
         default=True,
         help_text=(
-            "When off, auto-placement (#26) does not run for this "
-            "tournament — hosts assign slots and referees manually."
+            "When off, automatic scheduling (#26) does not run for this "
+            "tournament — organizers assign slots and referees manually."
         ),
     )
 

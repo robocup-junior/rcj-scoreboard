@@ -144,7 +144,7 @@ def test_the_todo_asks_the_host_to_place_and_publish_the_paired_round(host):
     items = [i for i in league_todo(league, ctx=ctx) if i.step == "swiss_round_ready"]
     assert len(items) == 1
     assert "Round 2 is paired" in items[0].title
-    assert "place and publish" in items[0].title
+    assert "schedule and publish" in items[0].title
 
 
 def test_an_automatically_paired_round_stays_internal_even_when_round_one_is_published(host):

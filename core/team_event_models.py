@@ -129,7 +129,7 @@ class TeamEvent(models.Model):
         INFO = "info", "Note (no effect)"
 
     class GridAfter(models.TextChoices):
-        RESTART = "restart", "Restart the grid at the end of the block"
+        RESTART = "restart", "Restart the grid at the end of the Avoid calendar item"
         KEEP = "keep", "Keep the day's rhythm"
         CUSTOM = "custom", "Restart the grid at a time I choose"
 
@@ -150,21 +150,21 @@ class TeamEvent(models.Model):
     categories = models.JSONField(
         default=list,
         blank=True,
-        help_text="Event category keys, the first decides colour and defaults.",
+        help_text="Calendar item category keys, the first decides color and defaults.",
     )
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     place = models.CharField(
         max_length=120,
         blank=True,
-        help_text="Free text, e.g. 'Room B'. Leave empty when the event uses a table.",
+        help_text="Free text, e.g. 'Room B'. Leave empty when the calendar item uses a field.",
     )
     fields = models.ManyToManyField(
         Field,
         blank=True,
         related_name="team_events",
-        help_text="Tables the event holds: each is busy for the event's time. Events rarely "
-        "span tables.",
+        help_text="Fields the calendar item holds: each is busy for the calendar item's time. Calendar items rarely "
+        "span fields.",
     )
     # The scope. Any combination; all three empty means the whole competition.
     disciplines = models.CharField(
@@ -194,8 +194,8 @@ class TeamEvent(models.Model):
         choices=SCHEDULING_CHOICES,
         blank=True,
         default="",
-        help_text="Normal, Try to avoid (placed over only with a warning), Avoid (nothing is "
-        "placed here) or Info only (never warns). The category gives the default.",
+        help_text="Normal, Try to avoid (scheduled over only with a warning), Avoid (nothing is "
+        "scheduled here) or Info only (never warns). The category gives the default.",
     )
     grid_after = models.CharField(
         max_length=10,
@@ -214,13 +214,13 @@ class TeamEvent(models.Model):
         "soccer.Referee",
         blank=True,
         related_name="team_events",
-        help_text="Referees running this event. It appears on their schedule.",
+        help_text="Referees running this calendar item. It appears on their schedule.",
     )
     staff_users = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         blank=True,
         related_name="team_events",
-        help_text="Other people with an account who run this event. It appears on their schedule.",
+        help_text="Other people with an account who run this calendar item. It appears on their schedule.",
     )
     staff = models.CharField(
         max_length=200,
@@ -233,7 +233,7 @@ class TeamEvent(models.Model):
     published_snapshot = models.JSONField(null=True, blank=True)
     public = models.BooleanField(
         default=False,
-        help_text="Also shown on the public calendar and the tournament home page. The first "
+        help_text="Also shown on the public calendar and the tournament page. The first "
         "category gives the default.",
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SCHEDULED)
@@ -475,7 +475,7 @@ class TeamEvent(models.Model):
         errors = {}
         known = {d.value for d in self.Discipline}
         if any(d not in known for d in self.discipline_list):
-            errors["disciplines"] = "Unknown discipline."
+            errors["disciplines"] = "Unknown choice of Soccer, Rescue or OnStage."
         if self.scheduling not in SCHEDULING_VALUES:
             errors["scheduling"] = "Unknown scheduling."
         if self.is_avoid:
@@ -501,7 +501,7 @@ def _validate_event_leagues(sender, instance, action, pk_set, reverse, **kwargs)
     outside = League.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
     if outside.exists():
         names = ", ".join(sorted(lg.name for lg in outside))
-        raise ValueError(f"Cannot scope an event to leagues of another tournament: {names}")
+        raise ValueError(f"Cannot scope a calendar item to leagues of another tournament: {names}")
 
 
 _pending = threading.local()

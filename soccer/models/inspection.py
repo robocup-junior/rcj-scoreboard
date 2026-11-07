@@ -47,9 +47,9 @@ class LeagueInspectionProfile(models.Model):
     ROBOTS_PER_TEAM_BY_CATEGORY = {Category.ENTRY_STANDARD_KIT: 1, Category.ENTRY_INFRARED: 1}
 
     class Mode(models.TextChoices):
-        ONCE = "once", "Once per event"
+        ONCE = "once", "Once per tournament"
         DAILY = "daily", "Once a day"
-        EVERY_GAME = "every_game", "Before every game"
+        EVERY_GAME = "every_game", "Before every match"
 
     #: Rescue and OnStage have no matches to inspect before, so they get Once and Daily only.
     MODES_BY_LEAGUE_TYPE = {

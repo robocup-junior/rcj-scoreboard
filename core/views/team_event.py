@@ -279,7 +279,7 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             )
         messages.success(
             request,
-            f"Added {len(created)} draft event{'s' if len(created) != 1 else ''}. "
+            f"Added {len(created)} draft calendar item{'s' if len(created) != 1 else ''}. "
             "Publish them when they are final.",
         )
         return redirect(safe_next_url(request) or self.url("tournament:calendar"))
@@ -314,7 +314,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
 
     @property
     def form_title(self):
-        return f"Edit event: {self.event.name}"
+        return f"Edit calendar item: {self.event.name}"
 
     def get_form(self):
         offered = list(self.tournament.leagues.order_by("order", "abbrev"))
@@ -563,27 +563,27 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
 
 
 class TeamEventCancelView(_EventConfirmView):
-    heading = "Cancel this event"
+    heading = "Cancel this calendar item"
     warning = (
-        "A cancelled event stays on the list and on the team's schedule as cancelled, and it "
+        "A cancelled calendar item stays on the list and on the team's schedule as cancelled, and it "
         "stops blocking the teams' time and its field. You can reinstate it by editing it."
     )
-    submit_label = "Cancel the event"
+    submit_label = "Cancel the calendar item"
 
     def apply(self):
         set_cancelled(self.tournament, self.event, cancelled=True)
 
 
 class TeamEventDeleteView(_EventConfirmView):
-    heading = "Delete this event"
+    heading = "Delete this calendar item"
     warning = (
-        "The event disappears for good (the change stays in the Activity log). If it was "
+        "The calendar item disappears for good (the change stays in the Activity log). If it was "
         "published to teams or the public, the people who were told about it and have schedule "
         'change notices on get a "No longer on your schedule" notice (drafts, lunch and '
-        "Avoid events tell nobody). If they have seen it, cancel it instead: it then stays "
+        "Avoid calendar items tell nobody). If they have seen it, cancel it instead: it then stays "
         "on the schedule as cancelled."
     )
-    submit_label = "Delete the event"
+    submit_label = "Delete the calendar item"
     danger = True
 
     def apply(self):

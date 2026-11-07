@@ -10,7 +10,7 @@
   <div class="alert alert-warning" role="alert">The referee planner is not available. {{ solver.reason }}</div>
 {% else %}
 <p class="text-muted">The planner proposes referees for matches that already have a time. You see the proposal first and choose what to apply. Matches it cannot fully staff are still planned and listed as understaffed.</p>
-<p class="text-muted">It plans one day or one stage at a time, up to {{ max_matches }} matches per run, so each run is quick. Referees already busy at other times, in matches outside your choice, stay busy. Planning the whole event in one go will come later, with the background worker.</p>
+<p class="text-muted">It plans one day or one stage at a time, up to {{ max_matches }} matches per run, so each run is quick. Referees already busy at other times, in matches outside your choice, stay busy. Planning the whole tournament in one go will come later, with the background worker.</p>
 <form method="post" class="mb-4" novalidate>
   {% csrf_token %}
   {{ form.non_field_errors }}

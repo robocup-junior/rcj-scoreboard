@@ -72,10 +72,10 @@ MATRIX = {
         "generic",
         "generic",
     ),
-    "Team event, published": ("yes",) * 7,
-    "Team event, internal": ("no", "no", "yes", "no", "no", "no", "no"),
-    "Event block, information, public": ("n/a", "n/a", "yes", "n/a", "yes", "no", "n/a"),
-    "Event block, information, staff only": ("n/a", "n/a", "yes", "n/a", "no", "no", "n/a"),
+    "Calendar item, published": ("yes",) * 7,
+    "Calendar item, internal": ("no", "no", "yes", "no", "no", "no", "no"),
+    "Calendar item block, information, public": ("n/a", "n/a", "yes", "n/a", "yes", "no", "n/a"),
+    "Calendar item block, information, staff only": ("n/a", "n/a", "yes", "n/a", "no", "no", "n/a"),
     "Standings and results (of an internal match)": (
         "n/a",
         "n/a",
@@ -175,9 +175,9 @@ def _build(w, row):
         return "match", _match(w, visibility="published", placeholder=True)
     if row.startswith("Placeholder slot, hidden"):
         return "match", _match(w, visibility="published", placeholder=True, hide=True)
-    if row.startswith("Team event"):
+    if row.startswith("Calendar item"):
         return "event", _event(w, visibility=row.split(", ")[1])
-    if row.startswith("Event block"):
+    if row.startswith("Calendar item block"):
         return "block", _block(w, public="staff only" not in row)
     for team in (w["mine"], w["rival"]):
         StageEntryFactory(stage=w["stage"], team=team)

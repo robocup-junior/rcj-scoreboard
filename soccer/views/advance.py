@@ -68,7 +68,7 @@ STEPS = (
     ("seeding", "Seeding", "soccer:advance_seeding"),
     ("pairings", "Pairings", "soccer:advance_pairings"),
     ("generate", "Generate", "soccer:advance_generate"),
-    ("placement", "Placement", "soccer:advance_placement"),
+    ("placement", "Scheduling", "soccer:advance_placement"),
 )
 
 

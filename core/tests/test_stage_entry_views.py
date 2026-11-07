@@ -719,15 +719,15 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
 ):
     field = FieldFactory(tournament=public_tournament, name="Pitch A")
     kickoff = datetime.datetime(2099, 4, 20, 9, 30, tzinfo=datetime.UTC)
-    with unlogged_writes("test data: place the fixtures"):
+    with unlogged_writes("test data: schedule the fixtures"):
         Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
     assert "is-unplaced" not in body
     assert "Generating fixtures only pairs the teams" not in body
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
-    assert "Auto-place schedule" not in body
-    assert "Re-run auto-place" in body
+    assert "Schedule automatically" not in body
+    assert "Schedule automatically again" in body
 
 
 def test_list_without_matches_has_no_fixtures_panel(client_for, entry):

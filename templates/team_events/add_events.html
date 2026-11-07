@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static %}
-{% block title %}{% if edit %}Edit Event{% else %}Add Events{% endif %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
-{% block tournament_heading %}{% if edit %}Edit event{% else %}Add events{% endif %}{% endblock %}
+{% block title %}{% if edit %}Edit Calendar Item{% else %}Add Calendar Items{% endif %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block tournament_heading %}{% if edit %}Edit calendar item{% else %}Add calendar items{% endif %}{% endblock %}
 
 {% block tournament_content %}
 <a class="btn btn-sm btn-outline-secondary mb-2" href="{{ cancel_url }}">&larr; Back to the calendar</a>
@@ -72,8 +72,8 @@
           <p class="small mb-1"><strong data-slot-count></strong> Untick a team to leave it out.</p>
           <div data-slot-list class="d-flex flex-wrap gap-2"></div>
         </div>
-        <p class="text-muted small mb-1">The events are placed for you and drawn on the calendar below; drag them to the time and field you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
-        <button type="button" class="btn btn-outline-primary btn-sm" data-place>Schedule the events</button>
+        <p class="text-muted small mb-1">The calendar items are scheduled for you and drawn on the calendar below; drag them to the time and field you want, and drag the bottom edge to change a length. Every one is added as a draft.</p>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-place>Schedule the calendar items</button>
         <span class="small text-muted" data-place-status role="status"></span>
       </fieldset>
       {% endif %}
@@ -96,14 +96,14 @@
         <p class="small mb-2">Now in effect: {{ reminder_now }}</p>
         {% include "notifications/_reminder_rows.html" with name="evrem" rows=reminder_rows units=reminder_units label="Reminders" %}
         {% include "notifications/_reminder_at_rows.html" with name="evrem_at" times=reminder_at label="Reminders" %}
-        <div class="form-text">These become this event's own reminders. Left as they are, the category's apply.</div>
+        <div class="form-text">These become this calendar item's own reminders. Left as they are, the category's apply.</div>
       </fieldset>
       {% endif %}
     </div>
   </div>
   {% if edit %}<p class="mt-2 mb-0" data-edit-line aria-live="polite"></p>{% endif %}
   <div class="d-flex gap-2 mt-3">
-    <button type="submit" class="btn btn-primary">{% if edit %}Save{% else %}Add events{% endif %}</button>
+    <button type="submit" class="btn btn-primary">{% if edit %}Save{% else %}Add calendar items{% endif %}</button>
     {% if foreign_leagues %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Add" name="confirm_leagues" %}{% endif %}
     {% if warnings %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Add" name="confirm_overlaps" %}{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>

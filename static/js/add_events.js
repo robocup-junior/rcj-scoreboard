@@ -44,7 +44,7 @@
     for (const i of bad) for (const r of i.reasons) { const li = document.createElement('li'); li.textContent = i.name + ': ' + r; ul.append(li); }
     const n = bad.reduce((a, i) => a + i.reasons.length, 0);
     w.hidden = !n; $('[data-proposed-count]', w).textContent = n + ' warning' + (n === 1 ? '' : 's') + ' ';
-    const placed = $('[data-place-status]'); if (placed) placed.textContent = items.length ? items.length + ' event' + (items.length === 1 ? '' : 's') + ' placed' : '';
+    const placed = $('[data-place-status]'); if (placed) placed.textContent = items.length ? items.length + ' calendar item' + (items.length === 1 ? '' : 's') + ' scheduled' : '';
     if (items[0]) cal().showDay(items[0].day);
     const line = $('[data-edit-line]', document);
     if (line && items[0]) line.textContent = editLine(items[0]);
@@ -63,7 +63,7 @@
     const my = ++seq, status = $('[data-place-status]'); status.textContent = 'Placing…';
     const r = await post(form.dataset.planUrl, body());
     if (my !== seq) return;
-    if (r.status !== 200) { status.textContent = r.json.error || 'Could not place the events.'; return; }
+    if (r.status !== 200) { status.textContent = r.json.error || 'Could not schedule the calendar items.'; return; }
     renderTeams(r.json.teams); show(r.json.items); useDrag = false;
   }
   async function reprobe() {
@@ -101,7 +101,7 @@
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
   window.addEventListener('rcj-proposed-change', reprobe);
   form.addEventListener('submit', (e) => {
-    if (!out.value || out.value === '[]') { e.preventDefault(); const st = $('[data-place-status]'); if (st) st.textContent = 'Schedule the events first.'; }
+    if (!out.value || out.value === '[]') { e.preventDefault(); const st = $('[data-place-status]'); if (st) st.textContent = 'Schedule the calendar items first.'; }
   });
   syncMode();
   // First paint: a server-side retry keeps its items, otherwise place from what the form says.

@@ -820,7 +820,7 @@ def _check(tournament, data, *, event=None) -> list[str]:
     if starts is None or ends is None or timezone.is_naive(starts) or timezone.is_naive(ends):
         errors.append("Enter a start and an end time.")
     elif ends <= starts:
-        errors.append("The event must end after it starts.")
+        errors.append("The calendar item must end after it starts.")
     pitches = list(data.get("fields", ()))
     if any(p.tournament_id != tournament.pk for p in pitches):
         errors.append("Choose a field of this tournament.")
@@ -837,7 +837,7 @@ def _check(tournament, data, *, event=None) -> list[str]:
     kind = data.get("kind", getattr(event, "kind", TeamEvent.Kind.OTHER))
     if kind in ("blocked", "lunch", "soft") and data.get("teams"):
         errors.append(
-            "An Avoid or Try to avoid event applies to the whole tournament, to Soccer, Rescue "
+            "An Avoid or Try to avoid calendar item applies to the whole tournament, to Soccer, Rescue "
             "or OnStage, or to a league, not to single teams."
         )
     for name in data.get("disciplines", ()):
@@ -901,7 +901,9 @@ def table_warnings(data) -> list[EventWarning]:
     """Several tables: an event rarely spans tables, so say so (asks for the confirmation)."""
     count = len(list(data.get("fields", ())))
     if count > 1:
-        return [EventWarning(MANY_TABLES, f"Events rarely span fields: this one holds {count}.")]
+        return [
+            EventWarning(MANY_TABLES, f"Calendar items rarely span fields: this one holds {count}.")
+        ]
     return []
 
 
@@ -1127,7 +1129,9 @@ def save_team_events(
             if item.get("name"):
                 data["name"] = item["name"]
             elif item.get("team") is not None:
-                data["name"] = f"{form_data.get('name', 'Event')}: {item['team'].name}"[:120]
+                data["name"] = f"{form_data.get('name', 'Calendar item')}: {item['team'].name}"[
+                    :120
+                ]
             if item.get("team") is not None:
                 data["teams"] = [item["team"]]
                 data["leagues"], data["disciplines"] = [], []
@@ -1359,7 +1363,7 @@ def publish_events(
         if action != publish_state.UNPUBLISH:
             for row in rows:
                 if not row.is_venue and not row.place and not row.field_ids:
-                    errors.append(f"{row.name}: no place or table yet.")
+                    errors.append(f"{row.name}: no location or field yet.")
         if errors:
             raise TeamEventError(errors)
         changed = publish_state.set_published(rows, action)
