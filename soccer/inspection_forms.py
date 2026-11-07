@@ -2,7 +2,6 @@ from django import forms
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
-from core.league_catalog import catalog_entry_for
 from core.models import Team
 from soccer.inspection import normalize_mac
 from soccer.inspection_criteria import (
@@ -11,175 +10,16 @@ from soccer.inspection_criteria import (
     CELL_TYPES,
     CHOICE,
     MAX_BATTERY_CELLS,
+    TEMPLATES,
     resolve_battery,
-    template_for,
 )
-from soccer.inspection_custom import checklist_for
 from soccer.inspection_photos import (
     ROBOT_PHOTO_MAX_BYTES,
     make_thumbnail,
     strip_metadata,
     validate_original,
 )
-from soccer.models import (
-    Inspection,
-    InspectionCustomItem,
-    LeagueInspectionProfile,
-    Module,
-    RobotPhoto,
-)
-
-MODE_HELP = (
-    "Once per tournament: a robot's latest inspection counts for the rest of the tournament. "
-    "Once a day: each match day needs its own inspection. "
-    "Before every match: each robot needs a full inspection right before each match "
-    "(soccer only, the default); a robot without one shows as blocked until it is inspected. "
-    "An open Conditional carries over in every mode until it is cleared or the robot is inspected again. Changing this applies to matches from now on; "
-    "past results stay as they are."
-)
-
-
-class LeagueInspectionProfileForm(forms.ModelForm):
-    class Meta:
-        model = LeagueInspectionProfile
-        fields = ["category", "robots_per_team", "mode"]
-        widgets = {"mode": forms.RadioSelect}
-
-    def __init__(self, *args, league=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.league = league or (self.instance.league if self.instance.pk else None)
-        league_type = getattr(self.league, "league_type", None)
-        self.allowed_category_choices = (
-            LeagueInspectionProfile.category_choices_for_league_type(league_type)
-            or LeagueInspectionProfile.Category.choices
-        )
-        self.fields["category"].choices = self.allowed_category_choices
-        mode_choices = LeagueInspectionProfile.mode_choices_for_league_type(league_type)
-        self.fields["mode"].choices = mode_choices or LeagueInspectionProfile.Mode.choices
-        self.default_mode = LeagueInspectionProfile.default_mode_for_league_type(league_type)
-        self.fields["mode"].initial = self.default_mode
-        self.fields["mode"].required = False  # left out: keep the current mode
-        self.fields["mode"].label = "Inspection required"
-        self.fields["mode"].help_text = MODE_HELP
-        self.fields["robots_per_team"].required = False  # see clean_robots_per_team
-
-        default_category = LeagueInspectionProfile.default_category_for_league_type(league_type)
-        default_robots = LeagueInspectionProfile.default_robots_per_team_for_league_type(
-            league_type
-        )
-        # A standard league (by its catalog key or name, retired names included) brings its
-        # own checklist, pre-selected; the host may still change it (regions adapt the rules).
-        entry = catalog_entry_for(self.league) if self.league is not None else None
-        if (
-            entry is not None
-            and not self.instance.pk
-            and entry.inspection_category in {v for v, _ in self.allowed_category_choices}
-        ):
-            self.initial.setdefault("category", entry.inspection_category)
-            if entry.robots_per_team:
-                self.initial.setdefault("robots_per_team", entry.robots_per_team)
-        if default_category is not None:
-            self.initial.setdefault("category", default_category)
-            self.fields["category"].initial = default_category
-            self.fields["category"].required = False
-            self.fields["category"].widget = forms.HiddenInput()
-        if default_robots is not None:
-            self.initial.setdefault("robots_per_team", default_robots)
-            self.fields["robots_per_team"].initial = default_robots
-            self.fields["robots_per_team"].required = False
-            self.fields["robots_per_team"].widget = forms.HiddenInput()
-
-    def clean_category(self):
-        league_type = getattr(self.league, "league_type", None)
-        default_category = LeagueInspectionProfile.default_category_for_league_type(league_type)
-        category = default_category or self.cleaned_data["category"]
-        allowed_values = {value for value, _label in self.allowed_category_choices}
-        if category not in allowed_values:
-            raise forms.ValidationError(
-                "Inspection category is not available for this kind of league."
-            )
-        # Measurements are keyed by the category's criteria; switching categories
-        # would hide every recorded measurement on the history pages.
-        if (
-            self.instance.pk
-            and category != self.instance.category
-            and Inspection.objects.filter(robot__team__league=self.instance.league).exists()
-        ):
-            raise forms.ValidationError(
-                "Category cannot be changed once inspections have been recorded for this league."
-            )
-        return category
-
-    def clean_mode(self):
-        mode = self.cleaned_data.get("mode") or (
-            self.instance.mode if self.instance.pk else self.default_mode
-        )
-        if mode not in {value for value, _label in self.fields["mode"].choices}:
-            raise forms.ValidationError("This inspection mode is not available for this league.")
-        return mode
-
-    def clean_robots_per_team(self):
-        league_type = getattr(self.league, "league_type", None)
-        default_robots = LeagueInspectionProfile.default_robots_per_team_for_league_type(
-            league_type
-        )
-        if default_robots is not None:
-            return default_robots
-        robots = self.cleaned_data.get("robots_per_team")
-        if robots is None:  # left out: the Entry leagues are 1v1, so one robot per team
-            robots = LeagueInspectionProfile.default_robots_per_team_for_category(
-                self.cleaned_data.get("category")
-            )
-        if robots is None:
-            raise forms.ValidationError(self.fields["robots_per_team"].error_messages["required"])
-        return robots
-
-
-class InspectionCustomItemForm(forms.Form):
-    """Add a check or a notice to the checklist of one league, or of the whole tournament."""
-
-    SCOPE_LEAGUE, SCOPE_TOURNAMENT = "league", "tournament"
-
-    label = forms.CharField(max_length=200)
-    kind = forms.ChoiceField(
-        choices=InspectionCustomItem.Kind.choices,
-        initial=InspectionCustomItem.Kind.CHECK,
-        help_text=(
-            "A check is answered yes or no and can fail the robot. A notice is only shown to "
-            "the inspector, to tell the team; it is never recorded and never blocks a Pass."
-        ),
-    )
-    applies_to = forms.ChoiceField(
-        label="Applies to",
-        choices=[("category", "This league's checklist"), ("all", "Every checklist")],
-        initial="category",
-    )
-    scope = forms.ChoiceField(
-        label="Leagues",
-        choices=[
-            (SCOPE_LEAGUE, "This league only"),
-            (SCOPE_TOURNAMENT, "Every league of the tournament"),
-        ],
-        initial=SCOPE_LEAGUE,
-    )
-
-    def __init__(self, *args, profile=None, can_scope_tournament=False, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.profile = profile
-        if not can_scope_tournament:
-            self.fields["scope"].choices = self.fields["scope"].choices[:1]
-
-    def clean_label(self):
-        label = " ".join(self.cleaned_data["label"].split())
-        if not label:
-            raise forms.ValidationError("Enter the text of the item.")
-        return label
-
-    @property
-    def category(self):
-        if self.cleaned_data["applies_to"] == "all" or self.profile is None:
-            return ""
-        return self.profile.category
+from soccer.models import Inspection, Module, RobotPhoto
 
 
 class RobotPhotoForm(forms.ModelForm):
@@ -290,25 +130,21 @@ class _Notice:
         self.label = label
 
 
-def build_inspection_form_class(category: str, league=None, checklist=None):
+def build_inspection_form_class(category: str, checklist=None):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
 
-    With ``league``, the hosts' own checks join the standard ones and their notices are kept
-    on ``form.notices`` (shown to the inspector, never recorded). With ``checklist`` (the
-    league's ``InspectionChecklist``), its active items are the criteria instead, and the
-    rulebook template and custom items are not read.
+    With ``checklist`` (the ``InspectionChecklist`` the league's point uses), its active items
+    are the criteria, its notices are kept on ``form.notices`` (shown to the inspector, never
+    recorded) and its switched-off items on ``form.switched_off``. Without one the rulebook
+    template of ``category`` is read.
     """
     if checklist is not None:
-        items = checklist.active_items()
-        criteria = [c for c in (item.criterion() for item in items) if c is not None]
-        notices = [_Notice(item.label) for item in items if item.kind == "notice"]
-        switched_off = []
+        items = list(checklist.items.all())
+        criteria = [c for c in (item.criterion() for item in items if item.active) if c]
+        notices = [_Notice(item.label) for item in items if item.active and item.kind == "notice"]
+        switched_off = [c for c in (item.criterion() for item in items if not item.active) if c]
     else:
-        criteria, notices, switched_off = (
-            checklist_for(league, category, with_switched_off=True)
-            if league is not None
-            else (template_for(category), [], [])
-        )
+        criteria, notices, switched_off = list(TEMPLATES.get(category, ())), [], []
     fields = {}
     for crit in criteria:
         key = f"crit_{crit.key}"
