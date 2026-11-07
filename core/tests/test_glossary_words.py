@@ -1,0 +1,441 @@
+"""No glossary-banned word in user-facing text (W3-R1, WD-05).
+
+``docs/GLOSSARY.md`` is the source: every backticked word or phrase in a "Banned" cell is
+banned, as are the retired words of WD-01 listed in that table. Two checks:
+
+* ``test_no_banned_word_in_sources`` scans the sources a user can read through, and reports
+  every hit as ``file:line``:
+  - template text and the user-facing attributes (title, placeholder, aria-label, alt,
+    data-confirm, ...) of ``templates/**`` (not ``templates/rescue/**``), plus string
+    literals passed to ``include ... with`` and printed in ``{{ }}``;
+  - string constants of ``core/**/*.py`` and ``soccer/**/*.py`` (not tests, migrations or
+    docstrings), so labels, help texts, messages and returned warning texts are all covered;
+  - string literals in ``static/js/*.js``;
+  - every string value of ``core/setup_templates/*.json``.
+* ``test_no_banned_word_in_rendered_pages`` renders about 25 pages as a host and checks
+  the HTML text nodes and the same user-facing attributes.
+
+``ALLOWED`` is the only exemption: a fragment (not a word) that is removed from the text
+before matching, with the reason. Growing it needs the user's OK, as for ``UNAUDITED``.
+"""
+
+from __future__ import annotations
+
+import ast
+import fnmatch
+import json
+import re
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+from django.urls import reverse
+
+ROOT = Path(__file__).resolve().parents[2]
+GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
+
+# fragment -> reason. Needs the user's OK to grow. Matching is case-insensitive on the fragment.
+ALLOWED: dict[str, str] = {}
+
+USER_ATTRS = {
+    "title",
+    "placeholder",
+    "aria-label",
+    "alt",
+    "label",
+    "data-confirm",
+    "data-tooltip",
+    "data-title",
+    "data-bs-title",
+    "data-bs-content",
+    "data-empty-text",
+}
+
+
+@dataclass(frozen=True)
+class Banned:
+    phrase: str
+    glob: str | None
+    term: str
+
+    @property
+    def regex(self) -> re.Pattern[str]:
+        body = re.escape(self.phrase).replace(r"\ ", r"\s+")
+        return re.compile(rf"(?<![\w-]){body}(?![\w-])", re.IGNORECASE)
+
+
+_ITEM = re.compile(r"`([^`]+)`(?:@(\S+?))?(?=\s*(?:,|$))")
+
+
+def load_banned() -> list[Banned]:
+    banned: list[Banned] = []
+    for line in GLOSSARY.read_text(encoding="utf-8").splitlines():
+        cells = (
+            [c.strip() for c in line.strip().strip("|").split("|")] if line.startswith("|") else []
+        )
+        if len(cells) != 4 or cells[0] in ("Term", "") or set(cells[0]) <= set("-"):
+            continue
+        for phrase, glob in _ITEM.findall(cells[2]):
+            banned.append(Banned(phrase, glob or None, cells[0]))
+    return banned
+
+
+def _clean(text: str) -> str:
+    low = text
+    for fragment in ALLOWED:
+        low = re.sub(re.escape(fragment), " ", low, flags=re.IGNORECASE)
+    return low
+
+
+def hits_in(text: str, relpath: str, banned: list[Banned]) -> list[str]:
+    """The banned words found in one piece of text, as ``word (term)``."""
+    text = _clean(text)
+    found = []
+    for b in banned:
+        if b.glob and not fnmatch.fnmatch(relpath, b.glob):
+            continue
+        if b.regex.search(text):
+            found.append(f"{b.phrase!r} (glossary: {b.term})")
+    return found
+
+
+def _identifier_like(s: str) -> bool:
+    """URL names, paths, dict keys, CSS classes, ids: not text a person reads."""
+    if not s.strip() or not re.search(r"[A-Za-z]", s):
+        return True
+    if re.fullmatch(r"[\w.:/#?=&%@\-\[\]{}*+<>^$()|\\]+", s):
+        # A single capitalised word may be a label ("Materials"); anything else is a name.
+        return not re.fullmatch(r"[A-Z][a-z]+", s)
+    return False
+
+
+# --------------------------------------------------------------------------- sources
+
+
+def _blank(match: re.Match[str]) -> str:
+    """Replace a span by spaces, keeping the newlines, so line numbers survive."""
+    return re.sub(r"[^\n]", " ", match.group(0))
+
+
+_TAG_QUOTED = re.compile(r"""\{%\s*(include|firstof|trans|translate|blocktrans)\b(.*?)%\}""", re.S)
+_STR_LIT = re.compile(r"""(["'])((?:\\.|(?!\1).)*)\1""", re.S)
+
+
+def template_texts(path: Path) -> list[tuple[int, str]]:
+    """(line, text) pairs a visitor can read from one template source."""
+    src = path.read_text(encoding="utf-8")
+    texts: list[tuple[int, str]] = []
+
+    def at(pos: int) -> int:
+        return src.count("\n", 0, pos) + 1
+
+    # String literals handed to includes or printed by variables are shown to people.
+    for m in _TAG_QUOTED.finditer(src):
+        args = m.group(2)
+        if m.group(1) == "include":
+            args = args.split(" with ", 1)[1] if " with " in args else ""
+        for lit in _STR_LIT.finditer(args):
+            texts.append((at(m.start()), lit.group(2)))
+    for m in re.finditer(r"\{\{(.*?)\}\}", src, re.S):
+        for lit in _STR_LIT.finditer(m.group(1)):
+            if not _identifier_like(lit.group(2)):
+                texts.append((at(m.start()), lit.group(2)))
+
+    body = re.sub(r"\{#.*?#\}", _blank, src, flags=re.S)
+    body = re.sub(r"\{%\s*comment\b.*?\{%\s*endcomment\s*%\}", _blank, body, flags=re.S)
+    body = re.sub(r"\{%.*?%\}", _blank, body, flags=re.S)
+    body = re.sub(r"\{\{.*?\}\}", _blank, body, flags=re.S)
+    body = re.sub(r"<!--.*?-->", _blank, body, flags=re.S)
+    for m in re.finditer(r"<script\b[^>]*>(.*?)</script>", body, re.S):
+        texts.extend((at(m.start(1)) - 1 + n, s) for n, s in js_strings(m.group(1)))
+    body = re.sub(r"<script\b[^>]*>.*?</script>", _blank, body, flags=re.S)
+    body = re.sub(r"<style\b[^>]*>.*?</style>", _blank, body, flags=re.S)
+
+    parser = _TextCollector()
+    parser.feed(body)
+    texts.extend(parser.texts)
+    return texts
+
+
+class _TextCollector(HTMLParser):
+    """Text nodes and user-facing attribute values, with line numbers."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.texts: list[tuple[int, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name in USER_ATTRS and value and not _identifier_like(value):
+                self.texts.append((self.getpos()[0], value))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+
+    def handle_data(self, data):
+        if data.strip():
+            self.texts.append((self.getpos()[0], data))
+
+
+_JS_TOKEN = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|(?P<s>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)""",
+    re.S,
+)
+
+
+def js_strings(src: str) -> list[tuple[int, str]]:
+    out = []
+    for m in _JS_TOKEN.finditer(src):
+        lit = m.group("s")
+        if lit is None:
+            continue
+        text = lit[1:-1]
+        if not _identifier_like(text):
+            out.append((src.count("\n", 0, m.start()) + 1, text))
+    return out
+
+
+def _doc_nodes(tree: ast.AST) -> set[int]:
+    ids = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = node.body
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                ids.add(id(body[0].value))
+    return ids
+
+
+_NON_TEXT_CALLS = {
+    "getLogger",
+    "debug",
+    "info",
+    "warning",
+    "error",
+    "exception",
+    "critical",
+    "reverse",
+    "redirect",
+    "getattr",
+    "setattr",
+    "hasattr",
+}
+
+
+def python_strings(path: Path) -> list[tuple[int, str]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    skip = _doc_nodes(tree)
+    # Logger and URL-name arguments are not shown to people (messages.* is: not listed here).
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            owner = getattr(getattr(func, "value", None), "id", "")
+            if name in _NON_TEXT_CALLS and owner != "messages":
+                for arg in ast.walk(node):
+                    if isinstance(arg, ast.Constant):
+                        skip.add(id(arg))
+    out = []
+    for node in ast.walk(tree):
+        is_text = (
+            isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip
+        )
+        if is_text and not _identifier_like(node.value):
+            out.append((node.lineno, node.value))
+    return out
+
+
+def json_strings(path: Path) -> list[tuple[int, str]]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    out: list[tuple[int, str]] = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+        elif isinstance(value, str) and not _identifier_like(value):
+            needle = json.dumps(value, ensure_ascii=False)
+            line = next((i + 1 for i, ln in enumerate(lines) if needle in ln), 1)
+            out.append((line, value))
+
+    walk(json.loads("\n".join(lines)))
+    return out
+
+
+def source_files() -> list[tuple[Path, str]]:
+    files: list[tuple[Path, str]] = []
+    for p in sorted((ROOT / "templates").rglob("*.html")):
+        if "rescue" not in p.relative_to(ROOT / "templates").parts:
+            files.append((p, "template"))
+    for app in ("core", "soccer"):
+        for p in sorted((ROOT / app).rglob("*.py")):
+            rel = p.relative_to(ROOT).parts
+            if (
+                "tests" in rel
+                or "migrations" in rel
+                or "management" in rel
+                or p.name.startswith("test_")
+                or p.name == "conftest.py"
+            ):
+                continue
+            files.append((p, "python"))
+    for p in sorted((ROOT / "static" / "js").glob("*.js")):
+        if not p.name.endswith(".min.js") and not p.name.startswith("rescue_"):  # Rescue-only
+            files.append((p, "js"))
+    for p in sorted((ROOT / "core" / "setup_templates").glob("*.json")):
+        files.append((p, "json"))
+    return files
+
+
+_EXTRACT = {
+    "template": template_texts,
+    "python": python_strings,
+    "js": lambda p: js_strings(p.read_text(encoding="utf-8")),
+    "json": json_strings,
+}
+
+
+def scan_sources(banned: list[Banned]) -> list[str]:
+    problems = []
+    for path, kind in source_files():
+        rel = str(path.relative_to(ROOT))
+        for line, text in _EXTRACT[kind](path):
+            for found in hits_in(text, rel, banned):
+                snippet = " ".join(text.split())[:90]
+                problems.append(f"{rel}:{line}: {found}: {snippet!r}")
+    return sorted(set(problems))
+
+
+# --------------------------------------------------------------------------- tests
+
+
+def test_glossary_has_banned_words():
+    banned = load_banned()
+    assert len(banned) >= 40, "docs/GLOSSARY.md lost its Banned column"
+    phrases = {b.phrase.lower() for b in banned}
+    # The retired words of WD-01 stay banned however the glossary is edited.
+    for word in (
+        "field availability",
+        "playing times",
+        "opening hours",
+        "sent log",
+        "blocked period",
+        "soft block",
+    ):
+        assert word in phrases
+
+
+def test_scanner_finds_what_it_should(tmp_path):
+    """The scanner itself: a hit in a text node, an attribute, a literal, but not in a tag or comment."""
+    banned = [Banned("Materials", None, "Documents")]
+    page = tmp_path / "t.html"
+    page.write_text(
+        "{# Materials #}\n<a href=\"{% url 'materials:hub' %}\">Materials</a>\n"
+        '<input placeholder="Open materials">\n<!-- materials -->\n<p class="materials">ok</p>\n',
+        encoding="utf-8",
+    )
+    found = [(line, text) for line, text in template_texts(page) if hits_in(text, "t.html", banned)]
+    assert [line for line, _ in found] == [2, 3]
+    mod = tmp_path / "m.py"
+    mod.write_text(
+        '"""Materials."""\nX = "Open the Materials"\nY = "materials:hub"\n', encoding="utf-8"
+    )
+    assert [line for line, t in python_strings(mod) if hits_in(t, "m.py", banned)] == [2]
+    js = "// Materials\nconst a = 'Materials hub'; const b = '/materials/';\n"
+    assert [line for line, t in js_strings(js) if hits_in(t, "x.js", banned)] == [2]
+
+
+def test_no_banned_word_in_sources():
+    problems = scan_sources(load_banned())
+    assert not problems, (
+        f"{len(problems)} glossary-banned word(s) in user-facing text (docs/GLOSSARY.md):\n"
+        + "\n".join(problems)
+    )
+
+
+PAGES = [
+    "tournament:dashboard",
+    "tournament:edit",
+    "tournament:schedule_settings",
+    "tournament:setup",
+    "tournament:setup_modules",
+    "tournament:setup_reminders",
+    "tournament:setup_leagues",
+    "tournament:setup_days",
+    "tournament:setup_venue",
+    "tournament:setup_plans",
+    "tournament:setup_people",
+    "tournament:setup_review",
+    "tournament:ical_links",
+    "tournament:volunteer_setup",
+    "tournament:league_create",
+    "tournament:league_detail",
+    "soccer:inspection_dashboard",
+    "tournament:league_list",
+    "tournament:calendar",
+    "tournament:team_event_list",
+    "tournament:team_list_all",
+    "tournament:staff_roles",
+    "tournament:activity",
+    "tournament:mail_outgoing",
+    "tournament:mail_drafts",
+    "tournament:mail_compose",
+    "tournament:field_list_all",
+    "tournament:volunteer_list",
+    "tournament:referee_list",
+    "tournament:event_categories",
+    "tournament:notification_settings",
+    "tournament:mail_template_list",
+]
+
+
+LEAGUE_PAGES = {"tournament:league_detail", "soccer:inspection_dashboard"}
+
+
+class _RenderedText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.texts: list[tuple[int, str]] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self._skip += 1
+        for name, value in attrs:
+            if name in USER_ATTRS and value and not _identifier_like(value):
+                self.texts.append((self.getpos()[0], value))
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style") and self._skip:
+            self._skip -= 1
+
+    def handle_data(self, data):
+        if not self._skip and data.strip():
+            self.texts.append((self.getpos()[0], data))
+
+
+@pytest.mark.django_db
+def test_no_banned_word_in_rendered_pages(host_client, tournament, league):
+    banned = load_banned()
+    problems: dict[str, int] = {}
+    rendered = 0
+    for name in PAGES:
+        kwargs = {"slug": tournament.slug}
+        if name in LEAGUE_PAGES:
+            kwargs["abbrev"] = league.abbrev
+        url = reverse(name, kwargs=kwargs)
+        response = host_client.get(url, follow=True)
+        assert response.status_code == 200, f"{name} answered {response.status_code}"
+        rendered += 1
+        collector = _RenderedText()
+        collector.feed(response.content.decode())
+        for line, text in collector.texts:
+            for found in hits_in(text, f"page:{name}", banned):
+                problems.setdefault(f"{name}: {found}: {' '.join(text.split())[:90]!r}", line)
+    assert rendered >= 25
+    assert not problems, f"{len(problems)} banned word(s) in rendered pages:\n" + "\n".join(
+        f"{key} (html line {line})" for key, line in sorted(problems.items())
+    )
