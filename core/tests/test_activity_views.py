@@ -422,7 +422,8 @@ def test_csv_lists_readable_values_for_created_and_deleted_rows(host_client, tou
     _created_and_deleted_team(tournament)
 
     rows = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))[1:]
-    changes = {row[2]: row[5] for row in rows}
+    # The team's own rows: a new team also has a portal, with rows of its own.
+    changes = {row[2]: row[5] for row in rows if row[3] == "team"}
     for action in ("created", "deleted"):
         text = changes[action]
         assert "name: Doomed Team" in text
