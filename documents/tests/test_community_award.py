@@ -97,10 +97,9 @@ def test_the_template_is_offered_once_and_only_to_everyone(client, tournament, h
     hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
     page = client.get(hub)
     assert "From template: Community award vote" in page.content.decode()
-    # The league groups never offer it, and "Use the standard items" never adds it.
+    # A league cannot add it.
     client.post(
-        reverse("documents:use_standard", kwargs={"slug": tournament.slug}),
-        {"league": world["se"].pk},
+        hub, {"action": "add_item", "league": world["se"].pk, "template": "community_award"}
     )
     assert not Document.objects.filter(template_key="community_award").exists()
     client.post(hub, {"action": "add_item", "league": "everyone", "template": "community_award"})
@@ -260,9 +259,10 @@ def test_the_results_count_the_votes_and_list_the_whys(client, tournament, host,
     assert page.status_code == 200
     rows = page.context["tables"][0]["rows"]
     assert [(r["label"], r["votes"]) for r in rows] == [("Porto Pythons", 2), ("Team Kiel 1", 1)]
-    assert page.context["voted"] == 3 and page.context["reached"] == 4
+    # An item for everyone reaches the Rescue team too: 4 Soccer teams and one Rescue team.
+    assert page.context["voted"] == 3 and page.context["reached"] == 5
     html = page.content.decode()
-    assert "Lent a laptop" in html and "3 of 4 teams have voted" in html
+    assert "Lent a laptop" in html and "3 of 5 teams have voted" in html
 
 
 def test_the_results_are_for_hosts_only(client, tournament, world):

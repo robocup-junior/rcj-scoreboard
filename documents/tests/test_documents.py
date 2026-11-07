@@ -34,8 +34,8 @@ from documents.models import (
 from documents.tests.factories import (
     DocumentFactory,
     ReviewerFactory,
-    ReviewFactory,
     SubmissionFactory,
+    rescue_document_pk,
 )
 from rescue.tests.test_views import _member, _rescue_league, _staff
 
@@ -97,27 +97,39 @@ def _pdf_upload(name="doc.pdf"):
 
 
 def _admin_hub_url(tournament):
-    return reverse("documents:rescue_hub", kwargs={"slug": tournament.slug})
+    return reverse("documents:hub", kwargs={"slug": tournament.slug}) + "?sport=rescue"
+
+
+def _doc_pk(league):
+    """The league's document (made disabled when it has none, as the old pages did)."""
+    return rescue_document_pk(league) or DocumentFactory(league=league, enabled=False).pk
 
 
 def _config_url(tournament, league):
-    return reverse("documents:settings", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
+    return reverse(
+        "documents:settings",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": _doc_pk(league)},
+    )
 
 
 def _teams_url(tournament, *, league=None, q=None):
-    url = reverse("documents:teams", kwargs={"slug": tournament.slug})
-    params = {}
-    if league is not None:
-        params["league"] = league.abbrev
-    if q is not None:
-        params["q"] = q
-    return f"{url}?{urlencode(params)}" if params else url
+    league = league or tournament.leagues.order_by("pk").first()
+    url = reverse(
+        "documents:teams",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": _doc_pk(league)},
+    )
+    return f"{url}?{urlencode({'q': q})}" if q is not None else url
 
 
 def _team_document_url(tournament, team, token):
     return reverse(
         "portal:document",
-        kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
+        kwargs={
+            "slug": tournament.slug,
+            "team_pk": team.pk,
+            "token": token,
+            "item": rescue_document_pk(team.league),
+        },
     )
 
 
@@ -149,7 +161,12 @@ def _setup(question, document_kwargs=None):
 def _upload_image_url(tournament, team, token):
     return reverse(
         "portal:document_upload_image",
-        kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
+        kwargs={
+            "slug": tournament.slug,
+            "team_pk": team.pk,
+            "token": token,
+            "item": rescue_document_pk(team.league),
+        },
     )
 
 
@@ -327,6 +344,20 @@ def test_config_get_renders_visual_builder_seeded_with_existing_blocks(client):
     assert "rescue_document_builder.js" in html
 
 
+def _settings_data(blocks=None, **extra):
+    """A valid POST of the document settings page."""
+    data = {
+        "requirement": "required",
+        "hand_in": "form",
+        "formats": "",
+        "late_policy": "closed",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(blocks if blocks is not None else []),
+        "blocks_editor": "json",
+    }
+    return {**data, **extra}
+
+
 def test_host_can_save_valid_blocks_json(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -334,7 +365,7 @@ def test_host_can_save_valid_blocks_json(client):
 
     resp = client.post(
         _config_url(tournament, league),
-        {"enabled": "on", "max_length": "500", "blocks_json": json.dumps(_full_blocks())},
+        _settings_data(_full_blocks(), max_length="500"),
         follow=True,
     )
     assert resp.status_code == 200
@@ -553,14 +584,14 @@ def test_judge_forbidden_from_document_config(client):
     assert resp.status_code == 403
 
 
-def test_league_page_links_to_document_config_for_host(client):
+def test_league_page_links_to_the_documents_hub_for_host(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_league_url(tournament, league))
     assert resp.status_code == 200
-    assert _config_url(tournament, league).encode() in resp.content
+    assert _admin_hub_url(tournament).encode() in resp.content
 
 
 # ---------------------------------------------------------------------------
@@ -624,51 +655,36 @@ def test_archived_team_document_list_links_only_existing_portals(client):
 
 def test_judge_forbidden_from_document_config_teams(client):
     tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
     client.force_login(_staff(tournament, "rescue.judge"))
 
-    resp = client.get(_teams_url(tournament))
+    resp = client.get(_teams_url(tournament, league=league))
     assert resp.status_code == 403
 
 
-def test_team_document_list_always_lists_every_team_and_prefills_filter_controls(client):
-    """Promoted from per-league to tournament-wide (see class docstring):
-    ``rows`` always spans every Rescue league regardless of ``?league=``/
-    ``?q=`` -- narrowing is entirely client-side
-    (``static/js/rescue_team_access_filter.js``, live on every keystroke/
-    select change, not a server round-trip). ``?league=``/``?q=`` only
-    seed the filter controls' initial value, for a deep link and as a
-    no-JS fallback (see the ``selected_league``/``q`` context keys)."""
+def test_team_document_list_lists_the_leagues_teams_and_prefills_the_search(client):
+    """One document of one league: ``rows`` always spans every team of the league regardless of
+    ``?q=`` -- narrowing is entirely client-side (``static/js/rescue_team_access_filter.js``,
+    live on every keystroke). ``?q=`` only seeds the search box, for a deep link and as a no-JS
+    fallback (see the ``q`` context key)."""
     tournament = TournamentFactory(is_public=False)
     league_a = _rescue_league(tournament, abbrev="RSA")
     league_b = _rescue_league(tournament, abbrev="RSB")
     team_a1 = TeamFactory(league=league_a, name="Alpha Squad")
     team_a2 = TeamFactory(league=league_a, name="Beta Squad")
-    team_b1 = TeamFactory(league=league_b, name="Alpha Rescuers")
-    team_b2 = TeamFactory(league=league_b, name="Gamma Rescuers")
+    TeamFactory(league=league_b, name="Alpha Rescuers")
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_teams_url(tournament))
+    resp = client.get(_teams_url(tournament, league=league_a))
     assert resp.status_code == 200
-    all_teams = {team_a1, team_a2, team_b1, team_b2}
-    assert {row["team"] for row in resp.context["rows"]} == all_teams
-    assert resp.context["selected_league"] == ""
+    assert {row["team"] for row in resp.context["rows"]} == {team_a1, team_a2}
     assert resp.context["q"] == ""
 
-    # ?league=/?q= still round-trip into context (to prefill the filter
-    # controls) but never narrow `rows` -- the client-side script owns
-    # narrowing, given every team is always present to filter among.
     resp = client.get(_teams_url(tournament, league=league_a, q="alpha"))
     assert resp.status_code == 200
-    assert {row["team"] for row in resp.context["rows"]} == all_teams
-    assert resp.context["selected_league"] == league_a.abbrev
+    assert {row["team"] for row in resp.context["rows"]} == {team_a1, team_a2}
     assert resp.context["q"] == "alpha"
-
-    # Every row still carries the data-* attributes the live-filter script
-    # reads to narrow client-side.
-    html = resp.content.decode()
-    assert f'data-league="{league_a.abbrev}"' in html
-    assert f'data-league="{league_b.abbrev}"' in html
-    assert 'data-search="alpha squad"' in html
+    assert 'data-search="alpha squad"' in resp.content.decode()
 
 
 # ---------------------------------------------------------------------------
@@ -1184,7 +1200,7 @@ def test_admin_hub_empty_tournament_has_no_rows(client):
     assert resp.context["rows"] == []
 
 
-def test_admin_hub_aggregates_status_per_rescue_league(client):
+def test_hub_card_per_rescue_league_counts_its_teams_hand_ins_and_reviewers(client):
     tournament = TournamentFactory(is_public=False)
     league_a = _rescue_league(tournament, abbrev="RSA", name="Alpha", order=1)
     league_b = _rescue_league(tournament, abbrev="RSB", name="Bravo", order=2)
@@ -1194,17 +1210,14 @@ def test_admin_hub_aggregates_status_per_rescue_league(client):
     team1 = TeamFactory(league=league_a)
     team2 = TeamFactory(league=league_a)
     team3 = TeamFactory(league=league_a)
-    # League B never gets a Document and has no teams at all.
+    # League B has no document and no teams at all.
 
-    document1 = SubmissionFactory(portal=team1.portal, answers={"q1": "yes"})
-    document2 = SubmissionFactory(portal=team2.portal, answers={"q1": "also yes"})
-    # Third team has a document row but with empty answers -- not "submitted".
+    now = timezone.now()
+    SubmissionFactory(portal=team1.portal, answers={"q1": "yes"}, submitted_at=now)
+    SubmissionFactory(portal=team2.portal, answers={"q1": "also yes"}, submitted_at=now)
+    # Third team has a row but has not handed in.
     SubmissionFactory(portal=team3.portal, answers={})
-
     ReviewerFactory(league=league_a, user=UserFactory())
-    # Only a submitted (non-draft) review should count toward reviewed_count.
-    ReviewFactory(submission=document1, reviewer=UserFactory(), submitted_at=timezone.now())
-    ReviewFactory(submission=document2, reviewer=UserFactory(), submitted_at=None)
 
     resp = client.get(_admin_hub_url(tournament))
     assert resp.status_code == 200
@@ -1212,21 +1225,19 @@ def test_admin_hub_aggregates_status_per_rescue_league(client):
     assert [row["league"] for row in rows] == [league_a, league_b]
 
     row_a = rows[0]
-    assert row_a["config"] == config_a
+    assert [cell["config"] for cell in row_a["cells"]] == [config_a]
     assert row_a["team_count"] == 3
-    assert row_a["submitted_count"] == 2
+    assert row_a["handed_in"] == 2
     assert row_a["reviewer_count"] == 1
-    assert row_a["reviewed_count"] == 1
 
     row_b = rows[1]
-    assert row_b["config"] is None
+    assert row_b["cells"] == []
     assert row_b["team_count"] == 0
-    assert row_b["submitted_count"] == 0
+    assert row_b["handed_in"] == 0
     assert row_b["reviewer_count"] == 0
-    assert row_b["reviewed_count"] == 0
 
 
-def test_admin_hub_excludes_non_rescue_leagues(client):
+def test_hub_of_one_sport_excludes_the_other_sports_leagues(client):
     tournament = TournamentFactory(is_public=False)
     rescue_league = _rescue_league(tournament)
     soccer_league = LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
@@ -1234,9 +1245,15 @@ def test_admin_hub_excludes_non_rescue_leagues(client):
 
     resp = client.get(_admin_hub_url(tournament))
     assert resp.status_code == 200
-    leagues = [row["league"] for row in resp.context["rows"]]
+    leagues = [row["league"] for row in resp.context["rows"] if "wide" not in row]
     assert leagues == [rescue_league]
     assert soccer_league not in leagues
+
+    every = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug}))
+    assert [row["league"] for row in every.context["rows"] if "wide" not in row] == [
+        rescue_league,
+        soccer_league,
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1316,7 +1333,7 @@ def test_config_default_deadline_round_trips_in_tournament_timezone(client):
 
     resp = client.post(
         _config_url(tournament, league),
-        {"enabled": "on", "default_deadline": "2026-07-01T23:59", "blocks_json": "[]"},
+        _settings_data(default_deadline="2026-07-01T23:59", deadline_zone="Asia/Tokyo"),
     )
     assert resp.status_code in (302, 303)
     config = Document.objects.get(league=league)
@@ -1324,7 +1341,6 @@ def test_config_default_deadline_round_trips_in_tournament_timezone(client):
 
     body = client.get(_config_url(tournament, league)).content.decode()
     assert 'value="2026-07-01T23:59"' in body
-    assert "Time zone: Asia/Tokyo." in body
 
 
 def test_portal_shows_deadline_in_tournament_timezone_with_label(client):
@@ -1338,4 +1354,4 @@ def test_portal_shows_deadline_in_tournament_timezone_with_label(client):
     resp = client.get(_team_document_url(tournament, team, profile.access_token))
 
     assert resp.status_code == 200
-    assert b"Deadline: 2099-07-01 23:59 (Asia/Tokyo)" in resp.content
+    assert b"Wed 1 Jul 23:59 Asia/Tokyo" in resp.content

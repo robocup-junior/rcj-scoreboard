@@ -1,20 +1,9 @@
-"""Template helper for the team portal's document card (#402).
-
-``League.rescue_document_config`` was a OneToOne reverse accessor; a league now has one
-config per hand-in item, so templates ask for the Rescue ``document`` one explicitly."""
+"""Template helpers for the team portal's document cards and the review pages."""
 
 from django import template
 from django.db.models import F
 
-from documents.models import document_config_for
-
 register = template.Library()
-
-
-@register.filter(name="document_config")
-def document_config(league):
-    """The league's Rescue ``document`` config, or None."""
-    return document_config_for(league)
 
 
 @register.filter(name="team_materials")
@@ -71,11 +60,11 @@ def team_materials(team, portal_token):
 
 @register.simple_tag(takes_context=True)
 def review_url(context, page, league, **extra):
-    """URL of a review page of the document the current request is about."""
+    """URL of a review page of the document the current request is about (or ``item=``)."""
     from documents.review import review_path
 
     match = getattr(context.get("request"), "resolver_match", None)
-    item = extra.pop("item", None) or (match.kwargs.get("item") if match else None) or "document"
+    item = extra.pop("item", None) or match.kwargs["item"]
     return review_path(page, context["tournament"], league, item=item, **extra)
 
 

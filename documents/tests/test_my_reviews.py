@@ -3,17 +3,15 @@ entry; the Rescue overview's Documents tool stays with configurers."""
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from documents.tests.factories import (
-    ReviewAssignmentFactory,
-    ReviewBlockFactory,
+    DocumentFactory,
     ReviewerFactory,
-    ReviewFactory,
     SubmissionFactory,
     SubmissionFileFactory,
+    rescue_document_pk,
 )
 from rescue.tests.test_views import _member, _rescue_league
 from tests.helpers import assert_access
@@ -23,13 +21,6 @@ pytestmark = pytest.mark.django_db
 
 def _my_reviews_url(tournament):
     return reverse("documents:my_reviews", kwargs={"slug": tournament.slug})
-
-
-def _form_url(tournament, league, team):
-    return reverse(
-        "documents:review_team",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
-    )
 
 
 def _team_with_document(league, name):
@@ -45,55 +36,50 @@ def _reviewer(*leagues):
     return user
 
 
-def _rows(response):
+def _docs(response):
     return [
-        (group["league"].abbrev, row["team"].name, row["status"])
+        (group["league"].abbrev, [c.name for c in group["configs"]])
         for group in response.context["groups"]
-        for row in group["rows"]
     ]
 
 
-def test_lists_own_reviews_across_granted_leagues(client):
+def test_lists_each_granted_leagues_documents_linking_to_their_queues(client):
     tournament = TournamentFactory(is_public=False)
     line = _rescue_league(tournament, abbrev="RL", order=1)
     maze = _rescue_league(tournament, abbrev="RM", order=2)
     ungranted = _rescue_league(tournament, abbrev="RX", order=3)
-    alpha, alpha_doc = _team_with_document(line, "Alpha")
-    _beta, beta_doc = _team_with_document(line, "Beta")
-    _team_with_document(maze, "Gamma")
-    _team_with_document(ungranted, "Delta")
-    user = _reviewer(line, maze)
-    ReviewFactory(submission=alpha_doc, reviewer=user, submitted_at=timezone.now())
-    # Someone else's draft must not read as this reviewer's progress.
-    ReviewFactory(submission=beta_doc, reviewer=UserFactory())
-    client.force_login(user)
+    poster = DocumentFactory(league=line, name="Poster")
+    DocumentFactory(league=line, name="Safety form")
+    DocumentFactory(league=maze, name="Poster")
+    DocumentFactory(league=ungranted, name="Poster")
+    DocumentFactory(league=maze, name="Off one", requirement="off", enabled=False)
+    client.force_login(_reviewer(line, maze))
 
     response = client.get(_my_reviews_url(tournament))
 
     assert response.status_code == 200
-    assert _rows(response) == [
-        ("RL", "Alpha", "submitted"),
-        ("RL", "Beta", "not_started"),
-        ("RM", "Gamma", "not_started"),
-    ]
-    assert _form_url(tournament, line, alpha).encode() in response.content
+    assert _docs(response) == [("RL", ["Poster", "Safety form"]), ("RM", ["Poster"])]
+    queue = reverse(
+        "documents:review_queue",
+        kwargs={"slug": tournament.slug, "abbrev": "RL", "item": poster.pk},
+    )
+    assert queue.encode() in response.content
 
 
-def test_draft_review_shows_as_draft(client):
+def test_a_league_without_documents_says_so(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    _team, document = _team_with_document(league, "Alpha")
-    user = _reviewer(league)
-    ReviewFactory(submission=document, reviewer=user)
-    client.force_login(user)
+    client.force_login(_reviewer(league))
 
-    assert _rows(client.get(_my_reviews_url(tournament))) == [("RSC", "Alpha", "draft")]
+    response = client.get(_my_reviews_url(tournament))
+
+    assert _docs(response) == [("RSC", [])]
+    assert b"No documents are on in this league." in response.content
 
 
-def test_file_only_submission_is_not_shown_as_missing(client, settings, tmp_path):
-    """File questions are stored as ``SubmissionFile`` rows, not in
-    ``answers``: an upload-only submission still counts, on this page and on
-    the per-league queue it links to."""
+def test_file_only_submission_is_not_shown_as_missing_in_the_queue(client, settings, tmp_path):
+    """File questions are stored as ``SubmissionFile`` rows, not in ``answers``: an upload-only
+    submission still counts on the per-document queue."""
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -101,69 +87,17 @@ def test_file_only_submission_is_not_shown_as_missing(client, settings, tmp_path
     SubmissionFileFactory(submission=document)
     client.force_login(_reviewer(league))
     queue_url = reverse(
-        "documents:review_queue", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+        "documents:review_queue",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "item": rescue_document_pk(league),
+        },
     )
 
-    for url in (_my_reviews_url(tournament), queue_url):
-        response = client.get(url)
-        assert b"Has answers" in response.content, url
-        assert b"No submission" not in response.content, url
-
-
-def test_team_scoped_assignment_limits_rows_to_assigned_teams(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    alpha, _doc = _team_with_document(league, "Alpha")
-    _team_with_document(league, "Beta")
-    user = _reviewer(league)
-    block = ReviewBlockFactory(league=league)
-    reviewer = user.reviewer_grants.get()
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=alpha)
-    client.force_login(user)
-
-    assert _rows(client.get(_my_reviews_url(tournament))) == [("RSC", "Alpha", "not_started")]
-
-
-def test_all_teams_assignment_lists_every_team(client):
-    """An "all teams" assignment (``team=None``) next to a team-scoped one
-    still covers every team in the league."""
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    alpha, _doc = _team_with_document(league, "Alpha")
-    _team_with_document(league, "Beta")
-    user = _reviewer(league)
-    reviewer = user.reviewer_grants.get()
-    ReviewAssignmentFactory(
-        review_block=ReviewBlockFactory(league=league), reviewer=reviewer, team=alpha
-    )
-    ReviewAssignmentFactory(
-        review_block=ReviewBlockFactory(league=league), reviewer=reviewer, team=None
-    )
-    client.force_login(user)
-
-    assert _rows(client.get(_my_reviews_url(tournament))) == [
-        ("RSC", "Alpha", "not_started"),
-        ("RSC", "Beta", "not_started"),
-    ]
-
-
-def test_unassigned_reviewer_sees_no_rows_and_no_host_only_link(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    _team_with_document(league, "Alpha")
-    block = ReviewBlockFactory(league=league)
-    ReviewAssignmentFactory(review_block=block, reviewer=ReviewerFactory(league=league))
-    client.force_login(_reviewer(league))
-
-    response = client.get(_my_reviews_url(tournament))
-
-    assert _rows(response) == []
-    assert b"ask a host to assign you" in response.content
-    assignments = reverse(
-        "documents:review_assignments",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
-    )
-    assert assignments.encode() not in response.content
+    response = client.get(queue_url)
+    assert b"Has answers" in response.content
+    assert b"No submission" not in response.content
 
 
 def test_access_private_tournament(client_for, client, tournament):
@@ -204,15 +138,15 @@ def test_the_documents_tool_is_for_configurers_and_reviewers_use_my_reviews(clie
     tournament = TournamentFactory(is_public=True)
     league = _rescue_league(tournament)
     landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
-    admin = reverse("documents:rescue_hub", kwargs={"slug": tournament.slug})
+    admin = reverse("documents:hub", kwargs={"slug": tournament.slug})
     mine = _my_reviews_url(tournament).encode()
 
     client.force_login(_reviewer(league))
     content = client.get(landing).content
-    assert admin.encode() not in content, "no link that would 403"
+    assert not any(f'href="{admin}{end}'.encode() in content for end in ('"', "?")), "no 403 link"
     assert mine in content
 
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     content = client.get(landing).content
-    assert admin.encode() in content
+    assert any(f'href="{admin}{end}'.encode() in content for end in ('"', "?"))
     assert mine not in content

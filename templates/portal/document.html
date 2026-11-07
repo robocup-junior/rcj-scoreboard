@@ -1,26 +1,26 @@
 {% extends "base.html" %}
 {% load static tz document_tags %}
 
-{% block title %}{{ team.name }} · {% if config.kind == "document" %}Document Submission{% else %}{{ config.name }}{% endif %}{% endblock %}
+{% block title %}{{ team.name }} · {{ config.name }}{% endblock %}
 
 {% block content %}
 {% include "portal/_view_as_banner.html" %}
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">{% if config.kind == "document" %}Document Submission{% else %}{{ config.name }}{% endif %}</div>
+    <div class="panel-title">{{ config.name }}</div>
     <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
   </div>
   <div class="panel-body">
     {% with deadline=document.deadline|default:config.default_deadline %}
     {% if not editable %}
       {% if deadline and past_deadline and config.late_policy != "accept_late" %}
-        <p class="muted">Submissions closed on {% if config.kind == "document" %}{% timezone tournament.timezone %}{{ deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}){% else %}{% deadline_label deadline config tournament %}{% endif %}. This form is read-only.</p>
+        <p class="muted">Submissions closed on {% deadline_label deadline config tournament %}. This form is read-only.</p>
       {% else %}
         <p class="muted">This form is currently read-only.</p>
       {% endif %}
     {% endif %}
       {% if deadline %}
-        <p class="muted">Deadline: {% if config.kind == "document" %}{% timezone tournament.timezone %}{{ deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}){% else %}{% deadline_label deadline config tournament %}{% endif %}</p>
+        <p class="muted">Deadline: {% deadline_label deadline config tournament %}</p>
         {% if config.late_policy == "accept_late" and past_deadline %}<p class="late-note">The deadline has passed. Your hand-in is still accepted and marked late{% if config.late_penalty_percent %}, with a {{ config.late_penalty_percent }}% penalty{% endif %}.</p>{% endif %}
       {% endif %}
     {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last change was after the deadline.</p>{% endif %}

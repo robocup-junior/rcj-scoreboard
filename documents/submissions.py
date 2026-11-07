@@ -1,6 +1,6 @@
-"""The hand-in filter page (P-M7, MAT-10 a, MAT-11 a): one row per team and item, missing ones
-included, with status chips, filters and a way to mail the ticked teams. Nothing is sent from
-the page: "Mail the selected teams" opens the mail compose page with those teams ticked."""
+"""The hand-in filter page (P-M7, MAT-10 a, MAT-11 a): one row per team and document, missing
+ones included, with status chips, filters and a way to mail the ticked teams. Nothing is sent
+from the page: "Mail the selected teams" opens the mail compose page with those teams ticked."""
 
 from dataclasses import dataclass
 
@@ -8,7 +8,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
-from core.roles import Cap, Sport
+from core.roles import Cap
 from documents.models import Document, Submission
 from documents.scope import leagues_for
 
@@ -28,47 +28,39 @@ class SubmissionRow:
     handed_in_at: object
 
 
-def teams_of_item(config, teams_by_league, soccer_teams):
-    """The soccer teams that hand ``config`` in: its league's, or (a row with no league) every
-    soccer team of its sport, or every soccer team for an item for everyone (P-M3)."""
+def teams_of_item(config, teams_by_league, all_teams):
+    """The teams that hand ``config`` in: its league's, or (a row with no league) every team of
+    its sport, or every team for a document for everyone (P-M3)."""
     if config.league_id:
         return teams_by_league.get(config.league_id, [])
-    return soccer_teams
+    return [t for t in all_teams if not config.sport or t.league.league_type == config.sport]
 
 
 def submission_rows(tournament) -> list[SubmissionRow]:
-    """Every (team, item) pair of the tournament's soccer teams for items that are on:
-    handed in, late, or missing. Items with no league reach every soccer team."""
-    from django.db.models import F, Q
+    """Every (team, document) pair of the tournament for documents that are on: handed in,
+    late, or missing. Documents with no league reach every team of their sport."""
+    from django.db.models import F
 
     configs = list(
-        Document.objects.filter(
-            Q(league__league_type=League.Type.SOCCER)
-            | Q(league__isnull=True, sport__in=["", League.Type.SOCCER]),
-            tournament=tournament,
-            enabled=True,
-        )
-        .exclude(kind=Document.Kind.DOCUMENT)
+        Document.objects.filter(tournament=tournament, enabled=True)
         .exclude(requirement=Document.Requirement.OFF)
         .select_related("league")
         .order_by(F("league__order").asc(nulls_first=True), "league__name", "order", "id")
     )
     teams = {}
-    soccer_teams = []
+    all_teams = []
     for team in (
-        Team.objects.filter(league__tournament=tournament, league__league_type=League.Type.SOCCER)
-        .select_related("league")
-        .order_by("name")
+        Team.objects.filter(league__tournament=tournament).select_related("league").order_by("name")
     ):
         teams.setdefault(team.league_id, []).append(team)
-        soccer_teams.append(team)
+        all_teams.append(team)
     documents = {
         (d.document_id, d.portal.team_id): d
         for d in Submission.objects.filter(document__in=configs).select_related("portal")
     }
     rows = []
     for config in configs:
-        for team in teams_of_item(config, teams, soccer_teams):
+        for team in teams_of_item(config, teams, all_teams):
             document = documents.get((config.pk, team.pk))
             if document is not None and document.submitted_at:
                 status = "late" if document.late else "submitted"
@@ -103,15 +95,15 @@ def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", s
 
 class SubmissionsView(CapabilityRequiredMixin, TemplateView):
     required_caps = Cap.DOCS_CONFIGURE
-    capability_sport = Sport.SOCCER
     template_name = "documents/submissions.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         get = self.request.GET
+        sport = get.get("sport") if get.get("sport") in League.Type.values else ""
         mine = set(
             leagues_for(
-                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, League.Type.SOCCER
+                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, sport or None
             ).values_list("pk", flat=True)
         )
         rows = [r for r in submission_rows(self.tournament) if r.team.league_id in mine]
@@ -132,7 +124,7 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
         ctx.update(
             {
                 "tournament": self.tournament,
-                "tabs": materials_tabs(self.tournament, "submissions"),
+                "tabs": materials_tabs(self.tournament, "submissions", sport),
                 "rows": shown,
                 "chips": [
                     {

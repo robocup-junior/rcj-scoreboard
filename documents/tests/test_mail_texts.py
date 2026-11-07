@@ -10,7 +10,7 @@ from core.mail_models import MailTemplate, OutboundEmail
 from core.mail_texts import ensure_mail_texts
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import ensure_soccer_materials
+from documents.tests.factories import seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -23,7 +23,7 @@ def tournament():
 @pytest.fixture
 def league(tournament):
     league = LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-    ensure_soccer_materials(league)
+    seed_standard(league)
     return league
 
 

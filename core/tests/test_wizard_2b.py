@@ -277,16 +277,18 @@ def test_the_hand_in_step_is_the_materials_page_with_no_frame_of_its_own(host_cl
     # The wizard shows the same view with its header prompts (MAT-C b): no guide above it.
     assert "Step 10 of 12: Hand-in documents" in html
     assert "data-handin-guide" not in html and "in five parts" not in html
-    assert "Add item" in html  # the page's own item rows are there
+    assert "Add document" in html  # the page's own item rows are there
     assert 'aria-label="Documents"' in html  # and its tab bar
 
 
 def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client, started, two):
     sv, _ = two
-    from documents.hub import use_standard_items
     from documents.models import Document
+    from documents.tests.factories import seed_standard
 
-    use_standard_items(sv)  # the "Use the standard items" button (P-M1'): no seeding on a visit
+    seed_standard(
+        sv, together=True
+    )  # the "Use the standard items" button (P-M1'): no seeding on a visit
     url = reverse("documents:hub", kwargs={"slug": started.slug})
     _at(started, "handin")
     html = host_client.get(url).content.decode()

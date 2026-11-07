@@ -103,7 +103,6 @@ def _item_rows(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
             | Q(league__isnull=True, tournament_id__in={lg.tournament_id for lg in leagues}),
             enabled=True,
         )
-        .exclude(kind=Document.Kind.DOCUMENT)
         .exclude(requirement=Document.Requirement.OFF)
         .values_list("league_id", "tournament_id", "sport", "requirement", "default_deadline")
     ):
@@ -164,7 +163,6 @@ def _items_without_rubric(league_ids) -> dict[int, list]:
     out: dict[int, list] = {}
     configs = (
         Document.objects.filter(league_id__in=league_ids, enabled=True, counts_toward_ranking=True)
-        .exclude(kind=Document.Kind.DOCUMENT)
         .exclude(requirement=Document.Requirement.OFF)
         .filter(review_blocks__isnull=True)
         .order_by("order", "id")

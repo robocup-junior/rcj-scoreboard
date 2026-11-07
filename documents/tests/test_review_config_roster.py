@@ -20,7 +20,7 @@ from core.tests.factories import (
     TournamentFactory,
 )
 from documents.models import ReviewBlock
-from documents.tests.factories import ReviewBlockFactory, ReviewQuestionFactory
+from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewQuestionFactory
 from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
@@ -34,7 +34,11 @@ pytestmark = pytest.mark.django_db
 def _review_config_url(tournament, league):
     return reverse(
         "documents:review_config",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "item": DocumentFactory(league=league).pk,
+        },
     )
 
 

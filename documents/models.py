@@ -616,21 +616,13 @@ def rescue_document_file_path(instance, filename):
 
 
 class Document(models.Model):
-    """One row per (league, material kind). Rescue has exactly one, ``kind="document"``
-    (confirmed flat in source, no stage concept); soccer leagues get one per material
-    (TDP, poster, video, engineering journal, #402). ``blocks`` is the question tree; see
-    ``validate_blocks_shape`` for its required shape.
+    """One document a league's teams hand in (a poster, a safety form, Rescue's document
+    submission): its own requirement, deadline, hand-in mode, rubric and ranking weight. A
+    league has as many as its host sets up, none by default. ``blocks`` is the question tree;
+    see ``validate_blocks_shape`` for its required shape.
 
-    Every new field defaults to what Rescue already does (``late_policy=closed``,
-    ``score_mode=normalized``, not counted toward a ranking), so an existing row keeps its
-    behaviour after the migration; the soccer catalogue creates its rows with explicit
-    values."""
-
-    class Kind(models.TextChoices):
-        #: Rescue's one document per league. Every other row is a hand-in item (P-M1): its
-        #: identity is its ``name``, its origin the ``template_key``.
-        DOCUMENT = "document", "Document (Rescue)"
-        ITEM = "item", "Hand-in item"
+    Every field defaults to what Rescue's document did (``late_policy=closed``,
+    ``score_mode=normalized``, not counted toward a ranking)."""
 
     class Requirement(models.TextChoices):
         REQUIRED = "required", "Required"
@@ -665,7 +657,9 @@ class Document(models.Model):
     #: Who hands a league-less item in: blank for everyone, else a league type ("soccer").
     #: Unused (blank) on an item that has a league.
     sport = models.CharField(max_length=16, blank=True, default="")
-    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.DOCUMENT)
+    #: Percent of the league's document score this document gives when it counts toward the
+    #: ranking; the counting documents of a league add up to 100 (``documents.scoring``).
+    ranking_weight = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     #: What the host calls the item ("Poster", "Safety form"). Unique within a league.
     name = models.CharField(max_length=120, blank=True, default="")
     #: What the team reads on its form (sanitized rich text, ``core.richtext``).
@@ -700,12 +694,11 @@ class Document(models.Model):
         default=0, validators=[MaxValueValidator(100)]
     )
     counts_toward_ranking = models.BooleanField(default=False)
-    ranking_points = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     score_mode = models.CharField(
         max_length=10, choices=ScoreMode.choices, default=ScoreMode.NORMALIZED
     )
     #: Per-tournament scoring settings for ``absolute`` mode (maximum points, rubric level
-    #: values, bonus points). Empty means the catalogue defaults for ``kind``.
+    #: values, bonus points). Empty means the template's defaults.
     scoring = models.JSONField(default=dict, blank=True)
     order = models.PositiveIntegerField(default=0)
     max_length = models.PositiveIntegerField(null=True, blank=True)
@@ -714,15 +707,8 @@ class Document(models.Model):
     class Meta:
         ordering = ["order", "id"]
         constraints = [
-            models.UniqueConstraint(
-                fields=["league", "kind"],
-                condition=models.Q(kind="document"),
-                name="rescuedocumentconfig_one_document",
-            ),
             models.UniqueConstraint(fields=["league", "name"], name="rescuedocumentconfig_name"),
         ]
-
-    DOCUMENT_NAME = "Document Submission"
 
     def __str__(self):
         who = self.league if self.league_id else self.scope_label
@@ -733,8 +719,6 @@ class Document(models.Model):
         # explicitly so malformed blocks cannot persist programmatically
         # (management commands, fixtures, Django admin), not only through
         # DocumentSettingsForm. Mirrors CabinetFile.save()/clean().
-        if not self.name and self.kind == self.Kind.DOCUMENT:
-            self.name = self.DOCUMENT_NAME
         self.clean()
         super().save(*args, **kwargs)
 
@@ -765,37 +749,11 @@ class Document(models.Model):
         return bool((self.scoring or {}).get("unscored"))
 
 
-class MaterialsSeeded(models.Model):
-    """Marks a soccer league whose standard hand-in items were created as rows (P-M1), so an
-    item the host deleted is not created again on the next visit."""
-
-    league = models.OneToOneField(
-        "core.League", on_delete=models.CASCADE, related_name="materials_seeded"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"{self.league} seeded"
-
-
-def document_config_for(league, kind=Document.Kind.DOCUMENT):
-    """The league's config of ``kind``, or None. Replaces ``league.rescue_document_config``."""
-    return Document.objects.filter(league=league, kind=kind).first()
-
-
-def get_or_create_document_config(league, tournament=None, kind=Document.Kind.DOCUMENT):
-    """The league's config of ``kind``, created disabled with the Rescue-compatible defaults."""
-    config, _created = Document.objects.get_or_create(
-        league=league, kind=kind, defaults={"tournament": tournament or league.tournament}
-    )
-    return config
-
-
 def items_for_team(team, *, on=False):
-    """The hand-in items of ``team`` (P-M3): its league's rows, the rows of its sport and the
-    rows for everyone (a row with no league). ``on`` keeps only items that are on (enabled and
-    not Off). Rescue's one ``document`` row is not an item and never comes back. This is the one
-    resolver: the portal, the to-do, the hand-in filter and ``missing_items`` read it."""
+    """The documents of ``team`` (P-M3): its league's rows, the rows of its sport and the rows
+    for everyone (a row with no league). ``on`` keeps only documents that are on (enabled and
+    not Off). This is the one resolver: the portal, the to-do, the hand-in filter and
+    ``missing_items`` read it."""
     from django.db.models import Q
 
     league = team.league
@@ -806,15 +764,14 @@ def items_for_team(team, *, on=False):
             tournament_id=league.tournament_id,
             sport__in=["", league.league_type],
         )
-    ).exclude(kind=Document.Kind.DOCUMENT)
+    )
     if on:
         qs = qs.filter(enabled=True).exclude(requirement=Document.Requirement.OFF)
     return qs
 
 
 class Submission(models.Model):
-    """Per-team, per-material submission state: one row per (team profile, config). Rescue
-    teams have one (the ``document`` config); soccer teams one per material.
+    """Per-team, per-document submission state: one row per (team portal, document).
     ``enabled``/``deadline`` gate team-portal editability;
     ``public``/``penalty_percent`` are consumed by the (deferred) reviewer
     scoring sub-slice, not read anywhere in this module. ``submitted_at`` and ``late``

@@ -5,24 +5,23 @@ the 308 redirects (in ``documents``) that keep every old team-facing link and th
 that were on ``main`` working.
 """
 
-from django.http import HttpResponsePermanentRedirect
+from django.http import Http404, HttpResponsePermanentRedirect
 from django.urls import path
 from django.views.generic import RedirectView
 
+from core.models import League
 from documents import cabinet, hub, portal, review, submissions, submit, surveys
+from documents.models import Document
 
-# A path ending in ``/<int:item>/`` is the document with that pk; the same name without it is
-# Rescue's one ``document`` per league (until Rescue documents are ordinary ones).
+# A league's documents are addressed by pk (``<int:pk>`` on the settings pages, ``<int:item>`` on
+# the review and portal ones).
 documents_urls = [
     path("documents/", hub.DocumentsHubView.as_view(), name="hub"),
-    path("documents/rescue/", hub.RescueDocumentAdminHubView.as_view(), name="rescue_hub"),
     path("documents/submissions/", submissions.SubmissionsView.as_view(), name="submissions"),
-    path("documents/teams/", hub.RescueTeamDocumentListView.as_view(), name="teams"),
     path("documents/my-reviews/", review.MyReviewsView.as_view(), name="my_reviews"),
     path("documents/import-teams/", hub.ImportTeamsView.as_view(), name="import_teams"),
     path("documents/mail-texts/", hub.MailTextsView.as_view(), name="mail_texts"),
     path("documents/reviewers/", hub.ReviewersView.as_view(), name="reviewers"),
-    path("documents/use-standard/", hub.UseStandardItemsView.as_view(), name="use_standard"),
     path(
         "documents/images/<str:key>/",
         submit.AnswerImageView.as_view(),
@@ -33,11 +32,6 @@ documents_urls = [
     path("documents/<int:pk>/files/", hub.ItemFilesView.as_view(), name="files_wide"),
     path("documents/<int:pk>/delete/", hub.ItemDeleteView.as_view(), name="delete_wide"),
     path("documents/<int:pk>/results/", hub.ItemResultsView.as_view(), name="results"),
-    path(
-        "leagues/<str:abbrev>/documents/settings/",
-        hub.DocumentSettingsView.as_view(),
-        name="settings",
-    ),
     path(
         "leagues/<str:abbrev>/documents/<int:pk>/", hub.ItemSettingsView.as_view(), name="settings"
     ),
@@ -55,34 +49,9 @@ documents_urls = [
         name="reset",
     ),
     path(
-        "leagues/<str:abbrev>/documents/review-config/",
-        review.ReviewConfigView.as_view(),
-        name="review_config",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/review-assignments/",
-        review.ReviewAssignmentView.as_view(),
-        name="review_assignments",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/review-status/",
-        review.ReviewStatusView.as_view(),
-        name="review_status",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/review/",
-        review.ReviewQueueView.as_view(),
-        name="review_queue",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/review/<int:team_pk>/",
-        review.ReviewFormView.as_view(),
-        name="review_team",
-    ),
-    path(
-        "leagues/<str:abbrev>/documents/review/<int:team_pk>/files/<int:file_pk>/",
-        review.ReviewFileServeView.as_view(),
-        name="review_file",
+        "leagues/<str:abbrev>/documents/<int:pk>/teams/",
+        hub.DocumentTeamsView.as_view(),
+        name="teams",
     ),
     path(
         "leagues/<str:abbrev>/documents/<int:item>/review-config/",
@@ -141,12 +110,6 @@ portal_urls = [
         cabinet.TeamCabinetDownloadView.as_view(),
         name="cabinet_file",
     ),
-    path(_TEAM + "document/", submit.DocumentFormView.as_view(), name="document"),
-    path(
-        _TEAM + "document/upload-image/",
-        submit.AnswerImageUploadView.as_view(),
-        name="document_upload_image",
-    ),
     path(_TEAM + "documents/<int:item>/", submit.DocumentFormView.as_view(), name="document"),
     path(
         _TEAM + "documents/<int:item>/upload-image/",
@@ -184,20 +147,43 @@ class LegacyRedirect(RedirectView):
         return PermanentRedirect308(self.get_redirect_url(*args, **kwargs))
 
 
+class LegacyDocumentRedirect(LegacyRedirect):
+    """An old path that meant "the league's one document" (Rescue had exactly one): it goes to
+    the same page of the league's first document. The league is the URL's ``abbrev``, or the
+    team's (``team_pk``)."""
+
+    #: The URL kwarg that names the document in the new path (``pk`` or ``item``).
+    kwarg = "item"
+
+    def get_redirect_url(self, *args, **kwargs):
+        leagues = League.objects.filter(tournament__slug=kwargs["slug"])
+        if "team_pk" in kwargs:
+            leagues = leagues.filter(teams__pk=kwargs["team_pk"])
+        else:
+            leagues = leagues.filter(abbrev=kwargs["abbrev"].upper())
+        document = Document.objects.filter(league__in=leagues).order_by("order", "id").first()
+        if document is None:
+            raise Http404("This league has no document.")
+        return super().get_redirect_url(*args, **{**kwargs, self.kwarg: document.pk})
+
+
+class LegacyRescueHubRedirect(LegacyRedirect):
+    """The old Rescue document admin pages: the one hub, on Rescue."""
+
+    def get_redirect_url(self, *args, **kwargs):
+        return super().get_redirect_url(*args, **kwargs) + f"?sport={League.Type.RESCUE}"
+
+
 _OLD_DOCS = "leagues/<str:abbrev>/rescue/document-config/"
+_OLD_TEAM = "rescue/team/<int:team_pk>/<str:token>/"
 
 #: Old path (under ``/t/<slug>/``) -> new URL name. The team-facing ones were emailed or are stored
 #: in rich-text answers; the rest were already on ``main``.
 LEGACY = (
-    ("rescue/team/<int:team_pk>/<str:token>/", "portal:home"),
-    ("rescue/team/<int:team_pk>/<str:token>/cabinet/", "portal:cabinet"),
-    ("rescue/team/<int:team_pk>/<str:token>/cabinet/files/<int:file_pk>/", "portal:cabinet_file"),
-    ("rescue/team/<int:team_pk>/<str:token>/document/", "portal:document"),
-    (
-        "rescue/team/<int:team_pk>/<str:token>/document/upload-image/",
-        "portal:document_upload_image",
-    ),
-    ("rescue/team/<int:team_pk>/<str:token>/survey/<int:survey_pk>/", "portal:survey"),
+    (_OLD_TEAM, "portal:home"),
+    (_OLD_TEAM + "cabinet/", "portal:cabinet"),
+    (_OLD_TEAM + "cabinet/files/<int:file_pk>/", "portal:cabinet_file"),
+    (_OLD_TEAM + "survey/<int:survey_pk>/", "portal:survey"),
     ("team/<int:team_pk>/<str:token>/materials/<int:item>/", "portal:document"),
     (
         "team/<int:team_pk>/<str:token>/materials/<int:item>/upload-image/",
@@ -205,15 +191,6 @@ LEGACY = (
     ),
     ("rescue/document-images/<str:key>/", "documents:answer_image"),
     ("rescue/my-reviews/", "documents:my_reviews"),
-    ("rescue/document-admin/", "documents:rescue_hub"),
-    ("rescue/document-config/teams/", "documents:teams"),
-    (_OLD_DOCS, "documents:settings"),
-    (_OLD_DOCS + "review-config/", "documents:review_config"),
-    (_OLD_DOCS + "review-assignments/", "documents:review_assignments"),
-    (_OLD_DOCS + "review-status/", "documents:review_status"),
-    (_OLD_DOCS + "review/", "documents:review_queue"),
-    (_OLD_DOCS + "review/<int:team_pk>/", "documents:review_team"),
-    (_OLD_DOCS + "review/<int:team_pk>/files/<int:file_pk>/", "documents:review_file"),
     ("rescue/cabinet/", "cabinet:browse"),
     ("rescue/cabinet/league/<str:abbrev>/", "cabinet:league"),
     ("rescue/cabinet/team/<int:team_pk>/", "cabinet:team"),
@@ -224,6 +201,19 @@ LEGACY = (
     ("rescue/surveys/<int:pk>/answers/files/<int:file_pk>/", "surveys:answer_file"),
 )
 
+#: Old paths of Rescue's one document per league -> the page of the league's first document.
+LEGACY_DOCUMENT = (
+    (_OLD_TEAM + "document/", "portal:document", "item"),
+    (_OLD_TEAM + "document/upload-image/", "portal:document_upload_image", "item"),
+    (_OLD_DOCS, "documents:settings", "pk"),
+    (_OLD_DOCS + "review-config/", "documents:review_config", "item"),
+    (_OLD_DOCS + "review-assignments/", "documents:review_assignments", "item"),
+    (_OLD_DOCS + "review-status/", "documents:review_status", "item"),
+    (_OLD_DOCS + "review/", "documents:review_queue", "item"),
+    (_OLD_DOCS + "review/<int:team_pk>/", "documents:review_team", "item"),
+    (_OLD_DOCS + "review/<int:team_pk>/files/<int:file_pk>/", "documents:review_file", "item"),
+)
+
 documents_urls += [
     path(
         old,
@@ -232,6 +222,14 @@ documents_urls += [
         name="legacy_answer_image" if name == "documents:answer_image" else None,
     )
     for old, name in LEGACY
+]
+documents_urls += [
+    path(old, LegacyDocumentRedirect.as_view(pattern_name=name, kwarg=kwarg))
+    for old, name, kwarg in LEGACY_DOCUMENT
+]
+documents_urls += [
+    path(old, LegacyRescueHubRedirect.as_view(pattern_name="documents:hub"))
+    for old in ("rescue/document-admin/", "rescue/document-config/teams/")
 ]
 
 #: Namespace -> patterns, each mounted under ``/t/<slug>/`` (``rcj_scoreboard.urls``).

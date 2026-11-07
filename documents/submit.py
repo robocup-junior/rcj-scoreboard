@@ -56,7 +56,6 @@ from django.views.generic import View
 
 from core.archive import lock_tournament
 from core.mixins import TournamentScopedMixin
-from core.models import League
 from core.richtext import sanitize_answer_html
 from core.roles import Cap
 from documents.models import (
@@ -68,19 +67,6 @@ from documents.models import (
     items_for_team,
 )
 from documents.portal import TeamPortalMixin
-
-
-def _require_rescue_league(league):
-    """Duplicated from ``rescue/views.py`` (3 lines) rather than imported --
-    importing ``rescue.views`` here would pull its whole ``rescue.forms``/
-    ``rescue.models`` import chain into this module's *top-level* import,
-    which is exactly the ordering ``rescue.models``' bottom deferred-import
-    of this module relies on staying simple. See the deferred-import note
-    below the model classes for the full story.
-    """
-    if league.league_type != League.Type.RESCUE:
-        raise Http404
-    return league
 
 
 def choice_options(question, team=None):
@@ -410,36 +396,31 @@ class DocumentFormView(TeamPortalMixin, View):
 
     @property
     def item(self):
-        """``"document"`` for Rescue, else the pk of the soccer hand-in item."""
-        return self.kwargs.get("item", Document.Kind.DOCUMENT)
+        """The pk of the document the URL is about."""
+        return self.kwargs["item"]
 
     def _config(self):
-        if self.item == Document.Kind.DOCUMENT:
-            config = get_object_or_404(
-                Document,
-                league=self.team.league,
+        # Anything of the team's own league, and the wider documents for its sport or for
+        # everyone (P-M3).
+        config = get_object_or_404(
+            Document.objects.filter(
+                models.Q(league=self.team.league)
+                | models.Q(pk__in=items_for_team(self.team, on=True).values("pk")),
                 enabled=True,
-                kind=Document.Kind.DOCUMENT,
-            )
-        else:
-            # Anything of the team's own league (as before), and the wider items for its sport
-            # or for everyone (P-M3).
-            config = get_object_or_404(
-                Document.objects.filter(
-                    models.Q(league=self.team.league)
-                    | models.Q(pk__in=items_for_team(self.team, on=True).values("pk")),
-                    enabled=True,
-                ),
-                pk=self.item if str(self.item).isdigit() else 0,
-            )
+            ),
+            pk=self.item,
+        )
         if config.requirement == Document.Requirement.OFF:
             raise Http404
         return config
 
     def _portal_url(self, name):
-        kwargs = {"slug": self.tournament.slug, "team_pk": self.team.pk, "token": self.portal_token}
-        if self.item != Document.Kind.DOCUMENT:
-            kwargs["item"] = self.item
+        kwargs = {
+            "slug": self.tournament.slug,
+            "team_pk": self.team.pk,
+            "token": self.portal_token,
+            "item": self.item,
+        }
         return reverse(name, kwargs=kwargs)
 
     def _done_url(self):
@@ -599,21 +580,15 @@ class AnswerImageUploadView(TeamPortalMixin, View):
     def post(self, request, *args, **kwargs):
         from documents.forms import AnswerImageUploadForm
 
-        item = self.kwargs.get("item", Document.Kind.DOCUMENT)
-        if item == Document.Kind.DOCUMENT:
-            config = Document.objects.filter(
-                league=self.team.league, enabled=True, kind=Document.Kind.DOCUMENT
-            ).first()
-        else:
-            config = (
-                Document.objects.filter(
-                    models.Q(league=self.team.league)
-                    | models.Q(pk__in=items_for_team(self.team, on=True).values("pk")),
-                    enabled=True,
-                )
-                .filter(pk=item if str(item).isdigit() else 0)
-                .first()
+        config = (
+            Document.objects.filter(
+                models.Q(league=self.team.league)
+                | models.Q(pk__in=items_for_team(self.team, on=True).values("pk")),
+                enabled=True,
             )
+            .filter(pk=self.kwargs["item"])
+            .first()
+        )
         if config is None:
             return JsonResponse({"error": "Document submission is not enabled."}, status=404)
         document, _created = Submission.objects.get_or_create(portal=self.profile, document=config)

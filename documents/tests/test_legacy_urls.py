@@ -8,13 +8,14 @@ from django.urls import reverse
 from PIL import Image
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from documents.hub import ensure_soccer_materials
 from documents.models import Document, SubmissionImage
 from documents.tests.factories import (
     CabinetFileFactory,
     DocumentFactory,
     SubmissionFactory,
     SurveyFactory,
+    rescue_document_pk,
+    seed_standard,
 )
 
 pytestmark = pytest.mark.django_db
@@ -42,7 +43,7 @@ def test_old_portal_document_link_redirects_with_token(client, rescue_team):
     team, token = rescue_team
     base = _base(team)
     old = f"{base}/rescue/team/{team.pk}/{token}/document/"
-    new = f"{base}/team/{team.pk}/{token}/document/"
+    new = f"{base}/team/{team.pk}/{token}/documents/{rescue_document_pk(team.league)}/"
 
     _assert_308(client.get(old), new)
     assert client.get(old, follow=True).status_code == 200
@@ -86,10 +87,10 @@ def test_old_portal_survey_link_redirects(client, rescue_team):
 def test_old_soccer_material_links_redirect(client):
     tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SOC")
-    ensure_soccer_materials(league)
+    seed_standard(league)
     team = TeamFactory(league=league)
     token = team.portal.access_token
-    item = Document.objects.filter(league=league, kind=Document.Kind.ITEM).first()
+    item = Document.objects.filter(league=league).first()
     base = _base(team)
 
     old = f"{base}/team/{team.pk}/{token}/materials/{item.pk}/"
@@ -104,9 +105,10 @@ def test_redirect_keeps_query_string_and_method(client, rescue_team):
     team, token = rescue_team
     base = _base(team)
     old = f"{base}/rescue/team/{team.pk}/{token}/document/"
+    new = f"{base}/team/{team.pk}/{token}/documents/{rescue_document_pk(team.league)}/"
 
-    _assert_308(client.get(old + "?x=1&y=2"), f"{base}/team/{team.pk}/{token}/document/?x=1&y=2")
-    _assert_308(client.post(old, {"a": "b"}), f"{base}/team/{team.pk}/{token}/document/")
+    _assert_308(client.get(old + "?x=1&y=2"), f"{new}?x=1&y=2")
+    _assert_308(client.post(old, {"a": "b"}), new)
 
 
 def test_old_answer_image_url_still_serves(client, rescue_team):
@@ -138,16 +140,25 @@ def test_old_answer_image_url_still_serves(client, rescue_team):
         ("rescue/surveys/", "surveys:list", {}),
         ("rescue/surveys/3/edit/", "surveys:edit", {"pk": 3}),
         ("rescue/my-reviews/", "documents:my_reviews", {}),
-        ("rescue/document-admin/", "documents:rescue_hub", {}),
-        ("rescue/document-config/teams/", "documents:teams", {}),
-        ("leagues/RSC/rescue/document-config/", "documents:settings", {"abbrev": "RSC"}),
-        (
-            "leagues/RSC/rescue/document-config/review/4/",
-            "documents:review_team",
-            {"abbrev": "RSC", "team_pk": 4},
-        ),
     ],
 )
 def test_old_staff_paths_on_main_redirect(client, old, name, kwargs):
     new = reverse(name, kwargs={"slug": "cup", **kwargs})
     _assert_308(client.get(f"/t/cup/{old}"), new)
+
+
+def test_old_rescue_hub_path_is_the_hub_on_rescue(client):
+    new = reverse("documents:hub", kwargs={"slug": "cup"}) + "?sport=rescue"
+    _assert_308(client.get("/t/cup/rescue/document-admin/"), new)
+
+
+def test_old_rescue_document_config_paths_go_to_the_leagues_first_document(client, rescue_team):
+    team, _token = rescue_team
+    base = _base(team)
+    pk = rescue_document_pk(team.league)
+    old = f"{base}/leagues/RSC/rescue/document-config/"
+    _assert_308(client.get(old), f"{base}/leagues/RSC/documents/{pk}/")
+    _assert_308(
+        client.get(f"{old}review/{team.pk}/"),
+        f"{base}/leagues/RSC/documents/{pk}/review/{team.pk}/",
+    )

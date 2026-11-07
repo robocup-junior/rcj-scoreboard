@@ -11,6 +11,7 @@ from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
+from documents.tests.factories import DocumentFactory
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -193,9 +194,13 @@ def test_team_document_row(client):
     league = _rescue_league(tournament)
     TeamFactory(league=league, name="Alpha")
     team = TeamFactory(league=league, name="Beta")
+    document = DocumentFactory(league=league)
     _login(client, tournament)
     response = client.post(
-        reverse("documents:teams", kwargs={"slug": tournament.slug}),
+        reverse(
+            "documents:teams",
+            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": document.pk},
+        ),
         {"team_pk": team.pk, "penalty_percent": "abc"},
     )
     field_id = f"id_team{team.pk}_penalty_percent"

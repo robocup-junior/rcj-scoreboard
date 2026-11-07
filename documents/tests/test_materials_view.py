@@ -7,8 +7,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from documents.hub import use_standard_items
 from documents.models import Document
+from documents.tests.factories import seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -53,7 +53,7 @@ def _bar(tournament, items, **extra):
 def test_the_tabs_are_the_five_the_design_names(client, tournament, league, host):
     html = client.get(_hub(tournament)).content.decode()
     last = -1
-    for label in ("Items", "Hand-ins by team", "Mail texts", "Reviewers", "Shared files"):
+    for label in ("Documents", "Hand-ins by team", "Mail texts", "Reviewers", "Shared files"):
         at = html.index(f">{label}</a>")
         assert at > last
         last = at
@@ -65,27 +65,20 @@ def test_the_tabs_are_the_five_the_design_names(client, tournament, league, host
         )
 
 
-def test_an_empty_league_prompts_with_the_button_and_the_preview_line(
-    client, tournament, league, host
-):
+def test_an_empty_league_offers_the_standard_types_to_add(client, tournament, league, host):
     html = client.get(_hub(tournament)).content.decode()
-    assert "No hand-in items yet" in html and "Use the standard items" in html
-    # The preview line carries each item's numbers (MAT-C).
-    for phrase in (
-        "Team description paper (required, form, 7 pts)",
-        "Poster (required, file pdf/png/jpg 20 MB, 5 pts)",
-        "Short-form video (optional, link, 1 pt)",
-        "Engineering journal (optional, file pdf 20 MB, unscored)",
-    ):
-        assert phrase in html
-    assert "Community award vote (" not in html.split("Adds ")[1].split("</span>")[0]
+    assert "Use the standard items" not in html
+    assert 'aria-label="Add a document to SE"' in html
+    for label in ("Team description paper", "Poster", "Short-form video", "Engineering journal"):
+        assert f"From template: {label}" in html
+    assert html.count("From template: Community award vote") == 1  # only "Everyone" offers it
 
 
 def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament, league, host):
     url = reverse("cabinet:browse", kwargs={"slug": tournament.slug}) + "?sport=soccer"
     html = client.get(url).content.decode()
     assert 'aria-label="Documents"' in html
-    for label in ("Items", "Hand-ins by team", "Mail texts", "Reviewers", "Shared files"):
+    for label in ("Documents", "Hand-ins by team", "Mail texts", "Reviewers", "Shared files"):
         assert label in html
     # The tab of the page itself is the active one.
     assert 'aria-current="page">Shared files</a>' in html
@@ -99,7 +92,7 @@ def test_the_rescue_cabinet_page_has_no_materials_tab_bar(client, tournament, le
 def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
     client, tournament, league, host
 ):
-    use_standard_items(league)
+    seed_standard(league, together=True)
     html = client.get(_hub(tournament)).content.decode()
     poster = Document.objects.get(league=league, template_key="poster")
     edit = reverse(
@@ -109,12 +102,15 @@ def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
     assert ">Settings</a>" not in html
     assert 'type="date" name="date"' in html and '<option value="">No deadline' not in html
     assert "No deadline &middot; tick the row and use the bar above" in html
-    assert "2 of 4 items have no deadline" not in html and "4 of 4 items have no deadline" in html
+    assert (
+        "2 of 4 documents have no deadline" not in html
+        and "4 of 4 documents have no deadline" in html
+    )
     assert client.get(edit).status_code == 200
 
 
 def test_the_requirement_is_set_inline_and_off_keeps_the_row(client, tournament, league, host):
-    use_standard_items(league)
+    seed_standard(league, together=True)
     video = Document.objects.get(league=league, template_key="video")
     client.post(
         _hub(tournament), {"action": "set_requirement", "item": video.pk, "requirement": "off"}
@@ -133,7 +129,7 @@ def test_the_requirement_is_set_inline_and_off_keeps_the_row(client, tournament,
 def test_the_bar_sets_one_deadline_on_the_ticked_rows_in_the_chosen_zone(
     client, tournament, league, host
 ):
-    use_standard_items(league)
+    seed_standard(league, together=True)
     rows = list(Document.objects.filter(league=league))
     ticked = [str(c.pk) for c in rows[:3]]
     response = client.post(_hub(tournament), _bar(tournament, ticked))
@@ -157,7 +153,7 @@ def test_the_bar_sets_one_deadline_on_the_ticked_rows_in_the_chosen_zone(
 def test_replacing_a_deadline_asks_first_and_keep_leaves_those_rows(
     client, tournament, league, host
 ):
-    use_standard_items(league)
+    seed_standard(league, together=True)
     rows = list(Document.objects.filter(league=league))
     ids = [str(c.pk) for c in rows]
     client.post(_hub(tournament), _bar(tournament, ids[:2]))
@@ -182,7 +178,7 @@ def test_replacing_a_deadline_asks_first_and_keep_leaves_those_rows(
 def test_the_bar_refuses_nothing_ticked_a_bad_date_and_an_unknown_zone(
     client, tournament, league, host
 ):
-    use_standard_items(league)
+    seed_standard(league, together=True)
     ids = [str(c.pk) for c in Document.objects.filter(league=league)]
     for bad in (
         _bar(tournament, []),
@@ -196,7 +192,7 @@ def test_the_bar_refuses_nothing_ticked_a_bad_date_and_an_unknown_zone(
 def test_the_inline_date_keeps_the_time_and_zone_and_blank_clears_it(
     client, tournament, league, host
 ):
-    use_standard_items(league)
+    seed_standard(league, together=True)
     poster = Document.objects.get(league=league, template_key="poster")
     client.post(
         _hub(tournament), {"action": "set_deadline", "item": poster.pk, "date": "2026-11-06"}
@@ -221,7 +217,7 @@ def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missin
     from core.tests.factories import StaffGrantFactory
     from documents.models import sync_reviewer_rows
 
-    use_standard_items(league)
+    seed_standard(league, together=True)
     html = client.get(_hub(tournament)).content.decode()
     assert "No reviewers" in html and "Links not sent" in html and "<details" in html
     assert f'aria-labelledby="league-{league.pk}" open' in html
@@ -243,7 +239,7 @@ def test_the_to_do_counts_the_items_without_a_deadline(league):
     from core.scopes import StaffSnapshot
     from core.todo import TodoContext, league_todo
 
-    use_standard_items(league)
+    seed_standard(league, together=True)
 
     def titles():
         ctx = TodoContext.load(

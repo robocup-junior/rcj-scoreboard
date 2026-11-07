@@ -11,9 +11,9 @@ from core.models import TournamentMembership
 from core.scopes import StaffSnapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from core.todo import TodoContext, league_todo
-from documents.hub import ensure_soccer_materials, parse_deadline
+from documents.hub import parse_deadline
 from documents.models import Document
-from documents.tests.factories import item_pk
+from documents.tests.factories import item_pk, seed_standard
 from soccer.materials import deadline_shortcuts
 
 pytestmark = pytest.mark.django_db
@@ -87,7 +87,7 @@ def test_parse_deadline_blank_and_garbage(tournament):
 
 
 def test_the_settings_page_shows_the_buttons(client, tournament, league, host):
-    ensure_soccer_materials(league)
+    seed_standard(league)
     config_url = reverse(
         "documents:settings",
         kwargs={"slug": tournament.slug, "abbrev": "SOC", "pk": item_pk(league, "poster")},
@@ -135,7 +135,7 @@ def _link_mail(team, status="sent"):
 def test_todo_stays_open_until_every_team_was_sent_its_link(client, tournament, league, host):
     from core.tests.factories import TeamFactory
 
-    ensure_soccer_materials(league)
+    seed_standard(league)
     first, second = TeamFactory(league=league), TeamFactory(league=league)
     (item,) = _todo_item(league)
     assert item.title == "Send the hand-in links to teams"
@@ -152,7 +152,7 @@ def test_todo_stays_open_until_every_team_was_sent_its_link(client, tournament, 
 def test_a_team_added_later_reopens_the_todo(league):
     from core.tests.factories import TeamFactory
 
-    ensure_soccer_materials(league)
+    seed_standard(league)
     _link_mail(TeamFactory(league=league))
     assert _todo_item(league)[0].state == "done"
     TeamFactory(league=league)
@@ -160,13 +160,13 @@ def test_a_team_added_later_reopens_the_todo(league):
 
 
 def test_a_league_with_only_off_materials_has_no_todo(league):
-    ensure_soccer_materials(league)
+    seed_standard(league)
     _update(league, requirement="off", enabled=False)
     assert _todo_item(league) == []
 
 
 def test_the_todo_is_due_at_the_earliest_deadline(league, tournament):
-    ensure_soccer_materials(league)
+    seed_standard(league)
     early = datetime.datetime(2027, 3, 1, tzinfo=BERLIN)
     _update(league, {"template_key": "poster"}, default_deadline=early)
     _update(

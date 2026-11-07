@@ -139,5 +139,5 @@ def test_unarchive_gives_teams_made_while_archived_a_portal(host_client, tournam
         reverse("tournament:archive", kwargs={"slug": tournament.slug}), {"archive": "0"}
     )
     assert TeamPortal.objects.filter(team=team).exists()
-    teams_url = reverse("documents:teams", kwargs={"slug": tournament.slug})
+    teams_url = reverse("documents:hub", kwargs={"slug": tournament.slug})
     assert host_client.get(teams_url).status_code == 200

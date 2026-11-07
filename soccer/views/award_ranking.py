@@ -16,7 +16,12 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemb
 from core.models import League
 from core.roles import Cap
 from documents.conflicts import conflict_reasons
-from soccer.award_ranking import DEFAULT_MAXIMA, award_ranking, scoring_for
+from soccer.award_ranking import (
+    DEFAULT_MAXIMA,
+    award_ranking,
+    documents_points_for,
+    scoring_for,
+)
 from soccer.models import AwardScore
 
 
@@ -50,6 +55,7 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 "can_configure": Cap.DOCS_CONFIGURE in caps,
                 "can_enter_scores": Cap.DOCS_REVIEW in caps,
                 "top_points_text": ", ".join(f"{p:g}" for p in ranking.scoring["top_points"]),
+                "documents_points": documents_points_for(self.league),
             }
         )
         return ctx
@@ -100,6 +106,19 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
                 messages.error(request, "The score maxima must be numbers above 0.")
                 return self._back()
             maxima[criterion] = float(value)
+        documents_points = dict((self.tournament.award_scoring or {}).get("documents_points") or {})
+        raw_points = request.POST.get("documents_points", "").strip().replace(",", ".")
+        if raw_points:
+            try:
+                points = Decimal(raw_points)
+            except InvalidOperation:
+                points = None
+            if points is None or not points.is_finite() or not 0 <= points <= MAX_POINTS:
+                messages.error(
+                    request, f"The points the documents are worth must be 0 to {MAX_POINTS}."
+                )
+                return self._back()
+            documents_points[str(self.league.pk)] = float(points)
         self.tournament.award_scoring = {
             "top_points": [float(p) for p in top] or [float(p) for p in current["top_points"]],
             "base": float(base),
@@ -111,6 +130,7 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
                 if (self.tournament.award_scoring or {}).get(key)
             },
             "maxima": maxima,
+            "documents_points": documents_points,
         }
         self.tournament.save(update_fields=["award_scoring"])
         messages.success(request, "Award ranking settings saved.")

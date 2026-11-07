@@ -170,7 +170,7 @@ def test_an_all_teams_assignment_leaves_conflicted_teams_out(client, world):
     assert "Bravo" in html and "Alpha" not in html
 
 
-def test_rescue_documents_have_no_conflict_rules(client):
+def test_rescue_documents_have_the_conflict_rules_too(client):
     from documents.tests.factories import ReviewBlockFactory, SubmissionFactory
 
     tournament = TournamentFactory()
@@ -187,10 +187,12 @@ def test_rescue_documents_have_no_conflict_rules(client):
         kwargs={
             "slug": tournament.slug,
             "abbrev": league.abbrev,
+            "item": block.document_id,
             "team_pk": document.portal.team_id,
         },
     )
-    assert client.get(url).status_code == 200
+    # The reviewer is a contact of the team: the same conflict-of-interest refusal as in Soccer.
+    assert client.get(url).status_code == 403
 
 
 def test_my_materials_reviews_lists_the_materials(client, world):

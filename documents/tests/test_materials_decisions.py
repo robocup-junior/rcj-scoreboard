@@ -10,10 +10,10 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import ensure_material, ensure_soccer_materials
+from documents.hub import ensure_material
 from documents.models import Document, Review, Reviewer, Submission
 from documents.review import compute_material_scores, material_max_points
-from documents.tests.factories import item_pk
+from documents.tests.factories import item_pk, seed_standard
 from soccer import award_ranking as ar
 
 pytestmark = pytest.mark.django_db
@@ -64,13 +64,12 @@ def _post_data(config, **over):
     return data
 
 
-def test_v4_6_the_maximum_is_the_source_of_the_ranking_weight(client, host, league):
+def test_v4_6_the_maximum_is_saved_and_there_is_no_separate_points_input(client, host, league):
     config, _ = ensure_material(league, "poster")
     assert material_max_points(config) == Decimal(5)
     data = _post_data(config, scoring_max_points="8", counts_toward_ranking="on")
     assert client.post(_config_url(league, "poster"), data).status_code == 302
     config.refresh_from_db()
-    assert config.ranking_points == Decimal(8)
     assert material_max_points(config) == Decimal(8)
     # The old, separate input is gone from the page.
     assert 'name="ranking_points"' not in client.get(_config_url(league, "poster")).content.decode()
@@ -87,7 +86,7 @@ def test_v4_6_the_bonus_cannot_exceed_the_maximum(client, host, league):
 
 
 def test_v4_16_the_journal_defaults_to_unscored_and_shows_no_number(league):
-    ensure_soccer_materials(league)
+    seed_standard(league)
     journal = Document.objects.get(league=league, template_key="journal")
     poster = Document.objects.get(league=league, template_key="poster")
     assert journal.is_unscored and not poster.is_unscored
@@ -123,7 +122,7 @@ def test_v4_16_any_material_can_be_made_unscored(client, host, league):
 
 
 def test_v4_16_the_award_ranking_page_says_reviewed_without_a_number(client, host, league):
-    ensure_soccer_materials(league)
+    seed_standard(league)
     TeamFactory(league=league)
     page = client.get(
         reverse("soccer:award_ranking", kwargs={"slug": league.tournament.slug, "abbrev": "SOC"})

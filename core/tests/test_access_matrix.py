@@ -141,19 +141,15 @@ class Route:
     def sports(self) -> tuple[str | None, ...]:
         """The leagues to exercise it against: a sport's own views get that sport's league,
         shared league views both, everything else runs once (``None``)."""
-        if self.name in DOCUMENT_OR_ITEM and not self.name.startswith("portal:"):
-            # Rescue's one document has no item in its URL; a soccer item does. (The portal's
-            # item paths run against the world's one portal, a rescue team's.)
-            return (SOCCER,) if {"item", "pk"} & set(self.kwarg_names) else (RESCUE,)
         if self.name in SOCCER_ONLY:
             return (SOCCER,)
         module = self.view.__module__ if self.view else ""
         if module.startswith("soccer."):
             return (SOCCER,)
-        if module.startswith(
-            ("rescue.", "documents.")
-        ):  # the moved documents views are Rescue-first
+        if module.startswith(("rescue.", "documents.cabinet", "documents.surveys")):
             return (RESCUE,)
+        if self.name.startswith("portal:"):
+            return (RESCUE,)  # the world's one portal is a rescue team's
         return (SOCCER, RESCUE) if "abbrev" in self.kwarg_names else (None,)
 
 
@@ -194,34 +190,11 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_edit",
         "tournament:stage_delete",
         "tournament:stage_create_next",
-        "documents:hub",
-        "documents:mail_texts",
-        "documents:reviewers",
         "documents:settings_wide",
-        "documents:delete",
         "documents:delete_wide",
-        "documents:use_standard",
-        "documents:import_teams",
         "documents:results",
-        "documents:reset",
-        "documents:files",
         "documents:files_wide",
-    }
-)
-
-
-# One name, two paths: Rescue's one document per league (no item in the URL) and a soccer item.
-DOCUMENT_OR_ITEM = frozenset(
-    {
-        "documents:settings",
-        "documents:review_config",
-        "documents:review_assignments",
-        "documents:review_status",
-        "documents:review_queue",
-        "documents:review_team",
-        "documents:review_file",
-        "portal:document",
-        "portal:document_upload_image",
+        "documents:reset",  # only a document from a type has something to reset
     }
 )
 
@@ -459,9 +432,9 @@ CAPABILITIES = {
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
-    "documents:hub": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
-    "documents:mail_texts": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
-    "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "documents:hub": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:mail_texts": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_publish": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -471,16 +444,14 @@ CAPABILITIES = {
     "documents:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:delete_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:reset": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
-    "documents:use_standard": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
-    "documents:import_teams": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "documents:import_teams": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:results": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "documents:files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:files_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
-    "documents:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "documents:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:settings_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
-    "documents:rescue_hub": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
-    "documents:teams": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
+    "documents:teams": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -1065,14 +1036,11 @@ _STAGE_KIND = {
 }
 
 
-def _team_item_pk(world, sport, path):
-    """The item a team portal URL names: the league's own (Rescue's one document), as the world's
-    portal is a rescue team's; every other item route takes the soccer item."""
-    from documents.models import Document
-
-    if "/team/" not in path:
-        return world.material_file.submission.document.pk
-    return Document.objects.get(league=world.league[sport], kind="document").pk
+def _item(world, sport):
+    """The league's own document: a soccer material, or a rescue league's document."""
+    if sport == SOCCER:
+        return world.material_file.submission.document
+    return world.document_file.submission.document
 
 
 def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
@@ -1102,16 +1070,14 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
-            "item": world.material_file.submission.document,
+            "item": _item(world, sport),
             "wide_item": world.wide_item,
             "event_category": world.event_category,
         }[kind].pk
 
     def file_pk():
-        if "<int:item>" in path and "/review/" in path:
-            return world.material_file.pk
         if "/review/" in path:
-            return world.document_file.pk
+            return (world.material_file if sport == SOCCER else world.document_file).pk
         if "/answers/files/" in path:
             return world.survey_file.pk
         return world.cabinet_file.pk
@@ -1119,7 +1085,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
     values = {
         "slug": world.tournament.slug,
         "sport": sport,
-        "item": _team_item_pk(world, sport, path),
+        "item": _item(world, sport).pk,
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
         "aid": world.field_availability.pk,

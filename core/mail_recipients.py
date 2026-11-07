@@ -251,7 +251,6 @@ def handin_item_names(tournament) -> list[str]:
             tournament=tournament,
             enabled=True,
         )
-        .exclude(kind=Document.Kind.DOCUMENT)
         .exclude(requirement=Document.Requirement.OFF)
         .order_by("order", "id")
         .values_list("name", flat=True)

@@ -1,10 +1,12 @@
 """The soccer award ranking (#402): a plain sum of the award criteria.
 
-    total = gameplay points (Table 1) + each material that counts toward the ranking
+    total = gameplay points (Table 1)
+            + the documents' part: the league's "documents are worth N points" times its
+              weighted document score (``documents.scoring``, 0-100%)
             + the hand-entered interview, sportsmanship and community scores
 
-No normalization and no weighting (the 2026 RCJ "Award Criteria and Rubrics"). Ties go to the
-better gameplay place. Materials that are review-only are listed, not added.
+No normalization (the 2026 RCJ "Award Criteria and Rubrics"). Ties go to the better gameplay
+place. Documents that are review-only are listed, not added.
 """
 
 from dataclasses import dataclass, field
@@ -14,6 +16,7 @@ from core.models import League, Stage, Team
 from core.stage_summary import fixture_summaries
 from documents.models import Document
 from documents.review import compute_material_scores
+from documents.scoring import league_document_score
 from soccer.models import SOCCER_LEAGUE_APP, AwardScore
 from soccer.ranking import stage_ranking
 
@@ -24,6 +27,8 @@ DEFAULT_BASE = 28
 #: The published maxima of the hand-entered criteria (2026 RCJ rubric: interview 5,
 #: sportsmanship 3, community 5). Editable per tournament (``award_scoring["maxima"]``).
 DEFAULT_MAXIMA = dict(AwardScore.MAXIMUM)
+#: What the documents are worth together: TDP 7, poster 5 and video 1 of the 2026 rubric.
+DEFAULT_DOCUMENTS_POINTS = Decimal(13)
 
 
 def scoring_for(tournament) -> dict:
@@ -73,6 +78,19 @@ def maxima_for(tournament) -> dict[str, Decimal]:
     return result
 
 
+def documents_points_for(league: League) -> Decimal:
+    """What the league's documents are worth in the award ranking: the league's setting
+    (``award_scoring["documents_points"]``), else the published 13 (TDP 7, poster 5, video 1)."""
+    stored = ((league.tournament.award_scoring or {}).get("documents_points") or {}).get(
+        str(league.pk)
+    )
+    try:
+        value = Decimal(str(stored)) if stored is not None else DEFAULT_DOCUMENTS_POINTS
+    except InvalidOperation:
+        return DEFAULT_DOCUMENTS_POINTS
+    return value if value.is_finite() and value >= 0 else DEFAULT_DOCUMENTS_POINTS
+
+
 def gameplay_points(place: int | None, scoring: dict) -> Decimal:
     """Table 1: the listed points for the first places, then ``max(0, base - place)``."""
     if place is None:
@@ -113,6 +131,7 @@ class AwardRow:
     review_only: dict = field(default_factory=dict)  # config pk -> Decimal, not in the total
     unscored: dict = field(default_factory=dict)  # config pk -> reviewed (bool), no number
     hand_entered: dict = field(default_factory=dict)  # criterion -> Decimal
+    documents: Decimal = Decimal(0)  # the documents' part of the total
     total: Decimal = Decimal(0)
     rank: int = 0
     #: D-V4-14: the computed total, kept when an organizer overrode it by hand.
@@ -144,7 +163,6 @@ def award_ranking(league: League) -> AwardRanking:
     places = gameplay_places(league)
     configs = list(
         Document.objects.filter(league=league, enabled=True)
-        .exclude(kind=Document.Kind.DOCUMENT)
         .exclude(requirement=Document.Requirement.OFF)
         .order_by("order", "id")
     )
@@ -152,6 +170,8 @@ def award_ranking(league: League) -> AwardRanking:
     counted = [c for c in configs if c.counts_toward_ranking and not c.is_unscored]
     review_only = [c for c in configs if not c.counts_toward_ranking and not c.is_unscored]
     scores = {c.pk: compute_material_scores(c) for c in configs}
+    league_scores = league_document_score(league, scores)
+    documents_points = documents_points_for(league)
     criteria = [c.value for c in AwardScore.Criterion]
     hand = {}
     for team_id, criterion, points in AwardScore.objects.filter(team__league=league).values_list(
@@ -175,9 +195,8 @@ def award_ranking(league: League) -> AwardRanking:
         for config in unscored:
             row.unscored[config.pk] = scores[config.pk][team.pk]["reviewed"]
         row.hand_entered = {c: Decimal(hand.get(team.pk, {}).get(c, 0)) for c in criteria}
-        row.total = (
-            row.gameplay + sum(row.materials.values(), Decimal(0)) + sum(row.hand_entered.values())
-        )
+        row.documents = (documents_points * league_scores[team.pk] / 100).quantize(Decimal("0.01"))
+        row.total = row.gameplay + row.documents + sum(row.hand_entered.values())
         row.computed_total = row.total
         override = overrides_for(league.tournament).get(team.pk)
         if override is not None:

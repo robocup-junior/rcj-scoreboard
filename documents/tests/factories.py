@@ -30,12 +30,15 @@ class TeamPortalFactory(factory.django.DjangoModelFactory):
 
 
 class DocumentFactory(factory.django.DjangoModelFactory):
+    """One document per (league, name): asking again for the league's default-named document
+    gives the same row."""
+
     class Meta:
         model = "documents.Document"
-        django_get_or_create = ("league", "kind")
+        django_get_or_create = ("league", "name")
 
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
-    kind = "document"
+    name = "Document Submission"
     tournament = factory.LazyAttribute(lambda o: o.league.tournament)
     enabled = True
     blocks = factory.LazyFunction(list)
@@ -160,3 +163,64 @@ def item_pk(league, template_key):
     from documents.models import Document
 
     return Document.objects.get(league=league, template_key=template_key).pk
+
+
+def seed_standard(league, *, together=False):
+    """The standard soccer documents (TDP, poster, video, journal) in ``league`` -- what the
+    removed "Use the standard items" button added -- with the weights of their points share.
+    ``together`` links them with the same documents of the tournament's other leagues. Returns
+    how many were created."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    from documents.hub import link_shared, seed_item
+    from documents.models import Document
+    from soccer.materials import STANDARD
+
+    created = 0
+    for key in STANDARD:
+        config, fresh = seed_item(league, key)
+        if fresh:
+            created += 1
+            if together:
+                link_shared(config)
+    counting = [
+        d
+        for d in Document.objects.filter(league=league, counts_toward_ranking=True).order_by(
+            "order", "id"
+        )
+        if not d.is_unscored
+    ]
+    total = sum(STANDARD[d.template_key].ranking_points for d in counting)
+    given = Decimal(0)
+    for index, d in enumerate(counting):
+        last = index == len(counting) - 1
+        d.ranking_weight = (
+            Decimal(100) - given
+            if last
+            else (Decimal(STANDARD[d.template_key].ranking_points) / total * 100).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        )
+        given += d.ranking_weight
+        d.save(update_fields=["ranking_weight"])
+    return created
+
+
+def rescue_document(league):
+    """The league's (first) document, for tests that talk about "the document"."""
+    from documents.models import Document
+
+    return Document.objects.filter(league=league).order_by("order", "id").first()
+
+
+def rescue_document_pk(league):
+    """The pk of the league's first document, or 0 (no such document) when it has none."""
+    from documents.models import Document
+
+    return (
+        Document.objects.filter(league=league)
+        .order_by("order", "id")
+        .values_list("pk", flat=True)
+        .first()
+        or 0
+    )

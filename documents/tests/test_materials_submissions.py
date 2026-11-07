@@ -8,9 +8,9 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import ensure_soccer_materials
 from documents.models import Submission
 from documents.submissions import filter_rows, submission_rows
+from documents.tests.factories import seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -21,7 +21,7 @@ def world(client):
     se = LeagueFactory(tournament=tournament, abbrev="SE", league_type="soccer")
     ls = LeagueFactory(tournament=tournament, abbrev="LS", league_type="soccer")
     for league in (se, ls):
-        ensure_soccer_materials(league)
+        seed_standard(league)
     alpha = TeamFactory(league=se, name="Alpha")
     beta = TeamFactory(league=se, name="Beta")
     gamma = TeamFactory(league=ls, name="Gamma")

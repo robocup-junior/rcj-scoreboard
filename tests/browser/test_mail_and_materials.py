@@ -8,8 +8,8 @@ from playwright.sync_api import expect
 
 from core.models import TeamContact
 from core.tests.factories import TeamFactory
-from documents.hub import use_standard_items
 from documents.models import Document
+from documents.tests.factories import seed_standard
 from tests.browser.conftest import assert_no_console_errors
 
 
@@ -67,7 +67,7 @@ def test_the_template_picker_fills_the_editor_and_save_as_template_adds_an_optio
 
 def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, smoke):
     page = host_page
-    use_standard_items(smoke.league)
+    seed_standard(smoke.league, together=True)
     page.goto(f"/t/{smoke.tournament.slug}/documents/")
     apply = page.get_by_role("button", name=re.compile("Set on the ticked rows"))
     expect(apply).to_be_disabled()

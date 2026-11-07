@@ -8,9 +8,9 @@ from django.utils import timezone
 
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import ensure_soccer_materials
 from documents.models import Review, Reviewer, Submission
 from documents.review import compute_material_scores
+from documents.tests.factories import seed_standard
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
 
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def league():
     league = LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
-    ensure_soccer_materials(league)
+    seed_standard(league)
     return league
 
 
@@ -176,6 +176,7 @@ def test_the_page_is_hidden_until_disclosed(client, league):
         "base": 20.0,
         "disclosed": False,
         "maxima": {"interview": 5.0, "sportsmanship": 3.0, "community": 5.0},
+        "documents_points": {},
     }
     client.logout()
     assert client.get(url).status_code == 404

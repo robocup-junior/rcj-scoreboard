@@ -71,7 +71,6 @@ UNAUDITED = {
     "documents.CabinetFile": "uploaded file store",
     "documents.SubmissionImage": "inline image upload; the answer change itself is logged",
     "documents.SubmissionVersion": "a copy of each hand-in save; the document change itself is logged",
-    "documents.MaterialsSeeded": "marker that the standard items were created once; the items are logged",
     "documents.Survey": "not yet decided: survey setup",
     "documents.SurveyAnswer": "team-authored answers",
     "documents.SurveyFileAnswer": "team-authored upload",

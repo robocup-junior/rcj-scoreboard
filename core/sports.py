@@ -89,7 +89,7 @@ SPORTS: tuple[Sport, ...] = (
                 "Documents",
                 "📄",
                 "Document submissions, reviewers and review status per league.",
-                "documents:rescue_hub",
+                "documents:hub",
                 ("documents:",),
                 Cap.DOCS_CONFIGURE,
                 query=f"?sport={League.Type.RESCUE}",

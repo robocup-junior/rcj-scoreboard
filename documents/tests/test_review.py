@@ -3,7 +3,7 @@
 Scope: ``ReviewBlock``/``ReviewQuestion``/``ReviewAssignment``
 model constraints and ``clean()`` validation, the
 ``validate_review_blocks_payload``/``sync_review_blocks`` config-builder
-pair, ``compute_document_scores``
+pair, ``compute_material_scores``
 (Olympic-trimmed-mean score computation), and ``rescue.ranking``'s
 document-blend ranking mode.
 
@@ -31,17 +31,19 @@ from documents.models import (
     ReviewQuestion,
 )
 from documents.review import (
-    compute_document_scores,
+    compute_material_scores,
     sync_review_blocks,
     validate_review_blocks_payload,
 )
 from documents.tests.factories import (
+    DocumentFactory,
     ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
+    rescue_document,
 )
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking
@@ -343,7 +345,7 @@ def test_sync_creates_blocks_and_questions_with_correct_field_values():
         },
     ]
 
-    sync_review_blocks(league, payload)
+    sync_review_blocks(league, payload, config=DocumentFactory(league=league))
 
     blocks = list(ReviewBlock.objects.filter(league=league).order_by("order"))
     assert [b.client_key for b in blocks] == ["b1", "b2"]
@@ -388,7 +390,8 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
             "questions": [{"client_key": "q2", "title": "Q2", "scale_least": 1, "scale_most": 6}],
         },
     ]
-    sync_review_blocks(league, initial_payload)
+    config = DocumentFactory(league=league)
+    sync_review_blocks(league, initial_payload, config=config)
 
     keep_block = ReviewBlock.objects.get(league=league, client_key="b1")
     drop_block = ReviewBlock.objects.get(league=league, client_key="b2")
@@ -411,7 +414,7 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
         },
         {"client_key": "b3", "title": "New Block", "questions": []},
     ]
-    sync_review_blocks(league, second_payload)
+    sync_review_blocks(league, second_payload, config=config)
 
     keep_block.refresh_from_db()
     assert keep_block.pk == keep_pk  # updated in place, not recreated
@@ -426,8 +429,13 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
 
 
 # ---------------------------------------------------------------------------
-# compute_document_scores
+# compute_material_scores
 # ---------------------------------------------------------------------------
+
+
+def compute_document_scores(league):
+    """The league's document (its first) scored, as the Rescue ranking reads it."""
+    return compute_material_scores(rescue_document(league))
 
 
 def test_document_score_plain_average_below_minimum_reviewer_threshold():
@@ -536,6 +544,7 @@ def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():
     gets a well-formed zero row, never a KeyError/crash."""
     league = LeagueFactory()
     team = TeamFactory(league=league)
+    DocumentFactory(league=league)
     assert compute_document_scores(league) == {team.id: {"score": Decimal(0), "block_titles": []}}
 
 
@@ -553,6 +562,9 @@ def test_compute_ranking_document_blend_mode_mixes_in_document_scores():
     RescueRunFactory(stage=stage, team=team_a, score=100, normalization_group="G", status=played)
     RescueRunFactory(stage=stage, team=team_b, score=50, normalization_group="G", status=played)
 
+    DocumentFactory(
+        league=league, requirement="required", counts_toward_ranking=True, ranking_weight=100
+    )
     block = ReviewBlockFactory(league=league, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     reviewer_user = UserFactory()

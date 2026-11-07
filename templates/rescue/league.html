@@ -7,7 +7,7 @@
 
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
-    <a class="btn btn-outline-secondary" href="{% url 'documents:settings' slug=tournament.slug abbrev=league.abbrev %}">Document submission</a>
+    <a class="btn btn-outline-secondary" href="{% url 'documents:hub' slug=tournament.slug %}?sport=rescue">Documents</a>
     <a class="btn btn-outline-secondary" href="{% url 'surveys:list' slug=tournament.slug %}">Surveys</a>
     <a class="btn btn-primary" href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New Rescue stage</a>
   {% endif %}

@@ -92,6 +92,7 @@
       <label>Sportsmanship <input type="number" step="any" min="0" name="max_sportsmanship" value="{{ ranking.scoring.maxima.sportsmanship|floatformat:'-2' }}"></label>
       <label>Community <input type="number" step="any" min="0" name="max_community" value="{{ ranking.scoring.maxima.community|floatformat:'-2' }}"></label>
     </div>
+    <label class="d-block">The documents are worth <input type="number" step="any" min="0" name="documents_points" value="{{ documents_points|floatformat:'-2' }}"> points together (their shares are the weights on the <a href="{% url 'documents:hub' slug=tournament.slug %}?sport=soccer">Documents</a> page)</label>
     <button type="submit" class="btn btn-primary mt-2">Save</button>
   </div>
 </form>

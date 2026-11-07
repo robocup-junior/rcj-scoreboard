@@ -18,7 +18,6 @@ from documents.models import (
     validate_blocks_shape,
     validate_questions_shape,
 )
-from documents.review import config_filter
 from rescue.forms import PICTURE_EXTENSIONS, localize_datetime_fields
 
 
@@ -45,11 +44,10 @@ class ReviewAssignmentForm(forms.Form):
         help_text="None ticked: every team.",
     )
 
-    def __init__(self, *args, league, **kwargs):
+    def __init__(self, *args, config, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["review_block"].queryset = ReviewBlock.objects.filter(
-            league=league, **config_filter()
-        )
+        league = config.league
+        self.fields["review_block"].queryset = ReviewBlock.objects.filter(document=config)
         self.fields["reviewer"].queryset = Reviewer.objects.filter(league=league).select_related(
             "user"
         )

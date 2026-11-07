@@ -45,7 +45,7 @@ def test_host_sees_banner_with_exact_copy(client):
 def test_back_link_follows_a_safe_back_param_and_survives_other_portal_pages(client):
     tournament, team, _profile, url = _setup()
     client.force_login(_host(tournament))
-    back = reverse("documents:teams", kwargs={"slug": tournament.slug})
+    back = reverse("documents:hub", kwargs={"slug": tournament.slug})
 
     resp = client.get(url, {"back": back})
     assert resp.context["view_as_team"]["back_url"] == back

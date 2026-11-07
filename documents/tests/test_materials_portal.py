@@ -10,8 +10,8 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import ensure_soccer_materials
 from documents.models import Document, Submission
+from documents.tests.factories import seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.django_db
 def team():
     tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
-    ensure_soccer_materials(league)
+    seed_standard(league)
     return TeamFactory(league=league)
 
 

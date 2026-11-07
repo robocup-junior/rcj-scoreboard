@@ -28,7 +28,7 @@ from core.tests.test_access_matrix import (
 )
 from core.tests.test_archive_lock import Snapshot
 from core.views.catigoal_import import CatigoalRefreshView
-from documents.tests.factories import TeamPortalFactory
+from documents.tests.factories import DocumentFactory, TeamPortalFactory
 from soccer.api import views as api_views
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch
@@ -77,7 +77,8 @@ def test_unsupported_method_is_still_405(client_for, tournament, stage):
 def test_portal_lock_links_back_to_the_portal(client, tournament, portal):
     _archive(tournament)
     kwargs = {"slug": tournament.slug, "team_pk": portal.team_id, "token": portal.access_token}
-    response = client.post(reverse("portal:document", kwargs=kwargs))
+    item = DocumentFactory(league=portal.team.league).pk
+    response = client.post(reverse("portal:document", kwargs={**kwargs, "item": item}))
     assert response.status_code == 423
     # The portal home of a soccer team (the fixture's league) is the neutral materials path.
     assert reverse("portal:home", kwargs=kwargs).encode() in response.content

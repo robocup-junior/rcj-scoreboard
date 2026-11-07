@@ -52,28 +52,45 @@ pytestmark = pytest.mark.django_db
 def _assignments_url(tournament, league):
     return reverse(
         "documents:review_assignments",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "item": DocumentFactory(league=league).pk,
+        },
     )
 
 
 def _status_url(tournament, league):
     return reverse(
         "documents:review_status",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "item": DocumentFactory(league=league).pk,
+        },
     )
 
 
 def _queue_url(tournament, league):
     return reverse(
         "documents:review_queue",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "item": DocumentFactory(league=league).pk,
+        },
     )
 
 
 def _form_url(tournament, league, team):
     return reverse(
         "documents:review_team",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "item": DocumentFactory(league=league).pk,
+            "team_pk": team.pk,
+        },
     )
 
 
@@ -504,7 +521,11 @@ def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_revie
     assert b"ask a host to assign you" in resp.content
     assignments = reverse(
         "documents:review_assignments",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "item": DocumentFactory(league=league).pk,
+        },
     )
     assert assignments.encode() not in resp.content
 
@@ -915,6 +936,7 @@ def _file_url(tournament, league, team, document_file):
         kwargs={
             "slug": tournament.slug,
             "abbrev": league.abbrev,
+            "item": DocumentFactory(league=league).pk,
             "team_pk": team.pk,
             "file_pk": document_file.pk,
         },

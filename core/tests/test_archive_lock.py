@@ -122,7 +122,6 @@ READ_ONLY = frozenset(
         "rescue:stage_ranking_print",
         "rescue:stage_map_export",
         "rescue:stage_maps_pdf",
-        "documents:rescue_hub",
         "documents:my_reviews",
         "documents:review_queue",
         "documents:review_file",
@@ -302,7 +301,6 @@ LOCKED = frozenset(
         "soccer:award_scores",
         "documents:delete",
         "documents:delete_wide",
-        "documents:use_standard",
         "documents:reset",
         "documents:files",
         "documents:files_wide",
@@ -943,12 +941,6 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
 # ---------------------------------------------------------------------------
 
 
-def _drop_document_config(world):
-    from documents.models import Document
-
-    Document.objects.filter(league=world.league["rescue"]).delete()
-
-
 def _drop_team_document(world):
     from documents.models import Submission
 
@@ -962,7 +954,6 @@ def _drop_survey_answer(world):
 
 
 LAZY_READS = {
-    "documents:settings": _drop_document_config,
     "portal:document": _drop_team_document,
     "portal:survey": _drop_survey_answer,
 }
@@ -981,8 +972,6 @@ def _first_read(name, settings, tmp_path, *, archived):
 
 
 def _is_read_only(name, response):
-    if name == "documents:settings":
-        return response.context["read_only"] and b"Save</button>" not in response.content
     return response.context["editable"] is False
 
 

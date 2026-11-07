@@ -89,11 +89,21 @@ def load(ctx: TodoContext) -> RescueData:
                 "stage_id", flat=True
             )
         ),
-        documents=dict(
-            Document.objects.filter(league__in=leagues).values_list("league_id", "default_deadline")
-        ),
+        documents=_earliest_document_deadlines(leagues),
         runs=runs,
     )
+
+
+def _earliest_document_deadlines(leagues) -> dict[int, object]:
+    """``{league id: earliest deadline}`` of the documents the leagues' teams hand in."""
+    earliest: dict[int, object] = {}
+    for league_id, deadline in (
+        Document.objects.filter(league__in=leagues, default_deadline__isnull=False)
+        .exclude(requirement=Document.Requirement.OFF)
+        .values_list("league_id", "default_deadline")
+    ):
+        earliest[league_id] = min(deadline, earliest.get(league_id, deadline))
+    return earliest
 
 
 def items(league: League, ctx: TodoContext) -> list[TodoItem]:
@@ -160,7 +170,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             if deadline
             else "Set a deadline for the teams' documents."
         ),
-        url=reverse("documents:settings", kwargs=league_kw),
+        url=reverse("documents:hub", kwargs={"slug": slug}) + f"?sport={league.league_type}",
         cap=Cap.DOCS_CONFIGURE,
         required=True,
         due=deadline,

@@ -7,8 +7,9 @@ from django.urls import reverse
 
 from core.models import League, StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import seed_item, templates_not_yet_in, use_standard_items
-from documents.models import Document, MaterialsSeeded
+from documents.hub import seed_item, templates_not_yet_in
+from documents.models import Document
+from documents.tests.factories import seed_standard
 from soccer.materials import KINDS
 
 pytestmark = pytest.mark.django_db
@@ -55,47 +56,12 @@ def _hub(tournament):
     return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
-def _use_url(tournament):
-    return reverse("documents:use_standard", kwargs={"slug": tournament.slug})
-
-
 def test_creating_a_soccer_league_creates_no_items(client, tournament):
     _login(client, tournament)
     url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
     client.post(url, _LEAGUE_FORM, follow=True)
     league = League.objects.get(tournament=tournament, abbrev="SOC")
     assert not Document.objects.filter(league=league).exists()
-    assert not MaterialsSeeded.objects.filter(league=league).exists()
-
-
-def test_the_button_seeds_the_four_rows_and_pressing_twice_adds_nothing(client, tournament, league):
-    _login(client, tournament)
-    client.post(_use_url(tournament), {"league": league.pk})
-    rows = Document.objects.filter(league=league)
-    assert set(rows.values_list("template_key", flat=True)) == set(KINDS)
-    assert set(rows.values_list("kind", flat=True)) == {"item"}
-    assert MaterialsSeeded.objects.filter(league=league).count() == 1
-    client.post(_use_url(tournament), {"league": league.pk})
-    assert rows.count() == len(KINDS)
-
-
-def test_the_button_links_rows_of_the_same_template_across_leagues(client, tournament, league):
-    other = LeagueFactory(tournament=tournament, abbrev="SIR", league_type="soccer")
-    _login(client, tournament)
-    client.post(_use_url(tournament), {"league": league.pk})
-    assert Document.objects.get(league=league, template_key="poster").shared_key is None
-    client.post(_use_url(tournament), {"league": other.pk})
-    a = Document.objects.get(league=league, template_key="poster")
-    b = Document.objects.get(league=other, template_key="poster")
-    assert a.shared_key and a.shared_key == b.shared_key
-    assert Document.objects.get(league=league, template_key="tdp").shared_key != a.shared_key
-
-
-def test_a_hub_visit_seeds_nothing_and_offers_the_button(client, tournament, league):
-    _login(client, tournament)
-    html = client.get(_hub(tournament)).content.decode()
-    assert not Document.objects.filter(league=league).exists()
-    assert "Use the standard items" in html
 
 
 def test_seeding_twice_gives_a_second_row_only_when_the_first_was_deleted(tournament, league):
@@ -108,9 +74,7 @@ def test_seeding_twice_gives_a_second_row_only_when_the_first_was_deleted(tourna
 
 
 def test_a_custom_item_named_like_a_template_does_not_block_it(tournament, league):
-    Document.objects.create(
-        league=league, tournament=tournament, kind="item", name="Poster", enabled=True
-    )
+    Document.objects.create(league=league, tournament=tournament, name="Poster", enabled=True)
     config, created = seed_item(league, "poster")
     assert created and config.name == "Poster (2)"
 
@@ -121,15 +85,9 @@ def test_templates_not_yet_in_lists_only_the_missing_ones(tournament, league):
     assert "tdp" not in {t["key"] for t in templates_not_yet_in(league)}
 
 
-def test_rescue_leagues_are_not_seeded(tournament):
-    rescue = LeagueFactory(tournament=tournament, abbrev="RSC", league_type="rescue")
-    assert use_standard_items(rescue) == 0
-    assert not Document.objects.filter(league=rescue).exists()
-
-
 def test_add_item_from_a_template_and_blank_and_duplicate_names(client, tournament, league):
     _login(client, tournament)
-    use_standard_items(league)
+    seed_standard(league, together=True)
     Document.objects.filter(league=league, template_key="video").delete()
     client.post(
         _hub(tournament),
@@ -141,7 +99,7 @@ def test_add_item_from_a_template_and_blank_and_duplicate_names(client, tourname
         {"action": "add_item", "league": league.pk, "template": "", "name": "Safety form"},
     )
     custom = Document.objects.get(league=league, name="Safety form")
-    assert custom.template_key == "" and custom.kind == "item"
+    assert custom.template_key == ""
     client.post(
         _hub(tournament),
         {"action": "add_item", "league": league.pk, "template": "", "name": "safety form"},

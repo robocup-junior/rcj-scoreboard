@@ -30,9 +30,7 @@ def test_a_changed_hand_in_is_named(league):
 
 
 def test_a_custom_row_has_no_diff(league):
-    config = Document.objects.create(
-        league=league, tournament=league.tournament, kind="item", name="Safety"
-    )
+    config = Document.objects.create(league=league, tournament=league.tournament, name="Safety")
     assert template_diff(config) == []
 
 

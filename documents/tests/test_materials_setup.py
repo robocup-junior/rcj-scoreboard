@@ -3,6 +3,7 @@
 import datetime
 import json
 import zoneinfo
+from decimal import Decimal
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -12,11 +13,11 @@ from django.urls import reverse
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.forms import DocumentFileUploadForm
-from documents.hub import ensure_material, ensure_soccer_materials, rubric_payload
+from documents.hub import ensure_material, rubric_payload
 from documents.models import Document, Submission, validate_blocks_shape
 from documents.review import validate_review_blocks_payload
 from documents.submit import _validate_answers
-from documents.tests.factories import TeamPortalFactory, item_pk
+from documents.tests.factories import TeamPortalFactory, item_pk, seed_standard
 from soccer.materials import KINDS, blocks_for, load_template
 
 pytestmark = pytest.mark.django_db
@@ -92,15 +93,20 @@ def test_templates_carry_the_published_2026_rubric_items():
 
 
 def test_defaults_follow_the_decisions(league):
-    assert ensure_soccer_materials(league) == 4
-    assert ensure_soccer_materials(league) == 0  # idempotent
+    assert seed_standard(league) == 4
+    assert seed_standard(league) == 0  # idempotent
     configs = {c.template_key: c for c in Document.objects.filter(league=league)}
     assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
     assert configs["poster"].requirement == "required" and configs["poster"].hand_in == "file"
     assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
     assert configs["journal"].requirement == "optional"
     assert not configs["journal"].counts_toward_ranking  # review-only
-    assert [configs[k].ranking_points for k in ("tdp", "poster", "video")] == [7, 5, 1]
+    # The weights are the old points' share (7, 5 and 1 of 13), the last taking the rounding.
+    assert [configs[k].ranking_weight for k in ("tdp", "poster", "video")] == [
+        Decimal("53.85"),
+        Decimal("38.46"),
+        Decimal("7.69"),
+    ]
     for config in configs.values():
         assert config.late_policy == "accept_late" and config.score_mode == "absolute"
     tdp = configs["tdp"]
@@ -110,18 +116,12 @@ def test_defaults_follow_the_decisions(league):
     assert tdp.scoring == {"max_points": 7, "bonus_points": 2, "levels": [0, 1, 3, 5]}
 
 
-def test_the_standard_items_button_seeds_them_and_the_hub_lists_them(
-    client, host, tournament, league
-):
-    LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
+def test_the_hub_lists_a_leagues_documents(client, host, tournament, league):
     assert client.get(_hub(tournament)).status_code == 200
     assert not Document.objects.filter(league=league).exists()
-    client.post(
-        reverse("documents:use_standard", kwargs={"slug": tournament.slug}), {"league": league.pk}
-    )
+    seed_standard(league)
     page = client.get(_hub(tournament))
     assert Document.objects.filter(league=league).count() == 4
-    assert not Document.objects.filter(league__league_type="rescue").exists()
     html = page.content.decode()
     assert "Required" in html and "Unscored (reviewed only)" in html
 
@@ -130,7 +130,7 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     """U009: an 18:00 Berlin deadline shows 18:00 on the hub, not the UTC 17:00."""
     tournament.timezone = "Europe/Berlin"
     tournament.save(update_fields=["timezone"])
-    ensure_soccer_materials(league)
+    seed_standard(league)
     deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
     config = Document.objects.get(league=league, template_key="tdp")
     config.default_deadline = deadline

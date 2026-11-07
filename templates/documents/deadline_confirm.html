@@ -24,6 +24,6 @@
   {% for pk in ids %}<input type="hidden" name="items" value="{{ pk }}">{% endfor %}
   <label class="d-block mb-2"><input type="checkbox" name="keep_existing" value="1"> Keep rows that already have a deadline ({{ replaced|length }})</label>
   <button type="submit" class="btn btn-danger">Replace</button>
-  <a href="{% url 'documents:hub' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
+  <a href="{% url 'documents:hub' slug=tournament.slug %}{% if sport %}?sport={{ sport }}{% endif %}" class="btn btn-outline-secondary">Cancel</a>
 </form>
 {% endblock %}

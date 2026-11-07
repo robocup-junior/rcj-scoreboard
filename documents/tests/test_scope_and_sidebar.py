@@ -70,9 +70,9 @@ def test_rescue_committee_sees_only_rescue_entries_and_leagues(client, world):
     assert links
     assert all("sport=rescue" in h for h in links)
     assert any("/surveys/" in h for h in links)
-    page = client.get(_url("documents:rescue_hub", tournament) + "?sport=rescue")
+    page = client.get(_url("documents:hub", tournament) + "?sport=rescue")
     assert _abbrevs(page) == {"RSC"}
-    assert client.get(_url("documents:hub", tournament)).status_code == 403
+    assert client.get(_url("documents:hub", tournament)).status_code == 200
 
 
 def test_soccer_committee_gets_403_on_rescue_cabinet_league(client, world):
@@ -81,7 +81,6 @@ def test_soccer_committee_gets_403_on_rescue_cabinet_league(client, world):
     client.force_login(_staff(tournament, "soccer.committee"))
     assert client.get(_url("cabinet:league", tournament, abbrev="RSC")).status_code == 403
     assert client.get(_url("cabinet:team", tournament, team_pk=team.pk)).status_code == 403
-    assert client.get(_url("documents:rescue_hub", tournament)).status_code == 403
     page = client.get(_url("cabinet:browse", tournament))
     assert {lg.abbrev for lg in page.context_data["leagues"]} == {"SOC"}
     assert "Rescuers" not in page.content.decode()
@@ -92,12 +91,8 @@ def test_sport_filter_limits_hub_to_sport(client, world):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     soccer_page = client.get(_url("documents:hub", tournament) + "?sport=soccer")
     assert _abbrevs(soccer_page) == {"SOC"}
-    rescue_page = client.get(_url("documents:rescue_hub", tournament) + "?sport=rescue")
+    rescue_page = client.get(_url("documents:hub", tournament) + "?sport=rescue")
     assert _abbrevs(rescue_page) == {"RSC"}
-    # The one Documents hub of a sport that is not soccer is the rescue hub until they merge.
-    redirect = client.get(_url("documents:hub", tournament) + "?sport=rescue")
-    assert redirect.status_code == 302
-    assert redirect.url == _url("documents:rescue_hub", tournament) + "?sport=rescue"
 
 
 def test_sport_filter_limits_cabinet_and_surveys(client, world):
@@ -137,7 +132,7 @@ def test_sections_follow_the_sport(client, world):
     assert resolve_section("documents:hub").key == "documents"
     assert resolve_section("cabinet:browse").key == "cabinet"
     assert resolve_section("cabinet:browse", "soccer").key == "soccer"
-    assert resolve_section("documents:rescue_hub", "rescue").key == "rescue"
+    assert resolve_section("documents:hub", "rescue").key == "rescue"
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     for url, key in [
         (_url("cabinet:browse", tournament), "cabinet"),
