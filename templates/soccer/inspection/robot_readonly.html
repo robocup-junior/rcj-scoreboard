@@ -30,6 +30,7 @@
       {% endif %}
     </div>
 
+      {% if inspection.point %}<div class="panel-body muted">{{ inspection.point.name }}</div>{% endif %}
       {% if entry.version %}
         <div class="panel-body muted" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i" }}{% endtimezone %})</div>
       {% endif %}
