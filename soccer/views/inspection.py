@@ -30,6 +30,7 @@ from soccer.inspection import (
     league_inspection_robots,
     mint_robots,
     normalize_mac,
+    robots_per_team,
     rollup_status,
     sync_conditions,
     tournament_today,
@@ -187,7 +188,7 @@ class InspectionSurplusRobotsView(
         if profile is None:
             raise Http404("League is not inspectable.")
         return Robot.objects.filter(
-            team__league=self.league, number__gt=profile.robots_per_team
+            team__league=self.league, number__gt=robots_per_team(profile)
         ).select_related("team")
 
     def get_context_data(self, **kwargs):
@@ -254,7 +255,7 @@ class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                 f"Module {mac} belongs to {robot.team.league.abbrev}/{robot.team.name}, "
                 "not this league."
             )
-        if robot.number > profile.robots_per_team:
+        if robot.number > robots_per_team(profile):
             return f"Module {mac} belongs to a robot outside this league's inspection profile."
         return robot
 
@@ -280,7 +281,7 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
     def robot(self):
         # Mint only numbers the profile fields: a stray row would count as uninspected forever.
         number = self.kwargs["number"]
-        if not 1 <= number <= self.profile.robots_per_team:
+        if not 1 <= number <= robots_per_team(self.profile):
             raise Http404("No such robot in this league's inspection profile.")
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
         if self.tournament.is_archived:  # read-only: a GET must not insert rows either
@@ -382,7 +383,7 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         return robot if Need.CONDITIONS in robot.needs else None
 
     def robot_context(self, **kwargs):
-        numbers = range(1, self.profile.robots_per_team + 1)
+        numbers = range(1, robots_per_team(self.profile) + 1)
         if self.tournament.is_archived:  # only rows that exist; the rest would 404
             existing = _existing_robot_numbers([self.robot.team])
             numbers = [n for n in numbers if (self.robot.team_id, n) in existing]
