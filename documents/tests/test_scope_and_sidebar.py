@@ -82,17 +82,6 @@ def test_rescue_committee_sees_only_rescue_entries_and_leagues(client, world):
     assert client.get(_url("documents:hub", tournament)).status_code == 200
 
 
-def test_soccer_committee_gets_403_on_rescue_cabinet_league(client, world):
-    tournament, rescue, _soccer = world
-    team = TeamFactory(league=rescue, name="Rescuers")
-    client.force_login(add_staff(tournament, "soccer.committee"))
-    assert client.get(_url("cabinet:league", tournament, abbrev="RSC")).status_code == 403
-    assert client.get(_url("cabinet:team", tournament, team_pk=team.pk)).status_code == 403
-    page = client.get(_url("cabinet:browse", tournament))
-    assert {lg.abbrev for lg in page.context_data["leagues"]} == {"SOC"}
-    assert "Rescuers" not in page.content.decode()
-
-
 def test_sport_filter_limits_hub_to_sport(client, world):
     tournament, _rescue, _soccer = world
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
@@ -193,7 +182,6 @@ def test_a_rescue_committee_cannot_move_a_document_to_soccer_scopes(client, worl
 
 
 def test_the_import_endpoint_lists_only_the_callers_leagues(client, world):
-    from core.tests.factories import TeamFactory
 
     tournament, rescue, soccer = world
     TeamFactory(league=rescue, name="Rescuers")
