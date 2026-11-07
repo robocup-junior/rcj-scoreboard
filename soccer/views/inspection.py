@@ -170,7 +170,9 @@ class InspectionItemUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, View)
                 tournament=self.tournament,
             )
             if item.league_id is None and not self.holds(Cap.TOURNAMENT_SETTINGS):
-                raise PermissionDenied("Only hosts change an item that applies to every league.")
+                raise PermissionDenied(
+                    "Only organizers change an item that applies to every league."
+                )
             action = request.POST.get("action")
             if action == "toggle":
                 item.active = not item.active

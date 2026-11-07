@@ -176,7 +176,9 @@ def test_delete_view_asks_where_the_items_go(host_client, tournament):
     row = tournament.event_categories.get(key="interview")
     page = host_client.get(url("event_category_delete", tournament, pk=row.pk))
     assert (
-        page.status_code == 200 and b"1 event" in page.content and b"Move them to" in page.content
+        page.status_code == 200
+        and b"1 calendar item" in page.content
+        and b"Move them to" in page.content
     )
     refused = host_client.post(url("event_category_delete", tournament, pk=row.pk))
     assert refused.status_code == 400 and EventCategory.objects.filter(pk=row.pk).exists()
@@ -300,5 +302,8 @@ def test_the_migration_writes_one_summary_entry_per_tournament():
             additional_data__migration="core.0050_eventcategory",
         )
     )
-    assert len(entries) == 1 and "14 event categories added" in entries[0].additional_data["note"]
+    assert (
+        len(entries) == 1
+        and "14 calendar item categories added" in entries[0].additional_data["note"]
+    )
     assert EventCategory.objects.filter(tournament=other).count() == len(cats.SEED)

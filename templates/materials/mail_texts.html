@@ -3,18 +3,19 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Mail texts</span>
+  <span class="cur">Message texts</span>
 {% endblock %}
 
-{% block tournament_heading %}Team materials{% endblock %}
+{% block page_title %}Team Documents · {% endblock %}
+{% block tournament_heading %}Team documents{% endblock %}
 
 {% block tournament_content %}
 {% include "materials/_tabs.html" %}
 {% if mail_texts %}
 <section class="panel" aria-labelledby="texts-title">
-  <div class="panel-head"><div class="panel-title" id="texts-title">Mail texts</div></div>
+  <div class="panel-head"><div class="panel-title" id="texts-title">Message texts</div></div>
   <div class="panel-body">
-    <p class="muted">Every hand-in mail opens in the editor with the text below. Variables: <code>${team_name}</code>, <code>${league_name}</code>, <code>${tournament_name}</code>, <code>${deadline}</code>, <code>${portal_url}</code>.</p>
+    <p class="muted">Every document message opens in the editor with the text below. Variables: <code>${team_name}</code>, <code>${league_name}</code>, <code>${tournament_name}</code>, <code>${deadline}</code>, <code>${portal_url}</code>.</p>
     {% for entry in mail_texts %}
     <form method="post" class="mb-4">{% csrf_token %}
       <input type="hidden" name="purpose" value="{{ entry.purpose }}">
@@ -37,6 +38,6 @@
 <script src="{% static 'js/quill.min.js' %}"></script>
 <script src="{% static 'js/rich_text_editor.js' %}"></script>
 {% else %}
-<p class="muted">The mail texts cannot be edited on an archived tournament.</p>
+<p class="muted">The message texts cannot be edited on an archived tournament.</p>
 {% endif %}
 {% endblock %}

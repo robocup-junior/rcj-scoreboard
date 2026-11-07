@@ -175,11 +175,11 @@ def test_the_stage_page_lists_each_stage_with_its_fixtures_page(host_client, sta
     _at(started, "stages")
     response = host_client.get(_url("stage_series", started))
     html = response.content.decode()
-    assert "Place the fixtures on the calendar" in html
+    assert "Schedule the fixtures on the calendar" in html
     fixtures = _url("entry_list", started, abbrev="SV", pk=stage.pk)
     assert fixtures in html
     assert "Step 9 of 11: Stage plans" not in html  # the label is the step's own
-    assert "Auto-place" in html
+    assert "Schedule automatically" in html
 
 
 def test_the_fixtures_page_keeps_the_wizard_bar_on_the_stages_step(host_client, started):
@@ -275,10 +275,10 @@ def test_the_hand_in_step_is_the_materials_page_with_no_frame_of_its_own(host_cl
     _at(started, "handin")
     html = host_client.get(url).content.decode()
     # The wizard shows the same view with its header prompts (MAT-C b): no guide above it.
-    assert "Step 10 of 11: Hand-in materials" in html
+    assert "Step 10 of 11: Documents" in html
     assert "data-handin-guide" not in html and "in five parts" not in html
     assert "Add item" in html  # the page's own item rows are there
-    assert 'aria-label="Materials"' in html  # and its tab bar
+    assert 'aria-label="Documents"' in html  # and its tab bar
 
 
 def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client, started, two):
@@ -309,7 +309,7 @@ def test_a_wide_item_page_carries_the_hand_in_step_bar(host_client, started, two
     _at(started, "handin")
     url = reverse("materials:config_wide", kwargs={"slug": started.slug, "pk": item.pk})
     html = host_client.get(url).content.decode()
-    assert "Step 10 of 11: Hand-in materials" in html
+    assert "Step 10 of 11: Documents" in html
 
 
 def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, started):
@@ -456,7 +456,7 @@ def test_the_lines_have_editable_lengths(host_client, started):
     _at(started, "breaks")
     html = host_client.get(_url("calendar", started)).content.decode()
     assert 'name="minutes__closing"' in html
-    assert "Add Custom Event" in html and "Add an event with the form" not in html
+    assert "Add Custom Calendar Item" in html and "Add a calendar item with the form" not in html
 
 
 def test_a_bad_length_adds_nothing(host_client, started):

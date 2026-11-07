@@ -555,8 +555,8 @@ def test_a_match_dropped_back_is_unplaced_audited_and_loses_its_referees(host_cl
     assert asked.json()["referees"] == 2
     (line,) = asked.json()["warnings"]
     # It names what goes: the time, the table and the referees, with their names.
-    assert line.startswith(f"Unplacing {w.m.code} removes its time (")
-    assert "its table (" in line and "2 referee assignments (" in line
+    assert line.startswith(f"Unscheduling {w.m.code} removes its time (")
+    assert "its field (" in line and "2 referee assignments (" in line
     w.m.refresh_from_db()
     assert w.m.scheduled_start is not None and MatchReferee.objects.filter(match=w.m).count() == 2
     # A confirmation for another number does not pass (one was added meanwhile).

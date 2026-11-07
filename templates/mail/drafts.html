@@ -1,10 +1,11 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% block page_title %}Drafts · {% endblock %}
 {% block tournament_heading %}Drafts{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing mails</a>
-  <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Send a mail</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
+  <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Send a message</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -30,7 +31,7 @@
     </table>
   </div>
   {% else %}
-    <div class="panel-empty">No drafts. A mail you hold back with &ldquo;Don't send&rdquo; on Outgoing mails, or save as a draft, waits here.</div>
+    <div class="panel-empty">No drafts. A message you hold back with &ldquo;Don't send&rdquo; on Outgoing messages, or save as a draft, waits here.</div>
   {% endif %}
 </div>
 {% endblock %}

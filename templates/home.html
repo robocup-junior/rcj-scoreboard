@@ -62,8 +62,7 @@
     <div class="panel-head"><div class="panel-title" id="start-organize">Organize a tournament</div></div>
     <div class="panel-body">
       <p>
-        Set up leagues, fields, referees and the match schedule for your
-        event, then run it from one place.
+        Set up leagues, fields, referees and the match schedule for your tournament, then run it from one place.
       </p>
       {% if not request.user.is_authenticated %}
         <a class="btn btn-primary" href="{{ login_url }}?next={{ create_url|urlencode }}">Sign in to organize</a>
@@ -77,7 +76,7 @@
       {% else %}
         <p class="text-muted">
           Tournaments belong to a region. Send your region's admins a request;
-          once approved, you are the tournament's host.
+          once approved, you are one of the tournament's organizers.
         </p>
         {% if has_organizer_requests %}
           <a href="{% url 'core:organizer_request_list' %}">Your requests</a>
@@ -94,7 +93,7 @@
         <p>Enter results, see your matches and manage your tournaments.</p>
       {% else %}
         <p>
-          Hosts, scorekeepers, referees and region admins: sign in to enter
+          Organizers, scorekeepers, referees and region admins: sign in to enter
           results, see your matches and manage your tournaments.
         </p>
       {% endif %}

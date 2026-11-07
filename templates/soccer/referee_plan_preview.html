@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load tz %}
-{% block title %}Referee plan preview · {{ tournament.name }}{% endblock %}
+{% block title %}Referee Plan Preview · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_content %}
 <p><a href="{% url 'soccer:referee_plan' slug=tournament.slug %}">&larr; Referee plan</a></p>
 <h2 class="h4 mb-3">Plan preview · {{ draft.get_mode_display }}</h2>

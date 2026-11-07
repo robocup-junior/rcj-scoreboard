@@ -1,15 +1,16 @@
 {% extends "tournament/_base_confirm.html" %}
 
-{% block tournament_heading %}Event categories{% endblock %}
+{% block page_title %}Calendar Item Categories · {% endblock %}
+{% block tournament_heading %}Calendar item categories{% endblock %}
 {% block confirm_heading %}Delete the category {{ category.label }}{% endblock %}
 {% block confirm_lead %}
   {% if events %}
-    <p><strong>{{ events|length }} event{{ events|length|pluralize }}</strong> {{ events|length|pluralize:"is,are" }} in this category. Move {{ events|length|pluralize:"it,them" }} to another category first.</p>
+    <p><strong>{{ events|length }} calendar item{{ events|length|pluralize }}</strong> {{ events|length|pluralize:"is,are" }} in this category. Move {{ events|length|pluralize:"it,them" }} to another category first.</p>
   {% else %}
-    <p>No event is in this category.</p>
+    <p>No calendar item is in this category.</p>
   {% endif %}
 {% endblock %}
-{% block confirm_warning %}The category goes for good. Reminder rules set for it go with it{% if events %}; the moved events follow the rules of the category they move to{% endif %}.{% endblock %}
+{% block confirm_warning %}The category goes for good. Reminder rules set for it go with it{% if events %}; the moved calendar items follow the rules of the category they move to{% endif %}.{% endblock %}
 {% block confirm_error %}{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}{% endblock %}
 {% block confirm_form_extra %}
   {% if events %}

@@ -1,6 +1,7 @@
 {% extends "tournament/_base_confirm.html" %}
 {% load tz %}
 
+{% block page_title %}{{ heading }} · {% endblock %}
 {% block tournament_heading %}{{ heading }}{% endblock %}
 {% block confirm_heading %}{{ heading }}: {{ event.name }}{% endblock %}
 {% block confirm_lead %}
@@ -12,7 +13,7 @@
 {% block confirm_form_extra %}
   {% if foreign_leagues %}
     <div class="alert {% if leagues_unconfirmed %}alert-danger{% else %}alert-warning{% endif %}" role="{% if leagues_unconfirmed %}alert{% else %}note{% endif %}">
-      <p class="mb-2">This event touches {% for league in foreign_leagues %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}, whose schedule you may not edit.{% if leagues_unconfirmed %} Nothing has been changed: tick the box to go on.{% endif %}</p>
+      <p class="mb-2">This calendar item touches {% for league in foreign_leagues %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}, whose schedule you may not edit.{% if leagues_unconfirmed %} Nothing has been changed: tick the box to go on.{% endif %}</p>
       <div class="form-check">
         <input class="form-check-input" type="checkbox" name="confirm_leagues" value="1" id="confirm-leagues">
         <label class="form-check-label" for="confirm-leagues">{{ submit_label }} anyway</label>
