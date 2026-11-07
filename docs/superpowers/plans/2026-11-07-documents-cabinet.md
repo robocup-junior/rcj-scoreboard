@@ -304,10 +304,19 @@ Migration `documents/0004_documents_are_items.py`: for `kind="document"` rows se
 `requirement = "required" if enabled else "off"`, `counts_toward_ranking = True`, keep name;
 then `RemoveField kind`. Reverse: set kind back for rows of rescue leagues created before.
 
-Ranking: `documents.review.ranking_document_score(league) -> dict[team_id, float]` = mean of
-the normalized scores of the league's documents with `counts_toward_ranking=True`; teams without
-any counting score get none (as today). `rescue/ranking.py` calls it instead of
-`compute_document_scores`.
+Weights: `Document.ranking_weight` DecimalField(5,2, null) — percent of the league's document
+score; required and summing to 100.00 (±0.01) over the league's documents with
+`counts_toward_ranking=True`, validated by `documents.scoring.validate_weights(league) ->
+list[str]` (errors) and shown on the hub ("Weights: 100% ✓" / "add up to 87%, must be 100%";
+saving a weight set that breaks the sum is refused with that message). League setting
+`documents_points` on the Soccer award config (Decimal, default = old sum of `ranking_points`).
+`documents.scoring.league_document_score(league) -> dict[team_id, Decimal]` = Σ weight/100 ×
+normalized score (0–100) of counting documents; a team missing a score gets 0 for that document
+(as today's absolute mode). `rescue/ranking.py` uses it for its 20% part; `soccer/award_ranking.py`
+uses `documents_points × score / 100` in place of the per-material absolute scores (columns per
+document still shown). Migration: Soccer documents get weight = points / Σpoints × 100 (rounded,
+last one absorbs the rounding) and `documents_points` = Σpoints; migrated Rescue document 100.00.
+`ranking_points` is then removed.
 
 Remove: `_require_rescue_league`, the Rescue-only hub view, `.exclude(kind=DOCUMENT)` filters,
 "Use the standard items" (view, URL, button, `ensure_soccer_materials`/`use_standard_items`),
@@ -321,7 +330,10 @@ Remove: `_require_rescue_league`, the Rescue-only hub view, `.exclude(kind=DOCUM
   `test_migrated_disabled_rescue_document_is_off`,
   `test_ranking_with_one_counting_document_matches_old_value` (fixture scores 80 → same blended
   rank as the pre-change `compute_document_scores` result recorded in the test),
-  `test_ranking_averages_two_counting_documents` (normalized 80 and 60 → 70),
+  `test_ranking_weights_two_documents` (weights 70/30, normalized 80 and 60 → 74),
+  `test_weights_must_add_up_to_100` (60/30 refused with "add up to 90%, must be 100%"),
+  `test_soccer_award_totals_unchanged_after_weight_migration` (TDP/poster/video scores before
+  and after migration give the same totals),
   `test_rescue_document_settings_offer_attach_from_cabinet` (settings page of a Rescue
   document renders the Cabinet picker URL).
 - [ ] **Step 2–4:** FAIL → implement → PASS + suite. Smoke in Docker demo: Rescue league hub,
@@ -331,7 +343,7 @@ Remove: `_require_rescue_league`, the Rescue-only hub view, `.exclude(kind=DOCUM
 ### Task 9: Document type library
 
 **Interfaces — Produces:** model `DocumentType` (fields: `name`, `description`, `hand_in`,
-`formats`, `max_file_mb`, `blocks` JSON, `requirement`, `points`, `counts_toward_ranking`,
+`formats`, `max_file_mb`, `blocks` JSON, `requirement`, `counts_toward_ranking`,
 `unscored`, `scope`, `rubric` JSON, `score_mode`, `late_policy`, `late_penalty_percent`,
 `deadline_zone`, `sport` (blank = any), `year`, `tournament` FK null = site, `source` FK self
 null); `Document.type` FK null (`on_delete=SET_NULL`).

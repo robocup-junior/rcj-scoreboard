@@ -265,10 +265,16 @@ portal cards per document.
 
 ## Decisions from the review round
 
-1. **Rescue ranking** (proposal, not objected): every document has "counts toward the ranking".
-   The migrated Rescue document has it on. Rescue's 0.2 document weight in `rescue/ranking.py`
-   uses the average normalized score of the counting documents; with one document the result
-   is identical to today.
+1. **Weights per document** (user): in each league, the documents that count toward the
+   ranking each get a weight in percent; the weights add up to 100%, and the host sets them
+   (the hub shows the sum and refuses to save a set that does not add up to 100%; a single
+   counting document is 100%). The league's document score is the weighted sum of the
+   documents' normalized scores (0–100). How much the document score is worth in the league's
+   overall ranking stays a league setting: Rescue keeps its 20% of the stage ranking; Soccer's
+   award ranking gets "documents are worth N points" with N = today's sum of `ranking_points`
+   (13 for TDP 7, poster 5, video 1), and the migration sets each Soccer document's weight to
+   its points share (my call: this gives exactly today's award totals). The migrated Rescue
+   document counts with 100%.
 2. **Late hand-ins in View as team** (proposal, not objected): staff keep today's bypass of
    deadline, disabled and closed-survey gates. A hand-in is still marked late by the clock and
    late penalties apply as for the team. The banner adds "Closed for teams since <time>".
