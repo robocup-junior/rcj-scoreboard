@@ -172,10 +172,10 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         help_texts = {
             "feature_table": (
                 "The feature field: when a Swiss round is paired, its top match is "
-                "placed here (if it has a slot), before the other matches."
+                "scheduled here (if it has a slot), before the other matches."
             ),
             "is_test": (
-                "A field for testing robots, not for matches. Auto-place never uses it; an "
+                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
                 "organizer can still put a match on it by hand, after a warning."
             ),
         }

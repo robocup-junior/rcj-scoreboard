@@ -179,7 +179,7 @@ def test_the_stage_page_lists_each_stage_with_its_fixtures_page(host_client, sta
     fixtures = _url("entry_list", started, abbrev="SV", pk=stage.pk)
     assert fixtures in html
     assert "Step 9 of 12: Stage plans" not in html  # the label is the step's own
-    assert "Auto-place" in html
+    assert "Schedule automatically" in html
 
 
 def test_the_fixtures_page_keeps_the_wizard_bar_on_the_stages_step(host_client, started):
