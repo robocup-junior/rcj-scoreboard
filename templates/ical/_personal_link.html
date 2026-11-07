@@ -1,7 +1,7 @@
 <section class="ical-personal mt-3" aria-label="{{ heading }}">
   <h3 class="h6 mb-1">{{ heading }}</h3>
   {% if cal %}
-    <p class="text-muted small mb-1">Anyone with this link can see {{ who }} times, so don't post it. It is never sent by mail. If it gets out, make a new one.</p>
+    <p class="text-muted small mb-1">Anyone with this link can see {{ who }} times, so don't post it. It is never sent by e-mail. If it gets out, make a new one.</p>
     <input type="text" class="form-control form-control-sm mb-2" readonly value="{{ cal.url }}" aria-label="{{ heading }} link" onfocus="this.select()">
     <span class="row-actions">
       <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ cal.url }}">Copy link</button>

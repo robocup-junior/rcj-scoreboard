@@ -375,6 +375,8 @@ class MailTemplate(models.Model):
     )
 
     class Meta:
+        verbose_name = "message template"
+        verbose_name_plural = "message templates"
         ordering = ["-is_system", "name", "id"]
         constraints = [
             models.UniqueConstraint(

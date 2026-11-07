@@ -2,7 +2,7 @@
 <div class="mb-2">
   <label class="form-label" for="link-label-{{ idp }}">Label</label>
   <input class="form-control" type="text" id="link-label-{{ idp }}" name="label" maxlength="100" required
-         value="{{ label }}" placeholder="e.g. Referees, Helpers Saturday">
+         value="{{ label }}" placeholder="e.g. Referees, Volunteers Saturday">
 </div>
 {% include "_role_ticks.html" with ticks=ticks name="roles" shown_name="roles_shown" idp="link-role-"|add:idp legend="Preset roles" intro="Pre-ticked when the request is approved. Host is never a role." %}
 <div class="form-check mt-2 mb-3">

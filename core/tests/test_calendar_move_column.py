@@ -176,7 +176,7 @@ def test_move_hours_one_moves_the_matches_and_the_hours_in_one_post(
     body = {"source": broken.pk, "target": spare.pk, "since": local(tournament, 10)}
     done = move(host_client, tournament, move_hours=1, **body).json()
     assert [r["id"] for r in done["moved"]] == [late.pk]
-    assert any("Playing times moved" in line for line in done["availability"])
+    assert any("Hours moved" in line for line in done["availability"])
     assert FieldAvailability.objects.filter(field=spare).exists()
 
 

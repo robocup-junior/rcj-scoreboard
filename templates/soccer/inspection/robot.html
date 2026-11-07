@@ -6,9 +6,9 @@
 {% block robot_body %}
   {% if upcoming_matches %}
     <div class="panel" id="pregame">
-      <div class="panel-head"><div class="panel-title">Inspection before a game</div></div>
+      <div class="panel-head"><div class="panel-title">Inspection before a match</div></div>
       <div class="panel-body">
-        <p class="muted mb-2">This league inspects every robot right before each game. It is a full inspection, recorded for one match. Nothing is recorded until you save the checklist below.</p>
+        <p class="muted mb-2">This league inspects every robot right before each match. It is a full inspection, recorded for one match. Nothing is recorded until you save the checklist below.</p>
         <form method="get" class="photo-upload-row">
           <select name="match" class="form-select" aria-label="Match">
             {% for m in upcoming_matches %}

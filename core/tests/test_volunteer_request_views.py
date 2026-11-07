@@ -660,13 +660,13 @@ class TestHomeShowsPendingRequest:
         request = VolunteerRequestFactory()
         client.force_login(request.user)
         html = client.get(reverse("core:home")).content.decode()
-        assert "Waiting for approval" in html
+        assert "On the wait list" in html
         assert request.tournament.name in html
 
     def test_a_decided_request_is_not_shown(self, client):
         request = VolunteerRequestFactory(status="denied")
         client.force_login(request.user)
-        assert "Waiting for approval" not in client.get(reverse("core:home")).content.decode()
+        assert "On the wait list" not in client.get(reverse("core:home")).content.decode()
 
 
 class TestDashboardCount:

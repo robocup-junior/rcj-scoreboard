@@ -64,7 +64,7 @@ def follow(client, w, email="v@example.test", **extra):
 
 def test_follow_queues_one_confirmation_and_says_nothing_specific(client, world):
     response = follow(client, world, follow=True)
-    assert b"If this address can receive mail" in response.content
+    assert b"If this address can receive e-mail" in response.content
     f = TeamFollow.objects.get()
     assert f.confirmed_at is None and not f.active
     d = OutboundEmail.objects.get()
@@ -78,7 +78,7 @@ def test_the_answer_is_the_same_for_an_address_already_following(client, world):
     f.confirmed_at = f.created_at
     f.save()
     second = follow(client, world, follow=True).content
-    assert b"If this address can receive mail" in second
+    assert b"If this address can receive e-mail" in second
     assert OutboundEmail.objects.count() == 1  # nothing more sent
     assert first and second
 
@@ -173,7 +173,7 @@ def test_limits_per_address_per_ip_and_site_wide_give_the_same_answer_and_no_mai
     cache.clear()
     with override_settings(FOLLOW_EMAILS_PER_HOUR=1):
         r = follow(client, world, "late@example.test", follow=True)
-        assert b"If this address can receive mail" in r.content
+        assert b"If this address can receive e-mail" in r.content
     assert not OutboundEmail.objects.filter(to_email="late@example.test").exists()
 
 

@@ -28,7 +28,7 @@ class CatigoalImportForm(RegionPickerMixin, forms.Form):
         required=False,
         label="Make tournament public",
         help_text="Public: anyone can view this tournament's schedule, standings "
-        "and results without logging in. Private (default): visible only to you "
+        "and results without signing in. Private (default): visible only to you "
         "and people you add as members. You can change this later in tournament "
         "settings.",
     )

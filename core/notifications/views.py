@@ -404,7 +404,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
 # --- public follow ----------------------------------------------------------------------------
 
 FOLLOW_NEUTRAL = (
-    "If this address can receive mail, we have sent it a confirmation link. "
+    "If this address can receive e-mail, we have sent it a confirmation link. "
     "Following starts once you open it."
 )
 

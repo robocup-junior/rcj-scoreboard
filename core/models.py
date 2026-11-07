@@ -230,7 +230,9 @@ class Tournament(models.Model):
     default_roles_for_self_added = models.BooleanField(default=True)
     # Reviewer conflict-of-interest rules switched OFF for the team materials (#402), by key
     # (``rescue.conflicts.RULES``); stored as exclusions so a new rule is on by default.
-    materials_conflicts_off = models.JSONField(default=list, blank=True)
+    materials_conflicts_off = models.JSONField(
+        default=list, blank=True, verbose_name="document review conflict rules switched off"
+    )
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and ``disclosed``. Empty means
     # the published RCJ defaults and not disclosed (``soccer.award_ranking.scoring_for``).
@@ -484,7 +486,7 @@ class JoinLink(models.Model):
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="join_links")
     label = models.CharField(
-        max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Helpers Saturday".'
+        max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Volunteers Saturday".'
     )
     code = models.CharField(max_length=JOIN_CODE_LENGTH, unique=True, editable=False)
     role_keys = models.JSONField(
@@ -576,7 +578,7 @@ class VolunteerRequest(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         APPROVED = "approved", "Approved"
-        DENIED = "denied", "Denied"
+        DENIED = "denied", "Declined"
 
     tournament = models.ForeignKey(
         Tournament, on_delete=models.CASCADE, related_name="volunteer_requests"
@@ -716,6 +718,7 @@ class League(models.Model):
         max_length=16,
         choices=Type.choices,
         default=Type.SOCCER,
+        verbose_name="what the league plays",
         help_text="Competition family this league belongs to.",
     )
 
@@ -742,7 +745,7 @@ class League(models.Model):
         default=SOCCER_GOAL_DIFF_CAP_DEFAULT,
         validators=[MinValueValidator(1)],
         help_text=(
-            "Most goals of difference one game counts for in the standings (15:3 counts as "
+            "Most goals of difference one match counts for in the standings (15:3 counts as "
             "13:3 with 10). Results keep the actual score. Empty = no cap."
         ),
     )

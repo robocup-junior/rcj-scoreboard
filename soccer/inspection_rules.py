@@ -395,9 +395,9 @@ def pregame_match_error(robot, profile, match, *, correcting=False) -> str | Non
     if profile.mode != profile.Mode.EVERY_GAME:
         return "This league does not inspect before every match."
     if match.is_bye or (not correcting and match.status != Match.Status.SCHEDULED):
-        return f"Match {match.code} is not an upcoming game."
+        return f"Match {match.code} is not an upcoming match."
     if robot.team_id not in (match.home_team_id, match.away_team_id):
-        return f"Match {match.code} is not a game of this team."
+        return f"Match {match.code} is not a match of this team."
     if match.stage.league_id != robot.team.league_id or robot.number > profile.robots_per_team:
         return "This robot does not play that match."
     return None

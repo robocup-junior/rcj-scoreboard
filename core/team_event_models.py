@@ -77,7 +77,9 @@ class EventCategory(models.Model):
     )
     key = models.SlugField(max_length=40)
     label = models.CharField(max_length=60)
-    colour = models.CharField(max_length=7, blank=True, help_text="#rrggbb; empty: automatic.")
+    colour = models.CharField(
+        max_length=7, blank=True, verbose_name="color", help_text="#rrggbb; empty: automatic."
+    )
     order = models.PositiveSmallIntegerField(default=0)
     built_in = models.BooleanField(default=False)
     default_who = models.JSONField(
@@ -90,6 +92,8 @@ class EventCategory(models.Model):
     default_public = models.BooleanField(default=False)
 
     class Meta:
+        verbose_name = "calendar item category"
+        verbose_name_plural = "calendar item categories"
         ordering = ["order", "id"]
         constraints = [
             models.UniqueConstraint(
@@ -262,6 +266,8 @@ class TeamEvent(models.Model):
     }
 
     class Meta:
+        verbose_name = "calendar item"
+        verbose_name_plural = "calendar items"
         ordering = ["starts_at", "id"]
         indexes = [
             models.Index(fields=["tournament", "starts_at"], name="core_teamevent_tourn_start"),

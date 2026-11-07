@@ -161,7 +161,7 @@ class TournamentSettingsForm(forms.ModelForm):
             ),
             "is_public": (
                 "Public: anyone can view the schedule, standings and results "
-                "without logging in. Private: visible only to you and members "
+                "without signing in. Private: visible only to you and members "
                 "you add."
             ),
         }

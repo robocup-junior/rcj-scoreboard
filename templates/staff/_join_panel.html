@@ -13,7 +13,7 @@
         {% empty %}
           <p class="small text-muted mb-1">No join link yet. Add a league and one appears here.</p>
         {% endfor %}
-        <p class="form-text mt-3">More links (a helpers link for one day, say) are made on <a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees</a>.</p>
+        <p class="form-text mt-3">More links (one for Saturday's volunteers, say) are made on <a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees</a>.</p>
       </div>
       <div class="col-md-6">
         <h4 class="h6">Volunteer requests <span class="muted">· role: Volunteer</span></h4>

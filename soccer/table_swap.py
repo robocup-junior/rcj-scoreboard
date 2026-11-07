@@ -138,7 +138,7 @@ def transfer_availability(source, target, since, mode, tz) -> list[str]:
             f"{day:%a %d %b}: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in sorted(pieces))
         )
     verb = "moved to" if mode == AVAILABILITY_MOVE else "copied to"
-    return [f"Playing times {verb} {target.name}: " + "; ".join(notes)] if notes else []
+    return [f"Hours {verb} {target.name}: " + "; ".join(notes)] if notes else []
 
 
 def _move_one(match, target, actor, confirm: bool):

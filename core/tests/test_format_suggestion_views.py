@@ -132,7 +132,7 @@ def test_panel_lists_suggestions_with_apply_forms(host_client, league):
     body = response.content.decode()
     assert 'name="key" value="groups2-se4"' in body
     assert _apply_url(league) in body
-    assert "11 h of pitch time on 1 field" in body
+    assert "11 h of field time on 1 field" in body
     assert "fits" in body and "too long" in body
 
 

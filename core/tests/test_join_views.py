@@ -502,7 +502,7 @@ class TestJoinThroughALink:
         assert req.join_link.label == "Helpers Saturday"
         assert [t.recipient for t in PendingToast.objects.all()] == [host]
         page = client.get(_join_url(request_code))
-        assert page.status_code == 200 and b"waiting for approval" in page.content
+        assert page.status_code == 200 and b"on the wait list" in page.content
 
     def test_a_second_request_while_pending_is_not_made(
         self, client, joiner, tournament, request_code

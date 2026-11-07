@@ -13,7 +13,7 @@
 
 {% block tournament_content %}
 {% if mail_test_mode %}
-  <div class="alert alert-warning" id="test-mode-banner">Test mode: nothing is delivered. Rows below that say &ldquo;would have been sent (test mode)&rdquo; were only recorded.</div>
+  <div class="alert alert-warning" id="test-mode-banner">Test mode: sending notifications &amp; e-mails disabled. Rows below that say &ldquo;would have been sent (test mode)&rdquo; were only recorded.</div>
 {% endif %}
 {% if notifications_off %}
   <div class="alert alert-info">Notifications are switched off, so reminders and change notices are not listed as coming. Composed messages are.</div>

@@ -369,7 +369,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
             )
         else:
             self._notify_denied(req)
-            messages.info(request, f"Denied the request from {req.full_name}.")
+            messages.info(request, f"Declined the request from {req.full_name}.")
         return self._back()
 
     def _back(self):

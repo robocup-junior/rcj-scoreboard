@@ -15,8 +15,11 @@ banned, as are the retired words of WD-01 listed in that table. Two checks:
 * ``test_no_banned_word_in_rendered_pages`` renders about 25 pages as a host and checks
   the HTML text nodes and the same user-facing attributes.
 
-``ALLOWED`` is the only exemption: a fragment (not a word) that is removed from the text
-before matching, with the reason. Growing it needs the user's OK, as for ``UNAUDITED``.
+``ALLOWED`` is the only exemption: a pattern (a regular expression, case-insensitive) removed
+from the text before matching, only in the files (or rendered pages, ``page:<url name>``) its
+globs name, with the reason. Each entry is a word in a sense the rulings do not cover, never a
+calendar entry, a message or a whole tournament. Growing it needs the user's OK, as for
+``UNAUDITED``.
 """
 
 from __future__ import annotations
@@ -35,12 +38,30 @@ from django.urls import reverse
 ROOT = Path(__file__).resolve().parents[2]
 GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
 
-# fragment -> reason. Needs the user's OK to grow. Matching is case-insensitive on the fragment.
-ALLOWED: dict[str, str] = {
-    # Open question (W3-R1 report): REM-3 chose "Event category", but T-02/T-08 ban "event" for calendar
-    # items. Remove these two when the user decides between "Calendar item category" and keeping it.
-    "Event category": "the user's own word (REM-3); rename undecided",
-    "Event categories": "plural of the same open question",
+# (pattern, globs) -> reason. Needs the user's OK to grow. "Event category" is no longer here:
+# it is "Calendar item category" now (TERMINOLOGY-RULINGS, 2026-11-07).
+ALLOWED: dict[tuple[str, tuple[str, ...]], str] = {
+    (r"audit event", ("core/activity_tags.py",)): (
+        "an audit-log marker in a developer error, not a calendar item"
+    ),
+    (
+        r"^\s*Event\s*$|Any event|Named events",
+        (
+            "templates/activity/_filter_controls.html",
+            "core/views/activity.py",
+            "page:tournament:activity",
+        ),
+    ): "the Activity log's filter by audit action / named audit event, not calendar items",
+    (r"\bevents?\b", ("templates/mail/detail.html",)): (
+        "the delivery events of one e-mail (sent, delivered, bounced), not calendar items"
+    ),
+    (r"Rewrite links", ("core/views/outgoing_mails.py",)): (
+        "the confirmation of the backlogged action; RUL-26 removed its button, the view stays"
+    ),
+    (r"Only staff can see this page", ("templates/soccer/award_ranking.html",)): (
+        "shown only while the awards are internal, when only staff with ranking.view_undisclosed "
+        "can open the page"
+    ),
 }
 
 USER_ATTRS = {
@@ -91,16 +112,16 @@ def load_banned() -> list[Banned]:
     return banned
 
 
-def _clean(text: str) -> str:
-    low = text
-    for fragment in ALLOWED:
-        low = re.sub(re.escape(fragment), " ", low, flags=re.IGNORECASE)
-    return low
+def _clean(text: str, relpath: str) -> str:
+    for pattern, globs in ALLOWED:
+        if any(fnmatch.fnmatch(relpath, glob) for glob in globs):
+            text = re.sub(pattern, " ", text, flags=re.IGNORECASE)
+    return text
 
 
 def hits_in(text: str, relpath: str, banned: list[Banned]) -> list[str]:
     """The banned words found in one piece of text, as ``word (term)``."""
-    text = _clean(text)
+    text = _clean(text, relpath)
     found = []
     for b in banned:
         if b.glob == OPEN_GLOB:
@@ -437,6 +458,19 @@ def test_glossary_has_banned_words():
         "soft block",
     ):
         assert word in phrases
+    # The 2026-11-07 rulings: calendar items, messages and scheduling.
+    for word in ("event", "events", "mail", "mails", "auto-place"):
+        assert word in phrases, word
+
+
+def test_calendar_item_category_has_no_allowance():
+    """'Event category' was renamed 'Calendar item category'; no allowance may bring it back,
+    and "e-mail" is never caught by the "mail" ban."""
+    banned = [b for b in load_banned() if b.phrase.lower() in ("event", "mail")]
+    for text in ("Event category", "Event categories", "Edit event"):
+        assert hits_in(text, "templates/x.html", banned), text
+    assert not hits_in("Send an e-mail", "templates/x.html", banned)
+    assert hits_in("Send a mail", "templates/x.html", banned)
 
 
 @pytest.mark.django_db
