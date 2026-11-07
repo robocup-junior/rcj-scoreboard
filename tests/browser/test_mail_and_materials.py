@@ -30,7 +30,7 @@ def _world(smoke):
 def test_the_tree_fills_the_recipients_and_a_send_goes_out(host_page, smoke):
     page, league = host_page, _world(smoke)
     page.goto(f"/t/{smoke.tournament.slug}/mail/")
-    expect(page.get_by_role("heading", name="Send a mail")).to_be_visible()
+    expect(page.get_by_role("heading", name="Send a message")).to_be_visible()
     page.get_by_label("Subject").fill("Hello")
     page.locator(".ql-editor").fill("Hi ${team_name}")
     tree = page.locator("[data-audience-tree]")

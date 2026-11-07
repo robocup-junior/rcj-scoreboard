@@ -231,7 +231,7 @@ def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
         messages.success(request, f"Sent {sent} email(s).")
     if errors:
         messages.error(
-            request, f"{errors} email(s) failed to send — see the outgoing mails for details."
+            request, f"{errors} email(s) failed to send — see the outgoing messages for details."
         )
     if skipped:
         messages.warning(
@@ -241,7 +241,7 @@ def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
         messages.error(
             request,
             f"Stopped after {settings.MAIL_BATCH_SECONDS} s: {unsent} recipient(s) were not emailed. "
-            "Check the outgoing mails and send again to the remaining teams.",
+            "Check the outgoing messages and send again to the remaining teams.",
         )
     if not (sent or errors or skipped or unsent):
         messages.warning(request, "No recipients selected.")
@@ -661,7 +661,7 @@ class MailComposeView(_MailScopeMixin, View):
             )
 
         if not found["rows"]:
-            form.add_error(None, "Nobody would get this mail: pick who it is for first.")
+            form.add_error(None, "Nobody would get this message: pick who it is for first.")
             return self._rerender(request, form)
         when = None
         if action in ("send_fixed", "send_rule"):
@@ -707,7 +707,7 @@ class MailComposeView(_MailScopeMixin, View):
             mailing.save()
             messages.success(
                 request,
-                f"Queued for {when.astimezone(tournament_tz_of(self.tournament)):%a %-d %b %H:%M}. See Outgoing mails.",
+                f"Queued for {when.astimezone(tournament_tz_of(self.tournament)):%a %-d %b %H:%M}. See Outgoing messages.",
             )
             return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
         mailing.send_at = None

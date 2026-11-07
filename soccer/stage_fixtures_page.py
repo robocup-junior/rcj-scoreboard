@@ -71,7 +71,7 @@ def continue_checks(stage: Stage, matches: list[Match] | None = None) -> list[st
     unplaced = sum(1 for m in matches if m.is_unscheduled)
     if unplaced:
         found.append(
-            f"{plural(unplaced, 'match is', 'matches are')} not placed on the calendar yet."
+            f"{plural(unplaced, 'match is', 'matches are')} not scheduled on the calendar yet."
         )
     empty = sum(1 for m in matches if has_empty_slot(m))
     if empty:
@@ -244,7 +244,7 @@ def _steps(page: FixturesPage) -> list[dict]:
     else:
         fixtures, fixtures_state = "Not generated", "todo"
     if not page.total:
-        placement, placement_state = "Nothing to place yet", "todo"
+        placement, placement_state = "Nothing to schedule yet", "todo"
     else:
         placement = f"{page.placed} of {page.total} placed"
         placement_state = "warn" if page.unplaced else "done"
@@ -267,7 +267,7 @@ def _steps(page: FixturesPage) -> list[dict]:
         },
         {
             "key": "placement",
-            "title": "Placement",
+            "title": "Scheduling",
             "state": placement_state,
             "text": placement,
             "href": "#fx-calendar",

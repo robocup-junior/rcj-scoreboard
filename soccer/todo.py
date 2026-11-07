@@ -301,7 +301,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             title="Send the document links to teams",
             hint=(
                 "Each team has a private link to hand in its documents; send it with the "
-                "document link mail."
+                "document link message."
                 if links.unsent
                 else "The document links were sent."
             ),
@@ -490,7 +490,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                 add(
                     "swiss_round_ready",
                     5,
-                    title=f"Round {summary.current_round} is paired: place and publish its matches",
+                    title=f"Round {summary.current_round} is paired: schedule and publish its matches",
                     hint=(
                         f"{summary.unscheduled_count} match(es) without a time."
                         if summary.unscheduled_count

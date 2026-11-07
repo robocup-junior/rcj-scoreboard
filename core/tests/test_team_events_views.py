@@ -261,7 +261,7 @@ def test_publish_shows_counts_then_publishes_only_the_ready_ones(
     event(tournament, name="Nobody", place="")
     page = url("team_event_publish", tournament)
     html = host_client.get(page).content.decode()
-    assert "Publishing 2 events for 2 teams" in html and "1 cannot be published" in html
+    assert "Publishing 2 calendar items for 2 teams" in html and "1 cannot be published" in html
     assert host_client.post(page).status_code == 302
     assert {e.name: e.publish_state for e in TeamEvent.objects.all()} == {
         "Ready 1": "published",
@@ -493,8 +493,8 @@ def test_the_form_has_the_scheduling_choice_and_any_event_can_carry_it(
     host_client, tournament, league
 ):
     html = host_client.get(url("team_event_create", tournament)).content.decode()
-    assert "Avoid: nothing is placed here" in html
-    assert "Try to avoid: matches are placed here only with a warning" in html
+    assert "Avoid: nothing is scheduled here" in html
+    assert "Try to avoid: matches are scheduled here only with a warning" in html
     host_client.post(
         url("team_event_create", tournament),
         as_add_events(

@@ -10,7 +10,7 @@
             <input type="checkbox" data-row-select aria-label="Select {{ row.title }}">
           {% else %}<span class="cal2-nocheck"></span>{% endif %}
           <span class="cal2-time">{{ row.time }}</span>
-          <span class="cal2-kind">{% if row.kind == "event" %}Event{% elif row.kind == "run" %}Run{% else %}Match{% endif %}</span>
+          <span class="cal2-kind">{% if row.kind == "event" %}Calendar item{% elif row.kind == "run" %}Run{% else %}Match{% endif %}</span>
           <span class="cal2-title">
             {% if row.url %}<a href="{{ row.url }}{% if row.kind == 'event' %}?next={{ return_to|urlencode }}{% endif %}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}
             <span class="cal2-muted">{{ row.detail }}</span>

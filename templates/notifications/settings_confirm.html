@@ -12,7 +12,7 @@
 {% endif %}
 {% if ahead %}
 <div class="alert alert-danger" id="due-now">
-  <strong>{{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} will go out now</strong>
+  <strong>{{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} will go out now</strong>
   if you save, because of this change. Nothing is sent before you confirm.
   <ul class="mb-0 mt-2">
     {% for subject in ahead.subjects %}<li>{{ subject }}</li>{% endfor %}
@@ -33,7 +33,7 @@
 {% if base_url_missing %}
 <div class="alert alert-danger" id="base-url-missing">
   <strong>This server has no <code>PUBLIC_BASE_URL</code>,</strong> so the links in the emails cannot be built.
-  You can save anyway: every mail then waits in the outbox, marked
+  You can save anyway: every message then waits in the outbox, marked
   &ldquo;PUBLIC_BASE_URL is not set&rdquo;, and goes out once whoever runs the server has set it.
 </div>
 {% endif %}
@@ -43,7 +43,7 @@
   {% if turning_on %}<input type="hidden" name="{{ confirm_field }}" value="{{ counts.addresses }}">{% endif %}
   {% if ahead %}<input type="hidden" name="{{ due_field }}" value="{{ ahead.due_now|length }}">{% endif %}
   <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} mail{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
+    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
     <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Cancel</a>
   </div>
 </form>
