@@ -351,7 +351,7 @@ class TestPostGeneratorErrors:
         body = resp.content.decode()
         assert resp.status_code == 200
         assert "database integrity error" in body
-        assert "contact an operator" in body
+        assert "site administrators" in body
         assert "secret-schema-detail" not in body
         assert any(
             "IntegrityError" in r.getMessage() and "secret-schema-detail" in r.getMessage()
