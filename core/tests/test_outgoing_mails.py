@@ -373,7 +373,7 @@ def test_delete_asks_in_red_first_and_the_draft_is_gone_after(world):
         "tournament:mail_draft_delete", kwargs={"slug": world.tournament.slug, "pk": draft.pk}
     )
     page = world.client.get(url).content.decode()
-    assert "draft-delete-confirm" in page and "Delete the draft" in page and "never sent" in page
+    assert "draft-delete-confirm" in page and "Delete the draft" in page and "not sent" in page
     assert Mailing.objects.filter(pk=draft.pk).exists()  # asking deletes nothing
     assert world.client.post(url).status_code == 302
     assert not Mailing.objects.filter(pk=draft.pk).exists()
