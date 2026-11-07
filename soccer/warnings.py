@@ -120,11 +120,11 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             BLOCKED_PERIOD,
-            "During an Avoid event",
+            "During an Avoid calendar item",
             AMBER,
-            "this is during an Avoid event: {label}.",
+            "this is during an Avoid calendar item: {label}.",
             detail="{label}",
-            collision="is during an Avoid event",
+            collision="is during an Avoid calendar item",
         ),
         WarningKind(
             BEFORE_FEEDERS,
@@ -227,6 +227,6 @@ def legend() -> str:
         k.name.lower() for k in REGISTRY.values() if k.level == AMBER and k.key in AMBER_KINDS
     )
     return (
-        f"A placement with a warning ({amber}) asks you to confirm it; a team in two places at "
+        f"A slot with a warning ({amber}) asks you to confirm it; a team in two places at "
         f"once asks for a stronger confirmation. Nothing is lost: {LOGGED_NOTE}."
     )

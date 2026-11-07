@@ -130,7 +130,7 @@ class TestConfirmPage:
         body = resp.content.decode()
         assert "1 window, 3.0 h total" in body
         assert "<th>Importance</th>" in body and "Round-robin match" in body
-        assert "Will place — 1 match" in body
+        assert "Will schedule — 1 match" in body
         assert f'action="{_url(ready_stage)}"' in body
         assert "disabled" not in body
 
@@ -307,7 +307,7 @@ class TestPost:
         assert list(get_messages(resp.wsgi_request)) == []
 
         body = host_client.get(resp.url).content.decode()
-        assert "Auto-place:" in body and "1 match placed" in body
+        assert "Schedule automatically:" in body and "1 match scheduled" in body
         assert "Importance" in body and "Round-robin match" in body
         assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00", in the tournament's zone
         assert placed["time_label"].endswith("09:00")
@@ -331,7 +331,7 @@ class TestPost:
         assert row["reason_label"] == "No valid field + time slot"
 
         body = host_client.get(resp.url).content.decode()
-        assert "1 match placed, 1 couldn't be placed" in body
+        assert "1 match scheduled, 1 couldn't be scheduled" in body
         assert placeholder.code in body and "No valid field + time slot" in body
         assert "Schedule them by hand" in body
 

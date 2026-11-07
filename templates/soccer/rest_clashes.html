@@ -3,10 +3,10 @@
 {% block title %}Dangerously Close Scheduling · {{ stage.name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a><span class="sep">/</span><span class="cur">Rest clashes</span>{% endblock %}
 {% block tournament_heading %}{{ stage.name }}: dangerously close scheduling{% endblock %}
-{% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage schedule</a> <a class="btn" href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Auto-place</a>{% endblock %}
+{% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage schedule</a> <a class="btn" href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule automatically</a>{% endblock %}
 {% block tournament_content %}
 <div class="rest-clashes">
-  <p class="muted">{% if rest_minutes is not None %}Teams should have at least {{ rest_minutes }} minute{{ rest_minutes|pluralize }} between matches (the warning threshold in the schedule settings). {% endif %}Auto-place leaves a match unplaced when every slot left would put a team closer than that. Each option below says who is dangerously close to another match. Nothing is placed until you choose Place it anyway, and the confirmation is logged. All times in <strong>{{ tz_name }}</strong>.
+  <p class="muted">{% if rest_minutes is not None %}Teams should have at least {{ rest_minutes }} minute{{ rest_minutes|pluralize }} between matches (the warning threshold in the schedule settings). {% endif %}Automatic scheduling leaves a match unscheduled when every slot left would put a team closer than that. Each option below says who is dangerously close to another match. Nothing is scheduled until you choose Schedule it anyway, and the confirmation is logged. All times in <strong>{{ tz_name }}</strong>.
     {% if "tournament.settings" in caps %}<a href="{{ settings_url }}">Change the rest rule and how the options are ranked</a>.{% endif %}</p>
 
   {% if clash_error %}<div class="alert alert-error" role="alert">{{ clash_error }}</div>{% endif %}
@@ -48,7 +48,7 @@
       {% endif %}
       {% endwith %}
     {% empty %}
-      <div class="panel-empty">{% if clash_error %}Auto-place cannot run, so there is nothing to resolve.{% else %}No match is waiting on a rest decision. Run Auto-place to find them.{% endif %}</div>
+      <div class="panel-empty">{% if clash_error %}Automatic scheduling cannot run, so there is nothing to resolve.{% else %}No match is waiting on a rest decision. Run Schedule automatically to find them.{% endif %}</div>
     {% endfor %}
   </div>
 

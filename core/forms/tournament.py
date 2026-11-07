@@ -379,7 +379,7 @@ class StageForm(forms.ModelForm):
         label="Pair the next round automatically when all results are in",
         help_text=(
             "Off by default. When on, the next Swiss round is paired as soon as the last "
-            "result of a round is saved, up to the rounds planned. Placing and publishing "
+            "result of a round is saved, up to the rounds planned. Scheduling and publishing "
             "stay with you."
         ),
     )

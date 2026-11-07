@@ -318,7 +318,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                 add(
                     "swiss_round_ready",
                     5,
-                    title=f"Round {summary.current_round} is paired: place and publish its matches",
+                    title=f"Round {summary.current_round} is paired: schedule and publish its matches",
                     hint=(
                         f"{summary.unscheduled_count} match(es) without a time."
                         if summary.unscheduled_count
