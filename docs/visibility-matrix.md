@@ -50,7 +50,7 @@ editing it now.
 |---|---|---|---|---|---|---|---|
 | Match, published | yes | yes | yes | yes | yes | yes | yes |
 | Match, internal | no | no | yes | no | no | no | no |
-| Match, published, with unpublished changes | published | published | working | published | published | published | published |
+| Match, published, with changes not published | published | published | working | published | published | published | published |
 | Placeholder slot, shown (published match) | named | named | named | named | named | named | named |
 | Placeholder slot, hidden (published match) | generic | generic | named | generic | generic | generic | generic |
 | Team event, published | yes | yes | yes | yes | yes | yes | yes |

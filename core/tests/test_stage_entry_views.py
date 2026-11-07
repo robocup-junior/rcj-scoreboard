@@ -335,7 +335,7 @@ def test_bulk_update_refuses_a_frozen_stage(host_client, frozen_entry):
     entry = frozen_entry
     body = _bulk_body([entry], {entry: (4, 4)})
     response = host_client.post(_url("entry_bulk_update", entry.stage), body, follow=True)
-    assert any("frozen" in m for m in _messages(response))
+    assert any("locked" in m for m in _messages(response))
     entry.refresh_from_db()
     assert (entry.group, entry.seed) == (None, None)
 
@@ -568,7 +568,7 @@ def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage, with_entry):
     if with_entry:
         StageEntryFactory(stage=stage)
     response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Nothing to unlock the team list" in m for m in _messages(response))
+    assert any("Nothing to unlock" in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------

@@ -299,7 +299,7 @@ class _EventObjectMixin:
 
     def permission_denied_message(self) -> str:
         if self.event.is_competition_wide:
-            return role_denied_message("hosts", self.tournament)
+            return role_denied_message("organizers", self.tournament)
         return super().permission_denied_message()
 
 

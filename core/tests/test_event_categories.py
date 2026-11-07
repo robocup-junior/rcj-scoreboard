@@ -303,8 +303,5 @@ def test_the_migration_writes_one_summary_entry_per_tournament():
             additional_data__migration="core.0050_eventcategory",
         )
     )
-    assert (
-        len(entries) == 1
-        and "14 calendar item categories added" in entries[0].additional_data["note"]
-    )
+    assert len(entries) == 1 and "14 event categories added" in entries[0].additional_data["note"]
     assert EventCategory.objects.filter(tournament=other).count() == len(cats.SEED)
