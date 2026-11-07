@@ -47,6 +47,18 @@ class Sport:
         return reverse(self.landing, kwargs={"slug": slug}) if self.landing else None
 
 
+def _inspection() -> Tool:
+    """The one Inspection settings page (robots per team and inspection points of every league)."""
+    return Tool(
+        "Inspection",
+        "🔍",
+        "How each league's robots are inspected: its inspection points and checklists.",
+        "tournament:setup_inspection",
+        ("tournament:setup_inspection", "soccer:inspection_profile", "soccer:inspection_items"),
+        Cap.LEAGUE_CONFIGURE,
+    )
+
+
 def _volunteers(sport: str) -> Tool:
     return Tool(
         "Volunteers",
@@ -114,6 +126,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("rescue:survey_",),
                 Cap.TEAM_RESOURCES,
             ),
+            _inspection(),
             _volunteers(League.Type.RESCUE),
         ),
     ),
@@ -140,10 +153,11 @@ SPORTS: tuple[Sport, ...] = (
                 ("tournament:referee_",),
                 filter_key="referees",
             ),
+            _inspection(),
             Tool(
-                "Inspection modules",
+                "Soccer communication modules",
                 "🔧",
-                "The module registry robots are inspected against.",
+                "Which communication module (by MAC address) belongs to which team.",
                 "soccer:inspection_modules",
                 ("soccer:inspection_module",),
                 Cap.SOCCER_INSPECT,

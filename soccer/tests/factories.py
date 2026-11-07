@@ -232,14 +232,45 @@ def make_swiss_stage_with_completed_round_1(*, name_prefix="T", n_entries=4, pub
 
 
 class LeagueInspectionProfileFactory(factory.django.DjangoModelFactory):
+    """A profile and, unless ``mode=None``, the inspection point that makes the league inspected.
+
+    ``mode`` (default once a day: most tests describe that rule) and ``category`` (default
+    Infrared) are not fields any more: they pick the point's moment and the rulebook template its
+    own checklist ("<League> checklist") is copied from.
+    """
+
     class Meta:
         model = "soccer.LeagueInspectionProfile"
 
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
-    category = LeagueInspectionProfile.Category.INFRARED
     robots_per_team = 2
-    # The model default is every game; most tests describe the once-a-day rule.
-    mode = LeagueInspectionProfile.Mode.DAILY
+
+    @classmethod
+    def _create(
+        cls,
+        model_class,
+        *args,
+        mode=LeagueInspectionProfile.Mode.DAILY,
+        category=LeagueInspectionProfile.Category.INFRARED,
+        **kwargs,
+    ):
+        from soccer.inspection_checklists import seed_league_checklist
+        from soccer.models import InspectionChecklist, InspectionPoint
+
+        profile = super()._create(model_class, *args, **kwargs)
+        if mode is None:
+            return profile
+        moment, name = {
+            "once": ("check_in", "Check-in"),
+            "daily": ("each_morning", "Each morning"),
+            "every_game": ("before_each_match", "Before each match"),
+        }[str(mode)]
+        league = profile.league
+        checklist = InspectionChecklist.objects.filter(
+            tournament=league.tournament, name=f"{league.name} checklist"
+        ).first() or seed_league_checklist(league, str(category))
+        InspectionPoint.objects.create(league=league, name=name, moment=moment, checklist=checklist)
+        return profile
 
 
 class RobotFactory(factory.django.DjangoModelFactory):

@@ -113,23 +113,13 @@ league_patterns = [
     ),
     path(
         "inspection/profile/",
-        inspection.LeagueInspectionProfileView.as_view(),
+        inspection._InspectionSettingsRedirect.as_view(),
         name="inspection_profile",
     ),
     path(
         "inspection/items/",
-        inspection.InspectionItemsView.as_view(),
+        inspection._InspectionSettingsRedirect.as_view(),
         name="inspection_items",
-    ),
-    path(
-        "inspection/items/standard/",
-        inspection.InspectionStandardItemView.as_view(),
-        name="inspection_standard_item",
-    ),
-    path(
-        "inspection/items/<int:pk>/",
-        inspection.InspectionItemUpdateView.as_view(),
-        name="inspection_item_update",
     ),
     path(
         "inspection/surplus-robots/",

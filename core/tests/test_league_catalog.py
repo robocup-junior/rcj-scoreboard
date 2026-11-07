@@ -14,7 +14,6 @@ from core.league_catalog import (
 )
 from core.models import League
 from core.tests.factories import LeagueFactory, TournamentFactory
-from soccer.inspection_forms import LeagueInspectionProfileForm
 from soccer.models import LeagueInspectionProfile
 
 
@@ -115,33 +114,37 @@ class TestLeagueMatching:
 
 
 @pytest.mark.django_db
-class TestProfilePreselect:
-    def test_a_retired_entry_name_preselects_entry_infrared(self):
-        form = LeagueInspectionProfileForm(league=LeagueFactory(name="Soccer Entry Lightweight"))
-        assert form.initial["category"] == "entry_ir"
-        assert form.initial["robots_per_team"] == 1
+class TestChecklistPreselect:
+    """The add row of the Inspection page starts on the league's own checklist."""
 
-    def test_the_preselection_can_be_changed(self):
-        league = LeagueFactory(name="Soccer Entry Infrared")
-        form = LeagueInspectionProfileForm(
-            {"category": "entry_sk", "robots_per_team": 1}, league=league
+    def _default(self, host_client, tournament, league):
+        response = host_client.get(
+            reverse("tournament:setup_inspection", kwargs={"slug": tournament.slug})
         )
-        assert form.is_valid(), form.errors
-        assert form.cleaned_data["category"] == "entry_sk"
+        block = next(b for b in response.context["blocks"] if b["league"] == league)
+        return block["default_checklist"]
 
-    def test_an_unknown_league_preselects_nothing(self):
-        form = LeagueInspectionProfileForm(league=LeagueFactory(name="Something else"))
-        assert "category" not in form.initial
+    def test_a_retired_entry_name_preselects_the_entry_infrared_checklist(
+        self, host_client, tournament
+    ):
+        from soccer.inspection_checklists import seed_checklist
 
-    def test_the_page_shows_the_preselected_category(self, host_client, tournament):
+        seed_checklist(tournament, "vision", "Vision")
+        entry_ir = seed_checklist(tournament, "entry_ir", "Entry IR")
         league = LeagueFactory(tournament=tournament, name="Soccer Entry Lightweight", abbrev="XL")
-        page = host_client.get(
-            reverse(
-                "soccer:inspection_profile",
-                kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
-            )
-        ).content.decode()
-        assert '<option value="entry_ir" selected>' in page
+        assert self._default(host_client, tournament, league) == entry_ir.pk
+
+    def test_the_leagues_own_checklist_comes_first(self, host_client, tournament):
+        from soccer.inspection_checklists import seed_checklist
+
+        seed_checklist(tournament, "entry_ir", "Entry IR")
+        league = LeagueFactory(tournament=tournament, name="Soccer Entry Infrared", abbrev="XI")
+        own = seed_checklist(tournament, "entry_ir", "Soccer Entry Infrared checklist")
+        assert self._default(host_client, tournament, league) == own.pk
+
+    def test_an_unknown_league_preselects_nothing(self, host_client, tournament):
+        league = LeagueFactory(tournament=tournament, name="Something else", abbrev="XS")
+        assert self._default(host_client, tournament, league) is None
 
 
 # -- standings defaults (P-S6) --------------------------------------------------------------

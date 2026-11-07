@@ -434,14 +434,15 @@ class TestModeGate:
         page = scorer_client.get(edit_url(match)).content.decode()
         assert "Before kick-off" in page and "Robot 1 may not play" in page
 
-    def test_a_default_profile_blocks_every_robot_not_inspected_for_the_match(
+    def test_a_before_each_match_point_blocks_every_robot_not_inspected_for_the_match(
         self, client, scorer_client, bare
     ):
-        """No mode chosen: the default is before every game, so robots show blocked (#403)."""
+        """A "before each match" point (the default a soccer league starts with) blocks robots
+        not inspected for the match (#403)."""
         match = bare("daily")
         LeagueInspectionProfile.objects.filter(league=match.stage.league).delete()
-        profile = LeagueInspectionProfile.objects.create(
-            league=match.stage.league, category="infrared", robots_per_team=2
+        profile = LeagueInspectionProfileFactory(
+            league=match.stage.league, mode="every_game", robots_per_team=2
         )
         assert profile.mode == "every_game"
         _t, raw, _ = mint_scorer_token(match)

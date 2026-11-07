@@ -9,14 +9,12 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
-from django.http import FileResponse, Http404, HttpResponseBadRequest
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.generic import FormView, TemplateView, View
+from django.views.generic import TemplateView, View
 
-from core import wizard
-from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import FormPageMixin
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
@@ -37,23 +35,14 @@ from soccer.inspection import (
     tournament_today,
 )
 from soccer.inspection_checklists import checklist_for as checklist_for_league
-from soccer.inspection_criteria import BATTERY, CHOICE, describe_battery, template_for
-from soccer.inspection_custom import checklist_for, custom_items_for, switched_off_keys
-from soccer.inspection_forms import (
-    InspectionCustomItemForm,
-    LeagueInspectionProfileForm,
-    ModuleForm,
-    RobotPhotoForm,
-    build_inspection_form_class,
-)
+from soccer.inspection_checklists import point_for_recording
+from soccer.inspection_criteria import BATTERY, CHOICE, TEMPLATES, describe_battery
+from soccer.inspection_forms import ModuleForm, RobotPhotoForm, build_inspection_form_class
 from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES
-from soccer.inspection_rules import pregame_matches_today, pregame_warning_text
 from soccer.match_numbers import find_match
 from soccer.models import (
     Inspection,
-    InspectionCustomItem,
     InspectionMeasurement,
-    LeagueInspectionProfile,
     Module,
     Robot,
     RobotPhoto,
@@ -71,220 +60,15 @@ def _form_error_text(form):
     return "; ".join(e for errors in form.errors.values() for e in errors)
 
 
-class LeagueInspectionProfileView(
-    CapabilityRequiredMixin, LeagueScopedMixin, FormPageMixin, FormView
-):
-    template_name = "soccer/inspection/profile_form.html"
-    form_class = LeagueInspectionProfileForm
-    required_caps = Cap.LEAGUE_CONFIGURE
-
-    def get_form_title(self):
-        return f"Inspection profile — {self.league.name}"
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        if not LeagueInspectionProfile.category_choices_for_league_type(self.league.league_type):
-            raise Http404("League is not inspectable.")
-        kwargs["league"] = self.league
-        kwargs["instance"] = LeagueInspectionProfile.objects.filter(league=self.league).first()
-        return kwargs
-
-    def post(self, request, *args, **kwargs):
-        if "dismiss_offer" in request.POST:  # "Not now" on the one-time every-game offer
-            profile = LeagueInspectionProfile.objects.filter(league=self.league).first()
-            if profile is not None and not profile.every_game_offer_dismissed:
-                profile.every_game_offer_dismissed = True
-                profile.save(update_fields=["every_game_offer_dismissed"])
-            return redirect(request.path)
-        return super().post(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        saved = ctx["form"].instance
-        # Profiles that predate every-game mode get a one-time, dismissible offer to switch.
-        ctx["every_game_offer"] = (
-            saved.pk is not None
-            and not saved.every_game_offer_dismissed
-            and saved.mode != LeagueInspectionProfile.Mode.EVERY_GAME
-            and LeagueInspectionProfile.Mode.EVERY_GAME
-            in [value for value, _label in ctx["form"].fields["mode"].choices]
-        )
-        already = saved.pk is not None and saved.mode == LeagueInspectionProfile.Mode.EVERY_GAME
-        # Shown while "before every game" is selected and not yet saved (JS follows the radios).
-        ctx["pregame_today"] = 0 if already else pregame_matches_today(self.league)
-        ctx["pregame_warning"] = pregame_warning_text(ctx["pregame_today"])
-        ctx["pregame_selected"] = ctx["form"]["mode"].value() == "every_game"
-        return ctx
-
-    def form_valid(self, form):
-        form.instance.league = self.league
-        was_every_game = (
-            form.instance.pk is not None
-            and LeagueInspectionProfile.objects.filter(
-                pk=form.instance.pk, mode=LeagueInspectionProfile.Mode.EVERY_GAME
-            ).exists()
-        )
-        form.instance.every_game_offer_dismissed = True  # saving the profile settles the offer
-        form.save()
-        messages.success(self.request, "Inspection profile saved.")
-        if form.instance.mode == LeagueInspectionProfile.Mode.EVERY_GAME and not was_every_game:
-            count = pregame_matches_today(self.league)
-            if count:
-                messages.warning(self.request, pregame_warning_text(count))
-        self.has_surplus = Robot.objects.filter(
-            team__league=self.league, number__gt=form.instance.robots_per_team
-        ).exists()
-        return super().form_valid(form)
-
-    def get_success_url(self):
-        if getattr(self, "has_surplus", False):
-            messages.warning(
-                self.request, "Some robots are now above the profile. You can remove them here."
-            )
-            return self.url("soccer:inspection_surplus_robots")
-        # Opened from the wizard's Inspection step: go back to it.
-        if wizard.on_step(self.request, self.tournament, "inspect"):
-            return reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
-        return self.url("tournament:league_detail")
-
-
-class InspectionItemsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
-    """The hosts' own checks and notices for this league's checklist: list, and add (POST)."""
-
-    template_name = "soccer/inspection/items.html"
-    required_caps = Cap.LEAGUE_CONFIGURE
-
-    @cached_property
-    def profile(self):
-        profile = getattr(self.league, "inspection_profile", None)
-        if profile is None:
-            raise Http404("League is not inspectable.")
-        return profile
-
-    @property
-    def can_scope_tournament(self):
-        return self.holds(Cap.TOURNAMENT_SETTINGS)
-
-    def _form(self, data=None):
-        return InspectionCustomItemForm(
-            data, profile=self.profile, can_scope_tournament=self.can_scope_tournament
-        )
-
-    def get_context_data(self, **kwargs):
-        kwargs.setdefault("form", self._form())
-        off = switched_off_keys(self.league)
-        return super().get_context_data(
-            profile=self.profile,
-            items=custom_items_for(self.league, self.profile.category, include_inactive=True),
-            standard_items=[
-                {"crit": crit, "off": crit.key in off}
-                for crit in template_for(self.profile.category)
-            ],
-            can_scope_tournament=self.can_scope_tournament,
-            **kwargs,
-        )
-
-    def post(self, request, *args, **kwargs):
-        form = self._form(request.POST)
-        if not form.is_valid():
-            return self.render_to_response(self.get_context_data(form=form), status=400)
-        data = form.cleaned_data
-        with transaction.atomic():
-            lock_tournament(self.tournament.pk)
-            last = (
-                InspectionCustomItem.objects.filter(tournament=self.tournament)
-                .order_by("-position")
-                .values_list("position", flat=True)
-                .first()
-            )
-            InspectionCustomItem.objects.create(
-                tournament=self.tournament,
-                league=None if data["scope"] == form.SCOPE_TOURNAMENT else self.league,
-                category=form.category,
-                kind=data["kind"],
-                label=data["label"],
-                position=0 if last is None else last + 1,
-            )
-        messages.success(request, "Checklist item added.")
-        return redirect(self.url("soccer:inspection_items"))
-
-
-class InspectionItemUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, View):
-    """POST: rename a host-added item, or switch it off and on. Items are never deleted."""
+class _InspectionSettingsRedirect(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """The old per-league "Inspection profile" and "Checklist items" addresses (INS-4 a): the
+    one Inspection settings page, at this league's block."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
-    def post(self, request, *args, **kwargs):
-        with transaction.atomic():
-            lock_tournament(self.tournament.pk)
-            item = get_object_or_404(
-                InspectionCustomItem.objects.select_for_update(),
-                Q(league__isnull=True) | Q(league=self.league),
-                pk=self.kwargs["pk"],
-                tournament=self.tournament,
-            )
-            if item.league_id is None and not self.holds(Cap.TOURNAMENT_SETTINGS):
-                raise PermissionDenied(
-                    "Only organizers change an item that applies to every league."
-                )
-            action = request.POST.get("action")
-            if action == "toggle":
-                item.active = not item.active
-                item.save(update_fields=["active"])
-            elif action == "rename":
-                label = " ".join(request.POST.get("label", "").split())[:200]
-                if not label:
-                    messages.error(request, "Enter the text of the item.")
-                    return redirect(self.url("soccer:inspection_items"))
-                item.label = label
-                item.save(update_fields=["label"])
-            else:
-                return HttpResponseBadRequest("Unknown action.")
-        messages.success(request, "Checklist item updated.")
-        return redirect(self.url("soccer:inspection_items"))
-
-
-class InspectionStandardItemView(InspectionItemsView):
-    """POST: switch a standard (rulebook) item off for this league, or back on.
-
-    Switching off asks first: the first POST renders a confirmation naming the item, and only
-    one carrying ``confirm`` switches it off. Both directions are audited saves.
-    """
-
-    template_name = "soccer/inspection/confirm_switch_off.html"
-    http_method_names = ["post", "options"]
-
-    def post(self, request, *args, **kwargs):
-        if not request.POST.get("key"):
-            return HttpResponseBadRequest("Missing item.")
-        crit = next(
-            (c for c in template_for(self.profile.category) if c.key == request.POST.get("key")),
-            None,
-        )
-        if crit is None:
-            raise Http404("No such standard item in this league's checklist.")
-        action = request.POST.get("action")
-        if action == "off" and not request.POST.get("confirm"):
-            return render(request, self.template_name, self.get_context_data(crit=crit))
-        if action not in ("off", "on"):
-            return HttpResponseBadRequest("Unknown action.")
-        with transaction.atomic():
-            lock_tournament(self.tournament.pk)
-            # Lock the profile row, then save the whole list so the audit log shows the change.
-            profile = LeagueInspectionProfile.objects.select_for_update().get(pk=self.profile.pk)
-            keys = [k for k in (profile.switched_off_keys or []) if k != crit.key]
-            if action == "off":
-                keys.append(crit.key)
-            profile.switched_off_keys = keys
-            profile.save(update_fields=["switched_off_keys"])
-        if action == "off":
-            messages.warning(
-                request,
-                f"'{crit.label}' is switched off for {self.league.name}: it is not checked.",
-            )
-        else:
-            messages.success(request, f"'{crit.label}' is checked again.")
-        return redirect(self.url("soccer:inspection_items"))
+    def get(self, request, *args, **kwargs):
+        url = reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
+        return redirect(f"{url}#insp-{self.league.abbrev}")
 
 
 class _NextMatches:
@@ -292,7 +76,6 @@ class _NextMatches:
 
     def _next_matches(self, teams, view_date, tz) -> dict:
         """``{team_id: {"match", "clearance"}}``: each team's first unreported game that day."""
-        from django.db.models import Q
 
         from soccer.inspection_rules import match_clearances
         from soccer.models import Match
@@ -643,10 +426,10 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         view_date = _requested_date(request, today)
         if not self.can_edit_day(view_date, today):
             return self._render_readonly(view_date, today)
-        form_class = build_inspection_form_class(
-            self.profile.category, self.league, checklist_for_league(self.league)
-        )
         match, error = self.requested_match(request.GET.get("match"))
+        form_class = build_inspection_form_class(
+            self.profile.category, checklist_for_league(self.league, match)
+        )
         if error:
             messages.error(request, error)
         return self._render(
@@ -654,13 +437,11 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         )
 
     def locked_post(self, request, *args, **kwargs):
-        checklist = checklist_for_league(self.league)
-        form = build_inspection_form_class(self.profile.category, self.league, checklist)(
-            request.POST
-        )
+        match, error = self.requested_match(request.POST.get("match"))
+        checklist = checklist_for_league(self.league, match)
+        form = build_inspection_form_class(self.profile.category, checklist)(request.POST)
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
-        match, error = self.requested_match(request.POST.get("match"))
         if error:
             form.add_error(None, error)
         if error or not form.is_valid():
@@ -681,6 +462,9 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             }
             if checklist is not None:  # what was asked stays as it was, whatever is edited later
                 defaults["checklist_version"] = checklist.current_version()
+            point = point_for_recording(self.league, match)
+            if point is not None:  # the inspection point it was recorded at
+                defaults["point"] = point
             if not conditional:  # only a Conditional can be cleared
                 defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
             if match is not None:  # one full inspection per robot and match
@@ -817,19 +601,20 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         recorded = {
             m.criterion_key for entry in entries for m in entry["inspection"].measurements.all()
         }
-        criteria, notices, off = checklist_for(
-            self.league, self.profile.category, recorded_keys=recorded, with_switched_off=True
-        )
+        criteria = list(TEMPLATES.get(self.profile.category, ()))
         for entry in entries:
             version = entry["inspection"].checklist_version
-            if version is None:  # recorded before checklists were pinned: today's reading
-                entry["crit_rows"] = self._crit_rows(entry["inspection"], criteria, off)
-                entry["notices"] = notices
-                entry["switched_off"] = [c for c in off if c.key not in recorded]
+            if version is None:  # recorded before checklists were pinned: the rulebook template
+                entry["crit_rows"] = self._crit_rows(entry["inspection"], criteria, ())
+                entry["notices"] = []
+                entry["switched_off"] = []
                 continue
-            # Recorded against a checklist: its labels as they were, never today's.
+            # Recorded against a checklist: its labels as they were, never today's. An item
+            # switched off since still shows its recorded answer.
             entry["version"] = version
-            entry["crit_rows"] = self._crit_rows(entry["inspection"], version.criteria(), ())
+            entry["crit_rows"] = self._crit_rows(
+                entry["inspection"], version.criteria(include=recorded), ()
+            )
             entry["notices"] = [
                 row for row in version.items if row["kind"] == "notice" and row["active"]
             ]

@@ -86,7 +86,6 @@ from rescue.tests.factories import (
 from soccer.models import RefereePlanDraft
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
-    InspectionCustomItemFactory,
     LeagueInspectionProfileFactory,
     MatchFactory,
     MatchRefereeFactory,
@@ -287,7 +286,7 @@ CAPABILITIES = {
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_move": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:setup_inspection": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:setup_inspection": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -400,8 +399,6 @@ CAPABILITIES = {
     "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_items": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "soccer:inspection_item_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "soccer:inspection_standard_item": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection_clear": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
@@ -862,7 +859,6 @@ class World:
     field_availability: object
     robot: object
     module: object
-    custom_item: object
     photo: object
     email: object
     draft: object
@@ -989,7 +985,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         field_availability=FieldAvailabilityFactory(field=field),
         robot=robot,
         module=ModuleFactory(tournament=tournament, robot=robot),
-        custom_item=InspectionCustomItemFactory(tournament=tournament, league=so),
         photo=RobotPhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
         draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
@@ -1048,7 +1043,6 @@ _PK_KINDS = [
     ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
     ("/modules/<int:pk>/", "module"),
-    ("/inspection/items/<int:pk>/", "custom_item"),
     ("/surveys/<int:pk>/", "survey"),
     ("/reservations/<int:pk>/", "reservation"),
 ]
@@ -1088,7 +1082,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "draft": world.draft,
             "template": world.template,
             "module": world.module,
-            "custom_item": world.custom_item,
             "survey": world.survey,
             "reservation": world.reservation,
             "volunteer": world.volunteer,
@@ -1427,9 +1420,8 @@ _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
     "soccer:league_standings": {"GET": 200},  # an empty public league page
     "soccer:inspection_dashboard": {"GET": 200},  # inspection supports rescue too
-    "soccer:inspection_profile": {"GET": 200, "POST": 302},
-    "soccer:inspection_item_update": {"POST": 404},  # the item is not in the other league
-    "soccer:inspection_standard_item": {"GET": 405, "POST": 400},  # POST-only; no key is a 400
+    "soccer:inspection_profile": {"GET": 302},  # to the Inspection settings page
+    "soccer:inspection_items": {"GET": 302},
     "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
     # Invalid forms redirect before resolving the robot; valid bodies are tested below.
     "soccer:robot_module_register": {"POST": 302},

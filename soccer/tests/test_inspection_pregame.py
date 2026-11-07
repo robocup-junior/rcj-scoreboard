@@ -10,7 +10,7 @@ from core.models import StaffGrant
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.inspection import tournament_today
 from soccer.inspection_rules import pregame_matches_today
-from soccer.models import Inspection, Match
+from soccer.models import Inspection, InspectionPoint, Match
 from soccer.tests.factories import (
     InspectionFactory,
     LeagueInspectionProfileFactory,
@@ -140,8 +140,9 @@ class TestPregame:
 
     def test_refused_in_daily_mode(self, inspector_client, stage, team, profile):
         first, _ = two_matches(stage, team)
-        profile.mode = "daily"
-        profile.save()
+        point = InspectionPoint.objects.get(league=profile.league)
+        point.moment = "each_morning"
+        point.save()
         resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
         assert resp.status_code == 400 and not Inspection.objects.exists()
         assert (
