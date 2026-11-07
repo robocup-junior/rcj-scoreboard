@@ -47,7 +47,6 @@ from pathlib import Path
 
 import pytest
 from django import forms
-from django.conf import settings as dj_settings
 from django.db import models as dj_models
 
 from core.tests.chooser_world import (
@@ -172,6 +171,7 @@ NOT_ENTITY: dict[str, str] = {
     },
 }
 
+
 # id -> (ledger rows, checklist row, task, what, marks). Marks are the findings that make it a
 # gap: when every mark has gone the entry has to go too, and a mark that goes stale on its own
 # fails as well, so the closing task cannot forget.
@@ -181,100 +181,269 @@ def _gap(ledger, ck, task, what, *marks):
 
 _P = "tpl:templates/"
 KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
-    "C-1": _gap("CALF-6", "CK-CHOOSERS-15", "W3-B2", "Teams list: name box instead of the Teams pick list",
-                _P + "_filter_league_name.html:q", "route:tournament:team_list_all.q"),
-    "C-2": _gap("CALF-6", "CK-CHOOSERS-16", "W3-B2", "Referees list: name box instead of the Referees pick list",
-                _P + "_filter_league_name.html:q", "route:tournament:referee_list.q"),
-    "C-3": _gap("CALF-6, MV-1", "CK-CHOOSERS-01", "W3-B5", "Volunteers list: name/e-mail box instead of the Volunteers pick list",
-                _P + "volunteer/list.html:q", "route:tournament:volunteer_list.q",
-                "route:soccer:volunteers.q", "route:rescue:volunteers.q"),
-    "C-4": _gap("CALF-6", "CK-CHOOSERS-19", "W3-M3-fu", "Materials submissions: Team box instead of the Teams pick list",
-                _P + "materials/submissions.html:q", "route:materials:submissions.q"),
-    "C-5": _gap("CALF-6, MV-1", "CK-CHOOSERS-02", "W3-B5", "Rescue documents team access: team name box",
-                _P + "rescue/document_teams.html:q", "route:rescue:document_config_teams.q",
-                "js:rescue_team_access_filter.js"),
-    "C-6": _gap("CALF-6, FE-07", "CK-CHOOSERS-03", "W3-B5", "Referee form: a second search box over the conflict pick list",
-                _P + "referee/form.html:referee-conflict-search",
-                "route:tournament:referee_create.referee-conflict-search",
-                "route:tournament:referee_detail.referee-conflict-search",
-                "js:referee_conflict_filter.js"),
-    "C-7": _gap("CALF-6, MV-1", "CK-CHOOSERS-04", "W3-B5", "Dashboard approved volunteers: search box",
-                _P + "tournament/_volunteer_panel.html:approved-search",
-                "route:tournament:dashboard.approved-search", "js:approved_volunteers.js"),
-    "C-8": _gap("CALF-6, FE-07", "CK-CHOOSERS-05", "W3-B5", "Add a team to a stage: plain team select",
-                "form:StageEntryForm.team", "route:tournament:entry_create.team"),
-    "C-9": _gap("CALF-6, FE-07", "CK-CHOOSERS-06", "W3-B5", "Module registry: plain grouped team select",
-                "form:ModuleForm.team", "route:soccer:inspection_modules.team",
-                "route:soccer:inspection_module_edit.team", "route:tournament:setup_modules.team"),
-    "C-10": _gap("CALF-6, FLD-6, FE-07", "CK-CHOOSERS-20", "W3-A16", "Match page: plain referee select",
-                 _P + "soccer/_match_referees.html:referee", "route:soccer:match_edit.referee"),
-    "C-11": _gap("CALF-6", "none (Rescue proposal CH-1)", "Rescue proposal CH-1 / X-12 (not built)",
-                 "Rescue run edit: plain team and arena selects",
-                 "form:RescueRunForm.field", "form:RescueRunForm.team", "route:rescue:stage_run_edit.team",
-                 "route:rescue:stage_run_edit.field"),
-    "C-12": _gap("CALF-6", "none (Rescue proposal X-12)", "Rescue proposal CH-1 / X-12 (not built)",
-                 "Rescue run overview: native multi-select of arenas, and a team name box "
-                 "(the box is not in the sweep; found by this test)",
-                 _P + "rescue/run_overview.html:field", "route:rescue:stage_runs.field",
-                 "route:rescue:stage_runs.team"),
-    "C-13": _gap("CALF-6", "none (Rescue proposal X-12)", "Rescue proposal CH-1 / X-12 (not built)",
-                 "Rescue schedule generator: native multi-select of arenas",
-                 "form:RescueScheduleGeneratorForm.fields_", "route:rescue:stage_schedule.fields_"),
-    "C-15": _gap("CALF-6, WZ-09", "CK-CHOOSERS-21", "W3-D1-fu", "Choose leagues: hand-made checkbox per league",
-                 _P + "league/select.html:leagues", "route:tournament:league_select.leagues"),
-    "C-16": _gap("CALF-6, FE-07, MV-1", "CK-CHOOSERS-07", "W3-B5", "Field names editor: league chips (checkboxes)",
-                 _P + "field/_names_editor.html:leagues"),
-    "C-17": _gap("CALF-6", "none (Rescue proposal X-12)", "Rescue proposal CH-1 / X-12 (not built)",
-                 "Rescue reservations: plain checkbox list of leagues",
-                 "form:RescueReservationBuilderForm.leagues"),
-    "C-18": _gap("CALF-6", "none (goes with the page)", "W3-A15",
-                 "Classic calendar: plain league select; goes away with its page",
-                 _P + "calendar/page.html:league"),
-    "C-19": _gap("CALF-6, FE-07", "CK-CHOOSERS-08", "W3-B5", "Volunteer role edit: plain league select",
-                 "form:VolunteerRoleForm.league", "route:tournament:volunteer_role_edit.league"),
-    "C-20": _gap("CALF-6, MV-1", "CK-CHOOSERS-09", "W3-B5", "Dashboard to-do: plain league filter select",
-                 _P + "tournament/dashboard.html:Filter the to-do list by league",
-                 "route:tournament:dashboard.select"),
-    "C-21": _gap("CALF-6, MV-1, FE-07", "CK-CHOOSERS-10", "W3-B5",
-                 "Dashboard: Find your team's schedule is a plain select (stays single, as a pick list)",
-                 _P + "tournament/dashboard.html:team"),
-    "C-22": _gap("CALF-6, FE-07", "CK-CHOOSERS-11", "W3-B5", "Fixture preview: plain team select per seat",
-                 _P + "stage/_seat_select.html:seat-{{ seat }}"),
-    "C-23-forms": _gap("CALF-6, FE-07", "CK-CHOOSERS-12", "W3-B5",
-                       "Region selects on the team, referee, tournament create and CatiGoal forms "
-                       "(and the organizer request form: not named in the sweep, found by this test)",
-                       "form:TeamForm.home_region", "form:RefereeForm.home_region",
-                       "form:TournamentCreateForm.region", "form:CatigoalImportForm.region",
-                       "form:OrganizerRequestForm.region"),
-    "C-23-filter": _gap("CALF-6, TP-09", "CK-CHOOSERS-17", "W3-B2",
-                        "Teams list: Region filter is a single select; TP-09 makes it multi",
-                        _P + "team/_filter_controls.html:region"),
-    "TP-09-inspection": _gap("TP-09", "CK-FILTERBAR (W3-B2)", "W3-B2",
-                             "Teams list: Inspection filter is a single select; TP-09 makes it multi",
-                             _P + "team/_filter_controls.html:inspection"),
-    "TP-09-status": _gap("TP-09", "CK-FILTERBAR (W3-B2)", "W3-B2",
-                         "Referees list: Status filter is a single select; TP-09 makes it multi",
-                         _P + "referee/_filter_controls.html:status"),
-    "TP-09-event": _gap("TP-09", "CK-FILTERBAR (W3-B2)", "W3-B2",
-                        "Activity: Event filter is a single select; TP-09 makes it multi",
-                        _P + "activity/_filter_controls.html:event"),
-    "C-24": _gap("CALF-6, ST-12", "CK-CHOOSERS-22", "W3-D5-fu",
-                 "Stage series: Copy from league is a plain league select",
-                 _P + "setup/stage_series.html:copy_source.{{ section.league.abbrev }}"),
-    "C-25": _gap("CALF-6, MV-1", "CK-CHOOSERS-18", "W3-B2", "Activity: Who is a plain select",
-                 _P + "activity/_filter_controls.html:who"),
-    "C-26": _gap("CALF-6, MV-1", "CK-CHOOSERS-13", "W3-B5", "Staff roles: Filter by email box",
-                 _P + "staff/roles.html:staff-filter-text", "route:tournament:staff_roles.staff-filter-text"),
-    "C-27": _gap("CALF-6, FE-07", "CK-CHOOSERS-14", "W3-B5", "Robot inspection: hand-made module combobox",
-                 _P + "soccer/inspection/robot.html:module_pk", "js:module_combobox.js"),
-    "TZ": _gap("CALF-6, FE-07", "CK-PICK1-24 (time zone)", "W3-B5",
-               "Time zone selects (the single-choice mode from the absorbed W3-D9)",
-               "form:CatigoalImportForm.timezone", "form:OrganizerRequestForm.timezone",
-               "form:TournamentCreateForm.timezone", "form:TournamentSettingsForm.timezone",
-               "form:TournamentUpdateForm.timezone"),
-    "R6-1": _gap("CALF-6", "none (found by this test)", "needs the user (Rescue survey builder)",
-                 "Rescue survey builder: plain checkbox list of leagues, like C-17; not in the sweep",
-                 "form:RescueSurveyBuilderForm.leagues"),
+    "C-1": _gap(
+        "CALF-6",
+        "CK-CHOOSERS-15",
+        "W3-B2",
+        "Teams list: name box instead of the Teams pick list",
+        _P + "_filter_league_name.html:q",
+        "route:tournament:team_list_all.q",
+    ),
+    "C-2": _gap(
+        "CALF-6",
+        "CK-CHOOSERS-16",
+        "W3-B2",
+        "Referees list: name box instead of the Referees pick list",
+        _P + "_filter_league_name.html:q",
+        "route:tournament:referee_list.q",
+    ),
+    "C-3": _gap(
+        "CALF-6, MV-1",
+        "CK-CHOOSERS-01",
+        "W3-B5",
+        "Volunteers list: name/e-mail box instead of the Volunteers pick list",
+        _P + "volunteer/list.html:q",
+        "route:tournament:volunteer_list.q",
+        "route:soccer:volunteers.q",
+        "route:rescue:volunteers.q",
+    ),
+    "C-4": _gap(
+        "CALF-6",
+        "CK-CHOOSERS-19",
+        "W3-M3-fu",
+        "Materials submissions: Team box instead of the Teams pick list",
+        _P + "materials/submissions.html:q",
+        "route:materials:submissions.q",
+    ),
+    "C-5": _gap(
+        "CALF-6, MV-1",
+        "CK-CHOOSERS-02",
+        "W3-B5",
+        "Rescue documents team access: team name box",
+        _P + "rescue/document_teams.html:q",
+        "route:rescue:document_config_teams.q",
+        "js:rescue_team_access_filter.js",
+    ),
+    "C-6": _gap(
+        "CALF-6, FE-07",
+        "CK-CHOOSERS-03",
+        "W3-B5",
+        "Referee form: a second search box over the conflict pick list",
+        _P + "referee/form.html:referee-conflict-search",
+        "route:tournament:referee_create.referee-conflict-search",
+        "route:tournament:referee_detail.referee-conflict-search",
+        "js:referee_conflict_filter.js",
+    ),
+    "C-7": _gap(
+        "CALF-6, MV-1",
+        "CK-CHOOSERS-04",
+        "W3-B5",
+        "Dashboard approved volunteers: search box",
+        _P + "tournament/_volunteer_panel.html:approved-search",
+        "route:tournament:dashboard.approved-search",
+        "js:approved_volunteers.js",
+    ),
+    "C-8": _gap(
+        "CALF-6, FE-07",
+        "CK-CHOOSERS-05",
+        "W3-B5",
+        "Add a team to a stage: plain team select",
+        "form:StageEntryForm.team",
+        "route:tournament:entry_create.team",
+    ),
+    "C-9": _gap(
+        "CALF-6, FE-07",
+        "CK-CHOOSERS-06",
+        "W3-B5",
+        "Module registry: plain grouped team select",
+        "form:ModuleForm.team",
+        "route:soccer:inspection_modules.team",
+        "route:soccer:inspection_module_edit.team",
+        "route:tournament:setup_modules.team",
+    ),
+    "C-10": _gap(
+        "CALF-6, FLD-6, FE-07",
+        "CK-CHOOSERS-20",
+        "W3-A16",
+        "Match page: plain referee select",
+        _P + "soccer/_match_referees.html:referee",
+        "route:soccer:match_edit.referee",
+    ),
+    "C-11": _gap(
+        "CALF-6",
+        "none (Rescue proposal CH-1)",
+        "Rescue proposal CH-1 / X-12 (not built)",
+        "Rescue run edit: plain team and arena selects",
+        "form:RescueRunForm.field",
+        "form:RescueRunForm.team",
+        "route:rescue:stage_run_edit.team",
+        "route:rescue:stage_run_edit.field",
+    ),
+    "C-12": _gap(
+        "CALF-6",
+        "none (Rescue proposal X-12)",
+        "Rescue proposal CH-1 / X-12 (not built)",
+        "Rescue run overview: native multi-select of arenas, and a team name box "
+        "(the box is not in the sweep; found by this test)",
+        _P + "rescue/run_overview.html:field",
+        "route:rescue:stage_runs.field",
+        "route:rescue:stage_runs.team",
+    ),
+    "C-13": _gap(
+        "CALF-6",
+        "none (Rescue proposal X-12)",
+        "Rescue proposal CH-1 / X-12 (not built)",
+        "Rescue schedule generator: native multi-select of arenas",
+        "form:RescueScheduleGeneratorForm.fields_",
+        "route:rescue:stage_schedule.fields_",
+    ),
+    "C-15": _gap(
+        "CALF-6, WZ-09",
+        "CK-CHOOSERS-21",
+        "W3-D1-fu",
+        "Choose leagues: hand-made checkbox per league",
+        _P + "league/select.html:leagues",
+        "route:tournament:league_select.leagues",
+    ),
+    "C-16": _gap(
+        "CALF-6, FE-07, MV-1",
+        "CK-CHOOSERS-07",
+        "W3-B5",
+        "Field names editor: league chips (checkboxes)",
+        _P + "field/_names_editor.html:leagues",
+    ),
+    "C-17": _gap(
+        "CALF-6",
+        "none (Rescue proposal X-12)",
+        "Rescue proposal CH-1 / X-12 (not built)",
+        "Rescue reservations: plain checkbox list of leagues",
+        "form:RescueReservationBuilderForm.leagues",
+    ),
+    "C-18": _gap(
+        "CALF-6",
+        "none (goes with the page)",
+        "W3-A15",
+        "Classic calendar: plain league select; goes away with its page",
+        _P + "calendar/page.html:league",
+    ),
+    "C-19": _gap(
+        "CALF-6, FE-07",
+        "CK-CHOOSERS-08",
+        "W3-B5",
+        "Volunteer role edit: plain league select",
+        "form:VolunteerRoleForm.league",
+        "route:tournament:volunteer_role_edit.league",
+    ),
+    "C-20": _gap(
+        "CALF-6, MV-1",
+        "CK-CHOOSERS-09",
+        "W3-B5",
+        "Dashboard to-do: plain league filter select",
+        _P + "tournament/dashboard.html:Filter the to-do list by league",
+        "route:tournament:dashboard.select",
+    ),
+    "C-21": _gap(
+        "CALF-6, MV-1, FE-07",
+        "CK-CHOOSERS-10",
+        "W3-B5",
+        "Dashboard: Find your team's schedule is a plain select (stays single, as a pick list)",
+        _P + "tournament/dashboard.html:team",
+    ),
+    "C-22": _gap(
+        "CALF-6, FE-07",
+        "CK-CHOOSERS-11",
+        "W3-B5",
+        "Fixture preview: plain team select per seat",
+        _P + "stage/_seat_select.html:seat-{{ seat }}",
+    ),
+    "C-23-forms": _gap(
+        "CALF-6, FE-07",
+        "CK-CHOOSERS-12",
+        "W3-B5",
+        "Region selects on the team, referee, tournament create and CatiGoal forms "
+        "(and the organizer request form: not named in the sweep, found by this test)",
+        "form:TeamForm.home_region",
+        "form:RefereeForm.home_region",
+        "form:TournamentCreateForm.region",
+        "form:CatigoalImportForm.region",
+        "form:OrganizerRequestForm.region",
+    ),
+    "C-23-filter": _gap(
+        "CALF-6, TP-09",
+        "CK-CHOOSERS-17",
+        "W3-B2",
+        "Teams list: Region filter is a single select; TP-09 makes it multi",
+        _P + "team/_filter_controls.html:region",
+    ),
+    "TP-09-inspection": _gap(
+        "TP-09",
+        "CK-FILTERBAR (W3-B2)",
+        "W3-B2",
+        "Teams list: Inspection filter is a single select; TP-09 makes it multi",
+        _P + "team/_filter_controls.html:inspection",
+    ),
+    "TP-09-status": _gap(
+        "TP-09",
+        "CK-FILTERBAR (W3-B2)",
+        "W3-B2",
+        "Referees list: Status filter is a single select; TP-09 makes it multi",
+        _P + "referee/_filter_controls.html:status",
+    ),
+    "TP-09-event": _gap(
+        "TP-09",
+        "CK-FILTERBAR (W3-B2)",
+        "W3-B2",
+        "Activity: Event filter is a single select; TP-09 makes it multi",
+        _P + "activity/_filter_controls.html:event",
+    ),
+    "C-24": _gap(
+        "CALF-6, ST-12",
+        "CK-CHOOSERS-22",
+        "W3-D5-fu",
+        "Stage series: Copy from league is a plain league select",
+        _P + "setup/stage_series.html:copy_source.{{ section.league.abbrev }}",
+    ),
+    "C-25": _gap(
+        "CALF-6, MV-1",
+        "CK-CHOOSERS-18",
+        "W3-B2",
+        "Activity: Who is a plain select",
+        _P + "activity/_filter_controls.html:who",
+    ),
+    "C-26": _gap(
+        "CALF-6, MV-1",
+        "CK-CHOOSERS-13",
+        "W3-B5",
+        "Staff roles: Filter by email box",
+        _P + "staff/roles.html:staff-filter-text",
+        "route:tournament:staff_roles.staff-filter-text",
+    ),
+    "C-27": _gap(
+        "CALF-6, FE-07",
+        "CK-CHOOSERS-14",
+        "W3-B5",
+        "Robot inspection: hand-made module combobox",
+        _P + "soccer/inspection/robot.html:module_pk",
+        "js:module_combobox.js",
+    ),
+    "TZ": _gap(
+        "CALF-6, FE-07",
+        "CK-PICK1-24 (time zone)",
+        "W3-B5",
+        "Time zone selects (the single-choice mode from the absorbed W3-D9)",
+        "form:CatigoalImportForm.timezone",
+        "form:OrganizerRequestForm.timezone",
+        "form:TournamentCreateForm.timezone",
+        "form:TournamentSettingsForm.timezone",
+        "form:TournamentUpdateForm.timezone",
+    ),
+    "R6-1": _gap(
+        "CALF-6",
+        "none (found by this test)",
+        "needs the user (Rescue survey builder)",
+        "Rescue survey builder: plain checkbox list of leagues, like C-17; not in the sweep",
+        "form:RescueSurveyBuilderForm.leagues",
+    ),
 }
 
 # ---------------------------------------------------------------------------
@@ -330,7 +499,11 @@ class Page(html.parser.HTMLParser):
             root = self.roots[-1]
             if "data-pl-row" in a:
                 root["rows"] += 1
-            if tag == "input" and a.get("type") in ("checkbox", "radio") and "data-pl-tick" not in a:
+            if (
+                tag == "input"
+                and a.get("type") in ("checkbox", "radio")
+                and "data-pl-tick" not in a
+            ):
                 root["boxes"] += 1
         if tag == "select":
             self._select = Chooser(
@@ -502,8 +675,8 @@ def rendered_findings(world):
             if c.kind in ("select", "group") and not is_entity(c, world):
                 continue
             sample = " | ".join(t for _, t in c.options[:3])
-            found[f"route:{route}.{c.field}"] = (
-                f"{c.kind} on {route}" + (f", options: {sample}" if sample else "")
+            found[f"route:{route}.{c.field}"] = f"{c.kind} on {route}" + (
+                f", options: {sample}" if sample else ""
             )
     return found, sorted(set(problems)), roots
 
@@ -528,13 +701,13 @@ def _fields_of(cls, pool):
     declared ``base_fields``."""
     try:
         params = inspect.signature(cls.__init__).parameters
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         params = {}
     kwargs = {name: pool[name] for name in params if name in pool}
     for attempt in (kwargs, {}):
         try:
             return cls(**attempt).fields
-        except Exception:  # noqa: BLE001  (a form that needs more than we have)
+        except Exception:
             continue
     return getattr(cls, "base_fields", {})
 
@@ -542,7 +715,10 @@ def _fields_of(cls, pool):
 def form_findings(pool):
     found: dict[str, str] = {}
     for cls in {c for c in _all_subclasses(forms.BaseForm)}:
-        if cls.__module__.split(".")[0] not in ("core", "rescue", "soccer") or ".tests" in cls.__module__:
+        if (
+            cls.__module__.split(".")[0] not in ("core", "rescue", "soccer")
+            or ".tests" in cls.__module__
+        ):
             continue
         for name, f in _fields_of(cls, pool).items():
             if isinstance(f.widget, PickList) or not isinstance(f.widget, _SELECTY):
@@ -550,7 +726,9 @@ def form_findings(pool):
             queryset = getattr(f, "queryset", None)
             model = queryset.model.__name__ if isinstance(queryset, dj_models.QuerySet) else ""
             if model in _ENTITY_MODELS or (not model and _ENTITY_NAME.match(name)):
-                found[f"form:{cls.__name__}.{name}"] = f"{type(f.widget).__name__} in {cls.__module__}"
+                found[f"form:{cls.__name__}.{name}"] = (
+                    f"{type(f.widget).__name__} in {cls.__module__}"
+                )
     return found
 
 
@@ -627,9 +805,7 @@ def judge(found: dict[str, str], layers: set[str]):
         covered.update({k: f"KNOWN_GAPS {gap_id}" for k in marks})
     unexpected = {k: v for k, v in found.items() if k not in covered}
     stale = {
-        k: where
-        for k, where in covered.items()
-        if k.split(":", 1)[0] in layers and k not in found
+        k: where for k, where in covered.items() if k.split(":", 1)[0] in layers and k not in found
     }
     return unexpected, stale
 
@@ -691,7 +867,7 @@ def test_the_detector_sees_a_plain_select_of_teams_and_a_fake_pick_list():
     class W:
         names = {"Zq Team 17"}
         pks = {"Team": {"11", "12", "13"}}
-        league_texts = [re.compile(r"^(?:SO\s*[·—–-]\s*)?Zq League$")]
+        league_texts = [re.compile(r"^(?:SO\s*[\u00b7\u2014\u2013-]\s*)?Zq League$")]
 
     plain = parse(
         '<select name="who"><option value="7">Zq Team 17</option><option value="8">x</option>'
@@ -708,10 +884,14 @@ def test_the_detector_sees_a_plain_select_of_teams_and_a_fake_pick_list():
     stage = parse('<select name="s"><option>Stage 0 (Zq League)</option></select>')
     assert is_entity(league.choosers[0], W) and not is_entity(stage.choosers[0], W)
     ratings = parse(
-        '<select name="r">' + "".join(f'<option value="{i}">x</option>' for i in (1, 2, 3)) + "</select>"
+        '<select name="r">'
+        + "".join(f'<option value="{i}">x</option>' for i in (1, 2, 3))
+        + "</select>"
     )
     assert not is_entity(ratings.choosers[0], W)
-    other = parse('<select name="size"><option value="a">S</option><option value="b">M</option></select>')
+    other = parse(
+        '<select name="size"><option value="a">S</option><option value="b">M</option></select>'
+    )
     assert not is_entity(other.choosers[0], W)
     fake = parse('<div data-picklist><select name="t"><option>x</option></select></div>')
     assert pick_list_problems(fake)

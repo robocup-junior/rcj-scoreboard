@@ -68,7 +68,10 @@ def chooser_world(public: bool = True) -> ChooserWorld:
     # lists every holder of a staff role.
     user = UserFactory(email="zq.peer24@example.test")
     VolunteerFactory(
-        tournament=world.tournament, user=user, first_name="Zqvol", last_name="Twentyfour",
+        tournament=world.tournament,
+        user=user,
+        first_name="Zqvol",
+        last_name="Twentyfour",
         email=user.email,
     )
     StaffGrant.objects.create(user=user, tournament=world.tournament, role="soccer.scorekeeper")
@@ -92,7 +95,9 @@ def chooser_world(public: bool = True) -> ChooserWorld:
         # A league is written "Name", "AB · Name" or "AB - Name". Matched whole, because "Stage 0
         # (League 0)" is a stage chooser, not a league chooser.
         cw.league_texts.append(
-            re.compile(rf"^(?:{re.escape(league.abbrev)}\s*[·—–-]\s*)?{re.escape(league.name)}$")
+            re.compile(
+                rf"^(?:{re.escape(league.abbrev)}\s*[\u00b7\u2014\u2013-]\s*)?{re.escape(league.name)}$"
+            )
         )
     for obj in (*models["Referee"], *models["Volunteer"]):
         cw.names.update({obj.first_name, obj.last_name})
