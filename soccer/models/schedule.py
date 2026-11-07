@@ -78,16 +78,6 @@ class ScheduleTemplate(models.Model):
             'confirm it with "anyway". 0 turns the warning off.'
         ),
     )
-    short_notice_minutes = models.PositiveSmallIntegerField(
-        default=60,
-        validators=[MaxValueValidator(1440)],
-        verbose_name="Short-notice warning (minutes)",
-        help_text=(
-            "Warn when an item is created, moved or published to start within this many "
-            "minutes from now. A change to something that starts this soon is also sent to "
-            "the teams at once instead of waiting for the batching window. 0 turns it off."
-        ),
-    )
     transition_minutes = models.PositiveSmallIntegerField(
         default=15,
         validators=[MaxValueValidator(240)],
@@ -208,6 +198,13 @@ class ScheduleTemplate(models.Model):
 
     def __str__(self) -> str:
         return f"ScheduleTemplate({self.tournament})"
+
+    @property
+    def short_notice_minutes(self) -> int:
+        """How soon from now a created, moved or published item counts as short notice: the one
+        "Minimum rest before match" setting (ST-03; the second setting is gone, so a reader that
+        still asks for the short-notice time gets the same number)."""
+        return self.rest_threshold_minutes
 
     def clean(self):
         super().clean()
