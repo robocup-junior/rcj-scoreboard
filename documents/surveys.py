@@ -603,6 +603,10 @@ class SurveyFormView(TeamPortalMixin, View):
         )
 
     def _render(self, request, survey, answer, *, editable, errors=None, answers=None, status=200):
+        if survey.deadline_passed():
+            self.note_closed_for_teams(survey.deadline)
+        elif answer.fixed and not survey.allow_reedit:
+            self.note_closed_for_teams(answer.submitted_at)
         return render(
             request,
             self.template_name,

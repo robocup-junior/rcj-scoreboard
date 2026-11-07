@@ -4,6 +4,7 @@
 {% block title %}{{ team.name }} · {% if config.kind == "document" %}Document Submission{% else %}{{ config.name }}{% endif %}{% endblock %}
 
 {% block content %}
+{% include "portal/_view_as_banner.html" %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">{% if config.kind == "document" %}Document Submission{% else %}{{ config.name }}{% endif %}</div>

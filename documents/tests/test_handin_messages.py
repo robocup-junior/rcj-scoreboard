@@ -235,7 +235,7 @@ def test_a_hand_in_from_before_versions_is_kept_at_the_next_save(client, team):
     assert document.versions.count() == 2
 
 
-def test_a_staff_save_after_the_deadline_is_not_marked_late_but_its_version_is(client, team):
+def test_a_staff_save_after_the_deadline_is_marked_late_like_the_teams(client, team):
     _late_config(team)
     client.post(_url(team), {"file": _pdf()})
     _pass_the_deadline(team)
@@ -252,7 +252,7 @@ def test_a_staff_save_after_the_deadline_is_not_marked_late_but_its_version_is(c
         },
     )
     client.post(url, {"file": _pdf("host.pdf", b"host")})
-    assert not _document(team).late
+    assert _document(team).late
     first, second = _versions(team)
     assert second.saved_by == host and second.late and not first.late
 

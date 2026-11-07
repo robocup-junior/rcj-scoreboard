@@ -13,6 +13,7 @@ from django.dispatch import receiver
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
 from core.archive import lock_tournament
@@ -37,6 +38,15 @@ class TeamResourcesRequiredMixin(CapabilityRequiredMixin):
 
     def can_use_league(self, league):
         return Cap.TEAM_RESOURCES in self.staff.caps(league)
+
+
+_VIEW_AS_TEAM_CAPS = (Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
+
+
+def can_view_as_team(user, tournament, league):
+    """Who may open a team's portal as the team: hosts and superusers, and anyone holding team
+    resources or document setup in the team's league. Reviewers alone may not."""
+    return any(can(user, tournament, cap, league=league) for cap in _VIEW_AS_TEAM_CAPS)
 
 
 def ensure_portal(team):
@@ -96,16 +106,15 @@ class TeamPortalMixin:
                 raise Http404
             # The address is checked afresh for each read, upload and download.
             contact_access = linked_teams(request.user).filter(pk=self.team.pk).exists()
-            # Every team has a portal. Staff of the team's sport: Rescue team services, or the
-            # documents capability (soccer materials).
-            staff_access = any(
-                can(request.user, self.tournament, cap, league=self.team.league)
-                for cap in (Cap.RESCUE_TEAM_SERVICES, Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
-            )
+            # Every team has a portal. Staff may open it as the team (View as team): hosts,
+            # superusers and whoever holds team resources or document setup in its league.
+            staff_access = can_view_as_team(request.user, self.tournament, self.team.league)
             if not (contact_access or staff_access):
                 raise Http404
             self.profile = self._account_profile()
+            self.viewing_as_staff = staff_access and not contact_access
         else:
+            self.viewing_as_staff = False
             try:
                 self.profile = TeamPortal.objects.get(
                     team=self.team, access_token=self.portal_token
@@ -118,19 +127,50 @@ class TeamPortalMixin:
         if locked := archive_lock(self, request, self.tournament, back_url=home):
             return locked
         # Every write of a portal request names the team's portal; the actor stays the
-        # signed-in contact in account mode, and is nobody on a private link.
-        with audit_context(
-            additional_data={
-                "source": "portal",
-                "via_portal": {"team": self.team.pk, "name": self.team.name},
+        # signed-in contact in account mode, and is nobody on a private link. Staff acting
+        # as the team are recorded as themselves, with the team named.
+        audit_data = {
+            "source": "portal",
+            "via_portal": {"team": self.team.pk, "name": self.team.name},
+        }
+        self.view_as_team = request.view_as_team = None
+        if self.viewing_as_staff:
+            audit_data |= {"team": self.team.pk, "as_team": True}
+            self.view_as_team = request.view_as_team = {
+                "team": self.team,
+                "back_url": self._back_url(),
+                "closed_since": None,
             }
-        ):
+        with audit_context(additional_data=audit_data):
             # An archive that lands after the check above is refused on the locked row (423).
             return refusing_late_archive(request, super().dispatch, *args, **kwargs)
 
     #: A view that renders without touching the profile sets this, so a first visit
     #: through an account does not write on a GET (see ``TeamPortalHomeView``).
     read_only_profile = False
+
+    def _back_url(self):
+        """Where the View as team banner leads back to: the staff page the link came from
+        (``?back=``, kept in the session for the portal pages after it), else the team page."""
+        key = f"view_as_back_{self.team.pk}"
+        back = self.request.GET.get("back", "")
+        if url_has_allowed_host_and_scheme(
+            back, allowed_hosts={self.request.get_host()}, require_https=self.request.is_secure()
+        ):
+            self.request.session[key] = back
+        return self.request.session.get(key) or reverse(
+            "tournament:team_edit",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.team.league.abbrev,
+                "pk": self.team.pk,
+            },
+        )
+
+    def note_closed_for_teams(self, since):
+        """The page's gate is shut for teams since ``since``: the View as team banner says so."""
+        if self.view_as_team is not None:
+            self.view_as_team["closed_since"] = since
 
     def _account_profile(self):
         """The team's profile, created on first use while the tournament is live.

@@ -1,0 +1,8 @@
+{% load tz %}
+{% if view_as_team %}
+<div class="alert alert-warning" role="status" data-view-as-banner>
+  <strong>You are viewing as {{ view_as_team.team.name }}. Anything you do here is saved for {{ view_as_team.team.name }} and recorded as you.</strong>
+  {% if view_as_team.closed_since %}<div>Closed for teams since {% timezone tournament.timezone %}{{ view_as_team.closed_since|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</div>{% endif %}
+  <a href="{{ view_as_team.back_url }}">Back</a>
+</div>
+{% endif %}

@@ -520,8 +520,8 @@ class DocumentFormView(TeamPortalMixin, View):
                 # A hand-in saved before versions were kept: keep it as the first version.
                 document.record_version(late=document.late, at=document.submitted_at)
             # A hand-in after the deadline is accepted (``accept_late``) and marked late,
-            # with the host's penalty if any. Staff edits are never marked late.
-            if not staff and document.is_late(config, at=now):
+            # with the host's penalty if any. Staff acting as the team are marked late too.
+            if document.is_late(config, at=now):
                 marked_late = True
                 document.late = True
                 document.penalty_percent = max(
@@ -557,6 +557,9 @@ class DocumentFormView(TeamPortalMixin, View):
     def _render(
         self, request, config, document, *, editable, errors=None, answers=None, status=200
     ):
+        if not document.is_editable(config) and document.is_late(config):
+            # Shut for teams since the deadline passed; staff still edit (View as team banner).
+            self.note_closed_for_teams(document.deadline or config.default_deadline)
         return render(
             request,
             self.template_name,

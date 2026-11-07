@@ -1,9 +1,11 @@
-"""Private portal controls only render for authorized staff in Rescue leagues.
+"""Private portal controls only render for staff who may view a team as the team.
 
 These tags run on GET pages, so they only read: a team without a portal profile gets a
 "Create portal link" form (a host-only POST) instead of one minted while rendering.
 Permissions and the set of existing profiles are worked out once per request, not per row.
 """
+
+from urllib.parse import urlencode
 
 from django import template
 
@@ -11,7 +13,7 @@ from core.models import League
 from core.roles import Cap
 from core.scopes import can
 from documents.models import TeamPortal
-from documents.portal import portal_home_path
+from documents.portal import can_view_as_team, portal_home_path
 
 register = template.Library()
 
@@ -41,14 +43,12 @@ def team_portal_actions(context, team):
     request = context["request"]
     league = team.league
     tournament = league.tournament
-    rescue = league.league_type == League.Type.RESCUE
     if league.league_type not in (League.Type.RESCUE, League.Type.SOCCER):
         return {}
-    cap = Cap.RESCUE_TEAM_SERVICES if rescue else Cap.DOCS_CONFIGURE
     if not _cached(
         request,
         ("services", league.pk),
-        lambda: can(request.user, tournament, cap, league=league),
+        lambda: can_view_as_team(request.user, tournament, league),
     ):
         return {}
     token = _tokens(request, tournament).get(team.pk)
@@ -67,7 +67,9 @@ def team_portal_actions(context, team):
         "team": team,
         "tournament": tournament,
         "private_portal_url": private_portal_url,
-        "account_portal_url": portal_home_path(team, "account"),
+        "account_portal_url": portal_home_path(team, "account")
+        + "?"
+        + urlencode({"back": request.get_full_path()}),
         "can_regenerate": is_host,
         "csrf_token": context.get("csrf_token"),
     }

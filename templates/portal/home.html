@@ -2,9 +2,10 @@
 {% load static survey_tags document_tags %}
 {% block title %}{{ team.name }} · Team Portal{% endblock %}
 {% block content %}
+{% include "portal/_view_as_banner.html" %}
 <link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
 <div class="team-ui team-workspace team-portal">
-  <header class="team-portal-heading"><div><p class="team-event-name">{{ tournament.name }}</p><h1>{{ team.name }}</h1><p>{{ team.league.name }}</p></div>{% if portal_token == 'account' %}<a class="btn btn-outline-secondary" href="{% url 'core:my_teams' %}">Switch team</a>{% endif %}</header>
+  <header class="team-portal-heading"><div><p class="team-event-name">{{ tournament.name }}</p><h1>{{ team.name }}</h1><p>{{ team.league.name }}</p></div>{% if portal_token == 'account' and not view_as_team %}<a class="btn btn-outline-secondary" href="{% url 'core:my_teams' %}">Switch team</a>{% endif %}</header>
   <p class="team-account-note">{% if portal_token == 'account' %}You are using your signed-in account.{% else %}Private team portal. Keep this link within your team.{% endif %}</p>
   <div class="team-portal-columns">
     <div>{% include "team/_schedule.html" %}

@@ -434,7 +434,7 @@ def test_staff_portal_buttons_and_scope(client_for, contact_team):
     slug = team.league.tournament.slug
     url = reverse("cabinet:team", kwargs={"slug": slug, "team_pk": team.pk})
     body = client_for("host").get(url).content
-    assert b"Open as host" in body and b"Copy portal link" in body and b"Regenerate link" in body
+    assert b"View as team" in body and b"Copy portal link" in body and b"Regenerate link" in body
     committee_user = UserFactory()
     StaffGrant.objects.create(
         user=committee_user, tournament=team.league.tournament, role="rescue.committee"
@@ -862,7 +862,7 @@ def test_archived_team_lists_link_only_existing_portals(client_for, contact_team
         url = reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug, **kwargs})
         response = host.get(url)
         assert response.status_code == 200
-        assert response.content.count(b"Open as host") == 1
+        assert response.content.count(b"View as team") == 1
     edit = reverse(
         "tournament:team_edit",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": unlinked.pk},

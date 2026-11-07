@@ -126,7 +126,7 @@ def test_off_material_is_not_found_and_a_bad_link_is_refused(client, team):
     ).exists()
 
 
-def test_staff_edits_after_the_deadline_are_not_late(client, team):
+def test_staff_viewing_as_the_team_after_the_deadline_is_marked_late(client, team):
     _set(team, "video", default_deadline=timezone.now() - timedelta(days=1), late_policy="closed")
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=team.league.tournament, role="host")
@@ -134,7 +134,7 @@ def test_staff_edits_after_the_deadline_are_not_late(client, team):
     url = _url(team, "video", token="account")
     assert client.post(url, {"link": "https://example.org/v"}).status_code == 302
     document = Submission.objects.get(document=_config(team, "video"))
-    assert not document.late
+    assert document.late
 
 
 def test_account_access_for_contacts_of_soccer_teams_only(client, team):

@@ -79,6 +79,7 @@ TEMPLATES = [
                 "core.context_processors.pending_toasts",
                 "core.context_processors.deployment_metadata",
                 "core.context_processors.mail_test_mode",
+                "documents.context_processors.view_as_team",
             ],
         },
     },
