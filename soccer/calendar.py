@@ -239,7 +239,7 @@ class SoccerCalendar:
             for field in self._fields(ctx)
         ]
         if any(match.field_id is None for match in self._matches(ctx)):
-            lanes.append(Lane(NO_TABLE, "No table", "Soccer"))
+            lanes.append(Lane(NO_TABLE, "No field", "Soccer"))
         return lanes
 
     def items(self, ctx: CalendarContext) -> list[CalItem]:

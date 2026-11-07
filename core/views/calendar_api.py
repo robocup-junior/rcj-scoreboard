@@ -237,7 +237,7 @@ class CalendarMoveView(_Api):
         table = table.first() if str(body.get("table", "")).isdigit() else None
         version = body.get("version")
         if table is None or not isinstance(version, int):
-            raise _BadRequest("Name a table and the match's version.")
+            raise _BadRequest("Name a field and the match's version.")
         confirm = _confirm(body)
         stage_hint = body.get("stage")
         faded = bool(body.get("faded")) or (
@@ -596,7 +596,7 @@ class CalendarRemindersView(_Api):
             return {"type": "league", "league": league.pk}
         if kind == "discipline":
             if raw.get("discipline") not in TeamEvent.Discipline.values:
-                raise _BadRequest("Choose a discipline.")
+                raise _BadRequest("Choose Soccer, Rescue or OnStage.")
             return {"type": "discipline", "discipline": raw["discipline"]}
         if kind in ("items", "tournament"):
             return {"type": kind}
@@ -608,7 +608,7 @@ class CalendarRemindersView(_Api):
         if host:
             return ""
         if level["type"] in ("discipline", "tournament"):
-            return "Only hosts can set reminders for a discipline or the whole tournament."
+            return "Only organizers can set reminders for Soccer, Rescue or OnStage or the whole tournament."
         leagues = {s.league_id for s in sel} if level["type"] == "items" else {level["league"]}
         by_id = {lg.pk: lg for lg in self.tournament.leagues.all()}
         for league_id in leagues:

@@ -101,8 +101,8 @@
 
 {% if not has_errors and people %}
 <section class="mt-3" id="import-mail-list">
-  <h3 class="h6 mb-1">Who gets a login account and a roles email</h3>
-  <p class="form-text mt-0 mb-2">Confirming creates a login account for each person below who has none and emails them the roles they were given. Roles you untick above are left out; if none are left and the file names none, nobody is emailed.</p>
+  <h3 class="h6 mb-1">Who gets a sign-in account and a roles email</h3>
+  <p class="form-text mt-0 mb-2">Confirming creates a sign-in account for each person below who has none and emails them the roles they were given. Roles you untick above are left out; if none are left and the file names none, nobody is emailed.</p>
   <ul class="list-unstyled mb-0">
     {% for person in people %}
     <li>{{ person.name }} &lt;{{ person.email }}&gt; <span class="text-muted">({% if person.has_account %}has an account{% else %}new account{% endif %})</span></li>
@@ -124,7 +124,7 @@
       <h3>&#9888; This import also gives out staff roles</h3>
       <ul>
         <li>{{ summary.staff_grants }} staff role{{ summary.staff_grants|pluralize }} granted</li>
-        <li>{{ summary.new_accounts }} login account{{ summary.new_accounts|pluralize }} created</li>
+        <li>{{ summary.new_accounts }} sign-in account{{ summary.new_accounts|pluralize }} created</li>
         <li>{{ summary.emails }} email{{ summary.emails|pluralize }} sent to tell people about their role</li>
       </ul>
       <label class="d-flex gap-2 align-items-center small mb-2">

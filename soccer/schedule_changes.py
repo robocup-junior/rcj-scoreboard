@@ -123,7 +123,7 @@ def _open_hours_hint(pitch, windows, start) -> str:
     day = start.astimezone(tz).date()
     same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
     if not same_day:
-        return f" {pitch.name} has no opening hours on {day:%a %d %b}."
+        return f" {pitch.name} has no hours on {day:%a %d %b}."
     spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
     return f" {pitch.name} is open {day:%a %d %b} {spans} ({pitch.tournament.timezone})."
 
