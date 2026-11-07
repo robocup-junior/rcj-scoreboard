@@ -171,20 +171,5 @@
   <p class="muted mt-3">There are no leagues here yet.</p>
 {% endif %}
 
-{% if todo %}
-<section class="panel mt-3" aria-labelledby="todo-title">
-  <div class="panel-head"><div class="panel-title" id="todo-title">Required documents still missing</div></div>
-  <div class="panel-body">
-    {% for group in todo %}
-      <h3>{{ group.label }} <span class="pill {% if group.key == 'overdue' %}accent{% else %}mute{% endif %}">{{ group.items|length }}</span></h3>
-      <ul>
-        {% for item in group.items %}
-          <li><strong>{{ item.team.name }}</strong> <span class="muted">{{ item.league.abbrev }}</span> &middot; {{ item.config.name }}{% if item.deadline %} &middot; due {% deadline_label item.deadline item.config tournament %}{% endif %}{% if item.closed %} <span class="pill mute">closed</span>{% endif %}</li>
-        {% endfor %}
-      </ul>
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
 <script src="{% static 'js/materials_hub.js' %}" defer></script>
 {% endblock %}

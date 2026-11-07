@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import materials_todo, missing_items_by_team
+from documents.hub import missing_items_by_team
 from documents.models import Document, Submission, items_for_team
 from documents.submissions import submission_rows
 from documents.tests.factories import ensure_material
@@ -123,14 +123,26 @@ def test_a_wide_item_is_not_reachable_by_a_team_of_another_sport(client, tournam
     assert client.get(url).status_code == 404
 
 
-def test_a_required_wide_item_is_on_the_to_do_for_every_soccer_team(tournament, se, sl):
+def test_missing_hand_in_is_not_a_todo(client, tournament, se, host):
     item = add_wide_document(tournament, None, "Code of conduct")
     item.requirement = "required"
     item.save()
-    teams = [TeamFactory(league=se), TeamFactory(league=sl)]
-    entries = [i for group in materials_todo(tournament) for i in group["items"]]
-    assert {(e["team"].pk, e["config"].pk) for e in entries} == {(t.pk, item.pk) for t in teams}
-    assert {e["league"].pk for e in entries} == {se.pk, sl.pk}
+    TeamFactory(league=se)
+    html = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug})).content.decode()
+    assert "still missing" not in html
+    import documents.hub
+
+    assert not hasattr(documents.hub, "materials_todo")
+
+
+def test_still_has_to_hand_in_filter_lists_team(tournament, se):
+    from core.mail_recipients import evaluate
+
+    add_wide_document(tournament, None, "Code of conduct")
+    team = TeamFactory(league=se)
+    audience = {"sections": [{"kind": "teams", "leagues": [se.pk]}]}
+    result = evaluate({"audience": audience, "handin": "missing"}, tournament=tournament)
+    assert [hit.team.pk for hit in result.teams] == [team.pk]
 
 
 def test_hand_in_filter_and_missing_items_read_wide_items(tournament, se, sl):
