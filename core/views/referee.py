@@ -502,7 +502,7 @@ class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
         if self.object.reason:
             # Named but never shown: a manager without the reason capability removes it too.
             warning += (
-                " A reason was recorded for this conflict (only hosts and admins see it). "
+                " A reason was recorded for this conflict (only organizers and admins see it). "
                 "It is deleted too."
             )
         return warning

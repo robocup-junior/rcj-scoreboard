@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% block page_title %}Event Blocks · {% endblock %}
 {% block tournament_heading %}Event blocks{% endblock %}
 
 {% block tournament_actions %}
@@ -34,7 +35,7 @@
                   <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:event_block_edit' slug=tournament.slug pk=block.pk %}">Edit</a>
                   <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:event_block_delete' slug=tournament.slug pk=block.pk %}">Delete</a>
                 {% else %}
-                  <span class="text-muted small">Hosts only</span>
+                  <span class="text-muted small">Organizers only</span>
                 {% endif %}
               </td>
               {% endif %}

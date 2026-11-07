@@ -2,7 +2,7 @@
 
 {# Rendered by core.views.errors.permission_denied; ``exception`` names the missing role (core.mixins). #}
 
-{% block title %}No access · RCJ Scoreboard{% endblock %}
+{% block title %}No Access · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
   <span class="cur">No access</span>
@@ -25,7 +25,7 @@
       <div class="panel-body">
         {% if request.user.is_authenticated %}
           <p style="margin-top:0">You are signed in as <strong>{{ request.user.email }}</strong>.
-             If that is the wrong account, log out and sign in with the right one.</p>
+             If that is the wrong account, sign out and sign in with the right one.</p>
         {% endif %}
         {% if grant_advice %}
           <p{% if not request.user.is_authenticated %} style="margin-top:0"{% endif %}>{{ grant_advice }}</p>

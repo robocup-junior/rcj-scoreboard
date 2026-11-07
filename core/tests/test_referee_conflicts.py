@@ -157,7 +157,7 @@ def test_remove_page_warns_that_a_reason_is_deleted_without_showing_it(
     page = client_for(role).get(
         _url("referee_conflict_delete", tour, pk=referee.pk, cid=conflict.pk)
     )
-    assert b"A reason was recorded for this conflict (only hosts and admins see it)." in (
+    assert b"A reason was recorded for this conflict (only organizers and admins see it)." in (
         page.content
     )
     assert SECRET.encode() not in page.content
@@ -179,7 +179,7 @@ def test_referee_form_marks_conflicts_with_a_reason_and_says_unticking_deletes_i
     assert "Beta (reason recorded)" not in body
     assert SECRET not in body
     assert "Unticking a team removes its conflict and deletes its reason too." in body
-    assert "Hosts and admins can record why on the referee's page." in body
+    assert "Organizers and admins can record why on the referee's page." in body
 
 
 def test_conflict_of_another_referee_is_404(host_client, tour, referee, conflict):
@@ -360,8 +360,8 @@ def test_detail_page_shows_the_reason_to_hosts_only(client_for, tour, referee, c
     host_page = client_for("host").get(url).content.decode()
     assert "Conflicts of interest" in host_page
     assert SECRET in host_page
-    assert "(hosts and admins)" in host_page
-    assert "Only hosts and admins see this." in host_page
+    assert "(organizers and admins)" in host_page
+    assert "Only organizers and admins see this." in host_page
     assert 'name="reason"' in host_page
     assert _url("referee_conflict_reason", tour, pk=referee.pk, cid=conflict.pk) in host_page
 

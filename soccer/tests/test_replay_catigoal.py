@@ -145,7 +145,7 @@ def test_parse_standings_page():
             "rank": 1,
         }
     ]
-    assert parse_standings_html("<html>no table</html>") == []
+    assert parse_standings_html("<html>no field</html>") == []
 
 
 def test_build_classifies_stages_and_recovers_missing_results(feed):

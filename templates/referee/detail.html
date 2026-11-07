@@ -43,7 +43,7 @@
   {% if referee.regions %}Region{{ referee.regions|pluralize }}: {{ referee.regions|region_names }}{% endif %}
 </p>
 {% endif %}
-{% if "referees.manage" in caps and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
+{% if "referees.manage" in caps and referee.user %}<p class="text-muted">Sign-in account: <code>{{ referee.user.email }}</code></p>{% endif %}
 {% if "referees.manage" in caps and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 
 {% if can_see_availability %}
@@ -125,7 +125,7 @@
       <tr>
         <th scope="col">Team</th>
         <th scope="col">League</th>
-        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(hosts and admins)</span></th>{% endif %}
+        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(organizers and admins)</span></th>{% endif %}
         <th scope="col" class="text-end">Actions</th>
       </tr>
     </thead>

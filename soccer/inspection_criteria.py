@@ -157,7 +157,7 @@ _SOCCER_SHARED = (
     Criterion("top_marker", "Top marker present", BOOL),
     Criterion("handle", "Handle present", BOOL),
     Criterion("kicker_compliant", "Kicker compliant", BOOL),
-    Criterion("colors_ok", "No interfering colours/lights", BOOL),
+    Criterion("colors_ok", "No interfering colors/lights", BOOL),
 )
 
 # Entry leagues. Rule numbers are sections of the RoboCupJunior Soccer Entry Rules 2026

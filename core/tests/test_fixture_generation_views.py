@@ -116,7 +116,7 @@ class TestRoundRobinPlan:
     @pytest.mark.parametrize("groups", [[None], [1, 2]])
     def test_fewer_than_two_playing_entries_fails(self, make_stage, groups):
         plan = build_plan(make_stage(groups=groups, rr_legs=1))
-        assert _statuses(plan)["At least 2 active entries in a group"] == "fail"
+        assert _statuses(plan)["At least 2 active teams in a group"] == "fail"
         assert plan.predicted_match_count == 0
         assert not plan.can_run
 
@@ -231,7 +231,7 @@ class TestSwissPlan:
 
     def test_too_few_entries_fail(self, make_stage):
         plan = build_plan(make_stage(STAGE_TYPE_SWISS, n=1, swiss_rounds=3))
-        assert _statuses(plan)["At least 2 active entries"] == "fail"
+        assert _statuses(plan)["At least 2 active teams"] == "fail"
 
     def test_missing_rounds_fail(self, make_stage):
         plan = build_plan(make_stage(STAGE_TYPE_SWISS))
@@ -272,7 +272,7 @@ class TestFixLinks:
             (STAGE_TYPE_ROUND_ROBIN, 4, {"rr_legs": 1}, _existing_match, "No existing matches",
              "tournament:stage_unfreeze", False),
             (STAGE_TYPE_SWISS, 4, {}, None, "Number of Swiss rounds", _EDIT, True),
-            (STAGE_TYPE_SWISS, 1, {"swiss_rounds": 3}, None, "At least 2 active entries",
+            (STAGE_TYPE_SWISS, 1, {"swiss_rounds": 3}, None, "At least 2 active teams",
              _ENTRIES, False),
             (STAGE_TYPE_SINGLE_ELIM, 4, {}, None, "Bracket size", _EDIT, True),
             (STAGE_TYPE_SINGLE_ELIM, 8, {"se_bracket_size": 4}, None,
@@ -361,7 +361,7 @@ class TestPost:
         stage = make_stage(n=1, rr_legs=1)
         resp = host_client.post(_url(stage), {"fingerprint": "x"})
         assert resp.status_code == 200
-        assert "at least 2 active entries" in resp.context["error_message"]
+        assert "at least 2 active teams" in resp.context["error_message"]
         assert b"Generation failed." in resp.content
         assert not Match.objects.filter(stage=stage).exists()
         assert not stage.entries.filter(frozen_at__isnull=False).exists()

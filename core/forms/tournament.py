@@ -118,8 +118,8 @@ class TournamentUpdateForm(forms.ModelForm):
         ],
         help_text=(
             "Pre-ticked wherever someone is added: the volunteer manager, its CSV import, "
-            "Volunteer Accounts, and when a referee's login is linked. Whoever adds a person can "
-            "untick any, and can only give roles they may grant. Host is never a default."
+            "Volunteer Accounts, and when a referee's sign-in is linked. Whoever adds a person can "
+            "untick any, and can only give roles they may grant. Organizer is never a default."
         ),
     )
 
@@ -155,7 +155,7 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
     if existing:
         submitted = cleaned_data.get("league_type")
         if submitted is not None and submitted != instance.league_type and add_error is not None:
-            add_error("league_type", "The league type cannot be changed after creation.")
+            add_error("league_type", "What a league plays cannot be changed after creation.")
         cleaned_data["league_type"] = instance.league_type
     league_type = cleaned_data.get("league_type")
     if league_type == League.Type.SOCCER:
@@ -206,8 +206,9 @@ class LeagueForm(forms.ModelForm):
     league_type = forms.ChoiceField(
         choices=League.Type.ordered_choices(),
         initial=League.Type.SOCCER,
+        label="What does this league play?",
         help_text=(
-            "Choose Rescue, OnStage, or Soccer before setting app-specific options. "
+            "Soccer, Rescue or OnStage: choose before setting league-specific options. "
             "Cannot be changed after the league is created."
         ),
     )
@@ -282,6 +283,7 @@ class LeagueForm(forms.ModelForm):
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
             self.fields["league_type"].help_text = "Fixed when the league was created."
+            self.fields["table_type"].label = "Field type"
             del self.fields["rescue_subleague"]
             if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
@@ -488,7 +490,7 @@ class StageForm(forms.ModelForm):
             third.disabled = True
             # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
             third.widget.attrs["data-locked"] = "true"
-            third.help_text = "Fixtures exist; unfreeze to change."
+            third.help_text = "Fixtures exist; unlock the team list to change."
 
     def _set_up_feeds(self):
         """The stages that take their teams from this one, and the cut they take (read-only).

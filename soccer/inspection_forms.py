@@ -58,7 +58,7 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         allowed_values = {value for value, _label in self.allowed_category_choices}
         if category not in allowed_values:
             raise forms.ValidationError(
-                "Inspection category is not available for this league type."
+                "Inspection category is not available for this kind of league."
             )
         # Measurements are keyed by the category's criteria; switching categories
         # would hide every recorded measurement on the history pages.
