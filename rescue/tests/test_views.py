@@ -1252,7 +1252,7 @@ def test_rescue_write_denial_names_the_role(client, page):
     client.force_login(UserFactory())
     resp = client.post(url, {})
     assert resp.status_code == 403
-    assert role_denied_message("Rescue committee and hosts", tournament) in resp.content.decode()
+    assert role_denied_message("Rescue committee and organizers", tournament) in resp.content.decode()
 
 
 # ---------------------------------------------------------------------------
