@@ -42,11 +42,11 @@ def _team(league, name):
 
 
 def _hub(tournament):
-    return reverse("materials:hub", kwargs={"slug": tournament.slug})
+    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def _texts(tournament):
-    return reverse("materials:mail_texts", kwargs={"slug": tournament.slug})
+    return reverse("documents:mail_texts", kwargs={"slug": tournament.slug})
 
 
 def _compose(tournament):

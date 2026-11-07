@@ -70,7 +70,7 @@ def test_the_reset_page_confirms_then_resets(client, league):
     config.hand_in = "link"
     config.save()
     url = reverse(
-        "materials:reset_item",
+        "documents:reset",
         kwargs={"slug": league.tournament.slug, "abbrev": "SOC", "pk": config.pk},
     )
     assert "Hand-in" in client.get(url).content.decode()

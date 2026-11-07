@@ -36,7 +36,7 @@ def host(client, tournament):
 
 
 def _hub(tournament):
-    return reverse("materials:hub", kwargs={"slug": tournament.slug})
+    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def _bar(tournament, items, **extra):
@@ -60,7 +60,7 @@ def test_the_tabs_are_the_five_the_design_names(client, tournament, league, host
     assert "Mail texts</div>" not in html  # the texts moved off the hub
     for name in ("mail_texts", "reviewers", "submissions"):
         assert (
-            client.get(reverse(f"materials:{name}", kwargs={"slug": tournament.slug})).status_code
+            client.get(reverse(f"documents:{name}", kwargs={"slug": tournament.slug})).status_code
             == 200
         )
 
@@ -82,9 +82,8 @@ def test_an_empty_league_prompts_with_the_button_and_the_preview_line(
 
 
 def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament, league, host):
-    html = client.get(
-        reverse("materials:cabinet_browse", kwargs={"slug": tournament.slug})
-    ).content.decode()
+    url = reverse("cabinet:browse", kwargs={"slug": tournament.slug}) + "?sport=soccer"
+    html = client.get(url).content.decode()
     assert 'aria-label="Materials"' in html
     for label in ("Items", "Hand-ins by team", "Mail texts", "Reviewers", "Shared files"):
         assert label in html
@@ -93,9 +92,7 @@ def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament,
 
 
 def test_the_rescue_cabinet_page_has_no_materials_tab_bar(client, tournament, league, host):
-    html = client.get(
-        reverse("rescue:cabinet_browse", kwargs={"slug": tournament.slug})
-    ).content.decode()
+    html = client.get(reverse("cabinet:browse", kwargs={"slug": tournament.slug})).content.decode()
     assert 'aria-label="Materials"' not in html
 
 
@@ -106,7 +103,7 @@ def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
     html = client.get(_hub(tournament)).content.decode()
     poster = Document.objects.get(league=league, template_key="poster")
     edit = reverse(
-        "materials:config", kwargs={"slug": tournament.slug, "abbrev": "SE", "pk": poster.pk}
+        "documents:settings", kwargs={"slug": tournament.slug, "abbrev": "SE", "pk": poster.pk}
     )
     assert f'href="{edit}">Edit</a>' in html
     assert ">Settings</a>" not in html

@@ -34,7 +34,7 @@ def team():
 def test_portal_save_is_logged_as_the_team_portal_with_the_full_old_text(client, team):
     profile = get_or_create_team_profile(team)
     url = reverse(
-        "rescue:team_document",
+        "portal:document",
         kwargs={
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
@@ -60,7 +60,7 @@ def test_activity_page_folds_long_values(client, team):
 
     profile = get_or_create_team_profile(team)
     url = reverse(
-        "rescue:team_document",
+        "portal:document",
         kwargs={
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,

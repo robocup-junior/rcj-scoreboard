@@ -7,11 +7,11 @@ It never returns a team's reusable private token to a contact's account.
 import secrets
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.functional import cached_property
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
@@ -19,24 +19,10 @@ from core.archive import lock_tournament
 from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, archive_lock, refusing_late_archive
 from core.models import League, Team, Tournament
-from core.roles import Cap, Sport
+from core.roles import Cap
 from core.scopes import can
 from core.team_contacts import linked_teams
 from documents.models import TeamPortal
-
-
-class TeamServicesRequiredMixin(CapabilityRequiredMixin):
-    """Staff pages for cabinet and surveys: hosts and the rescue committee.
-
-    ``Cap.RESCUE_TEAM_SERVICES`` is checked anywhere in the rescue sport; pages that
-    show or change one league's data narrow it with ``can_use_league``.
-    """
-
-    required_caps = Cap.RESCUE_TEAM_SERVICES
-    capability_sport = Sport.RESCUE
-
-    def can_use_league(self, league):
-        return Cap.RESCUE_TEAM_SERVICES in self.staff.caps(league)
 
 
 class TeamResourcesRequiredMixin(CapabilityRequiredMixin):
@@ -64,15 +50,10 @@ def get_or_create_team_profile(team):
 
 
 def portal_home_path(team, token):
-    """The portal home of ``team``: the neutral ``materials:`` path for every sport but Rescue,
-    whose own ``rescue/team/...`` links keep working."""
-    name = (
-        "rescue:team_portal_home"
-        if team.league.league_type == League.Type.RESCUE
-        else "materials:team_portal_home"
-    )
+    """The portal home of ``team``."""
     return reverse(
-        name, kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk, "token": token}
+        "portal:home",
+        kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk, "token": token},
     )
 
 
@@ -169,7 +150,7 @@ class TeamPortalHomeView(TeamPortalMixin, View):
     ``documents/submit.py``, ``documents/surveys.py``, ``documents/cabinet.py``.
     """
 
-    template_name = "rescue/portal_home.html"
+    template_name = "portal/home.html"
     read_only_profile = True
 
     def get(self, request, *args, **kwargs):
@@ -188,7 +169,7 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                 # The team's own calendar link (W-7): shown here, made from here.
                 "calendar": team_calendar(request, self.team),
                 "calendar_action_url": reverse(
-                    "materials:team_portal_calendar",
+                    "portal:calendar",
                     kwargs={
                         "slug": self.tournament.slug,
                         "team_pk": self.team.pk,
@@ -226,29 +207,37 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
         return redirect(portal_home_path(self.team, self.portal_token))
 
 
-class TeamPortalCreateView(TeamServicesRequiredMixin, View):
-    """POST for hosts and the rescue committee that makes a team's portal profile (and
-    private link) on demand. The committee is limited to the leagues it holds team
-    services in.
+class TeamPortalCreateView(CapabilityRequiredMixin, View):
+    """POST for hosts and the committee that makes a team's portal profile (and private link)
+    on demand: Rescue's team services in a Rescue league, the documents setup in a Soccer one.
 
     Pages that list teams only read, so this is the one place a link gets minted for a
     team that has none. The archive lock answers 423 for an archived tournament.
     """
 
     http_method_names = ["post", "options"]
-    league_type = League.Type.RESCUE
+    caps_by_sport = {
+        League.Type.RESCUE: Cap.RESCUE_TEAM_SERVICES,
+        League.Type.SOCCER: Cap.DOCS_CONFIGURE,
+    }
 
-    def post(self, request, *args, **kwargs):
-        team = get_object_or_404(
+    @cached_property
+    def team(self):
+        return get_object_or_404(
             Team,
             pk=self.kwargs["team_pk"],
             league__tournament=self.tournament,
-            league__league_type=self.league_type,
+            league__league_type__in=self.caps_by_sport,
         )
-        if not self.can_use_league(team.league):
-            raise PermissionDenied(
-                f"You do not manage team portals for {team.league.name} in {self.tournament.name}."
-            )
+
+    def capability_league(self):
+        return self.team.league
+
+    def required_cap(self, method):
+        return self.caps_by_sport[self.team.league.league_type]
+
+    def post(self, request, *args, **kwargs):
+        team = self.team
         _profile, created = TeamPortal.objects.get_or_create(team=team)
         if created:
             messages.success(request, f"Portal link created for {team.name}.")
@@ -262,17 +251,6 @@ class TeamPortalCreateView(TeamServicesRequiredMixin, View):
         return redirect(
             "tournament:team_edit", slug=self.tournament.slug, abbrev=team.league.abbrev, pk=team.pk
         )
-
-
-class SoccerTeamPortalCreateView(TeamPortalCreateView):
-    """The same for soccer teams: hosts and anyone who sets up the materials."""
-
-    required_caps = Cap.DOCS_CONFIGURE
-    capability_sport = Sport.SOCCER
-    league_type = League.Type.SOCCER
-
-    def can_use_league(self, league):
-        return Cap.DOCS_CONFIGURE in self.staff.caps(league)
 
 
 class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
@@ -290,7 +268,7 @@ class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         return render(
             request,
-            "rescue/portal_regenerate.html",
+            "portal/regenerate.html",
             {
                 "tournament": self.tournament,
                 "team": self._team(),

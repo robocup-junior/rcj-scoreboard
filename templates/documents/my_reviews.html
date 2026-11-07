@@ -7,8 +7,8 @@
 {% for group in groups %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">{{ group.league.abbrev }} &middot; {{ group.league.name }} <span class="muted">&middot; {{ group.rows|length }}</span></div>
-      <a class="btn btn-sm" href="{% review_url 'queue' group.league %}">Review queue</a>
+      <div class="panel-title">{{ group.league.abbrev }} &middot; {{ group.league.name }}{% if group.rows is not None %} <span class="muted">&middot; {{ group.rows|length }}</span>{% endif %}</div>
+      {% if group.rows is not None %}<a class="btn btn-sm" href="{% review_url 'queue' group.league %}">Review queue</a>{% endif %}
     </div>
     {% if group.rows %}
       <div class="table-wrap">
@@ -37,10 +37,21 @@
           </tbody>
         </table>
       </div>
-    {% elif group.unassigned %}
-      <div class="panel-empty">You have no teams to review in this league yet -- ask a host to assign you.</div>
+    {% elif group.rows is not None %}
+      {% if group.unassigned %}
+        <div class="panel-empty">You have no teams to review in this league yet -- ask a host to assign you.</div>
+      {% else %}
+        <div class="panel-empty">No document submissions in this league yet.</div>
+      {% endif %}
     {% else %}
-      <div class="panel-empty">No document submissions in this league yet.</div>
+      <div class="panel-body">
+        {% for config in group.configs %}
+          <p><a class="btn btn-sm" href="{% review_url 'queue' group.league item=config.pk %}">{{ config.name }}</a> <span class="muted">{{ config.get_requirement_display }}</span></p>
+        {% empty %}
+          <p class="muted">No documents are on in this league.</p>
+        {% endfor %}
+        {% if group.league.league_type == "soccer" %}<p><a class="btn btn-sm" href="{% url 'soccer:award_scores' slug=tournament.slug abbrev=group.league.abbrev %}">Interview, sportsmanship and community scores</a></p>{% endif %}
+      </div>
     {% endif %}
   </div>
 {% endfor %}

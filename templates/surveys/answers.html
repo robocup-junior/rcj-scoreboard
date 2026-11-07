@@ -3,7 +3,7 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:survey_edit' slug=tournament.slug pk=survey.pk %}">{{ survey.name }}</a>
+  <a href="{% url 'surveys:edit' slug=tournament.slug pk=survey.pk %}">{{ survey.name }}</a>
   <span class="sep">/</span>
   <span class="cur">Answers</span>
 {% endblock %}
@@ -14,7 +14,7 @@
 {# One empty form per row, referenced by the row's delete button via the #}
 {# HTML5 form="..." attribute -- mirrors document_teams.html. #}
 {% for row in rows %}
-  <form id="survey-row-{{ row.team.pk }}" method="post" action="{% url 'rescue:survey_answers' slug=tournament.slug pk=survey.pk %}">
+  <form id="survey-row-{{ row.team.pk }}" method="post" action="{% url 'surveys:answers' slug=tournament.slug pk=survey.pk %}">
     {% csrf_token %}
     <input type="hidden" name="delete_team_pk" value="{{ row.team.pk }}">
   </form>
@@ -42,7 +42,7 @@
               {% for cell in row.cells %}
                 <td>
                   {% if cell.file %}
-                    <a href="{% url 'rescue:survey_answer_file' slug=tournament.slug pk=survey.pk file_pk=cell.file.pk %}">{{ cell.file.original_name }}</a>
+                    <a href="{% url 'surveys:answer_file' slug=tournament.slug pk=survey.pk file_pk=cell.file.pk %}">{{ cell.file.original_name }}</a>
                   {% elif cell.value is not None %}
                     {{ cell.value }}
                   {% else %}

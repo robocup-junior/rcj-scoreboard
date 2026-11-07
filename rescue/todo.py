@@ -160,7 +160,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             if deadline
             else "Set a deadline for the teams' documents."
         ),
-        url=reverse("rescue:document_config", kwargs=league_kw),
+        url=reverse("documents:settings", kwargs=league_kw),
         cap=Cap.DOCS_CONFIGURE,
         required=True,
         due=deadline,

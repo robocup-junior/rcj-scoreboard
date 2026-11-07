@@ -34,6 +34,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Prefetch, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core.models import League, Team
@@ -81,14 +82,17 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
     one card per league and one per team of that sport -- mirrors the source's two-grid
     ``admin.pug`` cabinet page.
 
-    The Rescue page lists the Rescue leagues and teams; the Soccer page
-    (``materials:cabinet_browse``) the Soccer ones (N125: each sport's page lists only its
-    own leagues). Callers who are not hosts only get the folders they hold the capability in.
+    ``?sport=<league type>`` picks the sport's page (N125: each sport's page lists only its own
+    leagues and teams); without it the page lists every league type except Soccer, as Rescue's
+    always did. Callers who are not hosts only get the folders they hold the capability in.
     """
 
-    template_name = "rescue/cabinet_browse.html"
-    #: ``None`` on the Rescue page: every league type except Soccer.
-    page_sport = None
+    template_name = "cabinet/browse.html"
+
+    @cached_property
+    def page_sport(self):
+        sport = self.request.GET.get("sport")
+        return sport if sport in League.Type.values else None
 
     def _on_page(self, league):
         if self.page_sport:
@@ -113,6 +117,13 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
         teams = [team for team in teams if team.league_id in allowed]
         sport = self.page_sport or League.Type.RESCUE
         files = CabinetFile.objects.filter(tournament=self.tournament, league=None, team=None)
+        if self.page_sport == League.Type.SOCCER and Cap.DOCS_CONFIGURE in self.staff.caps(
+            None, League.Type.SOCCER
+        ):
+            from documents.hub import materials_tabs
+
+            # The Soccer page is also the "Shared files" tab of the documents area (MAT-C).
+            ctx["tabs"] = materials_tabs(self.tournament, "files")
         ctx.update(
             {
                 "tournament": self.tournament,
@@ -129,21 +140,6 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
         return ctx
 
 
-class SoccerCabinetBrowseView(CabinetBrowseView):
-    """The Soccer page is also the "Shared files" tab of the materials area (MAT-C), so it carries
-    that area's tab bar for anyone who can open the other tabs."""
-
-    page_sport = League.Type.SOCCER
-
-    def get_context_data(self, **kwargs):
-        from documents.hub import materials_tabs
-
-        ctx = super().get_context_data(**kwargs)
-        if Cap.DOCS_CONFIGURE in self.staff.caps(None, League.Type.SOCCER):
-            ctx["tabs"] = materials_tabs(self.tournament, "files")
-        return ctx
-
-
 class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
     """One league's or one team's Cabinet folder: file list (size/
     uploader/date), upload (multipart POST), delete (POST).
@@ -156,7 +152,7 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
     since the assignment's route inventory only lists three staff routes.
     """
 
-    template_name = "rescue/cabinet_folder.html"
+    template_name = "cabinet/folder.html"
 
     def _resolve_folder(self):
         self.league = self.team = None
@@ -228,7 +224,7 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
             # the items (their links would stop working).
             return render(
                 request,
-                "rescue/cabinet_delete_confirm.html",
+                "cabinet/delete_confirm.html",
                 {
                     "tournament": self.tournament,
                     "file": cabinet_file,
@@ -264,12 +260,12 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
     def _redirect_to_folder(self):
         slug = self.tournament.slug
         if self.league:
-            return redirect("rescue:cabinet_league", slug=slug, abbrev=self.league.abbrev)
+            return redirect("cabinet:league", slug=slug, abbrev=self.league.abbrev)
         if self.team:
-            return redirect("rescue:cabinet_team", slug=slug, team_pk=self.team.pk)
+            return redirect("cabinet:team", slug=slug, team_pk=self.team.pk)
         if self.sport:
-            return redirect("rescue:cabinet_sport", slug=slug, sport=self.sport)
-        return redirect("rescue:cabinet_everyone", slug=slug)
+            return redirect("cabinet:sport", slug=slug, sport=self.sport)
+        return redirect("cabinet:everyone", slug=slug)
 
 
 def _file_response(cabinet_file):
@@ -338,7 +334,7 @@ class TeamCabinetView(TeamPortalMixin, View):
     league's broadcast folder -- one query instead of the source's two
     client-side fetches."""
 
-    template_name = "rescue/cabinet_portal.html"
+    template_name = "portal/cabinet.html"
 
     def get(self, request, *args, **kwargs):
         files = (

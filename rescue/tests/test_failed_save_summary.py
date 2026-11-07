@@ -123,9 +123,7 @@ def test_simulation_judge(client):
 def test_survey_list_create(client):
     tournament = TournamentFactory(is_public=False)
     _login(client, tournament)
-    response = client.post(
-        reverse("rescue:survey_list", kwargs={"slug": tournament.slug}), {"name": ""}
-    )
+    response = client.post(reverse("surveys:list", kwargs={"slug": tournament.slug}), {"name": ""})
     assert_not_saved(response, "id_name")
 
 
@@ -197,7 +195,7 @@ def test_team_document_row(client):
     team = TeamFactory(league=league, name="Beta")
     _login(client, tournament)
     response = client.post(
-        reverse("rescue:document_config_teams", kwargs={"slug": tournament.slug}),
+        reverse("documents:teams", kwargs={"slug": tournament.slug}),
         {"team_pk": team.pk, "penalty_percent": "abc"},
     )
     field_id = f"id_team{team.pk}_penalty_percent"
@@ -214,7 +212,7 @@ def test_cabinet_upload(client, settings, tmp_path, monkeypatch):
     league = _rescue_league(tournament)
     _login(client, tournament)
     response = client.post(
-        reverse("rescue:cabinet_league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}),
+        reverse("cabinet:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}),
         {"file": SimpleUploadedFile("big.txt", b"hello world", content_type="text/plain")},
     )
     assert_not_saved(response, "id_file")

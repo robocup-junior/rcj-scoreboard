@@ -4,19 +4,19 @@
 {% block tournament_heading %}Cabinet &middot; {{ sport_label }}{% endblock %}
 
 {% block tournament_content %}
-{% if tabs %}{% include "materials/_tabs.html" %}{% endif %}
+{% if tabs %}{% include "documents/_tabs.html" %}{% endif %}
 {% if everyone_folder or sport_folder %}
 <div class="rescue-section-label">&#127760; Wider folders</div>
 <div class="rescue-card-grid">
   {% if everyone_folder %}
-  <a class="rescue-common-card" href="{% url 'rescue:cabinet_everyone' slug=tournament.slug %}">
+  <a class="rescue-common-card" href="{% url 'cabinet:everyone' slug=tournament.slug %}">
     <div class="rescue-common-card-icon">&#128193;</div>
     <div class="rescue-common-card-title">Everyone</div>
     <div class="rescue-common-card-desc">{{ everyone_count }} file{{ everyone_count|pluralize }} &middot; shared with every team of the tournament</div>
   </a>
   {% endif %}
   {% if sport_folder %}
-  <a class="rescue-common-card" href="{% url 'rescue:cabinet_sport' slug=tournament.slug sport=sport %}">
+  <a class="rescue-common-card" href="{% url 'cabinet:sport' slug=tournament.slug sport=sport %}">
     <div class="rescue-common-card-icon">&#128193;</div>
     <div class="rescue-common-card-title">All {{ sport_label }} teams</div>
     <div class="rescue-common-card-desc">{{ sport_count }} file{{ sport_count|pluralize }} &middot; shared with every {{ sport_label }} team</div>
@@ -28,7 +28,7 @@
 {% if leagues %}
   <div class="rescue-card-grid">
     {% for league in leagues %}
-      <a class="rescue-common-card" href="{% url 'rescue:cabinet_league' slug=tournament.slug abbrev=league.abbrev %}">
+      <a class="rescue-common-card" href="{% url 'cabinet:league' slug=tournament.slug abbrev=league.abbrev %}">
         <div class="rescue-common-card-icon">&#128193;</div>
         <div class="rescue-common-card-title">{{ league.abbrev }} &middot; {{ league.name }}</div>
         <div class="rescue-common-card-desc">{{ league.cabinet_file_count }} file{{ league.cabinet_file_count|pluralize }} &middot; shared with every team in this league</div>
@@ -44,7 +44,7 @@
   <div class="rescue-card-grid">
     {% for team in teams %}
       <div class="rescue-common-card">
-        <a href="{% url 'rescue:cabinet_team' slug=tournament.slug team_pk=team.pk %}">
+        <a href="{% url 'cabinet:team' slug=tournament.slug team_pk=team.pk %}">
         <div class="rescue-common-card-icon">&#128193;</div>
         <div class="rescue-common-card-title">{{ team.name }}</div>
         <div class="rescue-common-card-desc">{{ team.league.abbrev }} &middot; {{ team.cabinet_file_count }} file{{ team.cabinet_file_count|pluralize }}</div>

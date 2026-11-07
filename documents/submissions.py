@@ -103,7 +103,7 @@ def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", s
 class SubmissionsView(CapabilityRequiredMixin, TemplateView):
     required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.SOCCER
-    template_name = "materials/submissions.html"
+    template_name = "documents/submissions.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

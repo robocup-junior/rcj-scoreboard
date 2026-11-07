@@ -20,7 +20,7 @@ form's own ``blocks[]`` JSON entries, conflating two independent
 concerns the source keeps apart. This module -- and the migration plan's
 "CORRECTION" note dated 2026-07-12 -- is the fix: reviewer assignment now
 targets a block/question structure authored here, on
-``RescueReviewConfigView``, not the submission builder's blocks.
+``ReviewConfigView``, not the submission builder's blocks.
 
 ``Reviewer`` (the roster grant) and ``Review``
 (one reviewer's submitted scores for one team) stay defined in
@@ -82,8 +82,8 @@ from documents.portal import get_or_create_team_profile
 from documents.submit import _builder_can_load, _render_blocks, render_version_blocks
 
 #: The item the current review request is about: ``"document"`` for Rescue's one document, or
-#: the pk of a soccer hand-in item. The review views are mounted twice (Rescue's
-#: ``rescue:document_review_*``; soccer's ``materials:review_*``, one set per item) and read it
+#: the pk of a soccer hand-in item. The ``documents:review_*`` views are mounted twice (without
+#: and with an ``item`` URL kwarg, until Rescue's document is an ordinary one) and read it
 #: through :func:`_document_blocks` and its siblings, so one set of views serves every item. Set
 #: per request by :class:`MaterialKindMixin`.
 _KIND: ContextVar = ContextVar("review_material_item", default="document")
@@ -137,9 +137,9 @@ def review_path(page, tournament, league, *, item=None, **extra):
     ``file``) of ``item`` (default: the current request's item)."""
     item = item or current_kind()
     kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, **extra}
-    if item == Document.Kind.DOCUMENT:
-        return reverse(f"rescue:document_review_{page}", kwargs=kwargs)
-    return reverse(f"materials:review_{page}", kwargs={**kwargs, "item": item})
+    if item != Document.Kind.DOCUMENT:
+        kwargs["item"] = item
+    return reverse(f"documents:review_{page}", kwargs=kwargs)
 
 
 def _current_config(league):
@@ -346,12 +346,10 @@ def sync_review_blocks(league, payload, config=None):
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewConfigView(
-    MaterialKindMixin, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
-):
+class ReviewConfigView(MaterialKindMixin, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host builder for this league's review blocks +
     rubric questions -- INDEPENDENT of ``documents.submit.
-    RescueDocumentConfigView`` (the team-facing submission form builder).
+    DocumentSettingsView`` (the team-facing submission form builder).
     See :class:`ReviewBlock`'s docstring for why these are two
     separate structures.
 
@@ -361,7 +359,7 @@ class RescueReviewConfigView(
 
     required_caps = Cap.DOCS_CONFIGURE
 
-    template_name = "rescue/document_review_config.html"
+    template_name = "documents/review_config.html"
 
     def get(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
@@ -397,7 +395,7 @@ class RescueReviewConfigView(
     def _failed_save(self, request, league, errors, raw, payload):
         """Re-render with what the host submitted, not the saved rows.
 
-        Same rules as ``RescueDocumentConfigView._context``: the builder
+        Same rules as ``DocumentSettingsView._context``: the builder
         seeds from the submitted blocks when it can load them; otherwise,
         or when the save came from the raw editor (whose extra keys the
         builder would drop), the text reopens in the raw JSON editor and
@@ -448,7 +446,7 @@ class RescueReviewConfigView(
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewAssignmentView(
+class ReviewAssignmentView(
     MaterialKindMixin, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
 ):
     """League-scoped host screen assigning granted reviewers to specific
@@ -464,7 +462,7 @@ class RescueReviewAssignmentView(
 
     required_caps = Cap.DOCS_CONFIGURE
 
-    template_name = "rescue/document_review_assignments.html"
+    template_name = "documents/review_assignments.html"
 
     def _session_key(self, league):
         return f"rescue_review_assignment_import:{league.id}"
@@ -491,9 +489,9 @@ class RescueReviewAssignmentView(
         raise Http404
 
     def _add(self, request, league):
-        from documents.forms import RescueReviewAssignmentForm
+        from documents.forms import ReviewAssignmentForm
 
-        form = RescueReviewAssignmentForm(request.POST, league=league)
+        form = ReviewAssignmentForm(request.POST, league=league)
         if not form.is_valid():
             messages.error(request, "; ".join(e for errs in form.errors.values() for e in errs))
             return self._redirect(league)
@@ -575,9 +573,9 @@ class RescueReviewAssignmentView(
         return self._redirect(league)
 
     def _csv_preview(self, request, league):
-        from documents.forms import RescueReviewAssignmentCsvImportForm
+        from documents.forms import ReviewAssignmentCsvImportForm
 
-        form = RescueReviewAssignmentCsvImportForm(request.POST, request.FILES)
+        form = ReviewAssignmentCsvImportForm(request.POST, request.FILES)
         if not form.is_valid():
             messages.error(request, "Choose a CSV file.")
             return self._redirect(league)
@@ -671,7 +669,7 @@ class RescueReviewAssignmentView(
         return self._redirect(league)
 
     def _context(self, league):
-        from documents.forms import RescueReviewAssignmentCsvImportForm, RescueReviewAssignmentForm
+        from documents.forms import ReviewAssignmentCsvImportForm, ReviewAssignmentForm
 
         assignments = list(
             _material_assignments(league)
@@ -686,8 +684,8 @@ class RescueReviewAssignmentView(
             "reviewers": list(Reviewer.objects.filter(league=league).select_related("user")),
             "assignments": assignments,
             "csv_preview": self.request.session.get(self._session_key(league)),
-            "add_form": RescueReviewAssignmentForm(league=league),
-            "csv_form": RescueReviewAssignmentCsvImportForm(),
+            "add_form": ReviewAssignmentForm(league=league),
+            "csv_form": ReviewAssignmentCsvImportForm(),
         }
 
 
@@ -696,7 +694,7 @@ class RescueReviewAssignmentView(
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueScopedMixin, View):
+class ReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Per-reviewer completion status across every block/team they're
     assigned, with a per-reviewer "send reminder" action listing only
     their remaining (not-yet-submitted) assignments -- completed
@@ -705,7 +703,7 @@ class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueS
 
     required_caps = Cap.DOCS_CONFIGURE
 
-    template_name = "rescue/document_review_status.html"
+    template_name = "documents/review_status.html"
 
     def get(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
@@ -967,16 +965,16 @@ def _with_has_files(documents):
     )
 
 
-class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, TemplateView):
+class ReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, TemplateView):
     """Every team in the league with a document submission, plus this
     reviewer's own progress on each. Every reviewer sees every team's
     row (the ``Reviewer`` grant is whole-league, not
     per-team); what differs per reviewer is *which questions* they're
     asked to score once they open a team -- see
-    ``RescueDocumentReviewFormView``, filtered by
+    ``ReviewFormView``, filtered by
     ``ReviewAssignment``."""
 
-    template_name = "rescue/document_review_queue.html"
+    template_name = "documents/review_queue.html"
 
     def get(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
@@ -1038,28 +1036,23 @@ def _covered_team_ids(user, league):
     return None if None in team_ids else team_ids
 
 
-class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
-    """The signed-in reviewer's document reviews across every Rescue league
-    they hold a ``Reviewer`` grant for in this tournament:
-    each per-league queue merged into one page, restricted to the teams
-    their block assignments cover, linking straight to the scoring form.
+class MyReviewsView(TournamentScopedMixin, TemplateView):
+    """The signed-in reviewer's reviews across every league they hold a ``Reviewer`` grant for
+    in this tournament. A Rescue league merges its review queue into this page, restricted to
+    the teams their block assignments cover, linking straight to the scoring form; a Soccer
+    league lists its documents that are on, each linking to that document's queue.
 
-    Like "My matches", a user with nothing to list gets a 404 -- hosts
-    included, since their entry point is the Documents hub. The
-    grant counts as visibility on a private tournament, same as
-    ``_ReviewerOrHostRequiredMixin``."""
+    Like "My matches", a user with nothing to list gets a 404 -- hosts included, since their
+    entry point is the Documents hub. The grant counts as visibility on a private tournament,
+    same as ``_ReviewerOrHostRequiredMixin``."""
 
-    template_name = "rescue/my_reviews.html"
+    template_name = "documents/my_reviews.html"
 
     def _grants(self, user):
-        from core.models import League
-
         if not user.is_authenticated:
             return Reviewer.objects.none()
         return Reviewer.objects.filter(
-            user=user,
-            league__tournament=self.tournament,
-            league__league_type=League.Type.RESCUE,
+            user=user, league__tournament=self.tournament
         ).select_related("league")
 
     def dispatch(self, request, *args, **kwargs):
@@ -1071,38 +1064,48 @@ class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
             raise Http404("You are not a document reviewer in this tournament.")
         return super().dispatch(request, *args, **kwargs)
 
+    def _rescue_group(self, league, my_reviews):
+        user = self.request.user
+        team_ids = _covered_team_ids(user, league)
+        documents = _with_has_files(_league_documents(league))
+        if team_ids is not None:
+            documents = documents.filter(portal__team_id__in=team_ids)
+        rows = []
+        for document in documents.select_related("portal__team").order_by("portal__team__name"):
+            review = my_reviews.get(document.id)
+            if review is None:
+                status = "not_started"
+            elif review.submitted_at:
+                status = "submitted"
+            else:
+                status = "draft"
+            rows.append({"team": document.portal.team, "document": document, "status": status})
+        return {"league": league, "rows": rows, "unassigned": team_ids == set()}
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        user = self.request.user
         leagues = sorted((grant.league for grant in self.grants), key=lambda x: (x.order, x.name))
         my_reviews = {
             review.submission_id: review
             for review in Review.objects.filter(
-                reviewer=user, submission__portal__team__league__in=leagues
+                reviewer=self.request.user, submission__portal__team__league__in=leagues
             )
         }
-        groups = []
-        for league in leagues:
-            team_ids = _covered_team_ids(user, league)
-            documents = _with_has_files(_league_documents(league))
-            if team_ids is not None:
-                documents = documents.filter(portal__team_id__in=team_ids)
-            rows = []
-            for document in documents.select_related("portal__team").order_by("portal__team__name"):
-                review = my_reviews.get(document.id)
-                if review is None:
-                    status = "not_started"
-                elif review.submitted_at:
-                    status = "submitted"
-                else:
-                    status = "draft"
-                rows.append({"team": document.portal.team, "document": document, "status": status})
-            groups.append({"league": league, "rows": rows, "unassigned": team_ids == set()})
-        ctx["groups"] = groups
+        configs = {}
+        for config in Document.objects.filter(
+            league__in=leagues, enabled=True, kind=Document.Kind.ITEM
+        ).exclude(requirement=Document.Requirement.OFF):
+            configs.setdefault(config.league_id, []).append(config)
+        ctx["groups"] = [
+            self._rescue_group(league, my_reviews)
+            if league.league_type == League.Type.RESCUE
+            else {"league": league, "configs": configs.get(league.pk, [])}
+            for league in leagues
+        ]
         return ctx
 
 
-class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
+class ReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
     """Per-team scoring form: one numeric input per rubric question in
     the block(s) this reviewer is assigned to via
     ``ReviewAssignment`` -- a host reviewing sees every block
@@ -1114,7 +1117,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
     counts submitted reviews only, so a draft save on an already
     submitted review still replaces the counted scores."""
 
-    template_name = "rescue/document_review_form.html"
+    template_name = "documents/review_form.html"
 
     def _load(self, request):
         """``(league, team, document, review, allowed_block_ids)`` for this
@@ -1279,10 +1282,10 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         )
 
 
-class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
+class ReviewFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
     """Stream one team's uploaded document file (picture/movie/pdf/zip) to
     a host or to a reviewer whose assignments cover that team -- the same
-    rule that shows the answers on ``RescueDocumentReviewFormView``.
+    rule that shows the answers on ``ReviewFormView``.
     Mirrors ``documents.cabinet.CabinetServeView`` (no media route outside
     DEBUG; a MEDIA_URL link would bypass authorization). A file of another
     league or team, or a reviewer not covering the team, 404s."""

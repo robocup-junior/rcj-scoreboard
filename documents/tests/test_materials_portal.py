@@ -29,10 +29,10 @@ def _config(team, kind):
     return Document.objects.get(league=team.league, template_key=kind)
 
 
-def _url(team, kind, token=None, name="team_material"):
+def _url(team, kind, token=None, name="document"):
     token = token or get_or_create_team_profile(team).access_token
     return reverse(
-        f"materials:{name}",
+        f"portal:{name}",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk, "token": token}
         | ({"item": _config(team, kind).pk} if kind else {}),
     )
@@ -47,7 +47,7 @@ def _set(team, kind, **fields):
 
 def test_home_lists_the_materials_that_are_on(client, team):
     _set(team, "journal", requirement="off")
-    page = client.get(_url(team, None, name="team_portal_home"))
+    page = client.get(_url(team, None, name="home"))
     assert page.status_code == 200
     html = page.content.decode()
     for label in ("Team description paper", "Poster", "Short-form video"):
@@ -64,7 +64,7 @@ def test_link_hand_in_before_the_deadline_is_on_time(client, team):
     assert document.answers == {"link": "https://youtu.be/abc"}
     assert document.submitted_at is not None and not document.late
     assert document.penalty_percent == 0
-    html = client.get(_url(team, None, name="team_portal_home")).content.decode()
+    html = client.get(_url(team, None, name="home")).content.decode()
     assert "Handed in" in html
 
 
@@ -112,7 +112,7 @@ def test_portal_card_shows_the_deadline_in_the_tournament_timezone(client, team)
     tournament.save(update_fields=["timezone"])
     deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
     _set(team, "video", default_deadline=deadline)
-    html = client.get(_url(team, None, name="team_portal_home")).content.decode()
+    html = client.get(_url(team, None, name="home")).content.decode()
     assert "Due" in html and "Sat 20 Nov 18:00 Europe/Berlin" in html
 
 
@@ -141,9 +141,9 @@ def test_staff_edits_after_the_deadline_are_not_late(client, team):
 def test_account_access_for_contacts_of_soccer_teams_only(client, team):
     user = UserFactory()
     client.force_login(user)
-    assert client.get(_url(team, None, token="account", name="team_portal_home")).status_code == 404
+    assert client.get(_url(team, None, token="account", name="home")).status_code == 404
     team.contacts.create(email=user.email, kind="mentor")
-    assert client.get(_url(team, None, token="account", name="team_portal_home")).status_code == 200
+    assert client.get(_url(team, None, token="account", name="home")).status_code == 200
 
 
 def test_archived_tournament_takes_no_hand_in(client, team):
@@ -157,9 +157,7 @@ def test_archived_tournament_takes_no_hand_in(client, team):
 
 def test_soccer_committee_creates_portal_links_rescue_committee_does_not(client, team):
     tournament = team.league.tournament
-    url = reverse(
-        "materials:team_portal_create", kwargs={"slug": tournament.slug, "team_pk": team.pk}
-    )
+    url = reverse("portal:create", kwargs={"slug": tournament.slug, "team_pk": team.pk})
     rescue_person = UserFactory()
     StaffGrant.objects.create(user=rescue_person, tournament=tournament, role="rescue.committee")
     client.force_login(rescue_person)

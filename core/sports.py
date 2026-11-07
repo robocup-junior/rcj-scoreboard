@@ -23,9 +23,10 @@ class Tool:
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
     cap: Cap | None = None  # None: everyone who can see the tournament
     filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
+    query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
 
     def url(self, slug: str) -> str:
-        return reverse(self.url_name, kwargs={"slug": slug})
+        return reverse(self.url_name, kwargs={"slug": slug}) + self.query
 
     def owns(self, view_name: str) -> bool:
         return view_name.startswith(self.prefixes)
@@ -86,24 +87,24 @@ SPORTS: tuple[Sport, ...] = (
                 "Documents",
                 "📄",
                 "Document submissions, reviewers and review status per league.",
-                "rescue:document_admin",
-                ("rescue:document_",),
+                "documents:rescue_hub",
+                ("documents:",),
                 Cap.DOCS_CONFIGURE,
             ),
             Tool(
                 "Cabinet",
                 "📁",
                 "Files shared with leagues and teams.",
-                "rescue:cabinet_browse",
-                ("rescue:cabinet_",),
+                "cabinet:browse",
+                ("cabinet:",),
                 Cap.TEAM_RESOURCES,
             ),
             Tool(
                 "Surveys",
                 "📋",
                 "Questionnaires teams answer from their portal.",
-                "rescue:survey_list",
-                ("rescue:survey_",),
+                "surveys:list",
+                ("surveys:",),
                 Cap.TEAM_RESOURCES,
             ),
             _volunteers(League.Type.RESCUE),
@@ -144,24 +145,25 @@ SPORTS: tuple[Sport, ...] = (
                 "Materials",
                 "📄",
                 "Team description papers, posters, videos and journals: setup per league.",
-                "materials:hub",
-                ("materials:",),
+                "documents:hub",
+                ("documents:",),
                 Cap.DOCS_CONFIGURE,
             ),
             Tool(
                 "Cabinet",
                 "📁",
                 "Files shared with everyone, with the soccer teams, leagues and teams.",
-                "materials:cabinet_browse",
-                ("materials:cabinet_", "rescue:cabinet_"),
+                "cabinet:browse",
+                ("cabinet:",),
                 Cap.TEAM_RESOURCES,
+                query=f"?sport={League.Type.SOCCER}",
             ),
             Tool(
                 "Surveys",
                 "📋",
                 "Questionnaires teams answer from their portal (for example for the community award).",
-                "rescue:survey_list",
-                ("rescue:survey_",),
+                "surveys:list",
+                ("surveys:",),
                 Cap.TEAM_RESOURCES,
             ),
             _volunteers(League.Type.SOCCER),
@@ -278,7 +280,11 @@ def sport_tree(
             on_stage_page = league.nav_current and view_name in _STAGE_PAGES
             for stage in league.nav_stages:
                 stage.nav_active = on_stage_page and stage.pk == stage_pk
-        tools = tool_links(sport, caps_for(sport.key), slug=slug, view_name=view_name)
+        # A page of the shared apps (documents, cabinet, surveys) marks only its own league's sport.
+        own_page = current_league is None or current_league.league_type == sport.key
+        tools = tool_links(
+            sport, caps_for(sport.key), slug=slug, view_name=view_name if own_page else ""
+        )
         active = view_name == sport.landing
         groups.append(
             NavSport(

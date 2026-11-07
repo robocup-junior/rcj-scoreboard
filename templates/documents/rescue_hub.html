@@ -5,7 +5,7 @@
 {% block tournament_content %}
 <div class="rescue-section-label">&#9873; Setup</div>
 <div class="rescue-card-grid">
-  <a class="rescue-common-card" href="{% url 'rescue:document_config_teams' slug=tournament.slug %}">
+  <a class="rescue-common-card" href="{% url 'documents:teams' slug=tournament.slug %}">
     <div class="rescue-common-card-icon">&#128101;</div>
     <div class="rescue-common-card-title">Team access</div>
     <div class="rescue-common-card-desc">Enable submissions, set deadlines/penalties, and copy portal links for every team across every league.</div>
@@ -40,14 +40,14 @@
         <div class="rescue-doc-actions">
           <div class="rescue-doc-action-line">
             <span class="rescue-doc-action-label">Submission</span>
-            <a class="rescue-doc-btn" href="{% url 'rescue:document_config' slug=tournament.slug abbrev=row.league.abbrev %}">Config</a>
+            <a class="rescue-doc-btn" href="{% url 'documents:settings' slug=tournament.slug abbrev=row.league.abbrev %}">Config</a>
           </div>
           <div class="rescue-doc-action-line">
             <span class="rescue-doc-action-label">Review</span>
-            <a class="rescue-doc-btn" href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=row.league.abbrev %}">Review config</a>
-            <a class="rescue-doc-btn" href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=row.league.abbrev %}">Assignments</a>
-            <a class="rescue-doc-btn" href="{% url 'rescue:document_review_status' slug=tournament.slug abbrev=row.league.abbrev %}">Status</a>
-            <a class="rescue-doc-btn accent" href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=row.league.abbrev %}">Review queue</a>
+            <a class="rescue-doc-btn" href="{% url 'documents:review_config' slug=tournament.slug abbrev=row.league.abbrev %}">Review config</a>
+            <a class="rescue-doc-btn" href="{% url 'documents:review_assignments' slug=tournament.slug abbrev=row.league.abbrev %}">Assignments</a>
+            <a class="rescue-doc-btn" href="{% url 'documents:review_status' slug=tournament.slug abbrev=row.league.abbrev %}">Status</a>
+            <a class="rescue-doc-btn accent" href="{% url 'documents:review_queue' slug=tournament.slug abbrev=row.league.abbrev %}">Review queue</a>
           </div>
         </div>
       </div>

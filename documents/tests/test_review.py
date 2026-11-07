@@ -7,9 +7,9 @@ pair, ``compute_document_scores``
 (Olympic-trimmed-mean score computation), and ``rescue.ranking``'s
 document-blend ranking mode.
 
-View-level coverage for ``RescueReviewConfigView``,
-``RescueReviewAssignmentView``,
-``RescueReviewStatusView``, and the reviewer queue/scoring form lives in
+View-level coverage for ``ReviewConfigView``,
+``ReviewAssignmentView``,
+``ReviewStatusView``, and the reviewer queue/scoring form lives in
 sibling files (``test_review_config_roster.py``,
 ``test_review_assignment_status.py``) -- this file is model/service-layer
 only, no ``client`` fixture needed.

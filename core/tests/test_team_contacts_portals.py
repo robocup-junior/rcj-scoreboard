@@ -31,9 +31,9 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 
-def portal_url(team, name="team_portal_home", token="account", **kwargs):
+def portal_url(team, name="home", token="account", **kwargs):
     return reverse(
-        f"rescue:{name}",
+        f"portal:{name}",
         kwargs={
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
@@ -290,7 +290,7 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
     assert {m.to[0] for m in mail.outbox} == {shared, "member@example.test"}
     shared_emails = OutboundEmail.objects.filter(to_email=shared)
     assert shared_emails.count() == 2
-    assert all("/rescue/team/" in url for row in shared_emails for url in row.click_map.values())
+    assert all("/team/" in url for row in shared_emails for url in row.click_map.values())
     data["mentors_only"] = "on"
     data["confirm_recipients"] = 2
     host_client.post(url, data)
@@ -356,12 +356,10 @@ def test_contact_has_no_staff_rights_or_deadline_bypass(client, user, contact_te
         deadline=timezone.now() - timedelta(days=1),
     )
     assert config.pk and document.pk
-    response = client.post(portal_url(contact_team, "team_document"), {"q_text": "Must not save"})
+    response = client.post(portal_url(contact_team, "document"), {"q_text": "Must not save"})
     assert response.status_code == 403
     assert not StaffGrant.objects.filter(user=user).exists()
-    staff_url = reverse(
-        "rescue:cabinet_browse", kwargs={"slug": contact_team.league.tournament.slug}
-    )
+    staff_url = reverse("cabinet:browse", kwargs={"slug": contact_team.league.tournament.slug})
     assert client.get(staff_url).status_code == 403
 
 
@@ -385,10 +383,10 @@ def test_account_services_keep_account_links_and_recheck_contacts(
     client.force_login(user)
     urls = [
         portal_url(team),
-        portal_url(team, "team_document"),
-        portal_url(team, "team_cabinet"),
-        portal_url(team, "team_cabinet_file", file_pk=file.pk),
-        portal_url(team, "team_survey", survey_pk=survey.pk),
+        portal_url(team, "document"),
+        portal_url(team, "cabinet"),
+        portal_url(team, "cabinet_file", file_pk=file.pk),
+        portal_url(team, "survey", survey_pk=survey.pk),
     ]
     for url in urls:
         response = client.get(url)
@@ -399,14 +397,14 @@ def test_account_services_keep_account_links_and_recheck_contacts(
             b"".join(response.streaming_content)
         else:
             assert profile.access_token.encode() not in response.content
-    response = client.post(portal_url(team, "team_document"), {"q_text": "hello"})
+    response = client.post(portal_url(team, "document"), {"q_text": "hello"})
     assert response.status_code == 302
     assert "/account/" in response.url
     assert config.pk
     team.contacts.all().delete()
     for url in urls:
         assert client.get(url).status_code == 404
-    assert client.post(portal_url(team, "team_document_upload_image"), {}).status_code == 404
+    assert client.post(portal_url(team, "document_upload_image"), {}).status_code == 404
 
 
 def test_host_rotation_revokes_all_previous_private_service_links(
@@ -416,7 +414,7 @@ def test_host_rotation_revokes_all_previous_private_service_links(
     profile = get_or_create_team_profile(team)
     old = profile.access_token
     url = reverse(
-        "rescue:team_portal_regenerate",
+        "portal:regenerate",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
     )
     assert host_client.get(url).status_code == 200
@@ -436,7 +434,7 @@ def test_staff_portal_buttons_and_scope(client_for, contact_team):
     team = contact_team
     get_or_create_team_profile(team)
     slug = team.league.tournament.slug
-    url = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
+    url = reverse("cabinet:team", kwargs={"slug": slug, "team_pk": team.pk})
     body = client_for("host").get(url).content
     assert b"Open as host" in body and b"Copy portal link" in body and b"Regenerate link" in body
     committee_user = UserFactory()
@@ -449,7 +447,7 @@ def test_staff_portal_buttons_and_scope(client_for, contact_team):
     committee.force_login(committee_user)
     response = committee.get(portal_url(team))
     assert response.status_code == 200
-    rotate = reverse("rescue:team_portal_regenerate", kwargs={"slug": slug, "team_pk": team.pk})
+    rotate = reverse("portal:regenerate", kwargs={"slug": slug, "team_pk": team.pk})
     assert committee.post(rotate).status_code == 403
 
 
@@ -651,12 +649,12 @@ def test_account_upload_and_survey_redirects_never_reveal_token(
     survey = SurveyFactory(tournament=team.league.tournament)
     client.force_login(user)
     upload = client.post(
-        portal_url(team, "team_document_upload_image"),
+        portal_url(team, "document_upload_image"),
         {"question_id": "q_text", "file": _png_upload()},
     )
     assert upload.status_code == 200
     assert profile.access_token.encode() not in upload.content
-    response = client.post(portal_url(team, "team_survey", survey_pk=survey.pk), {})
+    response = client.post(portal_url(team, "survey", survey_pk=survey.pk), {})
     assert response.status_code == 302
     assert "/account/" in response.url
     assert profile.access_token not in response.url
@@ -671,18 +669,18 @@ def test_rotation_keeps_documents_and_revokes_every_service(host_client, contact
     )
     old_token = profile.access_token
     rotate = reverse(
-        "rescue:team_portal_regenerate",
+        "portal:regenerate",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
     )
     host_client.post(rotate)
     document.refresh_from_db()
     assert document.answers == {"q_text": "keep me"}
     for name, kwargs in [
-        ("team_document", {}),
-        ("team_cabinet", {}),
-        ("team_document_upload_image", {}),
-        ("team_cabinet_file", {"file_pk": 1}),
-        ("team_survey", {"survey_pk": 1}),
+        ("document", {}),
+        ("cabinet", {}),
+        ("document_upload_image", {}),
+        ("cabinet_file", {"file_pk": 1}),
+        ("survey", {"survey_pk": 1}),
     ]:
         url = portal_url(team, name, token=old_token, **kwargs)
         assert host_client.get(url).status_code == 404
@@ -881,7 +879,7 @@ def _portal_pages(league):
     return [
         reverse("tournament:team_list", kwargs={"slug": slug, "abbrev": league.abbrev}),
         reverse("tournament:team_list_all", kwargs={"slug": slug}),
-        reverse("rescue:cabinet_league", kwargs={"slug": slug, "abbrev": league.abbrev}),
+        reverse("cabinet:league", kwargs={"slug": slug, "abbrev": league.abbrev}),
     ]
 
 
@@ -923,7 +921,7 @@ def test_portal_create_action_is_staff_only_logged_and_idempotent(
 
     team = contact_team
     url = reverse(
-        "rescue:team_portal_create",
+        "portal:create",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
     )
     assert client_for("host").get(url).status_code == 405
@@ -956,9 +954,9 @@ def test_rescue_committee_creates_portal_link_and_sees_button(client_for, contac
 
     team = contact_team
     slug = team.league.tournament.slug
-    url = reverse("rescue:team_portal_create", kwargs={"slug": slug, "team_pk": team.pk})
+    url = reverse("portal:create", kwargs={"slug": slug, "team_pk": team.pk})
     committee = client_for("rescue.committee")
-    page = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
+    page = reverse("cabinet:team", kwargs={"slug": slug, "team_pk": team.pk})
     assert b"Create portal link" in committee.get(page).content
     assert TeamPortal.objects.count() == 0
     assert committee.post(url).status_code == 302
@@ -970,7 +968,7 @@ def test_rescue_committee_creates_portal_link_and_sees_button(client_for, contac
 def test_soccer_committee_gets_no_portal_create_button(client_for, contact_team):
     team = contact_team
     slug = team.league.tournament.slug
-    page = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
+    page = reverse("cabinet:team", kwargs={"slug": slug, "team_pk": team.pk})
     assert client_for("soccer.committee").get(page).status_code == 403
 
 
@@ -979,7 +977,7 @@ def test_portal_create_action_is_locked_when_archived(client_for, contact_team):
 
     _archive(contact_team.league.tournament)
     url = reverse(
-        "rescue:team_portal_create",
+        "portal:create",
         kwargs={"slug": contact_team.league.tournament.slug, "team_pk": contact_team.pk},
     )
     assert client_for("host").post(url).status_code == 423

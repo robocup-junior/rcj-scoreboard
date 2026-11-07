@@ -70,20 +70,20 @@ def _upload(name="photo.jpg"):
 
 
 def _list_url(tournament):
-    return reverse("rescue:survey_list", kwargs={"slug": tournament.slug})
+    return reverse("surveys:list", kwargs={"slug": tournament.slug})
 
 
 def _edit_url(tournament, survey):
-    return reverse("rescue:survey_edit", kwargs={"slug": tournament.slug, "pk": survey.pk})
+    return reverse("surveys:edit", kwargs={"slug": tournament.slug, "pk": survey.pk})
 
 
 def _answers_url(tournament, survey):
-    return reverse("rescue:survey_answers", kwargs={"slug": tournament.slug, "pk": survey.pk})
+    return reverse("surveys:answers", kwargs={"slug": tournament.slug, "pk": survey.pk})
 
 
 def _team_survey_url(tournament, team, token, survey):
     return reverse(
-        "rescue:team_survey",
+        "portal:survey",
         kwargs={
             "slug": tournament.slug,
             "team_pk": team.pk,
@@ -95,7 +95,7 @@ def _team_survey_url(tournament, team, token, survey):
 
 def _portal_home_url(tournament, team, token):
     return reverse(
-        "rescue:team_portal_home",
+        "portal:home",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 
@@ -530,7 +530,7 @@ def test_judge_forbidden_from_survey_answers(client):
 
 def _survey_file_url(tournament, survey, file_answer):
     return reverse(
-        "rescue:survey_answer_file",
+        "surveys:answer_file",
         kwargs={"slug": tournament.slug, "pk": survey.pk, "file_pk": file_answer.pk},
     )
 

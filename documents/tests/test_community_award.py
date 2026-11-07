@@ -68,7 +68,7 @@ def _with_options(config, teams, *, own_rule=True, max_choices=1, by_hand=()):
 def _form_url(team, config):
     token = get_or_create_team_profile(team).access_token
     return reverse(
-        "materials:team_material",
+        "portal:document",
         kwargs={
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
@@ -80,7 +80,7 @@ def _form_url(team, config):
 
 def test_the_template_seeds_an_unscored_optional_vote_for_everyone(client, tournament, host, world):
     response = client.post(
-        reverse("materials:hub", kwargs={"slug": tournament.slug}),
+        reverse("documents:hub", kwargs={"slug": tournament.slug}),
         {"action": "add_item", "league": "everyone", "template": "community_award"},
     )
     config = Document.objects.get(template_key="community_award")
@@ -95,12 +95,12 @@ def test_the_template_seeds_an_unscored_optional_vote_for_everyone(client, tourn
 
 
 def test_the_template_is_offered_once_and_only_to_everyone(client, tournament, host, world):
-    hub = reverse("materials:hub", kwargs={"slug": tournament.slug})
+    hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
     page = client.get(hub)
     assert "From template: Community award vote" in page.content.decode()
     # The league groups never offer it, and "Use the standard items" never adds it.
     client.post(
-        reverse("materials:use_standard", kwargs={"slug": tournament.slug}),
+        reverse("documents:use_standard", kwargs={"slug": tournament.slug}),
         {"league": world["se"].pk},
     )
     assert not Document.objects.filter(template_key="community_award").exists()
@@ -115,7 +115,7 @@ def test_the_template_is_offered_once_and_only_to_everyone(client, tournament, h
 
 def test_the_same_template_is_refused_for_all_soccer_teams(client, tournament, host, world):
     client.post(
-        reverse("materials:hub", kwargs={"slug": tournament.slug}),
+        reverse("documents:hub", kwargs={"slug": tournament.slug}),
         {"action": "add_item", "league": "soccer", "template": "community_award"},
     )
     assert not Document.objects.filter(template_key="community_award").exists()
@@ -136,7 +136,7 @@ def test_the_shape_allows_an_empty_list_and_rejects_a_bad_choice():
 def test_the_import_endpoint_lists_every_team_with_region_and_organization(
     client, tournament, host, world
 ):
-    data = client.get(reverse("materials:import_teams", kwargs={"slug": tournament.slug})).json()
+    data = client.get(reverse("documents:import_teams", kwargs={"slug": tournament.slug})).json()
     assert {(lg["abbrev"], lg["soccer"]) for lg in data["leagues"]} == {
         ("SE", True),
         ("SL", True),
@@ -256,7 +256,7 @@ def test_the_results_count_the_votes_and_list_the_whys(client, tournament, host,
     _vote(world["kiel"], config, f"t{world['porto'].pk}")
     _vote(third, config, f"t{world['kiel'].pk}")
     page = client.get(
-        reverse("materials:results", kwargs={"slug": tournament.slug, "pk": config.pk})
+        reverse("documents:results", kwargs={"slug": tournament.slug, "pk": config.pk})
     )
     assert page.status_code == 200
     rows = page.context["tables"][0]["rows"]
@@ -268,7 +268,7 @@ def test_the_results_count_the_votes_and_list_the_whys(client, tournament, host,
 
 def test_the_results_are_for_hosts_only(client, tournament, world):
     config = _award(tournament)
-    url = reverse("materials:results", kwargs={"slug": tournament.slug, "pk": config.pk})
+    url = reverse("documents:results", kwargs={"slug": tournament.slug, "pk": config.pk})
     committee = UserFactory()
     StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
     client.force_login(committee)
@@ -279,18 +279,18 @@ def test_an_item_without_a_choice_question_has_no_results(client, tournament, ho
     from documents.hub import create_wide_item
 
     item = create_wide_item(tournament, "Plain note")
-    url = reverse("materials:results", kwargs={"slug": tournament.slug, "pk": item.pk})
+    url = reverse("documents:results", kwargs={"slug": tournament.slug, "pk": item.pk})
     assert client.get(url).status_code == 404
 
 
 def test_the_builder_page_offers_the_choice_type_and_the_import(client, tournament, host, world):
     config = _award(tournament)
     page = client.get(
-        reverse("materials:config_wide", kwargs={"slug": tournament.slug, "pk": config.pk})
+        reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": config.pk})
     )
     html = page.content.decode()
     assert 'value="choice"' in html
-    assert reverse("materials:import_teams", kwargs={"slug": tournament.slug}) in html
+    assert reverse("documents:import_teams", kwargs={"slug": tournament.slug}) in html
     assert "team_import.js" in html and "Results (hosts only)" in html
 
 
@@ -318,7 +318,7 @@ def test_saving_the_builder_keeps_the_options_and_the_import_meta(client, tourna
         },
     )
     response = client.post(
-        reverse("materials:config_wide", kwargs={"slug": tournament.slug, "pk": config.pk}),
+        reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": config.pk}),
         {
             "name": config.name,
             "scope": "everyone",

@@ -9,7 +9,7 @@
 {% block tournament_heading %}Survey &middot; {{ survey.name }}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:survey_answers' slug=tournament.slug pk=survey.pk %}">Answers</a>
+  <a class="btn btn-outline-secondary" href="{% url 'surveys:answers' slug=tournament.slug pk=survey.pk %}">Answers</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -28,7 +28,7 @@
     {{ form.questions_json.errors }}
     {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
     <input type="hidden" name="questions_editor" value="visual" data-editor-mode>
-    {% include "rescue/_block_builder.html" with builder_auto_id=form.questions_json.auto_id json_name="questions_json" flat=True %}
+    {% include "documents/_block_builder.html" with builder_auto_id=form.questions_json.auto_id json_name="questions_json" flat=True %}
     <button type="submit" class="btn btn-primary mt-3">Save</button>
   </form>
 </div>

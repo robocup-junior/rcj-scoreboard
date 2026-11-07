@@ -8,7 +8,7 @@
 {% block tournament_heading %}Team materials{% endblock %}
 
 {% block tournament_content %}
-{% include "materials/_tabs.html" %}
+{% include "documents/_tabs.html" %}
 <div class="alert alert-danger" role="alert">
   <p class="mb-1"><strong>Replaces {{ replaced|length }} deadline{{ replaced|length|pluralize }}:</strong></p>
   <ul class="mb-0">
@@ -24,6 +24,6 @@
   {% for pk in ids %}<input type="hidden" name="items" value="{{ pk }}">{% endfor %}
   <label class="d-block mb-2"><input type="checkbox" name="keep_existing" value="1"> Keep rows that already have a deadline ({{ replaced|length }})</label>
   <button type="submit" class="btn btn-danger">Replace</button>
-  <a href="{% url 'materials:hub' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
+  <a href="{% url 'documents:hub' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
 </form>
 {% endblock %}

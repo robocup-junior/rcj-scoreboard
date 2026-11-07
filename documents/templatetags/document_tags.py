@@ -56,7 +56,7 @@ def team_materials(team, portal_token):
                 and deadline < now
                 and config.late_policy == Document.LatePolicy.CLOSED,
                 "url": reverse(
-                    "materials:team_material",
+                    "portal:document",
                     kwargs={
                         "slug": team.league.tournament.slug,
                         "team_pk": team.pk,
@@ -71,8 +71,7 @@ def team_materials(team, portal_token):
 
 @register.simple_tag(takes_context=True)
 def review_url(context, page, league, **extra):
-    """URL of a review page of the material the current request is about (Rescue's own names
-    for its document, ``materials:review_*`` for a soccer material)."""
+    """URL of a review page of the document the current request is about."""
     from documents.review import review_path
 
     match = getattr(context.get("request"), "resolver_match", None)

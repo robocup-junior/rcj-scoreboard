@@ -18,7 +18,7 @@ _IMAGE_KEY = "A" * 43
 
 
 def _own_image_src(slug="cup", key=_IMAGE_KEY):
-    return reverse("rescue:document_answer_image", kwargs={"slug": slug, "key": key})
+    return reverse("documents:answer_image", kwargs={"slug": slug, "key": key})
 
 
 # ---------------------------------------------------------------------------
@@ -63,6 +63,11 @@ def test_own_answer_image_survives_for_answer_html_only():
     assert sanitize_answer_html(payload) == payload
     # Mail has no image support at all: the whole element disappears.
     assert sanitize_host_html(payload) == ""
+
+
+def test_old_answer_image_path_in_a_stored_answer_survives_a_resave():
+    payload = f'<img src="/t/cup/rescue/document-images/{_IMAGE_KEY}/" width="20">'
+    assert sanitize_answer_html(payload) == payload
 
 
 @pytest.mark.parametrize(

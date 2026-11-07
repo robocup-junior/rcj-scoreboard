@@ -1,4 +1,4 @@
-"""The reviewer-facing "My reviews" page (RescueMyReviewsView), its sidebar
+"""The reviewer-facing "My reviews" page (MyReviewsView), its sidebar
 entry; the Rescue overview's Documents tool stays with configurers."""
 
 import pytest
@@ -23,12 +23,12 @@ pytestmark = pytest.mark.django_db
 
 
 def _my_reviews_url(tournament):
-    return reverse("rescue:my_reviews", kwargs={"slug": tournament.slug})
+    return reverse("documents:my_reviews", kwargs={"slug": tournament.slug})
 
 
 def _form_url(tournament, league, team):
     return reverse(
-        "rescue:document_review_team",
+        "documents:review_team",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
     )
 
@@ -102,7 +102,7 @@ def test_file_only_submission_is_not_shown_as_missing(client, settings, tmp_path
     SubmissionFileFactory(submission=document)
     client.force_login(_reviewer(league))
     queue_url = reverse(
-        "rescue:document_review_queue", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+        "documents:review_queue", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
     )
 
     for url in (_my_reviews_url(tournament), queue_url):
@@ -161,7 +161,7 @@ def test_unassigned_reviewer_sees_no_rows_and_no_host_only_link(client):
     assert _rows(response) == []
     assert b"ask a host to assign you" in response.content
     assignments = reverse(
-        "rescue:document_review_assignments",
+        "documents:review_assignments",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
     )
     assert assignments.encode() not in response.content
@@ -205,7 +205,7 @@ def test_the_documents_tool_is_for_configurers_and_reviewers_use_my_reviews(clie
     tournament = TournamentFactory(is_public=True)
     league = _rescue_league(tournament)
     landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
-    admin = reverse("rescue:document_admin", kwargs={"slug": tournament.slug})
+    admin = reverse("documents:rescue_hub", kwargs={"slug": tournament.slug})
     mine = _my_reviews_url(tournament).encode()
 
     client.force_login(_reviewer(league))

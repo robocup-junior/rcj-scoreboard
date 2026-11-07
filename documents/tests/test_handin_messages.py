@@ -48,7 +48,7 @@ def _set(team, kind="poster", **fields):
 def _url(team, kind="poster"):
     token = get_or_create_team_profile(team).access_token
     return reverse(
-        "materials:team_material",
+        "portal:document",
         kwargs={
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
@@ -244,7 +244,7 @@ def test_a_staff_save_after_the_deadline_is_not_marked_late_but_its_version_is(c
     TournamentMembership.objects.create(user=host, tournament=team.league.tournament, role="host")
     client.force_login(host)
     url = reverse(
-        "materials:team_material",
+        "portal:document",
         kwargs={
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
@@ -295,7 +295,7 @@ def reviewed(team):
 
 def _review_url(team, page, kind="poster", **extra):
     return reverse(
-        f"materials:review_{page}",
+        f"documents:review_{page}",
         kwargs={
             "slug": team.league.tournament.slug,
             "abbrev": team.league.abbrev,
@@ -329,7 +329,7 @@ def test_review_lists_versions_and_opens_each(client, team, reviewed):
     assert kept.endswith(b"on time")
     assert client.get(f"{file_url}?version=999999").status_code == 404
     assert client.get(f"{file_url}?version=x").status_code == 404
-    hub = client.get(reverse("materials:hub", kwargs={"slug": team.league.tournament.slug}))
+    hub = client.get(reverse("documents:hub", kwargs={"slug": team.league.tournament.slug}))
     html = hub.content.decode()
     assert "1 late" in html and "1 with an on-time version" in html
 

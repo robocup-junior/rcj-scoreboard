@@ -396,7 +396,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
                 if links.unsent
                 else "The hand-in links were sent."
             ),
-            url=reverse("materials:hub", kwargs={"slug": slug}),
+            url=reverse("documents:hub", kwargs={"slug": slug}),
             cap=Cap.DOCS_CONFIGURE,
             required=links.required,
             due=links.earliest_deadline or ctx.event_start,
@@ -415,7 +415,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
                 f"{league.abbrev} {'have' if missing_deadlines != 1 else 'has'} no deadline"
             ),
             hint="Tick them on the materials page and set one deadline from the bar on top.",
-            url=reverse("materials:hub", kwargs={"slug": slug}),
+            url=reverse("documents:hub", kwargs={"slug": slug}),
             cap=Cap.DOCS_CONFIGURE,
             required=False,
             due=ctx.event_start,
@@ -431,7 +431,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             title=f"{item_name} ({league.abbrev}) has no rubric yet",
             hint="Reviewers need a rubric to score it. Set one on the item's rubric page.",
             url=reverse(
-                "materials:review_config",
+                "documents:review_config",
                 kwargs={**league_kw, "item": item_pk},
             ),
             cap=Cap.DOCS_CONFIGURE,

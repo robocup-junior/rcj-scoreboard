@@ -732,7 +732,7 @@ class Document(models.Model):
         # Skips validation on Django's raw save() path; run the invariants
         # explicitly so malformed blocks cannot persist programmatically
         # (management commands, fixtures, Django admin), not only through
-        # RescueDocumentConfigForm. Mirrors CabinetFile.save()/clean().
+        # DocumentSettingsForm. Mirrors CabinetFile.save()/clean().
         if not self.name and self.kind == self.Kind.DOCUMENT:
             self.name = self.DOCUMENT_NAME
         self.clean()
@@ -993,7 +993,7 @@ class SubmissionImage(models.Model):
     answer via the Quill editor's image button/drag-drop/paste (``static/
     js/rich_text_editor.js`` -- mirrors the source CMS's ``document/
     form.js`` ``imageUpload`` handler posting to ``/api/document/files/
-    usercontent/:teamId/:token``, see ``RescueDocumentAnswerImageUploadView``
+    usercontent/:teamId/:token``, see ``AnswerImageUploadView``
     below for this port's equivalent).
 
     Unlike ``SubmissionFile`` there is no one-per-question constraint:

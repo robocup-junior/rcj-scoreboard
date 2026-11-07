@@ -26,8 +26,8 @@ Host config builder note: the source ships an Angular block/question
 editor (add/remove/reorder buttons + per-type fields, not true
 drag-and-drop despite the "drag-and-drop" shorthand used earlier in this
 migration -- see `rcj-rescue-cms-1/views/document/form_editor.pug`).
-``RescueDocumentConfigView`` now ships a scoreboard-native equivalent
-(``templates/rescue/document_config.html`` +
+``DocumentSettingsView`` now ships a scoreboard-native equivalent
+(``templates/documents/settings.html`` +
 ``static/js/rescue_document_builder.js``): add/remove/reorder blocks and
 questions, per-question-type fields (max_length/scale/select options),
 with a raw-JSON "Edit as JSON" fallback for power users -- matching
@@ -227,7 +227,7 @@ def _validate_answers(config, document, request):
     upsert, ``errors`` maps ``question_id -> [message, ...]``. When there are
     errors, ``answers`` holds what was posted (sanitized, including the
     rejected values) for re-rendering the form; it must not be saved."""
-    from documents.forms import RescueDocumentFileUploadForm
+    from documents.forms import DocumentFileUploadForm
 
     existing_file_qids = set(document.files.values_list("question_id", flat=True))
     answers = dict(document.answers)
@@ -246,7 +246,7 @@ def _validate_answers(config, document, request):
             if qtype in DOCUMENT_FILE_QUESTION_TYPES:
                 upload = request.FILES.get(qid)
                 if upload is not None:
-                    file_form = RescueDocumentFileUploadForm(
+                    file_form = DocumentFileUploadForm(
                         files={"file": upload},
                         question_type=qtype,
                         formats=config.file_formats,
@@ -387,7 +387,7 @@ def render_item_description(config, team, token, tournament):
 
     def swap(match):
         return reverse(
-            "rescue:team_cabinet_file",
+            "portal:cabinet_file",
             kwargs={
                 "slug": tournament.slug,
                 "team_pk": team.pk,
@@ -399,14 +399,14 @@ def render_item_description(config, team, token, tournament):
     return mark_safe(CABINET_LINK_RE.sub(swap, config.description or ""))
 
 
-class RescueDocumentFormView(TeamPortalMixin, View):
+class DocumentFormView(TeamPortalMixin, View):
     """Team-facing document submission form. GET renders ``config.blocks``
     with the team's current answers, read-only (no form controls at all --
     not a client-side ``disabled`` attribute) when not editable. POST
     validates required/max_length/scale-range/select-membership server-side
     and upserts file answers."""
 
-    template_name = "rescue/document_portal.html"
+    template_name = "portal/document.html"
 
     @property
     def item(self):
@@ -436,40 +436,17 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             raise Http404
         return config
 
+    def _portal_url(self, name):
+        kwargs = {"slug": self.tournament.slug, "team_pk": self.team.pk, "token": self.portal_token}
+        if self.item != Document.Kind.DOCUMENT:
+            kwargs["item"] = self.item
+        return reverse(name, kwargs=kwargs)
+
     def _done_url(self):
-        if self.item == Document.Kind.DOCUMENT:
-            return reverse(
-                "rescue:team_document",
-                kwargs={
-                    "slug": self.tournament.slug,
-                    "team_pk": self.team.pk,
-                    "token": self.portal_token,
-                },
-            )
-        return reverse(
-            "materials:team_material",
-            kwargs={
-                "slug": self.tournament.slug,
-                "team_pk": self.team.pk,
-                "token": self.portal_token,
-                "item": self.item,
-            },
-        )
+        return self._portal_url("portal:document")
 
     def _upload_image_url(self):
-        if self.item == Document.Kind.DOCUMENT:
-            name, extra = "rescue:team_document_upload_image", {}
-        else:
-            name, extra = "materials:team_material_upload_image", {"item": self.item}
-        return reverse(
-            name,
-            kwargs={
-                "slug": self.tournament.slug,
-                "team_pk": self.team.pk,
-                "token": self.portal_token,
-                **extra,
-            },
-        )
+        return self._portal_url("portal:document_upload_image")
 
     def _document(self, config):
         # Lazily create the Submission row itself (not just the
@@ -602,22 +579,22 @@ class RescueDocumentFormView(TeamPortalMixin, View):
         )
 
 
-class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
+class AnswerImageUploadView(TeamPortalMixin, View):
     """POST-only endpoint the rich-text editor's image button/drag-drop/
     paste calls to upload one inline image for an ``input``-type answer
     (``static/js/rich_text_editor.js``). Mirrors the source CMS's
     ``document/form.js`` ``imageUpload`` handler posting to ``/api/
     document/files/usercontent/:teamId/:token`` -- same team-portal-token
-    gate as ``RescueDocumentFormView`` (including the host override), same
+    gate as ``DocumentFormView`` (including the host override), same
     upload validation rules as a ``picture``-type question
-    (``RescueDocumentAnswerImageUploadForm``). Returns ``{"url": ...}`` on
+    (``AnswerImageUploadForm``). Returns ``{"url": ...}`` on
     success for the client to insert into the Quill delta, matching the
     source's ``res.url`` contract -- the URL is the relative
-    ``RescueDocumentAnswerImageView`` capability path (keyed by the image's
+    ``AnswerImageView`` capability path (keyed by the image's
     ``access_key``), never a MEDIA_URL path and never the portal token."""
 
     def post(self, request, *args, **kwargs):
-        from documents.forms import RescueDocumentAnswerImageUploadForm
+        from documents.forms import AnswerImageUploadForm
 
         item = self.kwargs.get("item", Document.Kind.DOCUMENT)
         if item == Document.Kind.DOCUMENT:
@@ -651,7 +628,7 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
         if question_id not in valid_qids:
             return JsonResponse({"error": "Unknown question."}, status=400)
 
-        form = RescueDocumentAnswerImageUploadForm(request.POST, request.FILES)
+        form = AnswerImageUploadForm(request.POST, request.FILES)
         if not form.is_valid():
             return JsonResponse({"error": " ".join(form.errors.get("file", []))}, status=400)
 
@@ -659,13 +636,13 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
             submission=document, question_id=question_id, file=form.cleaned_data["file"]
         )
         url = reverse(
-            "rescue:document_answer_image",
+            "documents:answer_image",
             kwargs={"slug": self.tournament.slug, "key": image.access_key},
         )
         return JsonResponse({"url": url})
 
 
-class RescueDocumentAnswerImageView(TournamentScopedMixin, View):
+class AnswerImageView(TournamentScopedMixin, View):
     """Serve one inline answer image by its unguessable ``access_key``.
 
     The same stored answer HTML is shown to the team (portal token), hosts

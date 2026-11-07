@@ -15,9 +15,9 @@ def team(tournament):
     return TeamFactory(league=LeagueFactory(tournament=tournament))
 
 
-def portal(team, token, name="team_portal_home"):
+def portal(team, token, name="home"):
     return reverse(
-        f"materials:{name}",
+        f"portal:{name}",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk, "token": token},
     )
 
@@ -26,7 +26,7 @@ def test_the_portal_offers_a_link_and_makes_it_on_request(client, team):
     token = get_or_create_team_profile(team).access_token
     html = client.get(portal(team, token)).content.decode()
     assert "Create calendar link" in html
-    response = client.post(portal(team, token, "team_portal_calendar"), {"action": "create"})
+    response = client.post(portal(team, token, "calendar"), {"action": "create"})
     assert response.status_code == 302
     link = links.active_link(team.league.tournament, "team", team=team)
     assert link is not None
@@ -36,13 +36,13 @@ def test_the_portal_offers_a_link_and_makes_it_on_request(client, team):
 
 def test_a_wrong_portal_token_cannot_make_a_link(client, team):
     get_or_create_team_profile(team)
-    response = client.post(portal(team, "nope", "team_portal_calendar"), {"action": "create"})
+    response = client.post(portal(team, "nope", "calendar"), {"action": "create"})
     assert response.status_code == 404
     assert links.active_link(team.league.tournament, "team", team=team) is None
 
 
 def test_the_team_can_turn_its_link_off(client, team):
     token = get_or_create_team_profile(team).access_token
-    client.post(portal(team, token, "team_portal_calendar"), {"action": "create"})
-    client.post(portal(team, token, "team_portal_calendar"), {"action": "revoke"})
+    client.post(portal(team, token, "calendar"), {"action": "create"})
+    client.post(portal(team, token, "calendar"), {"action": "revoke"})
     assert links.active_link(team.league.tournament, "team", team=team) is None

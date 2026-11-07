@@ -44,7 +44,7 @@ def world():
 
 def _url(world, page, **extra):
     return reverse(
-        f"materials:review_{page}",
+        f"documents:review_{page}",
         kwargs={
             "slug": world["tournament"].slug,
             "abbrev": world["league"].abbrev,
@@ -129,7 +129,7 @@ def test_the_reviewers_tab_saves_the_conflict_rules(client, world):
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
     response = client.post(
-        reverse("materials:reviewers", kwargs={"slug": world["tournament"].slug}),
+        reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug}),
         {"rules": ["contacts", "recorded"]},
     )
     assert response.status_code == 302
@@ -186,7 +186,7 @@ def test_rescue_documents_have_no_conflict_rules(client):
     document.portal.team.contacts.create(email=reviewer.email, kind="mentor")
     client.force_login(reviewer)
     url = reverse(
-        "rescue:document_review_team",
+        "documents:review_team",
         kwargs={
             "slug": tournament.slug,
             "abbrev": league.abbrev,
@@ -198,13 +198,13 @@ def test_rescue_documents_have_no_conflict_rules(client):
 
 def test_my_materials_reviews_lists_the_materials(client, world):
     client.force_login(world["reviewer"])
-    page = client.get(reverse("materials:my_reviews", kwargs={"slug": world["tournament"].slug}))
+    page = client.get(reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug}))
     assert page.status_code == 200 and "Team description paper" in page.content.decode()
     outsider = UserFactory()
     client.force_login(outsider)
     assert (
         client.get(
-            reverse("materials:my_reviews", kwargs={"slug": world["tournament"].slug})
+            reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
         ).status_code
         == 404
     )
@@ -217,7 +217,7 @@ def test_reloading_the_template_restores_the_rubric(client, world):
     sync_review_blocks(world["league"], [], config=world["config"])
     assert not world["config"].review_blocks.exists()
     url = reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={
             "slug": world["tournament"].slug,
             "abbrev": world["league"].abbrev,

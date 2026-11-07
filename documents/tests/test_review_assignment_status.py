@@ -1,8 +1,8 @@
 """Regression tests for the block-level review rubric slice
-(documents/review.py): host assignment screen (RescueReviewAssignmentView),
-per-reviewer completion status + reminders (RescueReviewStatusView), and
+(documents/review.py): host assignment screen (ReviewAssignmentView),
+per-reviewer completion status + reminders (ReviewStatusView), and
 the rewritten reviewer-facing queue/scoring form
-(RescueDocumentReviewQueueView / RescueDocumentReviewFormView) against
+(ReviewQueueView / ReviewFormView) against
 the new ReviewBlock/ReviewQuestion/ReviewAssignment
 models.
 
@@ -10,7 +10,7 @@ Scope: everything the deleted RescueDocumentBlockReviewer-era
 test_document_review.py used to cover for the queue/form views, now
 reconstructed against the real rubric structure -- plus the
 assignment/status screens that never had tests before. Review config
-building (RescueReviewConfigView) is covered elsewhere
+building (ReviewConfigView) is covered elsewhere
 (test_review_config_roster.py); the model/validate/sync layer is
 covered in test_review.py.
 """
@@ -52,28 +52,28 @@ pytestmark = pytest.mark.django_db
 
 def _assignments_url(tournament, league):
     return reverse(
-        "rescue:document_review_assignments",
+        "documents:review_assignments",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
     )
 
 
 def _status_url(tournament, league):
     return reverse(
-        "rescue:document_review_status",
+        "documents:review_status",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
     )
 
 
 def _queue_url(tournament, league):
     return reverse(
-        "rescue:document_review_queue",
+        "documents:review_queue",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
     )
 
 
 def _form_url(tournament, league, team):
     return reverse(
-        "rescue:document_review_team",
+        "documents:review_team",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
     )
 
@@ -94,7 +94,7 @@ def _session_key(league):
 
 
 # ---------------------------------------------------------------------------
-# RescueReviewAssignmentView -- add / remove
+# ReviewAssignmentView -- add / remove
 # ---------------------------------------------------------------------------
 
 
@@ -180,7 +180,7 @@ def test_remove_cross_league_assignment_is_not_deletable(client):
 
 
 # ---------------------------------------------------------------------------
-# RescueReviewAssignmentView -- CSV preview / execute
+# ReviewAssignmentView -- CSV preview / execute
 # ---------------------------------------------------------------------------
 
 
@@ -351,7 +351,7 @@ def test_assignment_view_judge_forbidden(client):
 
 
 # ---------------------------------------------------------------------------
-# RescueReviewStatusView -- pending computation
+# ReviewStatusView -- pending computation
 # ---------------------------------------------------------------------------
 
 
@@ -469,7 +469,7 @@ def test_status_view_judge_forbidden(client):
 
 
 # ---------------------------------------------------------------------------
-# RescueDocumentReviewQueueView / RescueDocumentReviewFormView -- adoption
+# ReviewQueueView / ReviewFormView -- adoption
 # fallback + team scoping
 # ---------------------------------------------------------------------------
 
@@ -504,7 +504,7 @@ def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_revie
     # instead of linking them to a page that would 403.
     assert b"ask a host to assign you" in resp.content
     assignments = reverse(
-        "rescue:document_review_assignments",
+        "documents:review_assignments",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
     )
     assert assignments.encode() not in resp.content
@@ -634,7 +634,7 @@ def test_queue_judge_without_reviewer_grant_forbidden(client):
 
 
 # ---------------------------------------------------------------------------
-# RescueDocumentReviewFormView -- POST scoring
+# ReviewFormView -- POST scoring
 # ---------------------------------------------------------------------------
 
 
@@ -755,7 +755,7 @@ def test_form_post_draft_allows_gaps_for_required_question(client):
 
 
 # ---------------------------------------------------------------------------
-# RescueDocumentReviewFormView -- overwrite confirmation (#262), notice
+# ReviewFormView -- overwrite confirmation (#262), notice
 # styling and score ranges (#264)
 # ---------------------------------------------------------------------------
 
@@ -879,8 +879,8 @@ def test_form_shows_score_range_next_to_each_box(client):
 
 
 # ---------------------------------------------------------------------------
-# RescueDocumentReviewFormView -- read-only submission + file download
-# (RescueDocumentFileServeView)
+# ReviewFormView -- read-only submission + file download
+# (ReviewFileServeView)
 # ---------------------------------------------------------------------------
 
 
@@ -914,7 +914,7 @@ def _submission(league, team):
 
 def _file_url(tournament, league, team, document_file):
     return reverse(
-        "rescue:document_review_file",
+        "documents:review_file",
         kwargs={
             "slug": tournament.slug,
             "abbrev": league.abbrev,

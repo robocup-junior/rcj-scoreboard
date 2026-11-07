@@ -52,6 +52,7 @@ from core.tests.test_access_matrix import (
     url_for,
 )
 from documents.portal import TeamPortalMixin
+from documents.urls import LegacyRedirect
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -64,8 +65,8 @@ UNSAFE = ("post", "put", "patch", "delete")
 
 READ_ONLY = frozenset(
     {
-        "materials:import_teams",
-        "materials:results",
+        "documents:import_teams",
+        "documents:results",
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:dashboard",
@@ -121,23 +122,18 @@ READ_ONLY = frozenset(
         "rescue:stage_ranking_print",
         "rescue:stage_map_export",
         "rescue:stage_maps_pdf",
-        "rescue:document_admin",
-        "rescue:my_reviews",
-        "rescue:document_review_queue",
-        "rescue:document_review_file",
-        "materials:review_queue",
-        "materials:review_file",
-        "materials:my_reviews",
-        "rescue:document_answer_image",
-        "rescue:cabinet_browse",
-        "materials:cabinet_browse",
-        "materials:submissions",
-        "rescue:cabinet_file",
-        "rescue:survey_answer_file",
-        "rescue:team_portal_home",
-        "materials:team_portal_home",
-        "rescue:team_cabinet",
-        "rescue:team_cabinet_file",
+        "documents:rescue_hub",
+        "documents:my_reviews",
+        "documents:review_queue",
+        "documents:review_file",
+        "documents:answer_image",
+        "cabinet:browse",
+        "documents:submissions",
+        "cabinet:file",
+        "surveys:answer_file",
+        "portal:home",
+        "portal:cabinet",
+        "portal:cabinet_file",
         "tournament:team_schedule",
         "tournament:team_import_template",
         "tournament:team_import_example",
@@ -291,12 +287,12 @@ LOCKED = frozenset(
         "rescue:stage_run_judge_simulation",
         "rescue:stage_technical_challenge",
         "rescue:stage_ranking",
-        "materials:hub",
-        "materials:mail_texts",
-        "materials:reviewers",
-        "materials:config",
-        "materials:config_wide",
-        "materials:team_portal_create",
+        "documents:hub",
+        "documents:mail_texts",
+        "documents:reviewers",
+        "documents:settings",
+        "documents:settings_wide",
+        "portal:create",
         "soccer:award_ranking_settings",
         "soccer:award_ranking_publish",
         "soccer:award_ranking_override",
@@ -305,37 +301,29 @@ LOCKED = frozenset(
         "soccer:place_override",
         "soccer:qualify_override",
         "soccer:award_scores",
-        "materials:delete",
-        "materials:delete_wide",
-        "materials:use_standard",
-        "materials:reset_item",
-        "materials:item_files",
-        "materials:item_files_wide",
-        "materials:review_config",
-        "materials:review_assignments",
-        "materials:review_status",
-        "materials:review_team",
-        "materials:team_material",
-        "materials:team_material_upload_image",
-        "materials:team_portal_calendar",
-        "rescue:document_config",
-        "rescue:document_config_teams",
-        "rescue:document_review_config",
-        "rescue:document_review_assignments",
-        "rescue:document_review_status",
-        "rescue:document_review_team",
-        "rescue:cabinet_league",
-        "rescue:cabinet_team",
-        "rescue:cabinet_everyone",
-        "rescue:cabinet_sport",
-        "rescue:survey_list",
-        "rescue:survey_edit",
-        "rescue:survey_answers",
-        "rescue:team_document",
-        "rescue:team_document_upload_image",
-        "rescue:team_survey",
-        "rescue:team_portal_create",
-        "rescue:team_portal_regenerate",
+        "documents:delete",
+        "documents:delete_wide",
+        "documents:use_standard",
+        "documents:reset",
+        "documents:files",
+        "documents:files_wide",
+        "documents:review_config",
+        "documents:review_assignments",
+        "documents:review_status",
+        "documents:review_team",
+        "portal:document",
+        "portal:document_upload_image",
+        "portal:calendar",
+        "documents:teams",
+        "cabinet:league",
+        "cabinet:team",
+        "cabinet:everyone",
+        "cabinet:sport",
+        "surveys:list",
+        "surveys:edit",
+        "surveys:answers",
+        "portal:survey",
+        "portal:regenerate",
         "tournament:referee_import",
         "tournament:referee_import_confirm",
         "tournament:volunteer_create",
@@ -478,6 +466,8 @@ def test_every_route_has_an_archive_rule():
     problems = []
     tables = {"READ_ONLY": READ_ONLY, "LOCKED": LOCKED, "ALLOWED": set(ALLOWED)}
     for route in TOURNAMENT_ROUTES:
+        if route.view and issubclass(route.view, LegacyRedirect):
+            continue  # a redirect writes nothing; the page it points at is classified
         homes = [label for label, names in tables.items() if route.name in names]
         if not homes:
             problems.append(
@@ -521,8 +511,20 @@ def test_inventory_sees_the_whole_resolver():
     """Every app's routes are in the walk, the admin included, so none can slip past."""
     prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
     assert {"admin", "api", "accounts"} <= prefixes
-    namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {"tournament", "soccer", "rescue", "materials"}
+    namespaces = {
+        r.name.split(":", 1)[0]
+        for r in TOURNAMENT_ROUTES
+        if not (r.view and issubclass(r.view, LegacyRedirect))
+    }
+    assert namespaces == {
+        "tournament",
+        "soccer",
+        "rescue",
+        "documents",
+        "cabinet",
+        "portal",
+        "surveys",
+    }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 
@@ -662,8 +664,8 @@ GAPS: dict[str, str] = {}
 
 def _cases():
     for route in TOURNAMENT_ROUTES:
-        if route.view is None:
-            continue  # test_every_route_has_an_archive_rule names it
+        if route.view is None or issubclass(route.view, LegacyRedirect):
+            continue  # test_every_route_has_an_archive_rule names the first; the second only redirects
         for sport in route.sports:
             for method in handled_methods(route.view):
                 league = f"-{sport}" if len(route.sports) > 1 else ""
@@ -906,7 +908,7 @@ VALID_WRITES = {
         },
         {},
     ),
-    "rescue:cabinet_league": (
+    "cabinet:league": (
         lambda w: {"file": SimpleUploadedFile("handout.txt", b"hello", content_type="text/plain")},
         {},
     ),
@@ -961,9 +963,9 @@ def _drop_survey_answer(world):
 
 
 LAZY_READS = {
-    "rescue:document_config": _drop_document_config,
-    "rescue:team_document": _drop_team_document,
-    "rescue:team_survey": _drop_survey_answer,
+    "documents:settings": _drop_document_config,
+    "portal:document": _drop_team_document,
+    "portal:survey": _drop_survey_answer,
 }
 
 
@@ -980,7 +982,7 @@ def _first_read(name, settings, tmp_path, *, archived):
 
 
 def _is_read_only(name, response):
-    if name in ("rescue:document_config", "materials:config"):
+    if name == "documents:settings":
         return response.context["read_only"] and b"Save</button>" not in response.content
     return response.context["editable"] is False
 
@@ -1008,9 +1010,11 @@ def test_a_first_read_of_a_live_tournament_still_creates_the_row(name, settings,
 # ---------------------------------------------------------------------------
 
 _PORTAL_WRITES = sorted(
-    r.name
-    for r in TOURNAMENT_ROUTES
-    if r.name in TOKEN and "token" in r.kwarg_names and unsafe_methods(r.view)
+    {
+        r.name
+        for r in TOURNAMENT_ROUTES
+        if r.name in TOKEN and "token" in r.kwarg_names and unsafe_methods(r.view)
+    }
 )
 
 

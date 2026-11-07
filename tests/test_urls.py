@@ -127,56 +127,52 @@ EXPECTED_GATES = {
         "tournament:referee_plan_settings",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {
-        "materials:hub",
-        "materials:mail_texts",
-        "materials:reviewers",
-        "materials:use_standard",
-        "materials:import_teams",
-        "materials:submissions",
-        "materials:team_portal_create",
-        "materials:config",
-        "materials:config_wide",
-        "materials:delete",
-        "materials:delete_wide",
-        "materials:item_files",
-        "materials:item_files_wide",
+        "documents:hub",
+        "documents:mail_texts",
+        "documents:reviewers",
+        "documents:use_standard",
+        "documents:import_teams",
+        "documents:submissions",
+        "documents:settings",
+        "documents:settings_wide",
+        "documents:delete",
+        "documents:delete_wide",
+        "documents:files",
+        "documents:files_wide",
     },
     "CapabilityRequiredMixin(DOCS_REVIEW)": {
         "soccer:award_scores",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
-        "materials:reset_item",
-        "materials:review_assignments",
+        "documents:reset",
+        "documents:review_assignments",
         "soccer:award_ranking_settings",
         "soccer:award_ranking_publish",
         "soccer:award_ranking_override",
         "soccer:award_ranking_gameplay_override",
-        "materials:review_config",
-        "materials:review_status",
-        "rescue:document_config",
-        "rescue:document_review_assignments",
-        "rescue:document_review_config",
-        "rescue:document_review_status",
+        "documents:review_config",
+        "documents:review_status",
+        "documents:settings",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=rescue)": {
-        "rescue:document_admin",
-        "rescue:document_config_teams",
+        "documents:rescue_hub",
+        "documents:teams",
     },
-    "CapabilityRequiredMixin(RESCUE_TEAM_SERVICES; sport=rescue)": {
-        "rescue:team_portal_create",
+    # The cap follows the team's sport: team services (rescue) or the documents setup (soccer).
+    "CapabilityRequiredMixin(None; capability_league=TeamPortalCreateView)": {
+        "portal:create",
     },
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
-        "materials:cabinet_browse",
-        "rescue:cabinet_browse",
-        "rescue:cabinet_everyone",
-        "rescue:cabinet_file",
-        "rescue:cabinet_league",
-        "rescue:cabinet_sport",
-        "rescue:cabinet_team",
-        "rescue:survey_answer_file",
-        "rescue:survey_answers",
-        "rescue:survey_edit",
-        "rescue:survey_list",
+        "cabinet:browse",
+        "cabinet:everyone",
+        "cabinet:file",
+        "cabinet:league",
+        "cabinet:sport",
+        "cabinet:team",
+        "surveys:answer_file",
+        "surveys:answers",
+        "surveys:edit",
+        "surveys:list",
     },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
@@ -350,8 +346,8 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
-        "materials:results",
-        "rescue:team_portal_regenerate",
+        "documents:results",
+        "portal:regenerate",
         "tournament:archive",
         "tournament:delete",
         "tournament:edit",
@@ -458,24 +454,18 @@ EXPECTED_GATES = {
         "core:shortlink_list",
     },
     "TeamPortalMixin": {
-        "materials:team_material",
-        "materials:team_material_upload_image",
-        "materials:team_portal_calendar",
-        "materials:team_portal_home",
-        "rescue:team_cabinet",
-        "rescue:team_cabinet_file",
-        "rescue:team_document",
-        "rescue:team_document_upload_image",
-        "rescue:team_portal_home",
-        "rescue:team_survey",
+        "portal:document",
+        "portal:document_upload_image",
+        "portal:calendar",
+        "portal:home",
+        "portal:cabinet",
+        "portal:cabinet_file",
+        "portal:survey",
     },
     "_ReviewerOrHostRequiredMixin": {
-        "rescue:document_review_file",
-        "rescue:document_review_queue",
-        "rescue:document_review_team",
-        "materials:review_file",
-        "materials:review_queue",
-        "materials:review_team",
+        "documents:review_file",
+        "documents:review_queue",
+        "documents:review_team",
     },
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).
@@ -498,9 +488,9 @@ EXPECTED_GATES = {
         "core:shortlink_redirect",
         "healthz",
         "referee_app_link",
-        "rescue:document_answer_image",
-        "rescue:my_reviews",
-        "materials:my_reviews",
+        "documents:answer_image",
+        "documents:legacy_answer_image",
+        "documents:my_reviews",
         "soccer_api:match_detail",
         "soccer_api:match_result",
         "soccer_api:match_conditions",
@@ -558,12 +548,16 @@ def test_every_route_has_the_expected_access_gate():
     The mixins themselves are tested in core/tests/test_mixins.py. A new route, or a
     deliberate change of gate or capability, needs a matching edit to EXPECTED_GATES.
     """
-    expected = {name: gate for gate, names in EXPECTED_GATES.items() for name in names}
-    actual = {
-        name: _gate(callback) for name, callback in _named_routes(get_resolver().url_patterns)
-    }
+    # A name may have two paths (Rescue's one document, a soccer item) with their own gate.
+    expected: dict[str, set[str]] = {}
+    for gate, names in EXPECTED_GATES.items():
+        for name in names:
+            expected.setdefault(name, set()).add(gate)
+    actual: dict[str, set[str]] = {}
+    for name, callback in _named_routes(get_resolver().url_patterns):
+        actual.setdefault(name, set()).add(_gate(callback))
     mismatches = {
-        name: (expected.get(name, "missing"), actual.get(name, "missing"))
+        name: (sorted(expected.get(name, {"missing"})), sorted(actual.get(name, {"missing"})))
         for name in expected.keys() | actual.keys()
         if expected.get(name) != actual.get(name)
     }

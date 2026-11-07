@@ -40,7 +40,7 @@ def host(client, tournament):
 
 def _config_url(league, kind):
     return reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={
             "slug": league.tournament.slug,
             "abbrev": league.abbrev,
@@ -148,7 +148,7 @@ def test_v4_15_a_review_by_a_later_conflicted_reviewer_still_counts_but_is_flagg
         submitted_at=timezone.now(),
     )
     status = reverse(
-        "materials:review_status",
+        "documents:review_status",
         kwargs={"slug": tournament.slug, "abbrev": "SOC", "item": item_pk(team.league, "poster")},
     )
     assert "conflict of interest" not in client.get(status).content.decode()
@@ -173,4 +173,4 @@ def test_n81_saving_a_material_in_the_hand_in_step_returns_to_the_materials_list
     wizard.go(league.tournament, wizard.Position("handin"))
     response = client.post(url, data)
     assert response.status_code == 302
-    assert response.url == reverse("materials:hub", kwargs={"slug": league.tournament.slug})
+    assert response.url == reverse("documents:hub", kwargs={"slug": league.tournament.slug})

@@ -70,10 +70,7 @@ def team_portal_actions(context, team):
         "tournament": tournament,
         "private_portal_url": private_portal_url,
         "account_portal_url": portal_home_path(team, "account"),
-        "create_url": reverse(
-            "rescue:team_portal_create" if rescue else "materials:team_portal_create",
-            kwargs={"slug": slug, "team_pk": team.pk},
-        ),
+        "create_url": reverse("portal:create", kwargs={"slug": slug, "team_pk": team.pk}),
         "can_regenerate": is_host,
         "can_create": not tournament.is_archived,
         "csrf_token": context.get("csrf_token"),

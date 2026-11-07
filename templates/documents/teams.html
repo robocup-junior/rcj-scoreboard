@@ -14,7 +14,7 @@
 {# form="..." attribute (set on each widget server-side) -- lets each row #}
 {# submit independently without nesting <form> inside <tr>. #}
 {% for row in rows %}
-  <form id="doc-row-{{ row.team.pk }}" method="post" action="{% url 'rescue:document_config_teams' slug=tournament.slug %}">
+  <form id="doc-row-{{ row.team.pk }}" method="post" action="{% url 'documents:teams' slug=tournament.slug %}">
     {% csrf_token %}
     <input type="hidden" name="team_pk" value="{{ row.team.pk }}">
   </form>

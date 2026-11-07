@@ -11,10 +11,10 @@
  * Keeps the exact same POST contract as before: a single
  * `name="blocks_json"` field carrying a JSON string, validated
  * server-side by documents.models.validate_blocks_shape via
- * RescueDocumentConfigForm.clean_blocks_json -- this file only changes
+ * DocumentSettingsForm.clean_blocks_json -- this file only changes
  * *how* that string gets authored, not what the server accepts.
  *
- * The survey editor (`templates/rescue/survey_builder.html`) reuses this
+ * The survey editor (`templates/surveys/builder.html`) reuses this
  * file: with `data-flat` on the builder root the page edits one flat list of
  * questions (the stored `Survey.questions` shape) as a single implicit block,
  * with no block cards, weights or "required" flag, and the posted JSON is

@@ -22,8 +22,8 @@ from documents.review import config_filter
 from rescue.forms import PICTURE_EXTENSIONS, localize_datetime_fields
 
 
-class RescueReviewAssignmentForm(forms.Form):
-    """Add grants on ``documents.review.RescueReviewAssignmentView``: every ticked block for every
+class ReviewAssignmentForm(forms.Form):
+    """Add grants on ``documents.review.ReviewAssignmentView``: every ticked block for every
     ticked reviewer. ``team`` with none ticked means "every team in the league"
     (``ReviewAssignment.team`` nullable); several teams give one grant each."""
 
@@ -56,7 +56,7 @@ class RescueReviewAssignmentForm(forms.Form):
         self.fields["team"].queryset = league.teams.order_by("name")
 
 
-class RescueReviewAssignmentCsvImportForm(forms.Form):
+class ReviewAssignmentCsvImportForm(forms.Form):
     """Upload a bulk reviewer-assignment CSV (Review config -> Assignments
     -> CSV import): columns ``ReviewerEmail``, ``BlockTitle``, ``TeamName``
     (``TeamName`` optional, blank applies to every team)."""
@@ -92,15 +92,15 @@ class CabinetFileUploadForm(forms.Form):
         return upload
 
 
-class RescueDocumentConfigForm(forms.ModelForm):
+class DocumentSettingsForm(forms.ModelForm):
     """Host-facing config builder for one league's Document Submission
-    settings (``documents/submit.py``'s ``RescueDocumentConfigView``).
+    settings (``documents/submit.py``'s ``DocumentSettingsView``).
 
     The server-side contract is deliberately unchanged from the earlier
     v1 raw-JSON-only editor: ``blocks_json`` is still a plain ``CharField``
     bound to a hidden/fallback ``<textarea name="blocks_json">``, still
     validated by ``validate_blocks_shape`` in ``clean_blocks_json`` below.
-    ``templates/rescue/document_config.html`` +
+    ``templates/documents/settings.html`` +
     ``static/js/rescue_document_builder.js`` now provide a visual block/
     question add-remove-reorder builder (mirrors the source CMS's Angular
     editor's structure, minus i18n/rich-text/color-picker -- see that JS
@@ -151,7 +151,7 @@ class RescueDocumentConfigForm(forms.ModelForm):
         return super().save(commit=commit)
 
 
-class RescueTeamDocumentForm(forms.ModelForm):
+class TeamDocumentForm(forms.ModelForm):
     """Single-row host edit of one team's document-submission access
     (``documents/submit.py``'s ``RescueTeamDocumentListView``)."""
 
@@ -165,7 +165,7 @@ class RescueTeamDocumentForm(forms.ModelForm):
         localize_datetime_fields(self, tournament, "deadline")
 
 
-class RescueDocumentFileUploadForm(forms.Form):
+class DocumentFileUploadForm(forms.Form):
     """Validates one file-type document question's upload against the
     per-type extension+size allowlist (migration plan Phase 4/5 section C:
     "deliberate hardening, not parity" -- the source enforces none of this
@@ -263,10 +263,10 @@ class RescueDocumentFileUploadForm(forms.Form):
         return upload
 
 
-class RescueDocumentAnswerImageUploadForm(forms.Form):
+class AnswerImageUploadForm(forms.Form):
     """Validates one inline image dropped/pasted/uploaded into a rich-text
-    ``input``-answer's Quill editor (``RescueDocumentAnswerImageUploadView``).
-    Same picture allowlist as ``RescueDocumentFileUploadForm``'s ``picture``
+    ``input``-answer's Quill editor (``AnswerImageUploadView``).
+    Same picture allowlist as ``DocumentFileUploadForm``'s ``picture``
     rule -- these are the same kind of upload (a competitor-supplied image),
     just embedded inline in an answer rather than answering a dedicated
     ``picture``-type question."""
@@ -289,7 +289,7 @@ class RescueDocumentAnswerImageUploadForm(forms.Form):
         return upload
 
 
-class RescueSurveyCreateForm(forms.ModelForm):
+class SurveyCreateForm(forms.ModelForm):
     """Name a brand-new survey. Creation is deliberately bound to the
     builder (mirrors RescueMapCreateForm/RescueMapEditorView): this form
     only exists so 'Create a new survey' can mint a row and redirect
@@ -314,12 +314,12 @@ class RescueSurveyCreateForm(forms.ModelForm):
         return super().save(commit=commit)
 
 
-class RescueSurveyBuilderForm(forms.ModelForm):
+class SurveyBuilderForm(forms.ModelForm):
     """Host-facing builder for one Survey's settings + targeting +
-    questions (``documents/surveys.py``'s ``RescueSurveyBuilderView``).
+    questions (``documents/surveys.py``'s ``SurveyBuilderView``).
 
     Intentionally minimal v1, same reasoning as
-    ``RescueDocumentConfigForm``: ``questions`` is edited as raw JSON in a
+    ``DocumentSettingsForm``: ``questions`` is edited as raw JSON in a
     textarea with strict server-side shape validation on save
     (``validate_questions_shape``), not a rich client-side builder.
     ``leagues``/``teams`` are scoped to this survey's tournament's leagues/teams
@@ -426,7 +426,7 @@ class SurveyFileUploadForm(forms.Form):
     docstring for why, unlike Documents' per-type allowlist). ``MAX_FILE_BYTES``
     is a class attribute, not a nested dict, so a test can shrink it via
     monkeypatch without fabricating an oversized upload -- mirrors
-    ``RescueDocumentFileUploadForm``."""
+    ``DocumentFileUploadForm``."""
 
     MAX_FILE_BYTES = 20 * 1024 * 1024
 

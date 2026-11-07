@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from core.health import healthz
+from documents import urls as documents_urls
 from soccer.views.referee_app import (
     RefereeAppLandingView,
     android_assetlinks,
@@ -18,7 +19,10 @@ urlpatterns = [
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
     path("t/<slug:slug>/", include("rescue.urls")),
-    path("t/<slug:slug>/", include("core.urls_materials")),
+    *(
+        path("t/<slug:slug>/", include((patterns, namespace)))
+        for namespace, patterns in documents_urls.NAMESPACES.items()
+    ),
     path("", include("core.urls")),
     path("r/<str:token>/", RefereeAppLandingView.as_view(), name="referee_app_link"),
     path(".well-known/assetlinks.json", android_assetlinks, name="android_assetlinks"),

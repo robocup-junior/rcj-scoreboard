@@ -31,7 +31,7 @@
     <div class="panel-title">Submission{% if document.late %} &middot; Latest (late){% endif %}</div>
   </div>
   <div class="panel-body">
-    {% include "rescue/_review_submission_blocks.html" with blocks=answer_blocks version=None %}
+    {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks version=None %}
   </div>
 </div>
 {% if versions|length > 1 %}
@@ -66,7 +66,7 @@
     <div class="panel-title">Version of {% timezone tournament.timezone %}{{ shown_version.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}{% if shown_version.on_time %} &middot; On-time version{% endif %}{% if shown_version.version.late %} &middot; Late{% endif %}</div>
   </div>
   <div class="panel-body">
-    {% include "rescue/_review_submission_blocks.html" with blocks=shown_version.blocks version=shown_version.version %}
+    {% include "documents/_review_submission_blocks.html" with blocks=shown_version.blocks version=shown_version.version %}
   </div>
 </div>
 {% endif %}

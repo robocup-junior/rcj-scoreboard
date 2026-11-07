@@ -26,7 +26,7 @@ pytestmark = pytest.mark.django_db
 
 def _portal_url(tournament, team, token):
     return reverse(
-        "rescue:team_portal_home",
+        "portal:home",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 

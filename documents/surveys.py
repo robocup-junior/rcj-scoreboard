@@ -90,7 +90,7 @@ from documents.submit import format_deadline
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyStaffMixin(TeamResourcesRequiredMixin):
+class SurveyStaffMixin(TeamResourcesRequiredMixin):
     """Staff survey pages. Hosts manage every survey. Anyone else (the rescue committee)
     only manages surveys whose every target is a league they hold the capability in:
     an untargeted survey reaches every team of the tournament, so it stays host-only, as
@@ -115,17 +115,17 @@ class RescueSurveyStaffMixin(TeamResourcesRequiredMixin):
         return survey
 
 
-class RescueSurveyListView(RescueSurveyStaffMixin, TemplateView):
+class SurveyListView(SurveyStaffMixin, TemplateView):
     """Tournament-scoped (not league-scoped -- a survey targets leagues/
     teams via M2M) list of surveys, plus a name-only create form that
     mints a blank Survey and redirects straight into the builder. Callers
     who are not hosts only see the surveys they may manage."""
 
-    template_name = "rescue/survey_list.html"
+    template_name = "surveys/list.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        from documents.forms import RescueSurveyCreateForm
+        from documents.forms import SurveyCreateForm
 
         surveys = [
             survey
@@ -137,15 +137,15 @@ class RescueSurveyListView(RescueSurveyStaffMixin, TemplateView):
                 "tournament": self.tournament,
                 "surveys": surveys,
                 "create_form": kwargs.get("create_form")
-                or RescueSurveyCreateForm(tournament=self.tournament),
+                or SurveyCreateForm(tournament=self.tournament),
             }
         )
         return ctx
 
     def post(self, request, *args, **kwargs):
-        from documents.forms import RescueSurveyCreateForm
+        from documents.forms import SurveyCreateForm
 
-        form = RescueSurveyCreateForm(request.POST, tournament=self.tournament)
+        form = SurveyCreateForm(request.POST, tournament=self.tournament)
         # A new survey starts untargeted (every team), which only hosts may manage.
         # Anyone else starts it on the leagues they manage (their sport's).
         start_leagues = [
@@ -157,7 +157,7 @@ class RescueSurveyListView(RescueSurveyStaffMixin, TemplateView):
             survey = form.save()
             if not self.staff.everything:
                 survey.leagues.set(start_leagues)
-            return redirect("rescue:survey_edit", slug=self.tournament.slug, pk=survey.pk)
+            return redirect("surveys:edit", slug=self.tournament.slug, pk=survey.pk)
         ctx = self.get_context_data(create_form=form)
         return self.render_to_response(ctx, status=400)
 
@@ -173,21 +173,21 @@ def _questions_builder_can_load(questions):
     return isinstance(questions, list) and all(isinstance(q, dict) for q in questions)
 
 
-class RescueSurveyBuilderView(RescueSurveyStaffMixin, View):
+class SurveyBuilderView(SurveyStaffMixin, View):
     """Survey settings and questions. The questions use the hand-in form's visual builder
-    (``templates/rescue/_block_builder.html`` + ``static/js/rescue_document_builder.js``) over
+    (``templates/documents/_block_builder.html`` + ``static/js/rescue_document_builder.js``) over
     the flat question list, with its raw-JSON editor as the fallback."""
 
-    template_name = "rescue/survey_builder.html"
+    template_name = "surveys/builder.html"
 
     def _survey(self):
         return self.manageable_survey(self.kwargs["pk"])
 
     def _form(self, survey, data=None):
-        from documents.forms import RescueSurveyBuilderForm
+        from documents.forms import SurveyBuilderForm
 
         # An untargeted survey reaches every team, which only hosts may set up.
-        return RescueSurveyBuilderForm(
+        return SurveyBuilderForm(
             data,
             instance=survey,
             tournament=self.tournament,
@@ -207,12 +207,12 @@ class RescueSurveyBuilderView(RescueSurveyStaffMixin, View):
         if form.is_valid():
             form.save()
             messages.success(request, "Survey saved.")
-            return redirect("rescue:survey_edit", slug=self.tournament.slug, pk=survey.pk)
+            return redirect("surveys:edit", slug=self.tournament.slug, pk=survey.pk)
         return render(request, self.template_name, self._context(survey, form), status=400)
 
     def _context(self, survey, form):
         # Seeds the shared visual builder (``rescue_document_builder.js`` in ``data-flat``
-        # mode) like ``RescueDocumentConfigView._context``: from the submitted questions on
+        # mode) like ``DocumentSettingsView._context``: from the submitted questions on
         # a failed save, or, when the builder cannot load them (or the raw editor wrote
         # them), the raw text reopens in the JSON editor.
         builder_questions = survey.questions
@@ -246,14 +246,14 @@ class RescueSurveyBuilderView(RescueSurveyStaffMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyAnswersView(RescueSurveyStaffMixin, TemplateView):
+class SurveyAnswersView(SurveyStaffMixin, TemplateView):
     """One row per team targeted by the survey (including teams that
     haven't answered yet, matching the source's "see who hasn't responded"
     purpose), one column per non-``explanationOnly`` question, plus a
     per-team delete action -- POST-field-discriminated on this same URL,
     mirroring CabinetFolderView's delete-vs-upload split."""
 
-    template_name = "rescue/survey_answers.html"
+    template_name = "surveys/answers.html"
 
     def _survey(self):
         return self.manageable_survey(self.kwargs["pk"])
@@ -270,7 +270,7 @@ class RescueSurveyAnswersView(RescueSurveyStaffMixin, TemplateView):
                 survey=survey, team__in=survey.targeted_teams(), team_id=team_pk
             ).delete()
             messages.success(request, "Answer deleted.")
-        return redirect("rescue:survey_answers", slug=self.tournament.slug, pk=survey.pk)
+        return redirect("surveys:answers", slug=self.tournament.slug, pk=survey.pk)
 
     def _context(self, survey):
         questions = [q for q in survey.questions if q.get("type") != "explanationOnly"]
@@ -322,7 +322,7 @@ class RescueSurveyAnswersView(RescueSurveyStaffMixin, TemplateView):
         return cells
 
 
-class RescueSurveyFileServeView(RescueSurveyStaffMixin, View):
+class SurveyFileServeView(SurveyStaffMixin, View):
     """Stream one team's survey file answer to staff. Mirrors
     ``documents.cabinet.CabinetServeView``: a direct MEDIA_URL link would
     bypass authorization, and production has no media route outside
@@ -461,7 +461,7 @@ def _validate_answers(survey, answer, team, request):
     return answers, errors
 
 
-class RescueSurveyFormView(TeamPortalMixin, View):
+class SurveyFormView(TeamPortalMixin, View):
     """Team-facing survey answer form.
 
     GET renders the question list with current answers, read-only (no
@@ -479,7 +479,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
     qualifying submit.
     """
 
-    template_name = "rescue/survey_portal.html"
+    template_name = "portal/survey.html"
 
     def _survey(self):
         survey = get_object_or_404(
@@ -581,7 +581,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
 
     def _redirect(self, survey):
         return redirect(
-            "rescue:team_survey",
+            "portal:survey",
             slug=self.tournament.slug,
             team_pk=self.team.pk,
             token=self.portal_token,

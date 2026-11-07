@@ -29,7 +29,7 @@
  * core.richtext.sanitize_host_html / sanitize_answer_html runs
  * server-side -- see that module's docstring. Likewise every uploaded
  * image is re-validated server-side by
- * documents.forms.RescueDocumentAnswerImageUploadForm regardless of what
+ * documents.forms.AnswerImageUploadForm regardless of what
  * this file accepts client-side.
  */
 (function () {

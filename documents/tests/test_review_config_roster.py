@@ -1,4 +1,4 @@
-"""Tests for the review-rubric config builder (RescueReviewConfigView) in
+"""Tests for the review-rubric config builder (ReviewConfigView) in
 documents/review.py.
 
 Scope: view-layer behaviour only (GET seeding, POST validation/persistence,
@@ -33,7 +33,7 @@ pytestmark = pytest.mark.django_db
 
 def _review_config_url(tournament, league):
     return reverse(
-        "rescue:document_review_config",
+        "documents:review_config",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
     )
 
@@ -61,7 +61,7 @@ def _valid_payload():
 
 
 # ---------------------------------------------------------------------------
-# RescueReviewConfigView: GET seeding
+# ReviewConfigView: GET seeding
 # ---------------------------------------------------------------------------
 
 
@@ -117,7 +117,7 @@ def test_review_config_get_seed_empty_when_no_blocks_exist(client):
 
 
 # ---------------------------------------------------------------------------
-# RescueReviewConfigView: POST
+# ReviewConfigView: POST
 # ---------------------------------------------------------------------------
 
 

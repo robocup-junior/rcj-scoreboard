@@ -77,7 +77,7 @@ def test_the_publish_table_marks_state_for_the_replace_warning(client, tournamen
     assert 'data-state="internal"' in html and "data-label=" in html
 
 
-@pytest.mark.parametrize("name", ["setup/inspection.html", "materials/hub.html"])
+@pytest.mark.parametrize("name", ["setup/inspection.html", "documents/hub.html"])
 def test_host_help_on_checklists_and_rubrics_says_defaults_are_pending_review(name):
     from pathlib import Path
 

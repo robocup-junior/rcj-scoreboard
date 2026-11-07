@@ -433,7 +433,7 @@ def test_reviewer_keeps_the_league_tree_and_gets_my_reviews(client, tournament, 
 
     aside = _aside(client, tournament)
 
-    assert reverse("rescue:my_reviews", kwargs={"slug": tournament.slug}) in aside
+    assert reverse("documents:my_reviews", kwargs={"slug": tournament.slug}) in aside
     league_page = reverse(
         "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": rl.abbrev}
     )
@@ -523,7 +523,7 @@ def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tou
     assert league_page in landing_html
     assert "No Rescue leagues yet" not in landing_html
     # Setup pages stay hidden: the judge holds no capability to open them.
-    for name in ("rescue:rounds", "rescue:fields", "rescue:survey_list", "rescue:cabinet_browse"):
+    for name in ("rescue:rounds", "rescue:fields", "surveys:list", "cabinet:browse"):
         assert reverse(name, kwargs={"slug": slug}) not in landing_html, name
 
 

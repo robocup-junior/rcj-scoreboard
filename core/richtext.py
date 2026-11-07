@@ -20,7 +20,7 @@ Notable, non-obvious things that capture revealed:
   Any HTML consumer of a sanitized value therefore MUST render inside a
   ``.ql-editor``-classed container with ``quill.snow.min.css`` loaded, or
   these formats silently lose their visual appearance (structurally
-  harmless, but ugly) -- see ``templates/rescue/document_portal.html``'s
+  harmless, but ugly) -- see ``templates/portal/document.html``'s
   read-only branch.
 - Code blocks render as nested ``<div class="ql-code-block-container">``
   / ``<div class="ql-code-block">``, not ``<pre>``/``<code>``.
@@ -60,8 +60,8 @@ Two allowlist tiers, matching the two current call sites' trust levels:
   reviewers -- a stored-XSS path if unsanitized. Includes ``img``, but the
   team posts the raw HTML, so ``src`` is whatever the client sent: it is
   kept only when it is a relative path resolving to the
-  ``rescue:document_answer_image`` capability route (what
-  ``documents.submit.RescueDocumentAnswerImageUploadView`` returns), so a
+  ``documents:answer_image`` capability route (what
+  ``documents.submit.AnswerImageUploadView`` returns), so a
   submitted answer can never hotlink an external host (tracking pixels,
   content swapped after review, mixed content). External links forced to
   ``rel="noopener noreferrer nofollow" target="_blank"`` so a submitted
@@ -166,10 +166,10 @@ _HOST_ALLOWED_ATTRS = {
 }
 
 
-#: The one URL name an answer ``<img src>`` may point at -- see the module
+#: The URL names an answer ``<img src>`` may point at -- see the module
 #: docstring. Resolved, not prefix-matched, so ``..``/encoded tricks that
-#: land anywhere else are rejected.
-ANSWER_IMAGE_URL_NAME = "rescue:document_answer_image"
+#: land anywhere else are rejected. The old ``rescue/document-images/`` path stays valid: answers stored before the move hold it.
+ANSWER_IMAGE_URL_NAMES = ("documents:answer_image", "documents:legacy_answer_image")
 
 
 def _is_answer_image_src(value: str) -> bool:
@@ -184,7 +184,7 @@ def _is_answer_image_src(value: str) -> bool:
         match = resolve("/" + path[len(prefix) :])
     except Resolver404:
         return False
-    return match.view_name == ANSWER_IMAGE_URL_NAME
+    return match.view_name in ANSWER_IMAGE_URL_NAMES
 
 
 def _answer_img_attr_ok(tag, name, value):

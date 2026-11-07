@@ -55,7 +55,7 @@ def targeted_surveys(team, portal_token=None):
         else:
             state = "open"
         url = reverse(
-            "rescue:team_survey",
+            "portal:survey",
             kwargs={
                 "slug": team.league.tournament.slug,
                 "team_pk": team.pk,

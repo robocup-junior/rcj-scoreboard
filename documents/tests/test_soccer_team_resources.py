@@ -37,21 +37,23 @@ def _soccer_committee(world):
 
 def test_soccer_committee_browses_only_soccer_folders(client, world):
     client.force_login(_soccer_committee(world))
-    html = client.get(reverse("materials:cabinet_browse", kwargs=_kw(world))).content.decode()
+    html = client.get(
+        reverse("cabinet:browse", kwargs=_kw(world)) + "?sport=soccer"
+    ).content.decode()
     assert "SoccerTeam" in html
     assert "RescueTeam" not in html
-    assert reverse("rescue:cabinet_league", kwargs=_kw(world, abbrev="SC")) in html
+    assert reverse("cabinet:league", kwargs=_kw(world, abbrev="SC")) in html
 
 
 def test_soccer_committee_uses_soccer_folders_not_rescue_ones(client, world, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament = world["tournament"]
     client.force_login(_soccer_committee(world))
-    url = reverse("rescue:cabinet_league", kwargs=_kw(world, abbrev="SC"))
+    url = reverse("cabinet:league", kwargs=_kw(world, abbrev="SC"))
     upload = SimpleUploadedFile("rules.txt", b"all the stuff", content_type="text/plain")
     assert client.post(url, {"file": upload}).status_code == 302
     cabinet_file = CabinetFile.objects.get(league=world["soccer"])
-    serve = reverse("rescue:cabinet_file", kwargs=_kw(world, file_pk=cabinet_file.pk))
+    serve = reverse("cabinet:file", kwargs=_kw(world, file_pk=cabinet_file.pk))
     served = client.get(serve)
     assert served.status_code == 200
     assert b"".join(served.streaming_content) == b"all the stuff"
@@ -59,12 +61,10 @@ def test_soccer_committee_uses_soccer_folders_not_rescue_ones(client, world, set
     assert not CabinetFile.objects.filter(tournament=tournament).exists()
 
     rescue_file = CabinetFileFactory(tournament=tournament, team=world["rescue_team"])
-    other = reverse("rescue:cabinet_team", kwargs=_kw(world, team_pk=world["rescue_team"].pk))
+    other = reverse("cabinet:team", kwargs=_kw(world, team_pk=world["rescue_team"].pk))
     assert client.get(other).status_code == 403
     assert (
-        client.get(
-            reverse("rescue:cabinet_file", kwargs=_kw(world, file_pk=rescue_file.pk))
-        ).status_code
+        client.get(reverse("cabinet:file", kwargs=_kw(world, file_pk=rescue_file.pk))).status_code
         == 403
     )
     assert client.post(other, {"delete": rescue_file.pk}).status_code == 403
@@ -73,7 +73,7 @@ def test_soccer_committee_uses_soccer_folders_not_rescue_ones(client, world, set
 
 def test_rescue_committee_still_does_not_reach_soccer_folders(client, world):
     client.force_login(_staff(world["tournament"], "rescue.committee"))
-    url = reverse("rescue:cabinet_team", kwargs=_kw(world, team_pk=world["soccer_team"].pk))
+    url = reverse("cabinet:team", kwargs=_kw(world, team_pk=world["soccer_team"].pk))
     assert client.get(url).status_code == 403
 
 
@@ -84,20 +84,16 @@ def test_soccer_committee_surveys_stay_in_soccer(client, world):
     SurveyFactory(tournament=world["tournament"], name="Rescue", leagues=[world["rescue"]])
     SurveyFactory(tournament=world["tournament"], name="Everybody")
     client.force_login(_soccer_committee(world))
-    resp = client.get(reverse("rescue:survey_list", kwargs=_kw(world)))
+    resp = client.get(reverse("surveys:list", kwargs=_kw(world)))
     assert list(resp.context["surveys"]) == [mine]
-    assert (
-        client.get(reverse("rescue:survey_edit", kwargs=_kw(world, pk=mine.pk))).status_code == 200
-    )
+    assert client.get(reverse("surveys:edit", kwargs=_kw(world, pk=mine.pk))).status_code == 200
     other = Survey.objects.get(name="Rescue")
-    assert (
-        client.get(reverse("rescue:survey_edit", kwargs=_kw(world, pk=other.pk))).status_code == 403
-    )
+    assert client.get(reverse("surveys:edit", kwargs=_kw(world, pk=other.pk))).status_code == 403
 
 
 def test_a_new_survey_of_the_soccer_committee_starts_on_soccer_leagues(client, world):
     client.force_login(_soccer_committee(world))
-    resp = client.post(reverse("rescue:survey_list", kwargs=_kw(world)), {"name": "Community"})
+    resp = client.post(reverse("surveys:list", kwargs=_kw(world)), {"name": "Community"})
     assert resp.status_code == 302
     survey = Survey.objects.get(name="Community")
     assert list(survey.leagues.all()) == [world["soccer"]]
@@ -105,7 +101,7 @@ def test_a_new_survey_of_the_soccer_committee_starts_on_soccer_leagues(client, w
 
 def test_the_builder_only_offers_the_committees_own_leagues(client, world):
     survey = SurveyFactory(tournament=world["tournament"], leagues=[world["soccer"]])
-    url = reverse("rescue:survey_edit", kwargs=_kw(world, pk=survey.pk))
+    url = reverse("surveys:edit", kwargs=_kw(world, pk=survey.pk))
     client.force_login(_soccer_committee(world))
     form = client.get(url).context["form"]
     assert list(form.fields["leagues"].queryset) == [world["soccer"]]
@@ -136,14 +132,14 @@ def test_soccer_teams_answer_a_survey_from_the_portal(client, world):
     )
     profile = TeamPortal.objects.create(team=world["soccer_team"])
     url = reverse(
-        "rescue:team_survey",
+        "portal:survey",
         kwargs=_kw(
             world, team_pk=world["soccer_team"].pk, token=profile.access_token, survey_pk=survey.pk
         ),
     )
     assert b'name="q_text"' in client.get(url).content
     assert client.post(url, {"q_text": "We ran a robot day"}).status_code == 302
-    answers_url = reverse("rescue:survey_answers", kwargs=_kw(world, pk=survey.pk))
+    answers_url = reverse("surveys:answers", kwargs=_kw(world, pk=survey.pk))
     client.force_login(_soccer_committee(world))
     assert b"We ran a robot day" in client.get(answers_url).content
 
@@ -162,7 +158,7 @@ def test_soccer_committee_staff_bypass_applies_on_the_portal(client, world):
     )
     profile = TeamPortal.objects.create(team=world["soccer_team"])
     url = reverse(
-        "rescue:team_survey",
+        "portal:survey",
         kwargs=_kw(
             world, team_pk=world["soccer_team"].pk, token=profile.access_token, survey_pk=survey.pk
         ),
@@ -175,5 +171,5 @@ def test_soccer_committee_staff_bypass_applies_on_the_portal(client, world):
 def test_the_sidebar_offers_soccer_tools_to_the_soccer_committee(client, world):
     client.force_login(_soccer_committee(world))
     html = client.get(reverse("soccer:landing", kwargs=_kw(world))).content.decode()
-    assert reverse("materials:cabinet_browse", kwargs=_kw(world)) in html
-    assert reverse("rescue:survey_list", kwargs=_kw(world)) in html
+    assert reverse("cabinet:browse", kwargs=_kw(world)) in html
+    assert reverse("surveys:list", kwargs=_kw(world)) in html

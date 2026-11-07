@@ -6,7 +6,7 @@
 <div class="alert alert-danger" role="alert">
   <p class="mb-1"><strong>{{ file.original_name }} is linked from {{ items|length }} item{{ items|length|pluralize }}.</strong> Deleting it breaks the link in:</p>
   <ul class="mb-0">
-    {% for item in items %}<li><a href="{% url 'materials:config' slug=tournament.slug abbrev=item.league.abbrev pk=item.pk %}">{{ item.name }}</a> ({{ item.league.abbrev }})</li>{% endfor %}
+    {% for item in items %}<li><a href="{% url 'documents:settings' slug=tournament.slug abbrev=item.league.abbrev pk=item.pk %}">{{ item.name }}</a> ({{ item.league.abbrev }})</li>{% endfor %}
   </ul>
 </div>
 <form method="post">{% csrf_token %}

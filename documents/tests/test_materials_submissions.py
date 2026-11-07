@@ -43,7 +43,7 @@ def _hand_in(team, template_key, *, late=False):
 
 
 def _url(tournament):
-    return reverse("materials:submissions", kwargs={"slug": tournament.slug})
+    return reverse("documents:submissions", kwargs={"slug": tournament.slug})
 
 
 def test_one_row_per_team_and_item_including_the_missing(world):

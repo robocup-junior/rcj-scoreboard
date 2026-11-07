@@ -22,7 +22,7 @@ from PIL import Image
 
 from core.models import League, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.forms import RescueDocumentAnswerImageUploadForm, RescueDocumentFileUploadForm
+from documents.forms import AnswerImageUploadForm, DocumentFileUploadForm
 from documents.models import (
     Document,
     Submission,
@@ -98,17 +98,15 @@ def _pdf_upload(name="doc.pdf"):
 
 
 def _admin_hub_url(tournament):
-    return reverse("rescue:document_admin", kwargs={"slug": tournament.slug})
+    return reverse("documents:rescue_hub", kwargs={"slug": tournament.slug})
 
 
 def _config_url(tournament, league):
-    return reverse(
-        "rescue:document_config", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
+    return reverse("documents:settings", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
 
 
 def _teams_url(tournament, *, league=None, q=None):
-    url = reverse("rescue:document_config_teams", kwargs={"slug": tournament.slug})
+    url = reverse("documents:teams", kwargs={"slug": tournament.slug})
     params = {}
     if league is not None:
         params["league"] = league.abbrev
@@ -119,14 +117,14 @@ def _teams_url(tournament, *, league=None, q=None):
 
 def _team_document_url(tournament, team, token):
     return reverse(
-        "rescue:team_document",
+        "portal:document",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 
 
 def _portal_home_url(tournament, team, token):
     return reverse(
-        "rescue:team_portal_home",
+        "portal:home",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 
@@ -151,7 +149,7 @@ def _setup(question, document_kwargs=None):
 
 def _upload_image_url(tournament, team, token):
     return reverse(
-        "rescue:team_document_upload_image",
+        "portal:document_upload_image",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 
@@ -166,7 +164,7 @@ def _png_upload(name="image.png"):
 def _tiff_upload(name="payload.tiff"):
     """A genuine image Django's own ``ImageField`` extension validator
     accepts (TIFF is in ``get_available_image_extensions()``) but
-    ``RescueDocumentAnswerImageUploadForm``'s narrower allowlist rejects
+    ``AnswerImageUploadForm``'s narrower allowlist rejects
     -- exercises ``clean_file``'s own extension check rather than
     Django's built-in one."""
     buf = io.BytesIO()
@@ -849,7 +847,7 @@ def test_post_upload_rejects_oversized_file(client, settings, tmp_path, monkeypa
     # Shrink the cap rather than uploading >20 MB of real bytes, mirroring
     # soccer.tests.test_inspection_photos's RobotPhotoForm.MAX_IMAGE_BYTES
     # monkeypatch idiom.
-    monkeypatch.setattr(RescueDocumentFileUploadForm, "MAX_PDF_BYTES", 5)
+    monkeypatch.setattr(DocumentFileUploadForm, "MAX_PDF_BYTES", 5)
     tournament, team, profile = _setup(PDF_QUESTION)
 
     resp = client.post(
@@ -928,7 +926,7 @@ def test_post_past_deadline_allowed_for_host(client):
 
 # ---------------------------------------------------------------------------
 # Team portal: inline rich-text image upload
-# (RescueDocumentAnswerImageUploadView)
+# (AnswerImageUploadView)
 # ---------------------------------------------------------------------------
 
 
@@ -951,7 +949,7 @@ def test_upload_image_accepts_valid_png_for_input_question(client, settings, tmp
 
 
 def _answer_image_url(tournament, key):
-    return reverse("rescue:document_answer_image", kwargs={"slug": tournament.slug, "key": key})
+    return reverse("documents:answer_image", kwargs={"slug": tournament.slug, "key": key})
 
 
 def test_answer_image_url_returned_by_upload_serves_the_image_anonymously(
@@ -1040,7 +1038,7 @@ def test_upload_image_rejects_oversized_file(client, settings, tmp_path, monkeyp
     settings.MEDIA_ROOT = tmp_path
     # Shrink the cap rather than uploading >5 MB of real bytes, matching
     # test_post_upload_rejects_oversized_file's monkeypatch idiom above.
-    monkeypatch.setattr(RescueDocumentAnswerImageUploadForm, "MAX_IMAGE_BYTES", 5)
+    monkeypatch.setattr(AnswerImageUploadForm, "MAX_IMAGE_BYTES", 5)
     tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
 
     resp = client.post(

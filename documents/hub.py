@@ -12,7 +12,6 @@ from types import SimpleNamespace
 
 from django import forms
 from django.contrib import messages
-from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.http import Http404, JsonResponse
@@ -30,7 +29,7 @@ from core.roles import Cap, Sport
 from core.widgets import league_label
 from documents.conflicts import RULES
 from documents.deadlines import AOE_VALUE, deadline_text, zone_choices, zone_tz
-from documents.forms import RescueDocumentConfigForm
+from documents.forms import DocumentSettingsForm
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
     Document,
@@ -73,13 +72,13 @@ class RescueDocumentAdminHubView(CapabilityRequiredMixin, TemplateView):
     any of the per-league document screens was drilling into that
     league's own page first. This hub is the fix: the CMS-equivalent
     single entry point, not a replacement for the per-league pages
-    (``RescueDocumentConfigView`` and friends below still own the actual
+    (``DocumentSettingsView`` and friends below still own the actual
     functionality; this view is read-only, pure aggregation)."""
 
     required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.RESCUE
 
-    template_name = "rescue/document_admin.html"
+    template_name = "documents/rescue_hub.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -119,14 +118,14 @@ class RescueDocumentAdminHubView(CapabilityRequiredMixin, TemplateView):
         return ctx
 
 
-class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+class DocumentSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host builder for Document. See this
     module's docstring's "Host config builder note" for the visual
     block/question builder's scope."""
 
     required_caps = Cap.DOCS_CONFIGURE
 
-    template_name = "rescue/document_config.html"
+    template_name = "documents/settings.html"
 
     def _get_or_create_config(self):
         league = _require_rescue_league(self.league)
@@ -142,10 +141,10 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
         return league, config
 
     def _form_class(self):
-        return getattr(self, "form_class", None) or RescueDocumentConfigForm
+        return getattr(self, "form_class", None) or DocumentSettingsForm
 
     def _redirect(self, league):
-        return redirect("rescue:document_config", slug=self.tournament.slug, abbrev=league.abbrev)
+        return redirect("documents:settings", slug=self.tournament.slug, abbrev=league.abbrev)
 
     def get(self, request, *args, **kwargs):
         if self.tournament.is_archived:
@@ -204,10 +203,8 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
             "builder_blocks": builder_blocks,
             "read_only": self.tournament.is_archived,
             "raw_blocks_json": raw_blocks_json,
-            "hub_url": reverse("rescue:document_admin", kwargs={"slug": self.tournament.slug}),
-            "teams_url": reverse(
-                "rescue:document_config_teams", kwargs={"slug": self.tournament.slug}
-            )
+            "hub_url": reverse("documents:rescue_hub", kwargs={"slug": self.tournament.slug}),
+            "teams_url": reverse("documents:teams", kwargs={"slug": self.tournament.slug})
             + (f"?league={league.abbrev}" if league is not None else ""),
         }
 
@@ -244,7 +241,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
     required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.RESCUE
 
-    template_name = "rescue/document_teams.html"
+    template_name = "documents/teams.html"
 
     def get(self, request, *args, **kwargs):
         return render(request, self.template_name, self._context())
@@ -278,16 +275,16 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         )
 
     def _list_url(self):
-        url = reverse("rescue:document_config_teams", kwargs={"slug": self.tournament.slug})
+        url = reverse("documents:teams", kwargs={"slug": self.tournament.slug})
         query = self.request.GET.urlencode()
         return f"{url}?{query}" if query else url
 
     def _row_form(self, team, document, data=None):
-        from documents.forms import RescueTeamDocumentForm
+        from documents.forms import TeamDocumentForm
 
         # One form per row on a single page: per-row ids keep them unique
         # and let the "Not saved" summary link to the failing row's input.
-        form = RescueTeamDocumentForm(
+        form = TeamDocumentForm(
             data, instance=document, tournament=self.tournament, auto_id=f"id_team{team.pk}_%s"
         )
         # HTML5 form="..." attribute lets each row's inputs live inside the
@@ -874,15 +871,19 @@ def materials_tabs(tournament, active):
     Reviewers, Shared files."""
     slug = tournament.slug
     tabs = [
-        ("items", "Items", reverse("materials:hub", kwargs={"slug": slug})),
+        ("items", "Items", reverse("documents:hub", kwargs={"slug": slug})),
         (
             "submissions",
             "Hand-ins by team",
-            reverse("materials:submissions", kwargs={"slug": slug}),
+            reverse("documents:submissions", kwargs={"slug": slug}),
         ),
-        ("mail_texts", "Mail texts", reverse("materials:mail_texts", kwargs={"slug": slug})),
-        ("reviewers", "Reviewers", reverse("materials:reviewers", kwargs={"slug": slug})),
-        ("files", "Shared files", reverse("materials:cabinet_browse", kwargs={"slug": slug})),
+        ("mail_texts", "Mail texts", reverse("documents:mail_texts", kwargs={"slug": slug})),
+        ("reviewers", "Reviewers", reverse("documents:reviewers", kwargs={"slug": slug})),
+        (
+            "files",
+            "Shared files",
+            reverse("cabinet:browse", kwargs={"slug": slug}) + f"?sport={League.Type.SOCCER}",
+        ),
     ]
     return [{"key": k, "label": label, "url": url, "active": k == active} for k, label, url in tabs]
 
@@ -931,7 +932,7 @@ def _local_deadline(date_text, time_text, zone, tournament):
     return naive.replace(tzinfo=zone_tz(_stored_zone(zone, tournament), tournament))
 
 
-class MaterialsTabMixin(CapabilityRequiredMixin):
+class DocumentsTabMixin(CapabilityRequiredMixin):
     """The capability and the tab bar every tab of the materials area shares."""
 
     required_caps = Cap.DOCS_CONFIGURE
@@ -945,11 +946,11 @@ class MaterialsTabMixin(CapabilityRequiredMixin):
         return ctx
 
 
-class MaterialsHubView(MaterialsTabMixin, TemplateView):
+class DocumentsHubView(DocumentsTabMixin, TemplateView):
     """The Items tab (MAT-C): one block per soccer league with its prompts, its table and its
     mail strip, and the deadline bar that sets one deadline on the ticked rows."""
 
-    template_name = "materials/hub.html"
+    template_name = "documents/hub.html"
 
     def _leagues(self):
         return list(
@@ -1135,7 +1136,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
             return self._set_deadline(request)
         if action == "bulk_deadline":
             return self._bulk_deadline(request)
-        return redirect("materials:hub", slug=self.tournament.slug)
+        return redirect("documents:hub", slug=self.tournament.slug)
 
     def _item(self, pk):
         return (
@@ -1159,7 +1160,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
         config.requirement = value
         config.enabled = value != Document.Requirement.OFF
         config.save(update_fields=["requirement", "enabled"])
-        return redirect("materials:hub", slug=self.tournament.slug)
+        return redirect("documents:hub", slug=self.tournament.slug)
 
     @locks_tournament
     def _set_deadline(self, request):
@@ -1168,7 +1169,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
         config = self._item(request.POST.get("item"))
         if config is None:
             raise Http404
-        back = redirect("materials:hub", slug=self.tournament.slug)
+        back = redirect("documents:hub", slug=self.tournament.slug)
         date_text = (request.POST.get("date") or "").strip()
         if not date_text:
             config.default_deadline = None
@@ -1199,7 +1200,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
         deadline are listed on a red confirmation first; its tick "Keep rows that already have
         a deadline" leaves them alone."""
         post = request.POST
-        back = redirect("materials:hub", slug=self.tournament.slug)
+        back = redirect("documents:hub", slug=self.tournament.slug)
         ids = [i for i in post.getlist("items") if i.isdigit()]
         configs = [c for c in map(self._item, ids) if c is not None]
         zone = post.get("zone") or AOE_VALUE
@@ -1219,7 +1220,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
         if replaced and not post.get("confirmed"):
             return render(
                 request,
-                "materials/deadline_confirm.html",
+                "documents/deadline_confirm.html",
                 {
                     "tournament": self.tournament,
                     "tabs": materials_tabs(self.tournament, "items"),
@@ -1259,7 +1260,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
         messages.success(
             request, f"Set the deadline on {changed} item{'s' if changed != 1 else ''}."
         )
-        return redirect("materials:hub", slug=self.tournament.slug)
+        return redirect("documents:hub", slug=self.tournament.slug)
 
     @locks_tournament
     def _add_item(self, request):
@@ -1274,7 +1275,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
             raise Http404
         template = request.POST.get("template") or ""
         name = (request.POST.get("name") or "").strip()
-        back = redirect("materials:hub", slug=self.tournament.slug)
+        back = redirect("documents:hub", slug=self.tournament.slug)
         if template:
             if template not in {t["key"] for t in templates_not_yet_in(league)}:
                 messages.error(request, "That template is already an item of this league.")
@@ -1293,7 +1294,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
             config = create_blank_item(league, name)
         messages.success(request, f"Added {config.name} to {league.abbrev}.")
         return redirect(
-            "materials:config", slug=self.tournament.slug, abbrev=league.abbrev, pk=config.pk
+            "documents:settings", slug=self.tournament.slug, abbrev=league.abbrev, pk=config.pk
         )
 
     def _add_wide_item(self, request, key):
@@ -1301,7 +1302,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
         sport = WIDE_SPORTS[key]
         name = (request.POST.get("name") or "").strip()
         template = request.POST.get("template") or ""
-        back = redirect("materials:hub", slug=self.tournament.slug)
+        back = redirect("documents:hub", slug=self.tournament.slug)
         if template:
             if key != "everyone" or template not in {
                 t["key"] for t in wide_templates_not_yet_in(self.tournament)
@@ -1314,7 +1315,7 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
                 return back
             config, _ = seed_wide_item(self.tournament, template, name or None)
             messages.success(request, f"Added {config.name}.")
-            return redirect("materials:config_wide", slug=self.tournament.slug, pk=config.pk)
+            return redirect("documents:settings_wide", slug=self.tournament.slug, pk=config.pk)
         if not name:
             messages.error(request, "Give the new item a name.")
             return back
@@ -1323,13 +1324,13 @@ class MaterialsHubView(MaterialsTabMixin, TemplateView):
             return back
         config = create_wide_item(self.tournament, name, sport)
         messages.success(request, f"Added {config.name}.")
-        return redirect("materials:config_wide", slug=self.tournament.slug, pk=config.pk)
+        return redirect("documents:settings_wide", slug=self.tournament.slug, pk=config.pk)
 
 
-class MaterialsMailTextsView(MaterialsTabMixin, TemplateView):
+class MailTextsView(DocumentsTabMixin, TemplateView):
     """The Mail texts tab: the two saved texts with a preview as the sample team gets them."""
 
-    template_name = "materials/mail_texts.html"
+    template_name = "documents/mail_texts.html"
     active_tab = "mail_texts"
 
     def get_context_data(self, **kwargs):
@@ -1352,7 +1353,7 @@ class MaterialsMailTextsView(MaterialsTabMixin, TemplateView):
         from core.mail_texts import ensure_mail_texts
 
         text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
-        back = redirect("materials:mail_texts", slug=self.tournament.slug)
+        back = redirect("documents:mail_texts", slug=self.tournament.slug)
         if text is None:
             messages.error(request, "Pick one of the mail texts to save.")
             return back
@@ -1367,11 +1368,11 @@ class MaterialsMailTextsView(MaterialsTabMixin, TemplateView):
         return back
 
 
-class MaterialsReviewersView(MaterialsTabMixin, TemplateView):
+class ReviewersView(DocumentsTabMixin, TemplateView):
     """The Reviewers tab: who reviews each league, the reviewer conflict rules, and where the
     role is granted."""
 
-    template_name = "materials/reviewers.html"
+    template_name = "documents/reviewers.html"
     active_tab = "reviewers"
 
     def get_context_data(self, **kwargs):
@@ -1402,7 +1403,7 @@ class MaterialsReviewersView(MaterialsTabMixin, TemplateView):
         self.tournament.materials_conflicts_off = [rule for rule in RULES if rule not in on]
         self.tournament.save(update_fields=["materials_conflicts_off"])
         messages.success(request, "Reviewer conflict rules saved.")
-        return redirect("materials:reviewers", slug=self.tournament.slug)
+        return redirect("documents:reviewers", slug=self.tournament.slug)
 
 
 def _question_shape(blocks):
@@ -1428,7 +1429,7 @@ def _question_shape(blocks):
 DEFAULT_FILE_FORMATS = ("pdf", "png", "jpg", "webp", "mp4", "zip")
 
 
-class MaterialConfigForm(RescueDocumentConfigForm):
+class ItemSettingsForm(DocumentSettingsForm):
     """One material's settings; the rubric points are the tournament's own copy of the
     published numbers."""
 
@@ -1758,14 +1759,14 @@ def sync_linked_files(config):
 
 
 def forms_formats():
-    from documents.forms import RescueDocumentFileUploadForm
+    from documents.forms import DocumentFileUploadForm
 
-    return list(RescueDocumentFileUploadForm._FORMAT_RULES)
+    return list(DocumentFileUploadForm._FORMAT_RULES)
 
 
 class ItemScopeMixin:
-    """Lets an item view serve the league URL (``leagues/<abbrev>/materials/<pk>/...``) and the
-    league-less one (``materials/items/<pk>/...``) of an item for everyone or for all soccer
+    """Lets an item view serve the league URL (``leagues/<abbrev>/documents/<pk>/...``) and the
+    league-less one (``documents/<pk>/...``) of an item for everyone or for all soccer
     teams (P-M3). ``self.league`` is ``None`` on the second; list this mixin before the league
     mixins."""
 
@@ -1809,12 +1810,12 @@ class ItemScopeMixin:
         return config
 
     def item_url(self, name, config=None, **extra):
-        """URL of the view ``name`` (``config``, ``delete``, ``item_files``) for the item in its
+        """URL of the view ``name`` (``settings``, ``delete``, ``files``) for the item in its
         scope as it is now."""
         config = config or self.item_or_404()
         if config.league_id:
             return reverse(
-                f"materials:{name}",
+                f"documents:{name}",
                 kwargs={
                     "slug": self.tournament.slug,
                     "abbrev": config.league.abbrev,
@@ -1823,17 +1824,17 @@ class ItemScopeMixin:
                 },
             )
         return reverse(
-            f"materials:{name}_wide",
+            f"documents:{name}_wide",
             kwargs={"slug": self.tournament.slug, "pk": config.pk, **extra},
         )
 
 
-class MaterialConfigView(ItemScopeMixin, RescueDocumentConfigView):
+class ItemSettingsView(ItemScopeMixin, DocumentSettingsView):
     """One hand-in item of one soccer league: settings, team-facing questions and rubric
     points. Reuses the Rescue builder page."""
 
-    template_name = "rescue/document_config.html"
-    form_class = MaterialConfigForm
+    template_name = "documents/settings.html"
+    form_class = ItemSettingsForm
 
     def _config(self):
         config = self.item_or_404()
@@ -1879,10 +1880,10 @@ class MaterialConfigView(ItemScopeMixin, RescueDocumentConfigView):
         # In the wizard's hand-in step a saved material goes back to the team materials list,
         # where the other materials are set up (N81). Loading the template stays on the page.
         if not stay and wizard.on_step(self.request, self.tournament, "handin"):
-            return redirect("materials:hub", slug=self.tournament.slug)
+            return redirect("documents:hub", slug=self.tournament.slug)
         # The scope may just have changed, so the URL follows the row as it is saved now.
         config = Document.objects.filter(pk=self.kwargs["pk"]).first() or self.item_or_404()
-        return redirect(self.item_url("config", config))
+        return redirect(self.item_url("settings", config))
 
     def _context(self, league, config, form):
         ctx = super()._context(league, config, form)
@@ -1892,17 +1893,17 @@ class MaterialConfigView(ItemScopeMixin, RescueDocumentConfigView):
                 "material": True,
                 "material_label": config.name,
                 "has_template_rubric": config.template_key in STANDARD,
-                "picker_url": self.item_url("item_files", config),
+                "picker_url": self.item_url("files", config),
                 "delete_url": self.item_url("delete", config),
-                "hub_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
+                "hub_url": reverse("documents:hub", kwargs={"slug": self.tournament.slug}),
                 "teams_url": None,
                 "not_set_up": False,
                 "scope_label": config.scope_label,
                 "import_teams_url": reverse(
-                    "materials:import_teams", kwargs={"slug": self.tournament.slug}
+                    "documents:import_teams", kwargs={"slug": self.tournament.slug}
                 ),
                 "results_url": (
-                    reverse("materials:results", kwargs={"slug": self.tournament.slug, "pk": pk})
+                    reverse("documents:results", kwargs={"slug": self.tournament.slug, "pk": pk})
                     if self.staff.everything and choice_questions(config)
                     else None
                 ),
@@ -1918,7 +1919,7 @@ class MaterialConfigView(ItemScopeMixin, RescueDocumentConfigView):
                 ]
                 if league is not None
                 else [],
-                "material_fields": [form[name] for name in MaterialConfigForm.ORDER],
+                "material_fields": [form[name] for name in ItemSettingsForm.ORDER],
             }
         )
         return ctx
@@ -1974,12 +1975,12 @@ class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
         )
 
 
-class MaterialResultsView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateView):
+class ItemResultsView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateView):
     """The Results tab of an item with a choice question (P-M12), for hosts only: the votes per
     option, and under them each team's vote with its other answers (the "Why?")."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
-    template_name = "materials/vote_results.html"
+    template_name = "documents/results.html"
 
     def _config(self):
         config = (
@@ -2068,7 +2069,7 @@ class MaterialResultsView(CapabilityRequiredMixin, TournamentScopedMixin, Templa
                 "reached": len(reached),
                 "back_url": (
                     reverse(
-                        "materials:config",
+                        "documents:settings",
                         kwargs={
                             "slug": self.tournament.slug,
                             "abbrev": config.league.abbrev,
@@ -2077,7 +2078,7 @@ class MaterialResultsView(CapabilityRequiredMixin, TournamentScopedMixin, Templa
                     )
                     if config.league_id
                     else reverse(
-                        "materials:config_wide",
+                        "documents:settings_wide",
                         kwargs={"slug": self.tournament.slug, "pk": config.pk},
                     )
                 ),
@@ -2086,7 +2087,7 @@ class MaterialResultsView(CapabilityRequiredMixin, TournamentScopedMixin, Templa
         return ctx
 
 
-class MaterialItemFilesView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixin, View):
+class ItemFilesView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixin, View):
     """The Cabinet picker behind the description editor's "Attach file": GET lists the item's
     scope (this league's folder, Everyone, the sport's folder) as JSON; POST uploads a file into
     one of those folders and returns it, so a host never has to leave the item page."""
@@ -2167,13 +2168,13 @@ class MaterialItemFilesView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScope
         return JsonResponse({"id": row.pk, "name": row.original_name, "size": row.size})
 
 
-class MaterialDeleteView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+class ItemDeleteView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     """Delete an item from its settings page, after a red confirmation that names what goes
     with it: the teams' hand-ins and their versions, and the rubric and its reviews. "Off"
     keeps the row, so deleting is never the only way to hide an item."""
 
     required_caps = Cap.DOCS_CONFIGURE
-    template_name = "materials/item_delete.html"
+    template_name = "documents/delete.html"
 
     def _config(self):
         return self.item_or_404()
@@ -2192,7 +2193,7 @@ class MaterialDeleteView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMi
                 "handed_in": handed_in,
                 "versions": SubmissionVersion.objects.filter(submission__document=config).count(),
                 "review_blocks": ReviewBlock.objects.filter(document=config).count(),
-                "cancel_url": self.item_url("config", config),
+                "cancel_url": self.item_url("settings", config),
             }
         )
         return ctx
@@ -2203,7 +2204,7 @@ class MaterialDeleteView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMi
         name = config.name
         config.delete()
         messages.success(request, f"Deleted {name} from {config.scope_label}.")
-        return redirect("materials:hub", slug=self.tournament.slug)
+        return redirect("documents:hub", slug=self.tournament.slug)
 
 
 class UseStandardItemsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
@@ -2220,7 +2221,7 @@ class UseStandardItemsView(CapabilityRequiredMixin, TournamentScopedMixin, View)
         ).first()
         if league is None:
             messages.error(request, "Pick a soccer league to add the standard items to.")
-            return redirect("materials:hub", slug=self.tournament.slug)
+            return redirect("documents:hub", slug=self.tournament.slug)
         created = use_standard_items(league)
         if created:
             messages.success(
@@ -2229,15 +2230,15 @@ class UseStandardItemsView(CapabilityRequiredMixin, TournamentScopedMixin, View)
             )
         else:
             messages.info(request, f"{league.abbrev} already has every standard item.")
-        return redirect("materials:hub", slug=self.tournament.slug)
+        return redirect("documents:hub", slug=self.tournament.slug)
 
 
-class MaterialResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+class ItemResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     """Reset an item to its template: a red confirmation page naming each field that goes back,
     then the POST (P-M1'). Only template-governed fields change."""
 
     required_caps = Cap.DOCS_CONFIGURE
-    template_name = "materials/reset_confirm.html"
+    template_name = "documents/reset.html"
 
     def _config(self):
         league = _require_soccer_league(self.league)
@@ -2258,7 +2259,7 @@ class MaterialResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
                 "config": config,
                 "fields": [TEMPLATE_FIELDS[k] for k in template_diff(config)],
                 "template_label": STANDARD[config.template_key].label,
-                "cancel_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
+                "cancel_url": reverse("documents:hub", kwargs={"slug": self.tournament.slug}),
             }
         )
         return ctx
@@ -2274,51 +2275,7 @@ class MaterialResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
             )
         else:
             messages.info(request, f"{config.name} already matches its template.")
-        return redirect("materials:hub", slug=self.tournament.slug)
-
-
-class MaterialsMyReviewsView(TournamentScopedMixin, TemplateView):
-    """The signed-in reviewer's soccer materials: for each soccer league they hold a reviewer
-    row in, the materials that are on, linking to that material's queue. Like Rescue's page,
-    a user with nothing to list gets a 404 (hosts included: their entry is the hub)."""
-
-    template_name = "materials/my_reviews.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        from documents.models import Reviewer
-
-        self.grants = (
-            list(
-                Reviewer.objects.filter(
-                    user=request.user,
-                    league__tournament=self.tournament,
-                    league__league_type=League.Type.SOCCER,
-                ).select_related("league")
-            )
-            if request.user.is_authenticated
-            else []
-        )
-        if not self.grants:
-            self.ensure_visible(request)
-            if not request.user.is_authenticated:
-                return redirect_to_login(request.get_full_path())
-            raise Http404("You are not a materials reviewer in this tournament.")
-        return super().dispatch(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        leagues = sorted((g.league for g in self.grants), key=lambda lg: (lg.order, lg.name))
-        configs = Document.objects.filter(league__in=leagues, enabled=True).exclude(
-            kind=Document.Kind.DOCUMENT
-        )
-        by_league = {}
-        for config in configs.exclude(requirement=Document.Requirement.OFF):
-            by_league.setdefault(config.league_id, []).append(config)
-        ctx["tournament"] = self.tournament
-        ctx["groups"] = [
-            {"league": league, "configs": by_league.get(league.pk, [])} for league in leagues
-        ]
-        return ctx
+        return redirect("documents:hub", slug=self.tournament.slug)
 
 
 TODO_GROUPS = (

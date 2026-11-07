@@ -33,35 +33,31 @@ def _team_token(team):
 
 
 def _browse_url(tournament):
-    return reverse("rescue:cabinet_browse", kwargs={"slug": tournament.slug})
+    return reverse("cabinet:browse", kwargs={"slug": tournament.slug})
 
 
 def _folder_league_url(tournament, league):
-    return reverse(
-        "rescue:cabinet_league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
+    return reverse("cabinet:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
 
 
 def _folder_team_url(tournament, team):
-    return reverse("rescue:cabinet_team", kwargs={"slug": tournament.slug, "team_pk": team.pk})
+    return reverse("cabinet:team", kwargs={"slug": tournament.slug, "team_pk": team.pk})
 
 
 def _serve_url(tournament, cabinet_file):
-    return reverse(
-        "rescue:cabinet_file", kwargs={"slug": tournament.slug, "file_pk": cabinet_file.pk}
-    )
+    return reverse("cabinet:file", kwargs={"slug": tournament.slug, "file_pk": cabinet_file.pk})
 
 
 def _portal_url(tournament, team, token):
     return reverse(
-        "rescue:team_cabinet",
+        "portal:cabinet",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 
 
 def _portal_download_url(tournament, team, token, cabinet_file):
     return reverse(
-        "rescue:team_cabinet_file",
+        "portal:cabinet_file",
         kwargs={
             "slug": tournament.slug,
             "team_pk": team.pk,
@@ -73,7 +69,7 @@ def _portal_download_url(tournament, team, token, cabinet_file):
 
 def _portal_home_url(tournament, team, token):
     return reverse(
-        "rescue:team_portal_home",
+        "portal:home",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 

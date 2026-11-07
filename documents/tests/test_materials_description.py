@@ -57,7 +57,7 @@ def _save(client, league, config, description):
         "scoring_max_points": "7",
         "scoring_bonus_points": "0",
     }
-    return client.post(reverse("materials:config", kwargs=_item_kwargs(league, config)), data)
+    return client.post(reverse("documents:settings", kwargs=_item_kwargs(league, config)), data)
 
 
 def test_saving_rebuilds_the_linked_files_from_the_description(client, tournament, league, host):
@@ -89,12 +89,12 @@ def test_the_team_page_links_attached_files_through_its_token(client, tournament
     team = TeamFactory(league=league)
     token = get_or_create_team_profile(team).access_token
     url = reverse(
-        "materials:team_material",
+        "portal:document",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token, "item": config.pk},
     )
     html = client.get(url).content.decode()
     download = reverse(
-        "rescue:team_cabinet_file",
+        "portal:cabinet_file",
         kwargs={
             "slug": tournament.slug,
             "team_pk": team.pk,
@@ -115,7 +115,7 @@ def test_the_picker_lists_the_scope_and_uploads_into_a_folder(client, tournament
     CabinetFileFactory(tournament=tournament, league=league, original_name="mine.txt")
     CabinetFileFactory(tournament=tournament, original_name="all.txt")
     CabinetFileFactory(tournament=tournament, sport="rescue", original_name="rescue-only.txt")
-    url = reverse("materials:item_files", kwargs=_item_kwargs(league, config))
+    url = reverse("documents:files", kwargs=_item_kwargs(league, config))
     folders = {f["key"]: f for f in client.get(url).json()["folders"]}
     assert [f["name"] for f in folders["league"]["files"]] == ["mine.txt"]
     assert [f["name"] for f in folders["everyone"]["files"]] == ["all.txt"]
@@ -134,7 +134,7 @@ def test_deleting_a_linked_file_asks_first_and_names_the_items(client, tournamen
     config.description = f'<a href="/cabinet-file/{cabinet_file.pk}/">x</a>'
     config.save()
     config.linked_files.add(cabinet_file)
-    folder = reverse("rescue:cabinet_league", kwargs={"slug": tournament.slug, "abbrev": "SOC"})
+    folder = reverse("cabinet:league", kwargs={"slug": tournament.slug, "abbrev": "SOC"})
     page = client.get(folder).content.decode()
     assert "Team description paper" in page  # the backlink
     asked = client.post(folder, {"delete": cabinet_file.pk})
@@ -152,7 +152,7 @@ def test_the_teams_cabinet_list_says_which_items_use_a_file(client, tournament, 
     team = TeamFactory(league=league)
     token = get_or_create_team_profile(team).access_token
     url = reverse(
-        "rescue:team_cabinet",
+        "portal:cabinet",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
     assert "Poster" in client.get(url).content.decode()
@@ -163,7 +163,7 @@ def test_no_native_confirm_in_the_materials_templates():
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parents[2] / "templates"
-    pages = [*root.joinpath("materials").glob("*.html"), root / "rescue" / "document_config.html"]
+    pages = [p for p in root.joinpath("documents").glob("*.html") if p.name != "review_form.html"]
     assert pages and not [p.name for p in pages if "confirm(" in p.read_text()]
 
 
@@ -172,6 +172,6 @@ def test_the_reload_button_opens_a_dialog_that_says_what_it_replaces(
 ):
     config, _ = ensure_material(league, "tdp")
     html = client.get(
-        reverse("materials:config", kwargs=_item_kwargs(league, config))
+        reverse("documents:settings", kwargs=_item_kwargs(league, config))
     ).content.decode()
     assert "<dialog" in html and "Replaced:" in html and "Kept:" in html

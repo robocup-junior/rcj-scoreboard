@@ -39,10 +39,8 @@ def _upload(client, url, name="a.txt"):
 def test_a_host_uploads_to_everyone_and_to_a_sport_folder(client, world):
     tournament, _rescue, _soccer = world
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    assert _upload(client, _url("rescue:cabinet_everyone", tournament)).status_code == 302
-    assert (
-        _upload(client, _url("rescue:cabinet_sport", tournament, sport="soccer")).status_code == 302
-    )
+    assert _upload(client, _url("cabinet:everyone", tournament)).status_code == 302
+    assert _upload(client, _url("cabinet:sport", tournament, sport="soccer")).status_code == 302
     kinds = sorted(f.folder for f in CabinetFile.objects.all())
     assert kinds == ["everyone", "sport"]
     assert CabinetFile.objects.get(sport="soccer").league_id is None
@@ -51,17 +49,17 @@ def test_a_host_uploads_to_everyone_and_to_a_sport_folder(client, world):
 def test_the_everyone_folder_is_hosts_only(client, world):
     tournament, _rescue, _soccer = world
     client.force_login(_staff(tournament, "soccer.committee"))
-    assert client.get(_url("rescue:cabinet_everyone", tournament)).status_code == 403
-    assert _upload(client, _url("rescue:cabinet_everyone", tournament)).status_code == 403
+    assert client.get(_url("cabinet:everyone", tournament)).status_code == 403
+    assert _upload(client, _url("cabinet:everyone", tournament)).status_code == 403
     assert not CabinetFile.objects.exists()
 
 
 def test_a_sport_folder_is_for_that_sports_committee(client, world):
     tournament, _rescue, _soccer = world
     client.force_login(_staff(tournament, "soccer.committee"))
-    assert client.get(_url("rescue:cabinet_sport", tournament, sport="soccer")).status_code == 200
-    assert client.get(_url("rescue:cabinet_sport", tournament, sport="rescue")).status_code == 403
-    assert client.get(_url("rescue:cabinet_sport", tournament, sport="nonsense")).status_code == 404
+    assert client.get(_url("cabinet:sport", tournament, sport="soccer")).status_code == 200
+    assert client.get(_url("cabinet:sport", tournament, sport="rescue")).status_code == 403
+    assert client.get(_url("cabinet:sport", tournament, sport="nonsense")).status_code == 404
 
 
 def test_each_sports_page_lists_only_its_own_leagues(client, world):
@@ -69,8 +67,8 @@ def test_each_sports_page_lists_only_its_own_leagues(client, world):
     TeamFactory(league=rescue, name="Rescuers")
     TeamFactory(league=soccer, name="Kickers")
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    rescue_page = client.get(_url("rescue:cabinet_browse", tournament)).content.decode()
-    soccer_page = client.get(_url("materials:cabinet_browse", tournament)).content.decode()
+    rescue_page = client.get(_url("cabinet:browse", tournament)).content.decode()
+    soccer_page = client.get(_url("cabinet:browse", tournament) + "?sport=soccer").content.decode()
     assert "Rescuers" in rescue_page and "Kickers" not in rescue_page
     assert "Kickers" in soccer_page and "Rescuers" not in soccer_page
     for page in (rescue_page, soccer_page):
@@ -80,7 +78,7 @@ def test_each_sports_page_lists_only_its_own_leagues(client, world):
 def test_a_committee_sees_only_its_sports_wider_folder(client, world):
     tournament, _rescue, _soccer = world
     client.force_login(_staff(tournament, "soccer.committee"))
-    page = client.get(_url("materials:cabinet_browse", tournament)).content.decode()
+    page = client.get(_url("cabinet:browse", tournament) + "?sport=soccer").content.decode()
     assert "All Soccer teams" in page and "Everyone" not in page
 
 
@@ -92,11 +90,11 @@ def test_a_team_downloads_everyone_and_its_sport_folder_but_not_another_sports(c
     mine = CabinetFileFactory(tournament=tournament, sport="soccer")
     other = CabinetFileFactory(tournament=tournament, sport="rescue")
     kwargs = {"team_pk": team.pk, "token": token}
-    listing = client.get(_url("rescue:team_cabinet", tournament, **kwargs)).content.decode()
+    listing = client.get(_url("portal:cabinet", tournament, **kwargs)).content.decode()
     assert everyone.original_name in listing and mine.original_name in listing
     assert other.original_name not in listing
     for file, status in ((everyone, 200), (mine, 200), (other, 404)):
-        url = _url("rescue:team_cabinet_file", tournament, file_pk=file.pk, **kwargs)
+        url = _url("portal:cabinet_file", tournament, file_pk=file.pk, **kwargs)
         response = client.get(url)
         assert response.status_code == status
         if response.streaming:

@@ -962,9 +962,7 @@ def test_rescue_portal_link_regenerate_rechecks_the_archive_under_the_lock(
     team = TeamFactory(league=_rescue_stage(tournament).league)
     profile = get_or_create_team_profile(team)
     before = profile.access_token
-    url = reverse(
-        "rescue:team_portal_regenerate", kwargs={"slug": tournament.slug, "team_pk": team.pk}
-    )
+    url = reverse("portal:regenerate", kwargs={"slug": tournament.slug, "team_pk": team.pk})
     _settle(tournament, archived)
     response = host_client.post(url)
     profile.refresh_from_db()

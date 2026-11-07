@@ -836,6 +836,6 @@ def test_detail_type_pill_names_a_non_bracket_knockout(
 
 def test_league_page_links_its_cabinet_for_a_host(host_client, league):
     cabinet = reverse(
-        "rescue:cabinet_league", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+        "cabinet:league", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
     )
     assert cabinet in host_client.get(_league_url("league_detail", league)).content.decode()

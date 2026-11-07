@@ -24,10 +24,7 @@ _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
-_MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
-_MY_MATERIAL_REVIEWS = Section(
-    "my_material_reviews", "My materials reviews", "materials:my_reviews"
-)
+_MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
 _STAFF = Section("staff", "Users & roles", "tournament:staff_roles")
 _MAIL = Section("mail", "Mail", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
@@ -48,8 +45,9 @@ _EXACT: dict[str, Section] = {
     "tournament:volunteer_request": _VOLUNTEER_REQUEST,
     "tournament:staff_roles": _STAFF,
     "tournament:activity": _ACTIVITY,
-    "rescue:my_reviews": _MY_REVIEWS,
-    "materials:my_reviews": _MY_MATERIAL_REVIEWS,
+    "documents:my_reviews": _MY_REVIEWS,
+    "documents:rescue_hub": _RESCUE,
+    "documents:teams": _RESCUE,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,
     "soccer:landing": _SOCCER,
@@ -72,7 +70,10 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:event_categor", _CALENDAR),
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
-    ("materials:", _SOCCER),
+    ("cabinet:", _RESCUE),
+    ("surveys:", _RESCUE),
+    ("portal:", _RESCUE),
+    ("documents:", _SOCCER),
     ("tournament:field_", _FIELDS),
     ("soccer:inspection_", _INSPECTION),
     ("soccer:robot_", _INSPECTION),

@@ -52,11 +52,11 @@ def _detail(league):
 
 
 def _hub(tournament):
-    return reverse("materials:hub", kwargs={"slug": tournament.slug})
+    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def _use_url(tournament):
-    return reverse("materials:use_standard", kwargs={"slug": tournament.slug})
+    return reverse("documents:use_standard", kwargs={"slug": tournament.slug})
 
 
 def test_creating_a_soccer_league_creates_no_items(client, tournament):
@@ -153,7 +153,7 @@ def test_delete_asks_first_and_names_the_hand_ins(client, tournament, league):
     _login(client, tournament)
     config, _ = seed_item(league, "poster")
     url = reverse(
-        "materials:delete",
+        "documents:delete",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
     )
     html = client.get(url).content.decode()

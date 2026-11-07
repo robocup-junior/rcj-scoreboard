@@ -9,22 +9,11 @@ from django.urls import path
 from core.models import League
 from core.views.sport import SportOverviewView
 from core.views.volunteer import RescueVolunteerListView
-from documents import cabinet, hub, portal, review, submit, surveys
 from rescue import judging_line, judging_maze, judging_simulation, technical_challenge, views
 
 app_name = "rescue"
 
 urlpatterns = [
-    path(
-        "rescue/portal-access/<int:team_pk>/regenerate/",
-        portal.TeamPortalRegenerateView.as_view(),
-        name="team_portal_regenerate",
-    ),
-    path(
-        "rescue/portal-access/<int:team_pk>/create/",
-        portal.TeamPortalCreateView.as_view(),
-        name="team_portal_create",
-    ),
     path("rescue/", SportOverviewView.as_view(sport=League.Type.RESCUE), name="landing"),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(
@@ -38,17 +27,6 @@ urlpatterns = [
         name="round_delete",
     ),
     path("rescue/fields/", views.RescueFieldListView.as_view(), name="fields"),
-    path(
-        "rescue/document-admin/",
-        hub.RescueDocumentAdminHubView.as_view(),
-        name="document_admin",
-    ),
-    path("rescue/my-reviews/", review.RescueMyReviewsView.as_view(), name="my_reviews"),
-    path(
-        "rescue/document-config/teams/",
-        hub.RescueTeamDocumentListView.as_view(),
-        name="document_config_teams",
-    ),
     path(
         "rescue/fields/<int:pk>/delete/",
         views.RescueFieldDeleteView.as_view(),
@@ -123,126 +101,6 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/technical-challenge/",
         technical_challenge.RescueTechnicalChallengeScoreView.as_view(),
         name="stage_technical_challenge",
-    ),
-    path(
-        "rescue/team/<int:team_pk>/<str:token>/",
-        portal.TeamPortalHomeView.as_view(),
-        name="team_portal_home",
-    ),
-    path(
-        "rescue/cabinet/",
-        cabinet.CabinetBrowseView.as_view(),
-        name="cabinet_browse",
-    ),
-    path(
-        "rescue/cabinet/everyone/",
-        cabinet.CabinetFolderView.as_view(),
-        name="cabinet_everyone",
-    ),
-    path(
-        "rescue/cabinet/sport/<str:sport>/",
-        cabinet.CabinetFolderView.as_view(),
-        name="cabinet_sport",
-    ),
-    path(
-        "rescue/cabinet/league/<str:abbrev>/",
-        cabinet.CabinetFolderView.as_view(),
-        name="cabinet_league",
-    ),
-    path(
-        "rescue/cabinet/team/<int:team_pk>/",
-        cabinet.CabinetFolderView.as_view(),
-        name="cabinet_team",
-    ),
-    path(
-        "rescue/cabinet/files/<int:file_pk>/",
-        cabinet.CabinetServeView.as_view(),
-        name="cabinet_file",
-    ),
-    path(
-        "rescue/team/<int:team_pk>/<str:token>/cabinet/",
-        cabinet.TeamCabinetView.as_view(),
-        name="team_cabinet",
-    ),
-    path(
-        "rescue/team/<int:team_pk>/<str:token>/cabinet/files/<int:file_pk>/",
-        cabinet.TeamCabinetDownloadView.as_view(),
-        name="team_cabinet_file",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/",
-        hub.RescueDocumentConfigView.as_view(),
-        name="document_config",
-    ),
-    path(
-        "rescue/team/<int:team_pk>/<str:token>/document/",
-        submit.RescueDocumentFormView.as_view(),
-        name="team_document",
-    ),
-    path(
-        "rescue/team/<int:team_pk>/<str:token>/document/upload-image/",
-        submit.RescueDocumentAnswerImageUploadView.as_view(),
-        name="team_document_upload_image",
-    ),
-    path(
-        "rescue/document-images/<str:key>/",
-        submit.RescueDocumentAnswerImageView.as_view(),
-        name="document_answer_image",
-    ),
-    path(
-        "rescue/surveys/",
-        surveys.RescueSurveyListView.as_view(),
-        name="survey_list",
-    ),
-    path(
-        "rescue/surveys/<int:pk>/edit/",
-        surveys.RescueSurveyBuilderView.as_view(),
-        name="survey_edit",
-    ),
-    path(
-        "rescue/surveys/<int:pk>/answers/",
-        surveys.RescueSurveyAnswersView.as_view(),
-        name="survey_answers",
-    ),
-    path(
-        "rescue/surveys/<int:pk>/answers/files/<int:file_pk>/",
-        surveys.RescueSurveyFileServeView.as_view(),
-        name="survey_answer_file",
-    ),
-    path(
-        "rescue/team/<int:team_pk>/<str:token>/survey/<int:survey_pk>/",
-        surveys.RescueSurveyFormView.as_view(),
-        name="team_survey",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/review-config/",
-        review.RescueReviewConfigView.as_view(),
-        name="document_review_config",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/review-assignments/",
-        review.RescueReviewAssignmentView.as_view(),
-        name="document_review_assignments",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/review-status/",
-        review.RescueReviewStatusView.as_view(),
-        name="document_review_status",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/review/",
-        review.RescueDocumentReviewQueueView.as_view(),
-        name="document_review_queue",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/review/<int:team_pk>/",
-        review.RescueDocumentReviewFormView.as_view(),
-        name="document_review_team",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/review/<int:team_pk>/files/<int:file_pk>/",
-        review.RescueDocumentFileServeView.as_view(),
-        name="document_review_file",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/maps/<int:map_pk>/save-as/",

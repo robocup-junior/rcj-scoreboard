@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.forms import RescueDocumentFileUploadForm
+from documents.forms import DocumentFileUploadForm
 from documents.hub import ensure_material, ensure_soccer_materials, rubric_payload
 from documents.models import Document, Submission, validate_blocks_shape
 from documents.review import validate_review_blocks_payload
@@ -41,12 +41,12 @@ def host(client, tournament):
 
 
 def _hub(tournament):
-    return reverse("materials:hub", kwargs={"slug": tournament.slug})
+    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def _config_url(league, kind):
     return reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={
             "slug": league.tournament.slug,
             "abbrev": league.abbrev,
@@ -117,7 +117,7 @@ def test_the_standard_items_button_seeds_them_and_the_hub_lists_them(
     assert client.get(_hub(tournament)).status_code == 200
     assert not Document.objects.filter(league=league).exists()
     client.post(
-        reverse("materials:use_standard", kwargs={"slug": tournament.slug}), {"league": league.pk}
+        reverse("documents:use_standard", kwargs={"slug": tournament.slug}), {"league": league.pk}
     )
     page = client.get(_hub(tournament))
     assert Document.objects.filter(league=league).count() == 4
@@ -202,7 +202,7 @@ def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tourn
     assert client.get(_config_url(league, 999999)).status_code == 404
     rescue = LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
     url = reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={"slug": tournament.slug, "abbrev": rescue.abbrev, "pk": item_pk(league, "tdp")},
     )
     assert client.get(url).status_code == 404
@@ -243,7 +243,7 @@ def test_file_hand_in_follows_the_configured_formats_and_size(league):
 
     def check(name, content_type, size=10, **kwargs):
         upload = SimpleUploadedFile(name, b"x" * size, content_type=content_type)
-        form = RescueDocumentFileUploadForm(files={"file": upload}, question_type="file", **kwargs)
+        form = DocumentFileUploadForm(files={"file": upload}, question_type="file", **kwargs)
         return form.is_valid()
 
     kwargs = {"formats": config.file_formats, "max_mb": config.max_file_mb}

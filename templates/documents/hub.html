@@ -9,7 +9,7 @@
 {% block tournament_heading %}Team materials{% endblock %}
 
 {% block tournament_content %}
-{% include "materials/_tabs.html" %}
+{% include "documents/_tabs.html" %}
 <p class="muted mb-2"><span data-defaults-pending>Default values pending review.</span></p>
 <style>
   .mat-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
@@ -47,7 +47,7 @@
       {% if row.done %}
         <span class="muted">&middot; {{ row.item_count }} item{{ row.item_count|pluralize }} &middot; deadlines set &middot; rubrics &middot; {{ row.reviewer_count }} reviewer{{ row.reviewer_count|pluralize }}{% if row.mail and row.mail.sent %} &middot; links sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"D H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}{% endif %}</span>
       {% else %}
-        {% for prompt in row.prompts %}<span class="pill warn">{% if prompt == "No reviewers" %}<a href="{% url 'materials:reviewers' slug=tournament.slug %}">{{ prompt }}</a>{% else %}{{ prompt }}{% endif %}</span> {% endfor %}
+        {% for prompt in row.prompts %}<span class="pill warn">{% if prompt == "No reviewers" %}<a href="{% url 'documents:reviewers' slug=tournament.slug %}">{{ prompt }}</a>{% else %}{{ prompt }}{% endif %}</span> {% endfor %}
       {% endif %}
     </summary>
     <div class="panel-body">
@@ -95,13 +95,13 @@
               <td data-label="Points" class="muted">{% if cell.config.is_unscored %}Unscored (reviewed only){% elif cell.config.counts_toward_ranking %}{{ cell.config.ranking_points|default_if_none:0|floatformat:"-2" }} pts{% else %}Review only{% endif %}</td>
               <td data-label="Template">
                 {% if cell.custom %}<span class="muted">&mdash; (custom)</span>
-                {% elif cell.changed %}<span class="pill warn">changed from template</span>{% if not tournament.is_archived and not row.wide %} <a href="{% url 'materials:reset_item' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to template</a>{% endif %}
+                {% elif cell.changed %}<span class="pill warn">changed from template</span>{% if not tournament.is_archived and not row.wide %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to template</a>{% endif %}
                 {% else %}<span class="pill mute">from template</span>{% endif %}
                 {% if cell.shared_with %}<div class="muted">shared with {{ cell.shared_with|join:", " }}</div>{% endif %}
               </td>
               <td data-label="Handed in" class="muted">{{ cell.handed_in }}{% if cell.late %} &middot; {{ cell.late }} late{% if cell.on_time_kept %} &middot; {{ cell.on_time_kept }} with an on-time version (as of the deadline) kept{% endif %}{% endif %}</td>
               <td>
-                <a class="btn btn-sm btn-outline-secondary" href="{% if row.wide %}{% url 'materials:config_wide' slug=tournament.slug pk=cell.config.pk %}{% else %}{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}{% endif %}">Edit</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% if row.wide %}{% url 'documents:settings_wide' slug=tournament.slug pk=cell.config.pk %}{% else %}{% url 'documents:settings' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}{% endif %}">Edit</a>
                 {% if cell.rubric_missing %}<div class="mat-hint">Not configured yet: rubric missing</div>{% endif %}
               </td>
             </tr>
@@ -112,7 +112,7 @@
       {% endif %}
       {% if not row.cells and row.wide %}<p class="muted">No item yet. Use "Add item".</p>{% endif %}
       {% if not row.cells and not row.wide and not tournament.is_archived %}
-      <form method="post" action="{% url 'materials:use_standard' slug=tournament.slug %}" class="mat-prompt mb-2">{% csrf_token %}
+      <form method="post" action="{% url 'documents:use_standard' slug=tournament.slug %}" class="mat-prompt mb-2">{% csrf_token %}
         <input type="hidden" name="league" value="{{ row.league.pk }}">
         <button type="submit" class="btn btn-primary">Use the standard items</button>
         <span class="muted">Adds {{ row.standard_items|join:", " }}, each with its template's rubric.</span>

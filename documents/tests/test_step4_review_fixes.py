@@ -38,7 +38,7 @@ def host(client, tournament):
 def _review_url(league, page, kind, **extra):
     pk = kind if isinstance(kind, int) else item_pk(league, kind)
     return reverse(
-        f"materials:review_{page}",
+        f"documents:review_{page}",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "item": pk, **extra},
     )
 
@@ -116,7 +116,7 @@ def test_switching_the_hand_in_swaps_the_questions_after_a_visual_save(client, h
         "scoring_bonus_points": "0",
     }
     url = reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={
             "slug": league.tournament.slug,
             "abbrev": league.abbrev,
@@ -140,7 +140,7 @@ def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, 
         answers={},
         submitted_at=timezone.now(),
     )
-    page = client.get(reverse("materials:hub", kwargs={"slug": tournament.slug}))
+    page = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug}))
     cells = [
         c
         for row in page.context["rows"]
@@ -168,12 +168,12 @@ def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
     cfg_kwargs = {"slug": kwargs["slug"], "abbrev": kwargs["abbrev"], "pk": kwargs["item"]}
     posts = {
         "hub_rules": (
-            reverse("materials:reviewers", kwargs={"slug": tournament.slug}),
+            reverse("documents:reviewers", kwargs={"slug": tournament.slug}),
             {"rules": []},
         ),
-        "config": (reverse("materials:config", kwargs=cfg_kwargs), {"requirement": "off"}),
+        "config": (reverse("documents:settings", kwargs=cfg_kwargs), {"requirement": "off"}),
         "load_template": (
-            reverse("materials:config", kwargs=cfg_kwargs),
+            reverse("documents:settings", kwargs=cfg_kwargs),
             {"action": "load_template"},
         ),
         "review_config": (_review_url(league, "config", "tdp"), {"blocks_json": "[]"}),
@@ -256,7 +256,7 @@ def test_saved_blocks_the_builder_cannot_load_open_in_the_raw_editor(client, hos
             blocks=[{"block_id": "main", "title": "T", "questions": [None]}]
         )
     url = reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={
             "slug": league.tournament.slug,
             "abbrev": league.abbrev,
@@ -305,7 +305,7 @@ def test_reloading_the_rubric_says_which_assignments_went(client, host, league):
     reviewer = Reviewer.objects.create(user=UserFactory(), league=league)
     ReviewAssignment.objects.create(review_block=custom, reviewer=reviewer)
     url = reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={
             "slug": league.tournament.slug,
             "abbrev": league.abbrev,
@@ -339,7 +339,7 @@ def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tou
     config.save()
     page = client.get(
         reverse(
-            "materials:team_portal_home",
+            "portal:home",
             kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": profile.access_token},
         )
     ).content.decode()
@@ -376,7 +376,7 @@ def test_an_optional_leveled_question_can_be_cleared(client, host, league):
 def test_a_file_hand_in_needs_a_named_format(client, host, league):
     config, _ = ensure_material(league, "poster")
     url = reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={
             "slug": league.tournament.slug,
             "abbrev": league.abbrev,
@@ -413,7 +413,7 @@ def test_the_hand_in_labels_are_tied_to_their_inputs(client, tournament, league)
     profile = get_or_create_team_profile(team)
     page = client.get(
         reverse(
-            "materials:team_material",
+            "portal:document",
             kwargs={
                 "slug": tournament.slug,
                 "team_pk": team.pk,
@@ -442,7 +442,7 @@ def test_the_reverse_guard_names_the_migrations_it_belongs_to():
 def _portal(league, team, kind, token=None):
     profile = get_or_create_team_profile(team)
     return reverse(
-        "materials:team_material",
+        "portal:document",
         kwargs={
             "slug": league.tournament.slug,
             "team_pk": team.pk,

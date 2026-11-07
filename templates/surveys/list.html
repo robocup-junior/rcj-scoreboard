@@ -36,8 +36,8 @@
               <td>{% timezone tournament.timezone %}{{ survey.opens_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
               <td>{% timezone tournament.timezone %}{{ survey.deadline|date:"Y-m-d H:i" }}{% endtimezone %}</td>
               <td class="stack-actions" style="text-align:right">
-                <a class="btn btn-sm" href="{% url 'rescue:survey_edit' slug=tournament.slug pk=survey.pk %}">Edit</a>
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:survey_answers' slug=tournament.slug pk=survey.pk %}">Answers</a>
+                <a class="btn btn-sm" href="{% url 'surveys:edit' slug=tournament.slug pk=survey.pk %}">Edit</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'surveys:answers' slug=tournament.slug pk=survey.pk %}">Answers</a>
               </td>
             </tr>
           {% endfor %}

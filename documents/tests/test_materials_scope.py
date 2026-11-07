@@ -48,7 +48,7 @@ def _portal_home(client, team):
     token = get_or_create_team_profile(team).access_token
     return client.get(
         reverse(
-            "materials:team_portal_home",
+            "portal:home",
             kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk, "token": token},
         )
     )
@@ -96,7 +96,7 @@ def test_a_team_hands_a_wide_item_in(client, tournament, se):
     team = TeamFactory(league=se)
     token = get_or_create_team_profile(team).access_token
     url = reverse(
-        "materials:team_material",
+        "portal:document",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token, "item": item.pk},
     )
     assert client.get(url).status_code == 200
@@ -111,7 +111,7 @@ def test_a_wide_item_is_not_reachable_by_a_team_of_another_sport(client, tournam
     rescue_team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="rescue"))
     token = get_or_create_team_profile(rescue_team).access_token
     url = reverse(
-        "materials:team_material",
+        "portal:document",
         kwargs={
             "slug": tournament.slug,
             "team_pk": rescue_team.pk,
@@ -155,12 +155,12 @@ def test_a_team_that_handed_a_wide_item_in_is_no_longer_missing_it(tournament, s
 
 def test_the_hub_has_the_two_wide_groups_above_the_leagues(client, tournament, se, host):
     item = create_wide_item(tournament, "Code of conduct")
-    html = client.get(reverse("materials:hub", kwargs={"slug": tournament.slug})).content.decode()
+    html = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug})).content.decode()
     marks = ("league-everyone", "league-soccer", f"league-{se.pk}")
     everyone, soccer, league = (html.index(f'id="{m}"') for m in marks)
     assert everyone < soccer < league
     assert "Code of conduct" in html
-    url = reverse("materials:config_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
+    url = reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
     assert url in html
 
 
@@ -184,7 +184,7 @@ def _data(config, **extra):
 def _scope_choices(client, league, config):
     page = client.get(
         reverse(
-            "materials:config",
+            "documents:settings",
             kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
         )
     )
@@ -207,7 +207,7 @@ def test_nothing_refuses_a_scored_item_it_just_is_not_offered(client, tournament
     config, _ = ensure_material(se, "poster")
     response = client.post(
         reverse(
-            "materials:config",
+            "documents:settings",
             kwargs={"slug": tournament.slug, "abbrev": se.abbrev, "pk": config.pk},
         ),
         _data(config, scope="everyone", scoring_max_points="5"),
@@ -227,7 +227,7 @@ def test_an_unscored_item_moves_to_everyone_and_the_hub_lists_it_there(
     assert "everyone" in _scope_choices(client, se, config)
     response = client.post(
         reverse(
-            "materials:config",
+            "documents:settings",
             kwargs={"slug": tournament.slug, "abbrev": se.abbrev, "pk": config.pk},
         ),
         _data(config, scope="everyone", unscored="on"),
@@ -236,21 +236,21 @@ def test_an_unscored_item_moves_to_everyone_and_the_hub_lists_it_there(
     assert config.league_id is None and config.sport == ""
     assert response.status_code == 302
     assert response["Location"] == reverse(
-        "materials:config_wide", kwargs={"slug": tournament.slug, "pk": config.pk}
+        "documents:settings_wide", kwargs={"slug": tournament.slug, "pk": config.pk}
     )
     assert items_for_team(TeamFactory(league=sl)).filter(pk=config.pk).exists()
 
 
 def test_a_wide_item_goes_back_to_one_league(client, tournament, se, sl, host):
     item = create_wide_item(tournament, "Safety declaration", "soccer")
-    url = reverse("materials:config_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
+    url = reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
     choices = [v for v, _ in client.get(url).context["form"].fields["scope"].choices]
     assert choices == ["everyone", "soccer", f"league:{se.pk}", f"league:{sl.pk}"]
     response = client.post(url, _data(item, scope=f"league:{sl.pk}", unscored="on"))
     item.refresh_from_db()
     assert item.league_id == sl.pk and item.sport == ""
     assert response["Location"] == reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={"slug": tournament.slug, "abbrev": "SL", "pk": item.pk},
     )
 
@@ -262,7 +262,7 @@ def test_moving_to_a_scope_that_has_the_name_is_refused(client, tournament, se, 
     config = create_blank_item(se, "Safety declaration")
     response = client.post(
         reverse(
-            "materials:config",
+            "documents:settings",
             kwargs={"slug": tournament.slug, "abbrev": se.abbrev, "pk": config.pk},
         ),
         _data(config, scope="everyone", unscored="on"),
@@ -275,11 +275,11 @@ def test_moving_to_a_scope_that_has_the_name_is_refused(client, tournament, se, 
 def test_the_wide_settings_page_has_no_review_links_and_deletes(client, tournament, se, host):
     item = create_wide_item(tournament, "Code of conduct")
     page = client.get(
-        reverse("materials:config_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
+        reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
     )
     assert page.status_code == 200
     assert b"Review queue" not in page.content
-    delete = reverse("materials:delete_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
+    delete = reverse("documents:delete_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
     assert client.get(delete).status_code == 200
     assert client.post(delete).status_code == 302
     assert not Document.objects.filter(pk=item.pk).exists()
@@ -288,6 +288,6 @@ def test_the_wide_settings_page_has_no_review_links_and_deletes(client, tourname
 def test_a_wide_item_url_never_opens_a_league_row(client, tournament, se, host):
     config, _ = ensure_material(se, "poster")
     response = client.get(
-        reverse("materials:config_wide", kwargs={"slug": tournament.slug, "pk": config.pk})
+        reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": config.pk})
     )
     assert response.status_code == 404

@@ -43,14 +43,8 @@ def host(client, tournament):
     return user
 
 
-def _setup_url(league):
-    return reverse(
-        "materials:league_setup", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
-    )
-
-
 def _hub(tournament):
-    return reverse("materials:hub", kwargs={"slug": tournament.slug})
+    return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def _update(league, where=None, **fields):
@@ -95,7 +89,7 @@ def test_parse_deadline_blank_and_garbage(tournament):
 def test_the_settings_page_shows_the_buttons(client, tournament, league, host):
     ensure_soccer_materials(league)
     config_url = reverse(
-        "materials:config",
+        "documents:settings",
         kwargs={"slug": tournament.slug, "abbrev": "SOC", "pk": item_pk(league, "poster")},
     )
     html = client.get(config_url).content.decode()
@@ -192,7 +186,7 @@ def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
     from documents.tests.test_materials_description import _item_kwargs
 
     config, _ = ensure_material(league, "tdp")
-    url = reverse("materials:config", kwargs=_item_kwargs(league, config))
+    url = reverse("documents:settings", kwargs=_item_kwargs(league, config))
     page = client.get(url).content.decode()
     assert page.index("Anywhere on Earth") < page.index("Tournament zone")  # AoE first
     data = {
@@ -234,7 +228,7 @@ def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
     from documents.tests.test_materials_description import _item_kwargs
 
     config, _ = ensure_material(league, "tdp")
-    url = reverse("materials:config", kwargs=_item_kwargs(league, config))
+    url = reverse("documents:settings", kwargs=_item_kwargs(league, config))
     page = client.get(url).content.decode()
     assert (
         page.index("Anywhere on Earth")

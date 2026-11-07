@@ -57,7 +57,7 @@
     <form method="post" id="document-config-form"{% if picker_url %} data-cabinet-picker-url="{{ picker_url }}"{% endif %} novalidate>
       {% csrf_token %}
       {% if material %}
-        {% for field in material_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "materials/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
+        {% for field in material_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "documents/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
       {% else %}
       {% include "tournament/_form_field.html" with field=form.enabled %}
       {% include "tournament/_form_field.html" with field=form.default_deadline %}
@@ -67,7 +67,7 @@
       {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
       {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
       <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
-      {% include "rescue/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" import_teams_url=import_teams_url %}
+      {% include "documents/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" import_teams_url=import_teams_url %}
 
       {% if not read_only %}<button type="submit" class="btn btn-primary mt-3">{% if not_set_up %}Set up{% else %}Save{% endif %}</button>{% endif %}
     </form>

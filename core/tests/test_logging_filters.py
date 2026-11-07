@@ -36,12 +36,14 @@ def test_redacts_referee_token(msg, args):
         ("%s: %s", ("Forbidden", "/rescue/team/7/tok-SECRET/document/upload-image/")),
         ("%(path)s", ({"path": "/prefix/rescue/team/7/tok-SECRET/survey/3/"},)),
         ("%s", ("/rescue/team/7/tok-SECRET",)),
+        ("GET /t/cup/team/7/tok-SECRET/documents/3/ HTTP/1.1", None),
+        ("%s", ("/t/cup/team/7/tok-SECRET",)),
     ],
 )
 def test_redacts_team_portal_token_and_keeps_the_rest_of_the_path(msg, args):
     message = _filtered_message(msg, args)
     assert "tok-SECRET" not in message
-    assert "/rescue/team/7/[redacted]" in message
+    assert "/team/7/[redacted]" in message
 
 
 @pytest.mark.parametrize(
@@ -108,14 +110,14 @@ def test_portal_4xx_through_django_request_logs_no_token(client):
     logger = logging.getLogger("django.request")
     logger.addHandler(handler)
     try:
-        response = client.get("/rescue/team/999999/tok-SECRET/document/")
+        response = client.get("/t/cup/team/999999/tok-SECRET/document/")
     finally:
         logger.removeHandler(handler)
 
     assert response.status_code == 404
     output = stream.getvalue()
-    assert "Not Found: /rescue/team/999999/[redacted]/document/" in output
-    assert "<WSGIRequest: GET '/rescue/team/999999/[redacted]/document/'>" in output
+    assert "Not Found: /t/cup/team/999999/[redacted]/document/" in output
+    assert "<WSGIRequest: GET '/t/cup/team/999999/[redacted]/document/'>" in output
     assert "tok-SECRET" not in output
 
 
