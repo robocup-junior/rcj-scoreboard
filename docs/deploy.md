@@ -68,9 +68,9 @@ House style matches `rcj-slot-manager`.
      |---|---|---|
      | everything else (answer images 5 MB) | 10 MB | `12m` |
      | `leagues/<abbrev>/inspection/teams/<pk>/robots/<n>/photos/` (robot photos, kept as originals) | 20 MB | `25m` |
-     | `rescue/team/<pk>/<token>/survey/<pk>/` (survey file) | 20 MB | `25m` |
-     | `rescue/cabinet/league/<abbrev>/`, `rescue/cabinet/team/<pk>/` (host Cabinet) | 100 MB | `105m` |
-     | `rescue/team/<pk>/<token>/document/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `team/<pk>/<token>/survey/<pk>/` (survey file) | 20 MB | `25m` |
+     | `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet) | 100 MB | `105m` |
+     | `team/<pk>/<token>/document/`, `team/<pk>/<token>/documents/<item>/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
 
      Each cap is the largest file on that route plus headroom for the
      multipart encoding and the form's text fields. Django's own limits in
@@ -89,15 +89,15 @@ House style matches `rcj-slot-manager`.
      ```nginx
      client_max_body_size 12m;
 
-     location ~ ^/t/[^/]+/rescue/team/\d+/[^/]+/document/$ {
+     location ~ ^/t/[^/]+/team/\d+/[^/]+/(document|documents/\d+)/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
      }
-     location ~ ^/t/[^/]+/rescue/cabinet/(league/[^/]+|team/\d+)/$ {
+     location ~ ^/t/[^/]+/cabinet/(league/[^/]+|team/\d+)/$ {
          client_max_body_size 105m;
          proxy_pass http://127.0.0.1:8000;
      }
-     location ~ ^/t/[^/]+/rescue/team/\d+/[^/]+/survey/\d+/$ {
+     location ~ ^/t/[^/]+/team/\d+/[^/]+/survey/\d+/$ {
          client_max_body_size 25m;
          proxy_pass http://127.0.0.1:8000;
      }

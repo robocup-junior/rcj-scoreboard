@@ -168,7 +168,7 @@ class TestMigration0062:
         assert chosen[leagues["every_game"].pk] == shared.pk
 
     def test_inspections_are_tied_to_the_current_version_of_their_checklist(self, old_apps):
-        tournament, leagues = self._world(old_apps)
+        tournament, _leagues = self._world(old_apps)
         Checklist = old_apps.get_model("soccer", "InspectionChecklist")
         Item = old_apps.get_model("soccer", "InspectionChecklistItem")
         shared = Checklist.objects.create(

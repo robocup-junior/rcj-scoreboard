@@ -41,6 +41,13 @@ def test_the_bar_is_absent_when_nothing_waits_and_shows_the_count_when_something
         assert "data-publish-bar" in html and "1 unpublished change" in html, page
 
 
+@pytest.mark.parametrize("name", ["documents:hub", "cabinet:browse", "surveys:list"])
+def test_the_bar_shows_on_the_documents_cabinet_and_surveys_pages(host_client, world, name):
+    _moved_published(world)
+    html = host_client.get(reverse(name, kwargs={"slug": world.t.slug})).content.decode()
+    assert "data-publish-bar" in html
+
+
 def test_a_never_published_match_is_not_a_change(host_client, world):
     world.match(1, home_team=world.mine, away_team=world.rival)
     assert "data-publish-bar" not in _page(host_client, world, "dashboard")

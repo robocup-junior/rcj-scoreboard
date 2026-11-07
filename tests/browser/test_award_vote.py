@@ -38,7 +38,7 @@ def _world(smoke):
 def test_the_import_dialog_filters_and_fills_the_list(host_page, smoke):
     page = host_page
     config = _world(smoke)
-    page.goto(f"/t/{smoke.tournament.slug}/materials/items/{config.pk}/")
+    page.goto(f"/t/{smoke.tournament.slug}/documents/{config.pk}/")
     expect(page.get_by_role("button", name="Import teams…")).to_be_visible()
     expect(page.get_by_text('No options yet. Use "Import teams…".')).to_be_visible()
     page.get_by_role("button", name="Import teams…").click()
@@ -57,7 +57,7 @@ def test_the_import_dialog_filters_and_fills_the_list(host_page, smoke):
     expect(page.get_by_text("10 teams imported from SMK, SL on")).to_be_visible()
     _shot(page, "award-imported")
     page.get_by_role("button", name="Save").click()
-    page.wait_for_url(re.compile(f"/materials/items/{config.pk}/$"))
+    page.wait_for_url(re.compile(f"/documents/{config.pk}/$"))
     config = Document.objects.get(pk=config.pk)
     question = config.blocks[0]["questions"][0]
     labels = {o["label"] for o in question["options"]}
@@ -70,12 +70,12 @@ def test_the_import_dialog_filters_and_fills_the_list(host_page, smoke):
 def test_remove_all_asks_first_and_the_hint_says_when_teams_came_since(host_page, smoke):
     page = host_page
     config = _world(smoke)
-    page.goto(f"/t/{smoke.tournament.slug}/materials/items/{config.pk}/")
+    page.goto(f"/t/{smoke.tournament.slug}/documents/{config.pk}/")
     page.get_by_role("button", name="Import teams…").click()
     page.locator("dialog[open]").get_by_role("button", name="Import teams", exact=True).click()
     expect(page.get_by_text("11 teams imported from SMK, SL on")).to_be_visible()
     page.get_by_role("button", name="Save").click()
-    page.wait_for_url(re.compile(f"/materials/items/{config.pk}/$"))
+    page.wait_for_url(re.compile(f"/documents/{config.pk}/$"))
     TeamFactory(league=smoke.league, name="Team New", regions=["New"])
     page.reload()
     expect(page.get_by_text("1 team was added to the tournament since:")).to_be_visible()
@@ -102,7 +102,7 @@ def test_the_team_page_leaves_out_the_voters_own_team(page, smoke):
     config.blocks = blocks
     config.save()
     token = get_or_create_team_profile(voter).access_token
-    page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/{token}/materials/{config.pk}/")
+    page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/{token}/documents/{config.pk}/")
     options = page.locator("select[name=team] option")
     others = sorted(t.name for t in smoke.league.teams.exclude(pk=voter.pk))
     expect(options).to_have_text(["Choose…", *others])
