@@ -30,6 +30,7 @@ import pytest
 from django.urls import Resolver404, resolve
 
 from core.roles import Sport
+from core.tests.factories import StageEntryFactory, StageFactory
 from core.tests.test_access_matrix import (
     CALLERS,
     TOURNAMENT_ROUTES,
@@ -41,6 +42,14 @@ from core.tests.test_access_matrix import (
     send,
     url_for,
 )
+from soccer.fixtures import generate_swiss_round
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
+from soccer.tests.factories import (
+    MatchFactory,
+    SoccerStageConfigFactory,
+    feed_cut,
+    report_match,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -50,6 +59,7 @@ _LINK = re.compile(r"""(?:href|data-href)=["']([^"'#]+)""")
 # Never requested while crawling (they act or download), but still counted as "linked".
 _NO_FETCH = re.compile(r"logout|/export|\.csv|/download|/print|/ics")
 _DEPTH = 3
+HOME = "/"
 _MAX_REQUESTS = 2500
 
 
@@ -96,21 +106,67 @@ UNLINKED: dict[str, str] = {
     "tournament:setup_reminders": (
         "API: JSON behind the reminder editor (DBONLY.md (d): 'Intended')"
     ),
+    # Added by W3-GAPS (triage of the sweep row DW7-L58); each needs the user's OK like the rest.
+    "materials:item_files": (
+        "data feed: the Cabinet file picker's list, fetched by the item form's script "
+        "(templates/rescue/document_config.html:57, data-cabinet-picker-url)"
+    ),
+    "materials:item_files_wide": (
+        "data feed: the same file picker list on the whole-tournament item form"
+    ),
+    "tournament:stage_continue_checks": (
+        "data feed: JSON of what Continue lists, fetched by the fixtures page script "
+        "(templates/stage_entry/_fixtures_page.html:6-7)"
+    ),
+    "tournament:referee_conflict_create": (
+        "form action: the referee page's 'Add conflicts' form posts here "
+        "(templates/referee/_page_extras.html:77); a GET is only where errors render"
+    ),
+    "soccer:advance_report": (
+        "landing page after the Advance action's POST (soccer/views/advance.py:397, 506)"
+    ),
+    "soccer:advance_placement": (
+        "step after the Advance action: opened by its POST (soccer/views/advance.py:113, 621) "
+        "and by the report's 'Schedule these matches' (templates/soccer/advance/report.html:62)"
+    ),
+    "soccer:stage_rest_clashes": (
+        "follow-up of Schedule automatically: opened by the result report's Resolve button "
+        "(templates/stage/autoplace_report.html:90)"
+    ),
+    "soccer:inspection_surplus_robots": (
+        "follow-up of saving an inspection profile that leaves robots above it: flash message "
+        "and redirect (soccer/views/inspection.py:144)"
+    ),
+    "tournament:stage_series": (
+        "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
+        "redirects here (core/wizard.py:118); later stages are added on the League page"
+    ),
+    "materials:cabinet_browse": (
+        "the Soccer cabinet page, linked from the Soccer sport's Cabinet tool (core/sports.py:163); "
+        "a Rescue-only role has its own cabinet page (rescue:cabinet_browse), which is linked"
+    ),
+}
+
+# (route name, sport) -> why that sport's variant of an otherwise linked page has no link.
+UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
+    ("tournament:stage_unfreeze", RESCUE): (
+        "a Rescue stage never locks its team list (only generated soccer fixtures do), so there "
+        "is nothing to unlock"
+    ),
+    ("tournament:stage_create_next", RESCUE): (
+        "the 'next stage' form builds a soccer stage plan; Rescue stages are added with "
+        "'+ New Rescue stage' (templates/rescue/league.html:12)"
+    ),
 }
 
 
-# route name -> (the test ids "<caller>-<public|private>" it is missing for, ledger rows, the
+# route name -> (the test ids "<caller>-<public|private>" it is missing for, ledger row, the
 # wave-3 task that links it ("" when none is named yet), why it is unreached today).
-# Written from the first full run (2026-11-07). "DW7-L58" alone means the sweep row itself: no
-# row owns the page yet. The checker decides, for each such entry, between "give the world the
-# state that shows the link", "add the link" (a new ledger row) and "move it to UNLINKED".
+# Written from the first full run (2026-11-07). The 34 entries that named the sweep row DW7-L58
+# were triaged by W3-GAPS: some became world state (``reach_world``), some moved to ``UNLINKED``,
+# and the real gaps got a ledger row of their own, ``GAP-<url name>``
+# (2026-11-07/checks/gaps-rows.tsv). Those rows wait for the user's answer on where the link goes.
 KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
-    "materials:cabinet_browse": (
-        ("rescue.committee-private", "rescue.committee-public"),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
     "materials:import_teams": (
         (
             "host-private",
@@ -125,51 +181,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "TM-04",
         "W3-E2",
         "import teams: no button leads there",
-    ),
-    "materials:item_files": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "materials:item_files_wide": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "materials:reset_item": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
     ),
     "materials:review_team": (
         (
@@ -216,54 +227,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "viewer-private",
             "viewer-public",
         ),
-        "DW7-L58",
+        "GAP-rescue_league",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "soccer:advance_placement": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "soccer:advance_preview": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "soccer:advance_report": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "a Rescue league's landing page (its stages) has no link: the only link is the Cancel button of the new-stage form",
     ),
     "soccer:award_ranking": (
         (
@@ -293,24 +259,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "viewer-private",
             "viewer-public",
         ),
-        "DW7-L58",
+        "GAP-award_ranking",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "soccer:inspection_surplus_robots": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "the award ranking has links only for hosts (Documents page, award scores page); everyone else who may open it has none",
     ),
     "soccer:league_next_matches": (
         (
@@ -354,12 +305,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "",
         "per-league display screen; linked from nowhere (DBONLY #7)",
     ),
-    "soccer:match_edit": (
-        ("assigned_referee-private", "assigned_referee-public"),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
     "soccer:next_matches": (
         (
             "anon-public",
@@ -402,21 +347,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "",
         "display screen for the venue; linked from nowhere (DBONLY #7)",
     ),
-    "soccer:stage_rest_clashes": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
     "tournament:calendar_referees": (
         (
             "rescue.committee-private",
@@ -426,9 +356,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "soccer.scorekeeper-private",
             "soccer.scorekeeper-public",
         ),
-        "DW7-L58",
+        "GAP-calendar_referees",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "the referee calendar is linked only from the Referees list's manager buttons; roles with the schedule but not the referee list manager have no link",
     ),
     "tournament:entry_create": (
         (
@@ -441,9 +371,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-private",
             "superuser-public",
         ),
-        "DW7-L58",
+        "GAP-entry_list",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "Rescue stage team list: reached from the list page, which no Rescue page links (Rescue stages are on the backlog, DW7-L43)",
     ),
     "tournament:entry_delete": (
         (
@@ -456,9 +386,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-private",
             "superuser-public",
         ),
-        "DW7-L58",
+        "GAP-entry_list",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "Rescue stage team list: reached from the list page, which no Rescue page links",
     ),
     "tournament:entry_list": (
         (
@@ -498,9 +428,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "viewer-private",
             "viewer-public",
         ),
-        "DW7-L58",
+        "GAP-entry_list",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "the League page lists a Fixtures/Teams button for Soccer stages only; a Rescue stage's team list has no link",
     ),
     "tournament:entry_populate_from_source": (
         (
@@ -513,9 +443,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-private",
             "superuser-public",
         ),
-        "DW7-L58",
+        "GAP-entry_list",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "Rescue stage team list: reached from the list page, which no Rescue page links",
     ),
     "tournament:entry_withdraw": (
         (
@@ -530,57 +460,39 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-private",
             "superuser-public",
         ),
-        "DW7-L58",
+        "GAP-entry_withdraw",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "Soccer's fixtures page sends Withdraw to the team page instead; the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
     ),
     "tournament:league_list": (
-        ("anon-public", "inactive_host-public", "inactive_superuser-public"),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "tournament:mail_detail": (
         (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
+            "anon-public",
+            "inactive_host-public",
+            "inactive_superuser-public",
         ),
-        "DW7-L58",
+        "GAP-league_list",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "tournament:referee_conflict_create": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "signed-out visitors of a public tournament may open the Leagues page; the sidebar that links it is shown only after signing in",
     ),
     "tournament:referee_detail": (
-        ("anon-public", "inactive_host-public", "inactive_superuser-public"),
-        "DW7-L58",
+        (
+            "anon-public",
+            "inactive_host-public",
+            "inactive_superuser-public",
+        ),
+        "GAP-referee_detail",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "a signed-out visitor may open a referee's page; the Referees list names are not links for them",
     ),
     "tournament:referee_matches": (
-        ("anon-public", "inactive_host-public", "inactive_superuser-public"),
-        "DW7-L58",
+        (
+            "anon-public",
+            "inactive_host-public",
+            "inactive_superuser-public",
+        ),
+        "GAP-referee_detail",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "a signed-out visitor may open a referee's schedule; it is linked from the referee's page, which they cannot reach",
     ),
     "tournament:setup_inspection": (
         (
@@ -612,117 +524,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "W3-C1",
         "wizard-only Modules page; the stray link goes with the redesign",
     ),
-    "tournament:stage_continue_checks": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "scorer-private",
-            "scorer-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "soccer.scorekeeper-private",
-            "soccer.scorekeeper-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "tournament:stage_create_next": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "tournament:stage_next_round": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "tournament:stage_next_round_confirm": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "tournament:stage_plan_fixtures_confirm": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "tournament:stage_series": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
-    "tournament:stage_unfreeze": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DW7-L58",
-        "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
-    ),
     "tournament:team_event_cancel": (
         (
             "host-private",
@@ -736,9 +537,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-private",
             "superuser-public",
         ),
-        "DW7-L58",
+        "GAP-team_event_cancel",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "Cancel was a button on the calendar-item list; the calendar page (e3b2d68c) removed it and nothing replaced it",
     ),
     "tournament:team_event_delete": (
         (
@@ -753,9 +554,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-private",
             "superuser-public",
         ),
-        "DW7-L58",
+        "GAP-team_event_delete",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "Delete was a button on the calendar-item list; the calendar page (e3b2d68c) removed it and nothing replaced it",
     ),
     "tournament:team_event_people": (
         (
@@ -766,17 +567,81 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-private",
             "superuser-public",
         ),
-        "DW7-L58",
+        "GAP-team_event_people",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "the 'people running calendar items' page (schedule-email consent) has no link anywhere",
     ),
     "tournament:team_list_all": (
-        ("anon-public", "inactive_host-public", "inactive_superuser-public"),
-        "DW7-L58",
+        (
+            "anon-public",
+            "inactive_host-public",
+            "inactive_superuser-public",
+        ),
+        "GAP-team_list_all",
         "",
-        "not reached from the dashboard in the test world: check whether it is a state-dependent link (then the world needs that state) or a real gap",
+        "signed-out visitors of a public tournament may open the Teams page; the sidebar that links it is shown only after signing in",
     ),
 }
+
+
+# ---------------------------------------------------------------------------
+# The world: ``build_world`` plus the states that only show some links
+# ---------------------------------------------------------------------------
+
+
+def reach_world(public: bool):
+    """``build_world`` plus the states in which a linked page appears (W3-GAPS).
+
+    The shared world (also used by the access matrix) is left alone; these are only added here:
+
+    * (the stages sit in this order: Bracket, Group, the stage Group feeds, Swiss; the League page
+      offers "Generate next stage now" only on the last stage)
+    * a Swiss stage with round 1 generated (so its team list is locked) and reported, rounds
+      left: the fixtures page offers "Next round", the League page "Generate next stage now" and
+      "Unlock the team list", and the to-do list offers "Generate round 2" (``stage_next_round``,
+      ``stage_next_round_confirm``, ``stage_create_next``, ``stage_unfreeze``);
+    * a finished round-robin stage that a later stage takes teams from: the League page's
+      "Advance to ..." button (``advance_preview``);
+    * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
+    * a hand-in item changed from its template: "Reset to template" (``reset_item``);
+    * a message sent today: the "View" button of the outgoing list (``mail_detail``).
+    """
+    from django.utils import timezone
+
+    from core.tests.factories import OutboundEmailFactory
+    from rescue.materials import ensure_material
+
+    world = build_world(public)
+    league = world.league[SOCCER]
+
+    swiss = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS, order=70)
+    SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
+    for _ in range(4):
+        StageEntryFactory(stage=swiss)
+    generate_swiss_round(swiss)
+    for match in swiss.matches.all():
+        report_match(match, 1, 0)
+
+    group = StageFactory(league=league, name="Group", order=60)
+    SoccerStageConfigFactory(stage=group)
+    for seed in (1, 2):
+        StageEntryFactory(stage=group, seed=seed)
+    report_match(MatchFactory(stage=group), 2, 1)
+    feed_cut(group, 1)
+
+    bracket = StageFactory(
+        league=league, name="Bracket", stage_type=STAGE_TYPE_SINGLE_ELIM, order=50
+    )
+    SoccerStageConfigFactory(stage=bracket)
+
+    item, _ = ensure_material(league, "tdp")
+    item.description = "Changed for this tournament"
+    item.save(update_fields=["description"])
+
+    OutboundEmailFactory(
+        tournament=world.tournament, team=world.team[SOCCER], status="sent", sent_at=timezone.now()
+    )
+    return world
 
 
 # ---------------------------------------------------------------------------
@@ -815,6 +680,13 @@ def _crawl(client, world, sports_by_abbrev):
             continue
         for href in _LINK.findall(response.content.decode()):
             target = urlsplit(href).path
+            # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
+            # referee's own matches) are two clicks from the dashboard.
+            if target == HOME:
+                if depth == 0 and HOME not in seen:
+                    seen.add(HOME)
+                    queue.append((HOME, 1))
+                continue
             if not target.startswith(prefix):
                 continue
             if key := _key(target, sports_by_abbrev):
@@ -859,7 +731,7 @@ def route_sport(route, sport):
 @pytest.mark.parametrize("kind", list(CALLERS))
 def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    world = build_world(public)
+    world = reach_world(public)
     caller = CALLERS[kind]
     sports_by_abbrev = {league.abbrev: sport for sport, league in world.league.items()}
 
@@ -873,6 +745,7 @@ def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, sett
 
     missing = {key: label for key, label in wanted.items() if key not in linked}
     missing = {k: v for k, v in missing.items() if k[0] not in UNLINKED}
+    missing = {k: v for k, v in missing.items() if k not in UNLINKED_FOR_SPORT}
     unexpected = {k: v for k, v in missing.items() if not known(k[0])}
     closed = sorted(
         name
