@@ -12,7 +12,7 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from core.models import League
-from documents import cabinet, hub, portal, review, submissions, submit, surveys, type_views
+from documents import cabinet, hub, items, portal, review, submissions, submit, surveys, type_views
 from documents.models import Document
 
 # A league's documents are addressed by pk (``<int:pk>`` on the settings pages, ``<int:item>`` on
@@ -21,7 +21,7 @@ documents_urls = [
     path("documents/", hub.DocumentsHubView.as_view(), name="hub"),
     path("documents/submissions/", submissions.SubmissionsView.as_view(), name="submissions"),
     path("documents/my-reviews/", review.MyReviewsView.as_view(), name="my_reviews"),
-    path("documents/import-teams/", hub.ImportTeamsView.as_view(), name="import_teams"),
+    path("documents/import-teams/", items.ImportTeamsView.as_view(), name="import_teams"),
     path("documents/mail-texts/", hub.MailTextsView.as_view(), name="mail_texts"),
     path("documents/reviewers/", hub.ReviewersView.as_view(), name="reviewers"),
     path(
@@ -40,24 +40,28 @@ documents_urls = [
         name="answer_image",
     ),
     # An item for everyone or for all soccer teams has no league in its URL (P-M3).
-    path("documents/<int:pk>/", hub.ItemSettingsView.as_view(), name="settings_wide"),
-    path("documents/<int:pk>/files/", hub.ItemFilesView.as_view(), name="files_wide"),
-    path("documents/<int:pk>/delete/", hub.ItemDeleteView.as_view(), name="delete_wide"),
-    path("documents/<int:pk>/results/", hub.ItemResultsView.as_view(), name="results"),
+    path("documents/<int:pk>/", items.ItemSettingsView.as_view(), name="settings_wide"),
+    path("documents/<int:pk>/files/", items.ItemFilesView.as_view(), name="files_wide"),
+    path("documents/<int:pk>/delete/", items.ItemDeleteView.as_view(), name="delete_wide"),
+    path("documents/<int:pk>/results/", items.ItemResultsView.as_view(), name="results"),
     path(
-        "leagues/<str:abbrev>/documents/<int:pk>/", hub.ItemSettingsView.as_view(), name="settings"
+        "leagues/<str:abbrev>/documents/<int:pk>/",
+        items.ItemSettingsView.as_view(),
+        name="settings",
     ),
     path(
-        "leagues/<str:abbrev>/documents/<int:pk>/files/", hub.ItemFilesView.as_view(), name="files"
+        "leagues/<str:abbrev>/documents/<int:pk>/files/",
+        items.ItemFilesView.as_view(),
+        name="files",
     ),
     path(
         "leagues/<str:abbrev>/documents/<int:pk>/delete/",
-        hub.ItemDeleteView.as_view(),
+        items.ItemDeleteView.as_view(),
         name="delete",
     ),
     path(
         "leagues/<str:abbrev>/documents/<int:pk>/reset/",
-        hub.ItemResetView.as_view(),
+        items.ItemResetView.as_view(),
         name="reset",
     ),
     path(
