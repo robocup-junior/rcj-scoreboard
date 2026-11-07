@@ -14,6 +14,10 @@ class NotificationSettingsForm(forms.ModelForm):
             "public_follow_enabled",
             "reply_to",
         ]
+        labels = {
+            "reminders_enabled": "Reminders",
+            "changes_enabled": "Schedule change e-mails",
+        }
 
     def clean_batch_minutes(self):
         value = self.cleaned_data["batch_minutes"]

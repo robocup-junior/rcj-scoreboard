@@ -139,7 +139,7 @@ def test_preload_query_count_does_not_grow_with_events(setup, django_assert_max_
     tournament, league, stage, _pitch, team = setup
     for hour_offset in range(3):
         event(tournament, (9 + hour_offset, 0), (9 + hour_offset, 10), teams=[team])
-    event(tournament, (12, 0), (12, 5), leagues=[league], name="First league event")
+    event(tournament, (12, 0), (12, 5), leagues=[league], name="First league calendar item")
     _build_preload(stage)
     with CaptureQueriesContext(connection) as few:
         _build_preload(stage)

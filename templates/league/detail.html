@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% block page_title %}{{ league.abbrev }} {{ league.name }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   {{ league.name }}
@@ -213,7 +214,7 @@
                   {% if "league.configure" in caps and stage.league_app != "rescue" %}
                     {% if stage.has_frozen_entries %}
                       <a class="btn btn-sm btn-outline-warning"
-                         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
+                         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
                     {% endif %}
                     <a class="btn btn-sm"
                        href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>

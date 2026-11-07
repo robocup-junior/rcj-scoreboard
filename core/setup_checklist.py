@@ -62,7 +62,7 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
         ),
         SetupStep(
             key="time_window",
-            title="Time window",
+            title="Hours",
             hint="The hours play runs each day. The Hours of each field are filled in from these hours.",
             count=int(bool(hours)),
             url=reverse("tournament:edit", kwargs={"slug": slug}),

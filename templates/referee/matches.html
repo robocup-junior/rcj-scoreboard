@@ -17,7 +17,7 @@
     {% elif unscheduled %}
       No upcoming matches yet: {{ unscheduled|length }} {{ unscheduled|length|pluralize:"match,matches" }} assigned to you {{ unscheduled|length|pluralize:"has,have" }} no time yet.
     {% else %}
-      No matches are assigned to you yet. The host assigns referees to matches; they will show up here once that is done.
+      No matches are assigned to you yet. The organizers assign referees to matches; they will show up here once that is done.
     {% endif %}
   </p>
 {% endif %}

@@ -241,7 +241,7 @@ def test_enter_results_is_a_during_the_event_item(soccer):
     now = datetime.datetime(2025, 1, 1, tzinfo=UTC)  # before the event starts
     item = _by_step(_items(soccer, now=now), "enter_results", stage)
     assert item.urgency(now) == Urgency.DURING_EVENT
-    assert URGENCY_LABELS[Urgency.DURING_EVENT] == "During the event"
+    assert URGENCY_LABELS[Urgency.DURING_EVENT] == "During the tournament"
     # Set-up items still fall before the event.
     assert _by_step(_items(soccer, now=now), "teams").urgency(now) == Urgency.BEFORE_EVENT
 

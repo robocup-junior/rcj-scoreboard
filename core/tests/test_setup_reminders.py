@@ -42,7 +42,7 @@ def test_the_panel_has_a_category_picker_with_match_first_and_the_where_tree(hos
     html = host_client.get(
         reverse("tournament:notification_settings", kwargs={"slug": started.slug})
     ).content.decode()
-    assert "data-reminder-step" in html and "1. Event category" in html
+    assert "data-reminder-step" in html and "1. Calendar item category" in html
     picker = html.split("data-rem-category>", 1)[1].split("</select>", 1)[0]
     assert picker.index("Match") < picker.index("Lunch")
     assert 'value="match" selected' in picker

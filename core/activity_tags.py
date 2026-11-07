@@ -210,7 +210,7 @@ TAGS: dict[str, Tags] = {
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.EventCategory": _none(SETUP, "a category of calendar items is tournament-wide"),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
-    "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
+    "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
     "core.VolunteerRole": Tags(
         SETUP, leagues=("league_id",)

@@ -103,7 +103,7 @@
                 <div class="fx2-hd">
                   {% if r.movable %}<input type="checkbox" data-card-select aria-label="Select {{ r.code }}">{% endif %}
                   <b>{{ r.code }}</b>
-                  <span class="fx2-where" data-where>{% if r.placed %}{{ r.where }}{% else %}unplaced{% endif %}</span>
+                  <span class="fx2-where" data-where>{% if r.placed %}{{ r.where }}{% else %}unscheduled{% endif %}</span>
                   {% if r.movable %}<span class="fx2-grip" draggable="true" data-grip title="Drag onto the calendar">drag</span>{% endif %}
                 </div>
                 <div class="fx2-slots">
@@ -138,7 +138,7 @@
       {% endfor %}
       </div>
       {% if fx.generated %}<p class="fx2-muted fx2-hint"><a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Progress</a>.</p>{% endif %}
-      {% if fx.generated %}<p class="fx2-muted fx2-hint">Drag a match from the calendar back here to take it off the calendar. To change the pairings, unfreeze the stage.</p>{% endif %}
+      {% if fx.generated %}<p class="fx2-muted fx2-hint">Drag a match from the calendar back here to take it off the calendar. To change the pairings, unlock the team list.</p>{% endif %}
     </section>
   </div>
 
@@ -147,10 +147,10 @@
       <h2 class="panel-title" id="fx-cal-h">Calendar</h2>
       {% if "schedule.edit" in caps and is_frozen and fx.total and fx.unplaced %}
         <a class="btn" id="fx-autoplace" href="{{ autoplace_url }}?next={{ request.path|urlencode }}"
-           title="Places the matches without a time, as the Auto-place page does">Auto-place</a>
+           title="Schedules the matches without a time, as the Schedule automatically page does">Schedule automatically</a>
       {% elif "schedule.edit" in caps and is_frozen and fx.total and rerunnable_count %}
         <a class="btn" id="fx-autoplace" href="{{ autoplace_url }}?next={{ request.path|urlencode }}"
-           title="Every match has a time: clear the schedule and place the matches again">Re-run auto-place</a>
+           title="Every match has a time: clear the schedule and schedule the matches again">Schedule automatically again</a>
       {% endif %}
     </div>
     <p class="fx2-muted fx2-hint">This stage's matches are in front; other stages and leagues are faded, and moving one asks first. Dropping on a match swaps (it asks).</p>

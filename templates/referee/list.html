@@ -62,9 +62,9 @@
                   <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
                 </form>
                 <form method="post" action="{{ decide_action }}" class="d-inline"
-                      data-confirm="{% if req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Deny the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
+                      data-confirm="{% if req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Decline the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
                   {% csrf_token %}
-                  <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Deny</button>
+                  <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button>
                 </form>
               </span>
             </td>
@@ -76,7 +76,7 @@
     <div class="panel-body">
       <p class="form-text mb-0">
         Approving adds them as an active referee with these leagues and, if the
-        daily hours are set, availability for every tournament day.
+        hours are set, availability for every tournament day.
       </p>
     </div>
   </div>
@@ -126,12 +126,12 @@
       {% endif %}
       <p class="form-text mb-0 mt-2">
         {% if not tournament.show_join_link_to_members %}
-          Only hosts see the link, on this page.
+          Only organizers see the link, on this page.
         {% elif join_link %}
-          Hosts, editors and referees of this tournament also see it on its main
+          Organizers, editors and referees of this tournament also see it on its main
           page, even referees you deactivate or delete.
         {% else %}
-          Once it is on, hosts, editors and referees of this tournament also see
+          Once it is on, organizers, editors and referees of this tournament also see
           it on its main page.
         {% endif %}
         <a href="{% url 'tournament:edit' slug=tournament.slug %}">Change who sees it</a>.

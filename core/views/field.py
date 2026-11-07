@@ -349,7 +349,7 @@ class _FieldPageBase(TournamentLockedPostMixin, _FieldFormBehaviour, PublicOrMem
     def check_write_permission(self) -> None:
         if not self.can_write:
             raise PermissionDenied(
-                "Only hosts and the people who manage fields can change this table."
+                "Only organizers and the people who manage fields can change this field."
             )
 
     def get_object(self, queryset=None):
@@ -522,7 +522,7 @@ class TournamentFieldNamesView(
         if not 1 <= count <= MAX_BULK:
             return f"How many: enter a number from 1 to {MAX_BULK}."
         if state["table_type"] not in {value for value, _label in TABLE_TYPE_CHOICES}:
-            return "Choose a table type."
+            return "Choose a field type."
         return ""
 
     def _show(self, state):

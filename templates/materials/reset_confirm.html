@@ -5,6 +5,7 @@
   <span class="cur">Reset {{ config.name }}</span>
 {% endblock %}
 
+{% block page_title %}Reset {{ config.name }} to the Template · {{ league.abbrev }} · {% endblock %}
 {% block tournament_heading %}Reset {{ config.name }} to the template &middot; {{ league.abbrev }}{% endblock %}
 
 {% block tournament_content %}
@@ -22,6 +23,6 @@
 </form>
 {% else %}
 <p>{{ config.name }} already matches the {{ template_label }} template, so there is nothing to reset.</p>
-<p><a href="{{ cancel_url }}" class="btn btn-outline-secondary">Back to the materials</a></p>
+<p><a href="{{ cancel_url }}" class="btn btn-outline-secondary">Back to the documents</a></p>
 {% endif %}
 {% endblock %}

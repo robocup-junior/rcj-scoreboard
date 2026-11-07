@@ -184,7 +184,7 @@ _SOCCER_SHARED = (
         choices=KICKER_CHOICES,
         passing=frozenset({KICKER_YES, KICKER_NONE}),
     ),
-    Criterion("colors_ok", "No interfering colours/lights", BOOL),
+    Criterion("colors_ok", "No interfering colors/lights", BOOL),
 )
 
 # Entry leagues. Rule numbers are sections of the RoboCupJunior Soccer Entry Rules 2026

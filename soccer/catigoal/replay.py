@@ -563,7 +563,7 @@ class Replay:
                 step,
                 "seeding",
                 "-",
-                f"auto-seed asked the host to confirm a tie at the cut ({len(tie.tied_teams)} "
+                f"auto-seed asked an organizer to confirm a tie at the cut ({len(tie.tied_teams)} "
                 "teams tied on points, goal difference and head-to-head)",
                 "info",
             )
@@ -629,7 +629,9 @@ class Replay:
         try:
             report = autoplace_stage(stage, mode="fill", actor=self.actor)
         except ValueError as exc:
-            self.report.diff(lg.abbrev, step, "schedule", "-", f"auto-place refused: {exc}", "bug")
+            self.report.diff(
+                lg.abbrev, step, "schedule", "-", f"automatic scheduling refused: {exc}", "bug"
+            )
             return
         cg_starts = [_naive(cg["start"]) for _m, cg in mapping if cg["start"]]
         placed = [p.start.astimezone(self.tz).replace(tzinfo=None) for p in report.placed]
@@ -640,7 +642,7 @@ class Replay:
                 step,
                 "schedule",
                 f"{len(mapping)} matches played",
-                f"{len(report.unplaced)} not placed ({dict(reasons)})",
+                f"{len(report.unplaced)} not scheduled ({dict(reasons)})",
                 "info",
             )
         if placed and cg_starts:
@@ -651,7 +653,7 @@ class Replay:
                 _window(cg_starts),
                 _window(placed),
                 "info",
-                "Auto-place takes the earliest free minute; it has no round windows (#388).",
+                "Automatic scheduling takes the earliest free minute; it has no round windows (#388).",
             )
         refs_cg = Counter(len(cg["referees"]) for _m, cg in mapping)
         refs_sb = Counter(len(p.assignments) for p in report.placed)
@@ -687,9 +689,9 @@ class Replay:
                 step,
                 "schedule",
                 "rounds in order",
-                f"{bad} match(es) placed before the same team's previous-round match",
+                f"{bad} match(es) scheduled before the same team's previous-round match",
                 "bug",
-                "Auto-place only avoids overlaps, not the round order.",
+                "Automatic scheduling only avoids overlaps, not the round order.",
             )
 
     def _enter_results(self, lg, step, mapping):

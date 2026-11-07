@@ -324,10 +324,10 @@ class MatchEditView(MatchEditAccessMixin, View):
         ):
             return self.dashboard(
                 f"Result saved, but downstream bracket propagation failed for "
-                f"{match.code}. Please contact the host."
+                f"{match.code}. Please contact an organizer."
                 if not _archived_meanwhile(match)
                 else f"Result saved, but the tournament was archived just now, so the "
-                f"bracket after {match.code} was not updated. Ask the host to unarchive it."
+                f"bracket after {match.code} was not updated. Ask an organizer to unarchive it."
             )
         messages.success(request, f"Result saved for {match.code}.")
         if blocks:
@@ -335,7 +335,7 @@ class MatchEditView(MatchEditAccessMixin, View):
         if (paired := auto_pair_next_round(match, actor=request.user)) is not None:
             messages.info(
                 request,
-                f"Round {paired.index} was paired automatically. Place and publish its matches.",
+                f"Round {paired.index} was paired automatically. Schedule and publish its matches.",
             )
         return self.dashboard()
 
@@ -389,7 +389,7 @@ class MatchEditView(MatchEditAccessMixin, View):
 class _RefereeAssignmentView(MatchEditAccessMixin, View):
     """Referee assignment change on a scheduled match; always redirects to /edit/."""
 
-    required_role = "soccer committee and hosts"
+    required_role = "soccer committee and organizers"
 
     def has_required_role(self, user, tournament) -> bool:
         return Cap.REFEREES_MANAGE in self.staff.caps(self.get_match().stage.league)
@@ -567,7 +567,7 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
                 f"Please check dependent matches."
                 if not _archived_meanwhile(match)
                 else f"The tournament was archived just now, so the bracket after "
-                f"{match.code} was not updated. Ask the host to unarchive it.",
+                f"{match.code} was not updated. Ask an organizer to unarchive it.",
             )
         return self.dashboard()
 
@@ -624,7 +624,7 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
                 messages.warning(
                     request,
                     f"You were added as a referee of {match.code}, but you have a {label} "
-                    "there. The conflict is flagged for the organizing committee to resolve.",
+                    "there. The conflict is flagged for the organizers to resolve.",
                 )
             else:
                 messages.info(request, f"You were added as a referee of {match.code}.")

@@ -90,7 +90,7 @@ def test_the_list_is_on_the_hub_and_its_query_count_is_flat(client, league):
     client.force_login(host)
     TeamFactory(league=league, name="Alpha")
     page = client.get(reverse("materials:hub", kwargs={"slug": league.tournament.slug}))
-    assert "Required materials still missing" in page.content.decode()
+    assert "Required documents still missing" in page.content.decode()
 
     def count():
         with CaptureQueriesContext(connection) as ctx:

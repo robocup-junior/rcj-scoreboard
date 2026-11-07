@@ -48,7 +48,7 @@ class TeamEventPeopleView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
                     user.email,
                     notify=wants,
                     recorded_by=request.user,
-                    note="Agreed to receive schedule emails (ticked on the people running events page)",
+                    note="Agreed to receive schedule emails (ticked on the people running calendar items page)",
                 )
                 done += 1
         if errors:

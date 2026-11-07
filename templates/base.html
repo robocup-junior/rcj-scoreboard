@@ -36,11 +36,7 @@
         <div class="topbar-spacer"></div>
         {% if mail_test_mode %}
           <span class="pill danger" id="test-mode-strip" role="status"
-                title="Mail is marked as sent but never delivered. Production sets RCJ_PRODUCTION=1.">Test mode: nothing is delivered</span>
-          {% if current_tournament_slug and "mail.send" in nav_caps %}
-            <a class="btn btn-sm btn-outline-secondary" id="rewrite-links-strip"
-               href="{% url 'tournament:mail_outgoing_action' slug=current_tournament_slug %}?row=all&amp;do=rewrite_links">Rewrite links to this server</a>
-          {% endif %}
+                title="This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1.">Sending notifications &amp; e-mails disabled</span>
         {% endif %}
 
         {% block topbar_extra %}
@@ -87,14 +83,14 @@
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">
               {% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-secondary">Log out</button>
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Sign out</button>
             </form>
           </div>
         {% else %}
           <div class="topbar-actions">
             {# ``next`` only from tournament pages: other paths (e.g. /r/<token>/) may carry secrets. #}
             <a class="btn btn-sm btn-outline-primary"
-               href="{% url 'accounts:login' %}{% if request.resolver_match.namespace == 'tournament' or request.resolver_match.namespace == 'soccer' %}?next={{ request.get_full_path|urlencode }}{% endif %}">Log in</a>
+               href="{% url 'accounts:login' %}{% if request.resolver_match.namespace == 'tournament' or request.resolver_match.namespace == 'soccer' %}?next={{ request.get_full_path|urlencode }}{% endif %}">Sign in</a>
           </div>
         {% endif %}
       </header>

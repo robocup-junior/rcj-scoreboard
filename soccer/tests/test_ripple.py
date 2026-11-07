@@ -238,7 +238,7 @@ def test_a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, 
     assert _event_rows(result) == []
     result = ripple.preview(stage, _select(chain[:1]), 25)
     rows = _event_rows(result)
-    assert [r.message.startswith("this overlaps a team event: Lunch") for r in rows] == [
+    assert [r.message.startswith("this overlaps a calendar item: Lunch") for r in rows] == [
         True
     ] and rows[0].warning
 
@@ -254,7 +254,7 @@ def test_a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, 
     html = page.content.decode()
     assert (
         'data-severity="warning"' in html
-        and "this overlaps a team event: Lunch" in html
+        and "this overlaps a calendar item: Lunch" in html
         and "Shift anyway" in html
     )
 

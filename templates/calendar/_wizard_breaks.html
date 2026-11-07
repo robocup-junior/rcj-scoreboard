@@ -3,12 +3,12 @@
   start time, add. Adding never deletes or duplicates. Context: breaks_lines.
 {% endcomment %}
 <section class="panel mb-3" aria-labelledby="breaks-title" data-breaks-panel>
-  <div class="panel-head"><div class="panel-title" id="breaks-title">Add the usual events</div></div>
+  <div class="panel-head"><div class="panel-title" id="breaks-title">Add the usual calendar items</div></div>
   <form method="post" action="{% url 'tournament:setup_breaks_add' slug=tournament.slug %}" class="p-3">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ return_to }}">
     {% include "_hours_note.html" %}
-    <p class="text-muted">Tick what the competition has and check the start time and length. The events land on the calendar, where you can move them, change their scope or draw more by dragging in the Events lane. A line that is already on the calendar is marked and left alone.</p>
+    <p class="text-muted">Tick what the tournament has and check the start time and length. The calendar items land on the calendar, where you can move them, change their scope or draw more by dragging in the Calendar items lane. A line that is already on the calendar is marked and left alone.</p>
     <ul class="list-unstyled mb-2">
       {% for line in breaks_lines %}
         <li class="mb-1">
@@ -25,8 +25,8 @@
         </li>
       {% endfor %}
     </ul>
-    <button type="submit" class="btn btn-primary">Add the ticked events</button>
-    <a class="btn" href="{% url 'tournament:team_event_create' slug=tournament.slug %}?next={{ return_to|urlencode }}">Add Custom Event</a>
-    <p class="text-muted small mt-2 mb-0">An event warns on matches in its scope and below it: a whole-competition event warns on everything, a Soccer event on every Soccer league, a Vision event on Vision only. A Soccer event never warns on OnStage.</p>
+    <button type="submit" class="btn btn-primary">Add the ticked calendar items</button>
+    <a class="btn" href="{% url 'tournament:team_event_create' slug=tournament.slug %}?next={{ return_to|urlencode }}">Add Custom Calendar Item</a>
+    <p class="text-muted small mt-2 mb-0">A calendar item warns on matches in its scope and below it: a whole-tournament calendar item warns on everything, a Soccer calendar item on every Soccer league, a Vision calendar item on Vision only. A Soccer calendar item never warns on OnStage.</p>
   </form>
 </section>

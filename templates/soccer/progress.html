@@ -6,6 +6,7 @@
   <span class="cur">Progress</span>
 {% endblock %}
 
+{% block page_title %}{{ league.abbrev }} Progress · {{ stage.name }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   Progress · <span class="mono">{{ stage.name }}</span>
@@ -24,15 +25,15 @@
     <div class="alert alert-info" role="status">
       {{ unscheduled_count }} match{{ unscheduled_count|pluralize:"es" }} {{ unscheduled_count|pluralize:"is,are" }} not yet scheduled.
       <a href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        Auto-place schedule
+        Schedule automatically
       </a>
       to assign times, fields, and referees.
     </div>
   {% elif rerunnable_count and "schedule.edit" in caps %}
     <div class="alert alert-info" role="status" id="rerun-autoplace">
       Every match has a time.
-      <a href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Re-run auto-place</a>
-      to clear the schedule and place the matches again.
+      <a href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule automatically again</a>
+      to clear the schedule and schedule the matches again.
     </div>
   {% endif %}
 
