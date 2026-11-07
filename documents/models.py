@@ -730,7 +730,7 @@ class Document(models.Model):
         # Skips validation on Django's raw save() path; run the invariants
         # explicitly so malformed blocks cannot persist programmatically
         # (management commands, fixtures, Django admin), not only through
-        # DocumentSettingsForm. Mirrors CabinetFile.save()/clean().
+        # DocumentForm. Mirrors CabinetFile.save()/clean().
         self.clean()
         super().save(*args, **kwargs)
 

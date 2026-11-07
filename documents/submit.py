@@ -91,7 +91,7 @@ def choice_labels(question, answer):
     return [labels.get(k, k) for k in choice_keys(answer)]
 
 
-def _builder_can_load(blocks):
+def builder_can_load(blocks):
     """Whether ``rescue_document_builder.js`` can seed from ``blocks``.
 
     ``rescue_review_builder.js`` reads blocks the same way, so the review

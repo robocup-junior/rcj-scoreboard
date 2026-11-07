@@ -11,7 +11,7 @@
  * Keeps the exact same POST contract as before: a single
  * `name="blocks_json"` field carrying a JSON string, validated
  * server-side by documents.models.validate_blocks_shape via
- * DocumentSettingsForm.clean_blocks_json -- this file only changes
+ * DocumentForm.clean_blocks_json -- this file only changes
  * *how* that string gets authored, not what the server accepts.
  *
  * The survey editor (`templates/surveys/builder.html`) reuses this

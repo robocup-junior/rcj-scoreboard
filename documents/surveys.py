@@ -174,7 +174,7 @@ class SurveyListView(SurveyStaffMixin, TemplateView):
 
 def _questions_builder_can_load(questions):
     """Whether the visual builder can seed from a flat survey question list (the survey
-    counterpart of ``documents.submit._builder_can_load``)."""
+    counterpart of ``documents.submit.builder_can_load``)."""
     return isinstance(questions, list) and all(isinstance(q, dict) for q in questions)
 
 

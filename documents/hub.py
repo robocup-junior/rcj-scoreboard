@@ -6,30 +6,32 @@ document (requirement, hand-in mode, deadline, late rule, rubric, ranking weight
 
 import json
 from copy import deepcopy
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 
-from django import forms
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core import wizard
 from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
-from core.models import League, Team
+from core.models import League, Team, tournament_tz
 from core.richtext import sanitize_host_html
 from core.roles import Cap, Sport
 from documents.conflicts import RULES
 from documents.deadlines import AOE_VALUE, deadline_shortcuts, deadline_text, zone_choices, zone_tz
-from documents.forms import DocumentSettingsForm
+from documents.forms import CabinetFileUploadForm, DocumentForm, TeamDocumentForm, name_taken
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
+    CabinetFile,
     Document,
     DocumentType,
     ReviewAssignment,
@@ -48,12 +50,11 @@ from documents.scoring import (
     weight_problems,
 )
 from documents.submissions import handin_mail_status, submission_rows
-from documents.submit import CABINET_LINK_RE, _builder_can_load
+from documents.submit import CABINET_LINK_RE, builder_can_load, choice_keys, choice_labels
 from documents.types import (
     TYPE_FIELDS,
     add_document,
     add_wide_document,
-    default_blocks,
     link_shared,
     reset_to_type,
     type_differences,
@@ -120,8 +121,6 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
         return f"{url}?{query}" if query else url
 
     def _row_form(self, team, document, data=None):
-        from documents.forms import TeamDocumentForm
-
         # One form per row on a single page: per-row ids keep them unique
         # and let the "Not saved" summary link to the failing row's input.
         form = TeamDocumentForm(
@@ -165,16 +164,6 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
                 },
             ),
         }
-
-
-def _name_taken(league, name, *, exclude_pk=None, tournament=None):
-    """Whether ``league`` already has an item called ``name``. With no league (an item for
-    everyone or for one sport) it is the tournament's league-less items that count."""
-    if league is None:
-        qs = Document.objects.filter(tournament=tournament, league__isnull=True, name__iexact=name)
-    else:
-        qs = Document.objects.filter(league=league, name__iexact=name)
-    return qs.exclude(pk=exclude_pk).exists() if exclude_pk else qs.exists()
 
 
 #: The two groups above the leagues on the Items tab (P-M3): who they reach, their title and the
@@ -228,8 +217,6 @@ def hand_in_text(config) -> str:
 
 def _deadline_date(config, tournament) -> str:
     """The item's deadline as a ``YYYY-MM-DD`` date in the zone it was set in ("" for none)."""
-    from django.utils import timezone
-
     if not config.default_deadline:
         return ""
     return f"{timezone.localtime(config.default_deadline, zone_tz(config.deadline_zone, tournament)):%Y-%m-%d}"
@@ -237,21 +224,15 @@ def _deadline_date(config, tournament) -> str:
 
 def _zone_value(zone, tournament) -> str:
     """The value the zone list uses for a stored zone: blank means the tournament's own."""
-    from core.models import tournament_tz
-
     return zone or tournament_tz(tournament).key
 
 
 def _stored_zone(zone, tournament) -> str:
-    from core.models import tournament_tz
-
     return "" if zone == tournament_tz(tournament).key else zone
 
 
 def _local_deadline(date_text, time_text, zone, tournament):
     """The aware datetime for a posted date and time read in ``zone``; ``None`` when unreadable."""
-    from datetime import datetime
-
     try:
         naive = datetime.strptime(f"{date_text} {time_text or '23:59'}", "%Y-%m-%d %H:%M")
     except ValueError:
@@ -297,8 +278,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
     template_name = "documents/hub.html"
 
     def get_context_data(self, **kwargs):
-        from core.models import tournament_tz
-
         ctx = super().get_context_data(**kwargs)
         leagues = self.leagues()
         configs_by_league = {}
@@ -546,8 +525,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             config.default_deadline = None
         else:
             if config.default_deadline:
-                from django.utils import timezone
-
                 zone = config.deadline_zone
                 local = timezone.localtime(config.default_deadline, zone_tz(zone, self.tournament))
                 time_text = f"{local:%H:%M}"
@@ -678,72 +655,52 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
     @locks_tournament
     def _add_item(self, request):
         """ "Add document": from one of the tournament's types, or an empty document with a
-        name."""
-        wide = request.POST.get("league")
-        if wide in WIDE_SPORTS:
-            return self._add_wide_item(request, wide)
-        league = next(
-            (
-                lg
-                for lg in self.leagues(all_sports=True)
-                if str(lg.pk) == request.POST.get("league")
-            ),
-            None,
-        )
-        if league is None:
-            raise Http404
+        name. The target is a league, or the Everyone / All soccer teams group (no league:
+        unscored, from a type of scope Everyone, Everyone group only, or empty)."""
+        target = request.POST.get("league")
+        if target in WIDE_SPORTS:
+            league, sport = None, WIDE_SPORTS[target]
+            if sport not in wide_sports(self.staff):
+                raise Http404
+            offered = (
+                types_for_everyone(self.tournament)
+                if target == "everyone"
+                else DocumentType.objects.none()
+            )
+        else:
+            league = next(
+                (lg for lg in self.leagues(all_sports=True) if str(lg.pk) == target), None
+            )
+            if league is None:
+                raise Http404
+            offered = types_for_league(self.tournament, league)
+        raw = request.POST.get("type") or ""
+        doc_type = offered.filter(pk=raw).first() if raw.isdigit() else None
+        if raw and doc_type is None:
+            raise Http404  # a type that is not on offer
         name = (request.POST.get("name") or "").strip()
         back = self._back()
-        doc_type = self._chosen_type(request, types_for_league(self.tournament, league))
         chosen = name or (doc_type.name if doc_type else "")
         if not chosen:
             messages.error(request, "Give the new document a name.")
             return back
-        if _name_taken(league, chosen):
-            messages.error(request, f"{league.abbrev} already has a document called {chosen}.")
+        if name_taken(league, chosen, tournament=self.tournament):
+            messages.error(
+                request,
+                f"{league.abbrev} already has a document called {chosen}."
+                if league
+                else f"There is already a document for everyone called {chosen}.",
+            )
             return back
+        if league is None:
+            config = add_wide_document(self.tournament, doc_type, name or None, sport)
+            messages.success(request, f"Added {config.name}.")
+            return redirect("documents:settings_wide", slug=self.tournament.slug, pk=config.pk)
         config = add_document(league, doc_type, name or None)
         messages.success(request, f"Added {config.name} to {league.abbrev}.")
         return redirect(
             "documents:settings", slug=self.tournament.slug, abbrev=league.abbrev, pk=config.pk
         )
-
-    @staticmethod
-    def _chosen_type(request, offered):
-        """The type picked in "Add document" (``type`` is a pk), None for an empty document;
-        404 for a type that is not on offer."""
-        raw = request.POST.get("type") or ""
-        if not raw:
-            return None
-        chosen = offered.filter(pk=raw).first() if raw.isdigit() else None
-        if chosen is None:
-            raise Http404
-        return chosen
-
-    def _add_wide_item(self, request, key):
-        """ "Add document" of the Everyone / All soccer teams group: unscored, from a type of
-        scope Everyone (Everyone group only) or empty."""
-        sport = WIDE_SPORTS[key]
-        if sport not in wide_sports(self.staff):
-            raise Http404
-        name = (request.POST.get("name") or "").strip()
-        back = self._back()
-        offered = (
-            types_for_everyone(self.tournament)
-            if key == "everyone"
-            else DocumentType.objects.none()
-        )
-        doc_type = self._chosen_type(request, offered)
-        chosen = name or (doc_type.name if doc_type else "")
-        if not chosen:
-            messages.error(request, "Give the new document a name.")
-            return back
-        if _name_taken(None, chosen, tournament=self.tournament):
-            messages.error(request, f"There is already a document for everyone called {chosen}.")
-            return back
-        config = add_wide_document(self.tournament, doc_type, name or None, sport)
-        messages.success(request, f"Added {config.name}.")
-        return redirect("documents:settings_wide", slug=self.tournament.slug, pk=config.pk)
 
 
 class MailTextsView(DocumentsTabMixin, TemplateView):
@@ -823,344 +780,9 @@ class ReviewersView(DocumentsTabMixin, TemplateView):
         return redirect("documents:reviewers", slug=self.tournament.slug)
 
 
-def _question_shape(blocks):
-    """What the host can have changed in the team-facing questions: titles, ids, types and
-    the required flag. The visual builder adds keys the catalogue questions lack (block
-    weight, description, max length), so a plain ``==`` never matched after a visual save
-    and a hand-in mode change kept the old mode's questions (V4-2)."""
-    return [
-        (
-            block.get("block_id"),
-            block.get("title") or "",
-            [
-                (q.get("question_id"), q.get("type"), q.get("title") or "", bool(q.get("required")))
-                for q in block.get("questions") or []
-            ],
-        )
-        for block in blocks or []
-    ]
-
-
-#: Pre-filled in the file-formats box when a material has none, so a file hand-in saves
-#: without the host having to know the names.
-DEFAULT_FILE_FORMATS = ("pdf", "png", "jpg", "webp", "mp4", "zip")
-
-
-class ItemSettingsForm(DocumentSettingsForm):
-    """One material's settings; the rubric points are the tournament's own copy of the
-    published numbers."""
-
-    deadline_zone = forms.ChoiceField(
-        label="Deadline zone",
-        required=False,
-        choices=[(AOE_VALUE, "Anywhere on Earth (UTC-12)")],
-        initial="aoe",
-        help_text=(
-            "The deadline is read in this zone. Anywhere on Earth is the last place where the "
-            "day ends: 23:59 there is met by every team while it is still that day somewhere."
-        ),
-    )
-    description = forms.CharField(
-        required=False,
-        label="Description",
-        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1", "data-cabinet-picker": "1"}),
-        help_text="What teams read above the upload box. Attach a file from the Cabinet.",
-    )
-    name = forms.CharField(
-        max_length=120,
-        required=False,
-        label="Name",
-        help_text="What teams and organizers see for this item. Unique within the league.",
-    )
-    scope = forms.ChoiceField(
-        required=False,
-        label="Who hands this in",
-        choices=[],
-    )
-    formats = forms.CharField(
-        required=False,
-        label="File formats",
-        help_text="Comma-separated, for file hand-in. Pre-filled with the usual ones; remove any you do not want.",
-    )
-    scoring_max_points = forms.DecimalField(
-        label="Maximum points",
-        min_value=0,
-        decimal_places=2,
-        required=False,
-        help_text="The most this material can give. Its weight in the league's document score is set on the Documents page.",
-    )
-    unscored = forms.BooleanField(
-        required=False,
-        label="Unscored submission",
-        help_text=(
-            "Collected and reviewed, but gives no number and is left out of the ranking and "
-            "its total. The page only shows whether it was reviewed."
-        ),
-    )
-    scoring_bonus_points = forms.DecimalField(
-        label="Of which bonus points", min_value=0, decimal_places=2, required=False
-    )
-
-    class Meta:
-        model = Document
-        fields = [
-            "requirement",
-            "hand_in",
-            "max_file_mb",
-            "default_deadline",
-            "late_policy",
-            "late_penalty_percent",
-            "counts_toward_ranking",
-            "max_length",
-        ]
-
-    ORDER = (
-        "name",
-        "scope",
-        "description",
-        "requirement",
-        "hand_in",
-        "formats",
-        "max_file_mb",
-        "deadline_zone",
-        "default_deadline",
-        "late_policy",
-        "late_penalty_percent",
-        "unscored",
-        "counts_toward_ranking",
-        "scoring_max_points",
-        "scoring_bonus_points",
-        "max_length",
-    )
-
-    def __init__(self, *args, tournament, wide, league_ids, **kwargs):
-        super().__init__(*args, tournament=tournament, **kwargs)
-        self._tournament = tournament
-        # What the caller may move a document to: a league-less scope needs its sport in ``wide``, a league
-        # needs the Documents capability there.
-        self._wide, self._league_ids = wide, league_ids
-        instance = self.instance
-        self.fields["name"].initial = instance.name
-        from core.models import tournament_tz
-
-        self.fields["deadline_zone"].choices = zone_choices(tournament)
-        # An item with no deadline yet starts on AoE; one saved in the tournament zone (blank)
-        # keeps it; any other keeps the zone it was set in.
-        stored = instance.deadline_zone or tournament_tz(tournament).key
-        zone = (self.data.get("deadline_zone") if self.is_bound else None) or (
-            stored if instance.default_deadline else AOE_VALUE
-        )
-        self.fields["deadline_zone"].initial = zone
-        if zone != tournament_tz(tournament).key:
-            # Read and show the deadline field in the chosen zone instead of the tournament's.
-            tz = zone_tz(zone, tournament)
-            self.fields["default_deadline"].tz = tz
-            label = "Anywhere on Earth (UTC-12)" if zone == AOE_VALUE else zone
-            self.fields["default_deadline"].help_text = f"Time zone: {label}."
-        self.fields["description"].initial = instance.description
-        self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
-        scoring = instance.scoring or {}
-        maximum = scoring.get("max_points")
-        self.fields["scoring_max_points"].initial = maximum
-        self.fields["unscored"].initial = instance.is_unscored
-        self.fields["counts_toward_ranking"].help_text = "Ignored while the submission is unscored."
-        self.fields["scoring_bonus_points"].initial = scoring.get("bonus_points")
-        self._init_scope()
-
-    # -- Who hands this in (P-M3) ---------------------------------------------------------
-    def _can_widen(self) -> bool:
-        """Only an unscored item with no rubric can be handed in by more than one league: a
-        scored or reviewed item has its own rubric, reviewers and award ranking per league."""
-        instance = self.instance
-        return bool(instance.pk and instance.is_unscored and not instance.review_blocks.exists())
-
-    def _scope_value(self) -> str:
-        instance = self.instance
-        if instance.league_id:
-            return f"league:{instance.league_id}"
-        return "soccer" if instance.sport else "everyone"
-
-    def _init_scope(self):
-        instance = self.instance
-        field = self.fields["scope"]
-        self._soccer_leagues = list(
-            League.objects.filter(
-                tournament=self._tournament, league_type=League.Type.SOCCER, pk__in=self._league_ids
-            ).order_by("order", "name")
-        )
-        if self._can_widen() and self._wide:
-            choices = []
-            if "" in self._wide:
-                choices.append(("everyone", "Everyone (all teams of the tournament)"))
-            choices.append(("soccer", "All soccer teams"))
-            choices += [
-                (f"league:{lg.pk}", f"One league: {lg.abbrev} {lg.name}")
-                for lg in self._soccer_leagues
-            ]
-            field.help_text = ""
-        elif instance.league_id:
-            choices = [(self._scope_value(), f"This league only ({instance.league.abbrev})")]
-            if instance.type_id is not None:
-                choices.append(("together", "These leagues (created together)"))
-            field.help_text = (
-                "Scored or reviewed items belong to one league, or to several leagues that "
-                "were created together: each league has its own rubric, reviewers and award "
-                "ranking. An unscored item with no rubric can be handed in by everyone or by "
-                "all soccer teams."
-            )
-        else:
-            choices = [(self._scope_value(), instance.scope_label)]
-        field.choices = choices
-        shared = bool(instance.shared_key)
-        field.initial = (
-            "together"
-            if shared and instance.league_id and not self._can_widen()
-            else (self._scope_value())
-        )
-
-    def clean_scope(self):
-        value = self.cleaned_data.get("scope") or self.fields["scope"].initial
-        if value in ("everyone", "soccer") and self.data.get("unscored") in (None, "", "off"):
-            raise forms.ValidationError(
-                "Only an unscored item can be handed in by everyone or by all soccer teams."
-            )
-        return value
-
-    def clean_name(self):
-        name = " ".join(self.cleaned_data["name"].split()) or self.instance.name
-        if not name:
-            raise forms.ValidationError("Give the item a name.")
-        if _name_taken(
-            self.instance.league,
-            name,
-            exclude_pk=self.instance.pk,
-            tournament=self._tournament,
-        ):
-            raise forms.ValidationError(
-                f"This league already has an item called {name}."
-                if self.instance.league_id
-                else f"There is already an item for everyone called {name}."
-            )
-        return name
-
-    def clean_description(self):
-        return sanitize_host_html(self.cleaned_data.get("description") or "")
-
-    def clean_formats(self):
-        formats = [f.strip().lower().lstrip(".") for f in self.cleaned_data["formats"].split(",")]
-        formats = [f for f in formats if f]
-        known = set(forms_formats())
-        unknown = [f for f in formats if f not in known]
-        if unknown:
-            raise forms.ValidationError(f"Unknown format(s): {', '.join(unknown)}.")
-        return formats
-
-    def clean(self):
-        cleaned = super().clean()
-        # An empty list used to fall back to pdf-only at upload time without saying so (V4-24).
-        if (
-            cleaned.get("hand_in") == Document.HandIn.FILE
-            and "formats" in cleaned
-            and not cleaned["formats"]
-        ):
-            self.add_error("formats", "Name at least one file format for a file hand-in.")
-        target = cleaned.get("scope")
-        name = cleaned.get("name")
-        if target and name and target != self._scope_value() and target != "together":
-            league = self._target_league(target)
-            if _name_taken(league, name, exclude_pk=self.instance.pk, tournament=self._tournament):
-                self.add_error(
-                    "scope",
-                    f"{name} is already an item of {league.abbrev}."
-                    if league
-                    else f"There is already an item for everyone called {name}.",
-                )
-        maximum, bonus = cleaned.get("scoring_max_points"), cleaned.get("scoring_bonus_points")
-        if maximum is not None and bonus is not None and bonus > maximum:
-            self.add_error(
-                "scoring_bonus_points",
-                f"The bonus points ({bonus:f}) are part of the maximum ({maximum:f}) and can't "
-                "be higher than it.",
-            )
-        return cleaned
-
-    def clean_late_penalty_percent(self):
-        return self.cleaned_data["late_penalty_percent"] or 0
-
-    def _target_league(self, scope):
-        """The league a ``league:<pk>`` scope names, else ``None`` (a league-less scope)."""
-        if scope.startswith("league:"):
-            return next((lg for lg in self._soccer_leagues if f"league:{lg.pk}" == scope), None)
-        return None
-
-    def _apply_scope(self, saved, scope):
-        """Move ``saved`` to ``scope`` (not saved yet). Wider scopes drop the "created together"
-        link: the item is then one row of its own."""
-        offered = {value for value, _label in self.fields["scope"].choices}
-        wider = ("everyone", "soccer", *(f"league:{lg.pk}" for lg in self._soccer_leagues))
-        if scope in wider and scope not in offered:
-            return  # never move a document to a scope the form did not offer
-        if scope == "everyone":
-            saved.league, saved.sport, saved.shared_key = None, "", None
-        elif scope == "soccer":
-            saved.league, saved.sport, saved.shared_key = None, League.Type.SOCCER, None
-        elif scope.startswith("league:"):
-            league = self._target_league(scope)
-            if league is not None and league.pk != saved.league_id:
-                saved.league, saved.sport, saved.shared_key = league, "", None
-            elif "together" in offered and saved.shared_key:
-                saved.shared_key = None  # "This league only" on a row that was linked
-
-    def save(self, commit=True):
-        instance = self.instance
-        previous_hand_in = (
-            Document.objects.filter(pk=instance.pk).values_list("hand_in", flat=True).first()
-        )
-        unchanged_blocks = _question_shape(self.cleaned_data["blocks_json"]) == _question_shape(
-            instance.blocks
-        )
-        instance.name = self.cleaned_data["name"]
-        instance.description = self.cleaned_data["description"]
-        zone = self.cleaned_data.get("deadline_zone")
-        if zone:
-            from core.models import tournament_tz
-
-            instance.deadline_zone = "" if zone == tournament_tz(self._tournament).key else zone
-        instance.file_formats = self.cleaned_data["formats"]
-        scoring = dict(instance.scoring or {})
-        for field, key in (
-            ("scoring_max_points", "max_points"),
-            ("scoring_bonus_points", "bonus_points"),
-        ):
-            value = self.cleaned_data.get(field)
-            if value is not None:
-                scoring[key] = float(value)
-        scoring["unscored"] = bool(self.cleaned_data.get("unscored"))
-        instance.scoring = scoring
-        saved = super().save(commit=False)
-        scope = self.cleaned_data.get("scope")
-        if scope and scope != "together":
-            self._apply_scope(saved, scope)
-        if scoring["unscored"]:
-            saved.counts_toward_ranking = False
-        # A changed hand-in mode with the questions left alone swaps in that mode's questions.
-        if previous_hand_in and previous_hand_in != instance.hand_in and unchanged_blocks:
-            instance.blocks = default_blocks(instance.hand_in, instance.name)
-        if commit:
-            saved.save()
-            sync_linked_files(saved)
-            if scope == "together":
-                link_shared(saved)
-        return saved
-
-
 def scope_files(config):
     """The Cabinet files an item can attach: its league's folder, the Everyone folder and its
     sport's folder (the item's scope, P-M5)."""
-    from django.db.models import Q
-
-    from documents.models import CabinetFile
-
     sport = config.league.league_type if config.league_id else config.sport
     scope = Q(league=None, team=None, sport="")
     if config.league_id:
@@ -1175,12 +797,6 @@ def sync_linked_files(config):
     the item's scope count; anything else in the text stays a dead link."""
     wanted = {int(pk) for pk in CABINET_LINK_RE.findall(config.description or "")}
     config.linked_files.set(scope_files(config).filter(pk__in=wanted))
-
-
-def forms_formats():
-    from documents.forms import DocumentFileUploadForm
-
-    return list(DocumentFileUploadForm._FORMAT_RULES)
 
 
 class ItemScopeMixin:
@@ -1263,16 +879,19 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
 
     def get(self, request, *args, **kwargs):
         league, config = self._config()
-        form = ItemSettingsForm(instance=config, tournament=self.tournament, **self._scope_kwargs())
+        form = DocumentForm(instance=config, tournament=self.tournament, **self._scope_kwargs())
         return render(request, self.template_name, self._context(league, config, form))
 
     def _save(self, request):
         league, config = self._config()
-        form = ItemSettingsForm(
+        form = DocumentForm(
             request.POST, instance=config, tournament=self.tournament, **self._scope_kwargs()
         )
         if form.is_valid():
-            form.save()
+            saved = form.save()
+            sync_linked_files(saved)
+            if form.cleaned_data.get("scope") == "together":
+                link_shared(saved)
             messages.success(request, "Document saved.")
             return self._redirect(league)
         return render(request, self.template_name, self._context(league, config, form), status=400)
@@ -1319,7 +938,7 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
         # extra keys the host typed on the next save.
         builder_blocks = config.blocks
         raw_blocks_json = None
-        if not form.is_bound and not _builder_can_load(config.blocks):
+        if not form.is_bound and not builder_can_load(config.blocks):
             # Saved blocks the builder cannot read open in the raw editor, not as a blank
             # builder whose next save would write ``[]`` (V4-23).
             raw_blocks_json = json.dumps(config.blocks, indent=2)
@@ -1331,7 +950,7 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
             except json.JSONDecodeError:
                 submitted = None
             from_raw_editor = form.data.get("blocks_editor") == "json"
-            if not from_raw_editor and _builder_can_load(submitted):
+            if not from_raw_editor and builder_can_load(submitted):
                 builder_blocks = submitted
             else:
                 raw_blocks_json = raw
@@ -1384,7 +1003,7 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
                 ]
                 if league is not None
                 else [],
-                "material_fields": [form[name] for name in ItemSettingsForm.ORDER],
+                "material_fields": [form[name] for name in DocumentForm.ORDER],
             }
         )
         return ctx
@@ -1411,8 +1030,6 @@ class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
     http_method_names = ["get"]
 
     def get(self, request, *args, **kwargs):
-        from core.models import Team
-
         leagues = list(
             leagues_for(request.user, self.tournament, Cap.DOCS_CONFIGURE).order_by("order", "name")
         )
@@ -1459,8 +1076,6 @@ class ItemResultsView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateVi
         return config
 
     def get_context_data(self, **kwargs):
-        from documents.submit import choice_keys, choice_labels
-
         ctx = super().get_context_data(**kwargs)
         config = self._config()
         reached = {
@@ -1599,9 +1214,6 @@ class ItemFilesView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixin, 
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        from documents.forms import CabinetFileUploadForm
-        from documents.models import CabinetFile
-
         config = self._config()
         allowed = {key for key, _label, can in self._folders(config) if can}
         folder = request.POST.get("folder")

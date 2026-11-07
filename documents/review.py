@@ -75,7 +75,7 @@ from documents.models import (
     Submission,
     SubmissionFile,
 )
-from documents.submit import _builder_can_load, _render_blocks, render_version_blocks
+from documents.submit import _render_blocks, builder_can_load, render_version_blocks
 
 
 class DocumentScopedMixin:
@@ -344,7 +344,7 @@ class ReviewConfigView(
         the builder keeps the saved blocks so saving it never writes ``[]``.
         """
         ctx = self._context(league, errors=errors)
-        if request.POST.get("blocks_editor") != "json" and _builder_can_load(payload):
+        if request.POST.get("blocks_editor") != "json" and builder_can_load(payload):
             ctx["seed"] = payload
         else:
             ctx["raw_blocks_json"] = raw
