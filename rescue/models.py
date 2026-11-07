@@ -51,30 +51,28 @@ def _validate_run_stage(stage):
 
 
 def _generate_access_token():
+    # Kept for migration 0001, which names it; the token itself now lives on core.Team.
     return secrets.token_urlsafe(32)
 
 
 class RescueTeamProfile(models.Model):
-    """Shared self-service access for one team: a single bearer token gates
-    every team-portal surface (document submission, survey answers, cabinet
-    read view) -- mirrors the source CMS's ``Team.document.token``, which is
-    *not* document-specific despite its name (migration plan Phase 4/5,
-    "Cross-cutting decision: one shared team self-service token").
-
-    Unlike the source, the token can be regenerated (invalidating any
-    previously-shared link) -- the source token is permanent, a real gap.
+    """Per-team rows of the team portal (the owner of the team's documents). The bearer token
+    that gates every portal surface lives on ``core.Team.portal_token`` (TM-01: the link exists
+    with the team); ``access_token`` here reads it. It can be regenerated (invalidating any
+    previously-shared link) -- the source CMS's token is permanent, a real gap.
     """
 
     team = models.OneToOneField(
         "core.Team", on_delete=models.CASCADE, related_name="rescue_profile"
     )
-    access_token = models.CharField(
-        max_length=43, unique=True, db_index=True, default=_generate_access_token
-    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"{self.team} portal"
+
+    @property
+    def access_token(self) -> str:
+        return self.team.portal_token
 
 
 class RescueLeagueConfig(models.Model):
@@ -419,11 +417,7 @@ from rescue.surveys import (  # noqa: E402, F401
 # as the CabinetFile/DocumentConfig imports above.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
-audit_register(
-    RescueTeamProfile,
-    tournament="team__league__tournament",
-    exclude_fields=["access_token"],  # a bearer secret: log that a link exists, not its value
-)
+audit_register(RescueTeamProfile, tournament="team__league__tournament")
 
 for _model, _path in (
     # Team documents and their review (#402): the answers are logged in full (the old text

@@ -11,6 +11,7 @@ class CoreConfig(AppConfig):
 
         connect_set_null_logging()
         from core import (
+            contact_kinds,  # noqa: F401  (seeds a new tournament's contact kinds)
             event_categories,  # noqa: F401  (seeds a new tournament's categories)
             team_events_calendar,  # noqa: F401  (registers the events provider)
         )

@@ -50,16 +50,26 @@ def parse_flag(value: str, label: str) -> bool | None:
     raise ValidationError(f"{label}: use yes or no.")
 
 
-def clean_contact(kind, name, email, discord="", phone="", consent="", keep=""):
+def _or_list(items) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1]
+
+
+def _kind_rank(key: str) -> int:
+    return 0 if key == "mentor" else 1 if key == "member" else 2
+
+
+def clean_contact(kind, name, email, discord="", phone="", consent="", keep="", kinds=None):
     """One imported contact; errors name the field (``email: ...``).
 
     Discord, phone and the two flags are optional cells. A key is in the result only when
     its cell had a value, so a blank cell can carry the stored value over on re-import.
     A handle or phone needs ``consent`` = yes (#384); ``keep`` = yes needs it too.
+    ``kinds`` are the keys of the tournament's contact kinds (default: mentor and member).
     """
     kind = kind.strip().lower()
-    if kind not in TeamContact.Kind.values:
-        raise ValidationError("choose mentor or member.")
+    kinds = tuple(kinds or TeamContact.Kind.values)
+    if kind not in kinds:
+        raise ValidationError(f"choose {_or_list(sorted(kinds, key=_kind_rank))}.")
     contact = TeamContact(
         kind=kind,
         name=name.strip(),
@@ -247,7 +257,7 @@ def apply_decisions(contacts: list[dict], carried: dict, decisions: list[dict], 
     return contacts, olds, keep
 
 
-def parse_contact_lines(text):
+def parse_contact_lines(text, kinds=None):
     """CSV contacts cell: one ``kind | optional name | email`` row per line."""
     contacts = []
     seen = set()
@@ -258,7 +268,7 @@ def parse_contact_lines(text):
         if len(parts) != 3:
             raise ValidationError(f"Contact line {number}: use kind | name | email.")
         try:
-            contact = clean_contact(*parts)
+            contact = clean_contact(*parts, kinds=kinds)
         except ValidationError as exc:
             raise ValidationError(f"Contact line {number}: {exc.messages[0]}") from exc
         if contact["email"] in seen:
