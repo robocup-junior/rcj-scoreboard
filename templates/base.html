@@ -79,12 +79,12 @@
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">
               {% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-secondary">Log out</button>
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Sign out</button>
             </form>
           </div>
         {% else %}
           <div class="topbar-actions">
-            <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:login' %}">Log in</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:login' %}">Sign in</a>
           </div>
         {% endif %}
       </header>

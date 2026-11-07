@@ -923,7 +923,7 @@ def _validate_inputs(stage, n_referees_per_match):
         template = tournament.schedule_template
     except ScheduleTemplate.DoesNotExist as exc:
         raise ValueError(
-            f"tournament {tournament.pk} has no ScheduleTemplate; cannot auto-place."
+            f"tournament {tournament.pk} has no ScheduleTemplate; cannot schedule automatically."
         ) from exc
     if not template.autoplace_enabled:
         raise ValueError("autoplace_enabled is False for this tournament's schedule template")
@@ -932,7 +932,7 @@ def _validate_inputs(stage, n_referees_per_match):
     except zoneinfo.ZoneInfoNotFoundError as exc:
         raise ValueError(
             f"tournament {tournament.pk} has invalid timezone "
-            f"{tournament.timezone!r}; cannot auto-place."
+            f"{tournament.timezone!r}; cannot schedule automatically."
         ) from exc
 
 
@@ -948,7 +948,9 @@ def referees_per_match_for(stage: Stage) -> tuple[int, str]:
     try:
         return stage.league.tournament.schedule_template.referees_per_match, "tournament"
     except ScheduleTemplate.DoesNotExist as exc:
-        raise ValueError("Tournament has no ScheduleTemplate; cannot auto-place.") from exc
+        raise ValueError(
+            "Tournament has no ScheduleTemplate; cannot schedule automatically."
+        ) from exc
 
 
 MAX_REFEREES_PER_MATCH = 5

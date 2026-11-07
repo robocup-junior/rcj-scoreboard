@@ -27,7 +27,7 @@ class EventBlockForm(forms.ModelForm):
         }
         labels = {
             "league": "Applies to",
-            "grid_after": "After a blocked period",
+            "grid_after": "After an Avoid calendar item",
             "custom_start": "Grid restarts at",
         }
 
@@ -58,7 +58,9 @@ class EventBlockForm(forms.ModelForm):
             self.add_error("grid_after", "Choose where the grid continues after this block.")
         league = cleaned.get("league")
         if league is None and not self.can_global and "league" not in self.errors:
-            self.add_error("league", "Choose a league: only hosts can add blocks for every league.")
+            self.add_error(
+                "league", "Choose a league: only organizers can add blocks for every league."
+            )
         if kind == EventBlock.Kind.LUNCH and cleaned.get("date") and not self.errors:
             clash = EventBlock.objects.filter(
                 tournament=self._tournament,

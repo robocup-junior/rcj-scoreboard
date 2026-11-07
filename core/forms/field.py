@@ -74,6 +74,36 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         model = Field
         fields = ["name", "short_name", "table_type", "feature_table"]
         widgets = {"table_type": forms.RadioSelect}
+        labels = {
+            "table_type": "Field type",
+            "feature_table": "Feature field",
+            "is_test": "Test field",
+        }
+        help_texts = {
+            "feature_table": (
+                "The feature field: when a Swiss round is paired, its top match is "
+                "scheduled here (if it has a slot), before the other matches."
+            ),
+            "is_test": (
+                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
+                "organizer can still put a match on it by hand, after a warning."
+            ),
+        }
+        labels = {
+            "table_type": "Field type",
+            "feature_table": "Feature field",
+            "is_test": "Test field",
+        }
+        help_texts = {
+            "feature_table": (
+                "The feature field: when a Swiss round is paired, its top match is "
+                "scheduled here (if it has a slot), before the other matches."
+            ),
+            "is_test": (
+                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
+                "organizer can still put a match on it by hand, after a warning."
+            ),
+        }
 
     def __init__(self, *args, tournament=None, league=None, writable_leagues=None, **kwargs):
         super().__init__(*args, **kwargs)

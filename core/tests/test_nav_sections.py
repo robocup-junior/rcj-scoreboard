@@ -126,7 +126,7 @@ def test_the_results_desk_button_stays_off_rescue_pages(host_client, tournament,
 
 @pytest.mark.parametrize(
     ("view_name", "label"),
-    [("tournament:mail_compose", "Mail"), ("rescue:fields", "Rescue")],
+    [("tournament:mail_compose", "Messages"), ("rescue:fields", "Rescue")],
 )
 def test_the_section_label_appears_once_in_the_crumbs(host_client, tournament, view_name, label):
     """The base template emits the section crumb; pages must not repeat it."""

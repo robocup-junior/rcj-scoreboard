@@ -91,12 +91,12 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             OUTSIDE_WINDOW,
-            "Outside the field's availability",
+            "Outside the field's hours",
             RED,
-            "The whole match must fit inside one field availability window. "
+            "The whole match must fit inside one field hours window. "
             "Choose a time when the field is open.",
             detail="the match is outside the hours the field is open",
-            collision="ends outside the field's availability",
+            collision="ends outside the field's hours",
             refused=True,
         ),
         WarningKind(
@@ -120,11 +120,11 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             BLOCKED_PERIOD,
-            "During a blocked period",
+            "During an Avoid calendar item",
             AMBER,
-            "this is during a blocked period: {label}.",
+            "this is during an Avoid calendar item: {label}.",
             detail="{label}",
-            collision="is during a blocked period",
+            collision="is during an Avoid calendar item",
         ),
         WarningKind(
             BEFORE_FEEDERS,
@@ -227,6 +227,6 @@ def legend() -> str:
         k.name.lower() for k in REGISTRY.values() if k.level == AMBER and k.key in AMBER_KINDS
     )
     return (
-        f"A placement with a warning ({amber}) asks you to confirm it; a team in two places at "
+        f"A slot with a warning ({amber}) asks you to confirm it; a team in two places at "
         f"once asks for a stronger confirmation. Nothing is lost: {LOGGED_NOTE}."
     )

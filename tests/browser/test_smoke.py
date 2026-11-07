@@ -11,7 +11,7 @@ from tests.browser.conftest import assert_no_console_errors
 def test_magic_link_login(page, live_server, smoke):
     page.goto("/accounts/login/")
     page.get_by_label("Email").fill(smoke.host.email)
-    page.get_by_role("button", name="Send link").click()
+    page.get_by_role("button", name="Send me a sign-in link").click()
     page.wait_for_url("**/accounts/login/sent/")
 
     # Under pytest the email backend is locmem, so the link is in the outbox.
