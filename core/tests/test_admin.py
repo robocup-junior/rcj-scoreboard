@@ -250,3 +250,16 @@ def test_league_admin_change_cannot_change_league_type(admin_client):
     assert (league.points_win, league.points_draw, league.points_loss) == (3, 1, 0)
     assert not RescueLeagueConfig.objects.filter(league=league).exists()
     assert not Stage.objects.filter(league=league, league_app="rescue").exists()
+
+
+def test_admin_unarchive_gives_teams_made_while_archived_a_portal(admin_client):
+    from documents.models import TeamPortal
+
+    tournament = factories.TournamentFactory(is_archived=True)
+    team = factories.TeamFactory(league=factories.LeagueFactory(tournament=tournament))
+    assert not TeamPortal.objects.filter(team=team).exists()
+    data = _tournament_form_data(admin_client, tournament)
+    data["is_archived"] = ""
+    url = reverse("admin:core_tournament_change", args=[tournament.pk])
+    assert admin_client.post(url, data).status_code == 302
+    assert TeamPortal.objects.filter(team=team).exists()

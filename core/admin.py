@@ -99,6 +99,10 @@ class TournamentModelAdmin(admin.ModelAdmin):
             if not locked.is_archived:
                 purge_unconsented_messaging(locked, request.user)
         super().save_model(request, obj, form, change)
+        if change and "is_archived" in form.changed_data and not obj.is_archived:
+            from documents.portal import ensure_portals
+
+            ensure_portals(obj)
 
 
 @admin.register(TournamentMembership)

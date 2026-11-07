@@ -48,6 +48,15 @@ def ensure_portal(team):
     return portal
 
 
+def ensure_portals(tournament):
+    """A portal for every team of ``tournament`` (a no-op while it is archived). Run on
+    unarchive, for teams that were made or left without one while it was archived."""
+    for team in Team.objects.filter(league__tournament=tournament).select_related(
+        "league__tournament"
+    ):
+        ensure_portal(team)
+
+
 @receiver(post_save, sender=Team, dispatch_uid="documents.portal.on_team_create")
 def _portal_on_team_create(sender, instance, created, raw=False, **kwargs):
     if created and not raw:

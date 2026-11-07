@@ -482,12 +482,9 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
                 purge_notifications_for_archive(tournament)
             if not target and tournament.archive_changed:
                 # Teams made or left without a portal while archived get one now.
-                from documents.portal import ensure_portal
+                from documents.portal import ensure_portals
 
-                for team in Team.objects.filter(league__tournament=tournament).select_related(
-                    "league__tournament"
-                ):
-                    ensure_portal(team)
+                ensure_portals(tournament)
         if target:
             message = "Tournament archived; it is now read-only."
             if purged:
