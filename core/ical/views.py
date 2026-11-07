@@ -62,7 +62,7 @@ def _scope_label(link) -> str:
         return link.team.name
     if link.scope == "referee":
         return "My matches"
-    return "Whole event" if link.scope == "event" else link.get_scope_display()
+    return "Whole tournament" if link.scope == "event" else link.get_scope_display()
 
 
 def build_body(link, *, current) -> bytes:
@@ -178,7 +178,7 @@ class ICalLinksView(_LinksAccess, TemplateView):
         }
         rows = []
         if self.is_host:
-            rows.append(self._row("event", None, "Whole event", active.get(("event", None))))
+            rows.append(self._row("event", None, "Whole tournament", active.get(("event", None))))
         for league in self.viewable_leagues:
             rows.append(
                 self._row(

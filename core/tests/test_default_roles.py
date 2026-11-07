@@ -338,7 +338,7 @@ def test_login_time_grants_carry_an_audit_reason(tournament, client):
     assert grants.count() == len(NON_COMMITTEE)
     entries = LogEntry.objects.get_for_objects(grants)
     assert entries.count() == len(NON_COMMITTEE)
-    assert {e.additional_data["reason"] for e in entries} == {"referee login link"}
+    assert {e.additional_data["reason"] for e in entries} == {"referee sign-in link"}
 
 
 def test_referee_form_grant_is_inside_the_save(host_client, tournament, monkeypatch):

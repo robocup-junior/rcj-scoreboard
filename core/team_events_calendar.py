@@ -36,10 +36,10 @@ ROOMS = "Rooms"
 WEEK_LANE = "team_events"
 
 _VENUE_DETAIL = {
-    TeamEvent.Kind.BLOCKED: "Avoid: nothing is placed automatically",
+    TeamEvent.Kind.BLOCKED: "Avoid: nothing is scheduled automatically",
     TeamEvent.Kind.LUNCH: "Lunch window",
     TeamEvent.Kind.INFO: "Note",
-    TeamEvent.Kind.SOFT: "Try to avoid: placing here by hand asks you to confirm",
+    TeamEvent.Kind.SOFT: "Try to avoid: scheduling here by hand asks you to confirm",
 }
 
 
@@ -92,7 +92,7 @@ class TeamEventCalendar:
     def lanes(self, ctx: CalendarContext) -> list[Lane]:
         events = [e for e in self._events(ctx) if not e.is_venue]
         if ctx.view == "week":
-            return [Lane(WEEK_LANE, "Events", "Events")] if events else []
+            return [Lane(WEEK_LANE, "Calendar items", "Calendar items")] if events else []
         lanes, seen = [], set()
         for event in events:
             key = _lane_for(event)
@@ -102,7 +102,7 @@ class TeamEventCalendar:
             if event.held_fields:
                 lanes.append(Lane(key, event.held_fields[0].name, "Soccer"))
             else:
-                lanes.append(Lane(key, event.place or "No place yet", ROOMS))
+                lanes.append(Lane(key, event.place or "No location yet", ROOMS))
         return lanes
 
     def _edit_url(self, ctx, event):

@@ -3,7 +3,7 @@
 
 {# Tournament frame: blocks tournament_heading, tournament_actions, tournament_content. #}
 
-{% block title %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% block page_title %}{% endblock %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
   {% include "_crumbs.html" %}

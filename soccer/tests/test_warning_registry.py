@@ -95,7 +95,7 @@ def test_the_sentences_are_not_kept_by_hand_anywhere_else():
     needles = [
         "would be dangerously close",
         "is an unaligned slot",
-        "is during a blocked period",
+        "is during an Avoid calendar item",
         "is already used by another match at this time",
         "already plays at this time",
         "that is not pinned",
@@ -273,16 +273,16 @@ def test_a_double_booked_team_is_a_to_do_until_it_is_resolved(stage):
 def test_the_include_renders_amber_and_red_buttons_from_one_template():
     amber = render_to_string(
         "soccer/_warning_confirm.html",
-        {"part": "buttons", "level": "amber", "kinds": ["team_rest"], "verb": "Place it"},
+        {"part": "buttons", "level": "amber", "kinds": ["team_rest"], "verb": "Schedule it"},
     )
-    assert "Place it anyway" in amber and 'name="confirm_blocked"' in amber
+    assert "Schedule it anyway" in amber and 'name="confirm_blocked"' in amber
     assert 'value="team_rest"' in amber and "btn-danger" not in amber
     red = render_to_string(
         "soccer/_warning_confirm.html",
-        {"part": "buttons", "level": "red", "kinds": ["team_overlap"], "verb": "Place it"},
+        {"part": "buttons", "level": "red", "kinds": ["team_overlap"], "verb": "Schedule it"},
     )
     assert 'name="confirm_red"' in red and "btn-danger" in red
-    assert f"Place it anyway{registry.RED_BUTTON_SUFFIX}" in red
+    assert f"Schedule it anyway{registry.RED_BUTTON_SUFFIX}" in red
     legend = render_to_string("soccer/_warning_confirm.html", {"part": "legend"})
     assert html.escape(registry.legend()) in legend
 
@@ -304,7 +304,7 @@ def test_calendar_and_team_event_editors_use_the_shared_words():
     from soccer import warnings as registry
 
     assert calendar._PROBLEM_TEXT[registry.SOFT_BLOCK] == registry.name(registry.SOFT_BLOCK)
-    assert calendar._PROBLEM_TEXT[registry.TEAM_EVENT_OVERLAP] == "Overlaps a team event"
+    assert calendar._PROBLEM_TEXT[registry.TEAM_EVENT_OVERLAP] == "Overlaps a calendar item"
     root = Path(__file__).resolve().parents[2] / "templates"
     for name in ("add_events.html", "_warnings.html"):
         text = (root / "team_events" / name).read_text()

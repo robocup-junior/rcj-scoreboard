@@ -4,7 +4,8 @@
   an opening and a closing time in each cell. Boxes in the top row ("All fields") and the last
   column ("All days") apply to a whole column or row when you save; they win over single cells.
 {% endcomment %}
-{% block tournament_heading %}Field opening hours{% endblock %}
+{% block page_title %}Field Hours · {% endblock %}
+{% block tournament_heading %}Field hours{% endblock %}
 {% block tournament_actions %}<a class="btn btn-sm" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Back to Fields</a>{% endblock %}
 
 {% block tournament_content %}

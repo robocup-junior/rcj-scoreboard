@@ -17,7 +17,7 @@ def _grant_advice(exception) -> str:
     if isinstance(exception, RegionAdminDenied):
         return "To get access, ask a site admin to make your account a region admin."
     return (
-        "To get access, ask a host of the tournament or your region admin to give "
+        "To get access, ask an organizer of the tournament or your region admin to give "
         "your account the role it needs. Site admins can grant any role."
     )
 

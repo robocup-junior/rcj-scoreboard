@@ -664,7 +664,7 @@ def test_unknown_event_points_at_the_setup_page(tournament, vocabulary):
     )
     errors = parsed.rows[0].errors
     assert parsed.rows[0].action == "error"
-    assert "Unknown event" in errors["experience"]
+    assert "Unknown calendar item" in errors["experience"]
     assert "Setup" in errors["experience"]
 
 

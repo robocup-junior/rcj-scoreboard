@@ -262,7 +262,7 @@ def plan_events(feed, snapshot, known_leagues, teams=()):
                     (
                         "event_team_unmatched",
                         f"Entry {m.number}: no single team named {feed.teams[cid].name!r} "
-                        "in the imported leagues; the event has no team attached.",
+                        "in the imported leagues; the calendar item has no team attached.",
                     )
                 )
             elif found not in real:

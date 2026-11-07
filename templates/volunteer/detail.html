@@ -20,7 +20,7 @@
   English: {{ volunteer.get_english_proficiency_display }}<br>
   League: {% if volunteer.league_type %}{{ volunteer.get_league_type_display }}{% else %}—{% endif %}<br>
   Email: {{ volunteer.email }}<br>
-  {% if volunteer.user %}Login account: <code>{{ volunteer.user.email }}</code>{% endif %}
+  {% if volunteer.user %}Sign-in account: <code>{{ volunteer.user.email }}</code>{% endif %}
 </p>
 
 {% if volunteer.notes %}

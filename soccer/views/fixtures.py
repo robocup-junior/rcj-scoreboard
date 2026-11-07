@@ -138,7 +138,7 @@ def _plan_round_robin(stage, config, group_sizes, checks):
         label = f"Group {group}" if group is not None else "Ungrouped"
         if size == 0:
             checks.fail(
-                label, "No active entries in this group (all withdrawn).", **manage_teams_fix(stage)
+                label, "No active teams in this group (all withdrawn).", **manage_teams_fix(stage)
             )
         elif size == 1:
             checks.warn(label, "Only 1 entry; 0 matches will be generated for this group.")
@@ -146,7 +146,7 @@ def _plan_round_robin(stage, config, group_sizes, checks):
             checks.ok(label, f"{size} entries")
     if group_sizes and all(size < 2 for size in group_sizes.values()):
         checks.fail(
-            "At least 2 active entries in a group",
+            "At least 2 active teams in a group",
             "Round-robin needs 2+ active teams in a group; 0 matches would be generated.",
         )
 
@@ -175,7 +175,7 @@ def _plan_swiss(stage, config, group_sizes, checks):
     )
     if checks.check(
         active >= 2,
-        "At least 2 active entries",
+        "At least 2 active teams",
         f"{active} entries",
         "Swiss needs 2+ active teams.",
         **manage_teams_fix(stage),
@@ -226,7 +226,7 @@ def _plan_single_elim(stage, config, group_sizes, checks):
     label = "Active entries within bracket"
     teams = manage_teams_fix(stage)
     if active == 0:
-        checks.fail(label, "No active entries; add teams first.", **teams)
+        checks.fail(label, "No active teams; add teams first.", **teams)
     elif active == 1:
         checks.fail(label, "Single-elim needs at least 2 teams.", **teams)
     elif active > size:
@@ -259,7 +259,7 @@ _PLANNERS = {
 
 _EXISTING_MATCHES_DETAIL = {
     STAGE_TYPE_SWISS: "{n} match(es) exist; round-2+ generation uses a separate action. "
-    "Unfreeze to regenerate from round 1.",
+    "Unlock the team list to regenerate from round 1.",
 }
 
 
@@ -283,13 +283,13 @@ def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
     # A knockout planned ahead is filled in by Generate, so its rows are not "existing".
     existing = sum(not is_planned_row(m) for m in Match.objects.filter(stage=stage))
     detail = _EXISTING_MATCHES_DETAIL.get(
-        stage.stage_type, "{n} match(es) already exist; unfreeze to regenerate."
+        stage.stage_type, "{n} match(es) already exist; unlock the team list to regenerate."
     )
     checks.check(
         existing == 0,
         "No existing matches",
         fail_detail=detail.format(n=existing),
-        **fix_link(stage, "tournament:stage_unfreeze", "Unfreeze stage"),
+        **fix_link(stage, "tournament:stage_unfreeze", "Unlock the team list"),
     )
     preview = build_preview(stage, edits, checks) if checks.passes else None
     return FixturePlan(

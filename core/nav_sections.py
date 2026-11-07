@@ -24,11 +24,9 @@ _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
-_MY_MATERIAL_REVIEWS = Section(
-    "my_material_reviews", "My materials reviews", "materials:my_reviews"
-)
+_MY_MATERIAL_REVIEWS = Section("my_material_reviews", "My document reviews", "materials:my_reviews")
 _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
-_MAIL = Section("mail", "Mail", "tournament:mail_outgoing")
+_MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields", "tournament:field_list_all")
 _INSPECTION = Section("inspection", "Inspection", None)
