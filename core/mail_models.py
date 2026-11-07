@@ -325,7 +325,7 @@ class Mailing(models.Model):
         with transaction.atomic():
             # The conditional update is the lock: an expansion that claimed it first wins.
             if not Mailing.objects.filter(pk=self.pk, status=self.Status.SCHEDULED).update(
-                status=self.Status.DRAFT
+                status=self.Status.DRAFT, updated_at=timezone.now()
             ):
                 self.refresh_from_db(fields=["status"])
                 return False
