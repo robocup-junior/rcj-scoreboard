@@ -166,7 +166,7 @@ def test_dont_send_asks_first_then_drops_the_row_with_an_audit_entry(world):
     row = stored(world, to_email="drop@example.test", subject="Poster reminder")
     key = f"mail-{row.pk}"
     page = world.client.get(world.act, {"row": key, "do": "dont_send"}).content.decode()
-    assert "outgoing-confirm" in page and "never sent" in page and "Poster reminder" in page
+    assert "outgoing-confirm" in page and "not sent" in page and "Poster reminder" in page
     row.refresh_from_db()
     assert row.status == "queued"  # asking changes nothing
     response = world.client.post(world.act, {"row": key, "do": "dont_send"})
@@ -310,7 +310,7 @@ def test_rewrite_links_to_this_server_on_waiting_rows_after_the_confirmation(wor
     )
     sent = stored(world, status="sent", html_body=f'<a href="{old}/y/">y</a>')
     page = html(world)
-    assert "Rewrite links to this server" in page
+    assert "Rewrite links to this server" not in page  # Backlogged by RUL-26.
     confirm = world.client.get(world.act, {"row": "all", "do": "rewrite_links"}).content.decode()
     assert "1 waiting message" in confirm and old in confirm
     row.refresh_from_db()
@@ -329,7 +329,7 @@ def test_the_test_mode_strip_has_the_rewrite_button_for_those_who_may_send_mail(
     page = world.client.get(
         reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
     ).content.decode()
-    assert "rewrite-links-strip" in page
+    assert "rewrite-links-strip" not in page  # Backlogged by RUL-26.
 
 
 # --- Drafts (P-N12b) -----------------------------------------------------------------------------
@@ -373,7 +373,7 @@ def test_delete_asks_in_red_first_and_the_draft_is_gone_after(world):
         "tournament:mail_draft_delete", kwargs={"slug": world.tournament.slug, "pk": draft.pk}
     )
     page = world.client.get(url).content.decode()
-    assert "draft-delete-confirm" in page and "Delete the draft" in page and "never sent" in page
+    assert "draft-delete-confirm" in page and "Delete the draft" in page and "not sent" in page
     assert Mailing.objects.filter(pk=draft.pk).exists()  # asking deletes nothing
     assert world.client.post(url).status_code == 302
     assert not Mailing.objects.filter(pk=draft.pk).exists()
