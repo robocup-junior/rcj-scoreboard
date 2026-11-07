@@ -43,6 +43,7 @@ How to write a Banned cell:
 | Test-mode banner | "Sending notifications & e-mails disabled", with a tooltip that names the environment variable. The "Rewrite links" button is gone. | `Rewrite links`, `nothing is delivered` | RUL-26, T-25 |
 | Page titles | Page name first, in Title Case. | - | RUL-27, T-26 |
 | US spelling | US spelling, with no blind word swaps just for spelling. Only the unambiguous British forms are banned. | `colour`, `colours`, `behaviour`, `centre`, `programme`, `favourite` | RUL-28, T-28 |
+| button words | One set (FE-12c): **Save** on every form; **Create <thing>** for a new record; **Add <thing>** for a row; **Delete** destroys data, **Remove** takes something out of a list; **Cancel** on forms, **Back to <page>** only for navigation. A submit button that reads "Save <something>" fails `test_submit_buttons_read_save`. | `Save changes`, `Save settings`, `Save reminders`, `Save leagues` | FE-12c a |
 | "Withdraw", "withdrawn" | Open (RUL-29): what withdrawing does has to be settled first. Left as is. | - | RUL-29, T-15 |
 
 ## Other terms
@@ -51,20 +52,12 @@ How to write a Banned cell:
 |---|---|---|---|
 | Calendar item category | What sort of calendar item it is: match, shift, lunch, ceremony, briefing, interview, and so on. Plural: Calendar item categories. Reminder defaults are set per calendar item category, and can be narrowed down the hierarchy (whole tournament, league, team) wherever that makes sense. An item without its own reminders uses its category's defaults. Replaces "kind" in the UI and in plans (code: `TeamEvent.kind`, `EventCategory`). Was "Event category" (REM-3); renamed by the user on 2026-11-07, with no exception to the "event" ban. | `kind`@templates/activity/** | REM-3, WD-01, T-02, calendar item category ruling 2026-11-07 |
 | Shift | A referee's assignment to a match, seen from the referee's seat. Not a row of its own. | - | CONCEPT-1 |
-| Selection | The calendar items picked with Select all / Select area / Ctrl-click after filtering. Bulk actions act on it. | - | CONCEPT-1, CONCEPT-5 |
-| Saved text | A message text kept for the tournament for one purpose (document link, document reminder). Every send opens the editor prefilled with it. | - | CONCEPT-6 |
 | Outgoing messages | One section with every message, past and future together; future ones have a "queued" pill with the reason and the planned time. | `Mail list`, `sent log` | CONCEPT-6, CONCEPT2-2 |
-| Queued | A message that will be sent later, with its reason: held for batching, a scheduled send time, a retry, or the server cannot build links yet. | - | CONCEPT-6 |
-| Test mode | The server builds links from localhost and delivers nothing; the Outgoing messages page shows what would have been sent. | - | MAIL-8 |
 | Volunteer Accounts | The page (and setup step) where join links, approvals and the people-by-roles grid live. | `Users & roles` | SW3-7, SETUP-2 |
 | Hand-in item | One thing a team hands in for a league (poster, TDP, video, form). One list per league, pre-filled with the standard items. | - | MAT-5, CONCEPT-2 |
-| Template | A preset that fills in real, editable rows (hand-in items, checklists, message texts). Once it has filled them, it has no further effect. | - | MAT-5 |
 | Join link | A link, or the QR code for it, that adds a person straight away with preset roles. | - | CONCEPT-3 |
 | Wait list | People who applied themselves, waiting for someone to approve them into roles. | `Waiting for approval` | SW3-8 |
-| Volunteer-to-volunteer approval | Volunteers may approve people from the wait list into roles they hold themselves. | - | SW3-8, CONCEPT-3 |
 | Checklist / checklist version | An inspection checklist. Each recorded inspection points to the frozen version it was checked against. | - | INS-3 |
-| Audience | Where and who an item or a message is for: where (one three-level pick list: everyone, leagues, teams) and who (teams, mentors, referees, volunteers), plus named people. Shown everywhere as a live list "This will notify: ...". | `Behaves like` | AUD-1 |
-| Pick list | The one multi-select widget: search box, checkboxes, grouped rows with sticky headings, nothing moves when ticked. | - | MAIL-20, PICK-1 |
 | Publish state | Draft, Published, Published and changed since. One meaning for every calendar item. Only Publish moves saved values to what teams and the public see. | - | VIS-1 |
 | Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |
 | Scheduling (Normal, Try to avoid, Avoid) | One three-state value on every calendar item: the scheduler places matches over "Try to avoid" only with a warning and never over "Avoid"; dropping by hand asks "anyway". | - | AUD-3, E |

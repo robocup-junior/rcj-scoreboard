@@ -365,7 +365,7 @@ def test_a_refused_rename_shows_the_editor_again_with_save_first(host_client, st
     html = response.content.decode()
     assert "data-field-names" in html and "must contain a number" in html
     assert 'value="Pitch"' in html  # what was typed stays
-    assert html.index("Save names") < html.index("data-add-fields")
+    assert html.index(">Save<") < html.index("data-add-fields")
 
 
 def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started):

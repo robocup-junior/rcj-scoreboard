@@ -65,7 +65,7 @@ EXEMPT_DATA_MIGRATIONS = {
     "soccer/migrations/0041_slot_length.py": (
         "upstream in collected/2026-11, so never edited: it rewrites the stored slot lengths "
         "(template, league and match durations plus the break), every effective gap unchanged; "
-        "kept exempt pending the user's OK (final round)"
+        "kept exempt: user OK 2026-11-07 (PR-05 a)"
     ),
     "rescue/migrations/0005_backfill_document_configs.py": "links rows to a config row, no value changes",
     "rescue/migrations/0011_items_are_rows.py": "renames material kinds into item rows, same settings",

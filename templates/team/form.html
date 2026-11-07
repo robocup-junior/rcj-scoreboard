@@ -41,7 +41,7 @@
         {% if form.affiliation_retry %}<p class="invalid-feedback d-block mb-0">Tick the box to unassign them, or change the organization or region back.</p>{% endif %}
       </div>
     {% endif %}
-    <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save changes{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a></div>
+    <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a></div>
   </form>
   {% if object %}
     <section class="team-edit-section" aria-labelledby="team-reminders-title">

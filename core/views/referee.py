@@ -563,7 +563,7 @@ class RefereePlanSettingsView(
     form_class = RefereePlanSettingsForm
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
-    submit_label = "Save settings"
+    submit_label = "Save"
 
     def get_object(self, queryset=None):
         found = RefereePlanSettings.objects.filter(tournament=self.tournament).first()
