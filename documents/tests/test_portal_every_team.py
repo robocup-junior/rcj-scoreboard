@@ -126,3 +126,18 @@ def test_migration_backfills_live_teams_only():
     finally:
         executor = MigrationExecutor(connection)
         _migrate([n for n in executor.loader.graph.leaf_nodes() if n[0] == "documents"])
+
+
+@pytest.mark.django_db
+def test_unarchive_gives_teams_made_while_archived_a_portal(host_client, tournament):
+    tournament.is_archived = True
+    tournament.archived_at = timezone.now()
+    tournament.save()
+    team = TeamFactory(league=LeagueFactory(tournament=tournament))
+    assert not TeamPortal.objects.filter(team=team).exists()
+    host_client.post(
+        reverse("tournament:archive", kwargs={"slug": tournament.slug}), {"archive": "0"}
+    )
+    assert TeamPortal.objects.filter(team=team).exists()
+    teams_url = reverse("documents:teams", kwargs={"slug": tournament.slug})
+    assert host_client.get(teams_url).status_code == 200
