@@ -36,7 +36,12 @@ ROOT = Path(__file__).resolve().parents[2]
 GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
 
 # fragment -> reason. Needs the user's OK to grow. Matching is case-insensitive on the fragment.
-ALLOWED: dict[str, str] = {}
+ALLOWED: dict[str, str] = {
+    # Open question (W3-R1 report): REM-3 chose "Event category", but T-02/T-08 ban "event" for calendar
+    # items. Remove these two when the user decides between "Calendar item category" and keeping it.
+    "Event category": "the user's own word (REM-3); rename undecided",
+    "Event categories": "plural of the same open question",
+}
 
 USER_ATTRS = {
     "title",

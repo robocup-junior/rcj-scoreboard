@@ -48,7 +48,7 @@ How to write a Banned cell:
 
 | Term | Meaning | Banned | Settled by |
 |---|---|---|---|
-| Item category | What sort of calendar item it is: match, shift, lunch, ceremony, briefing, interview, and so on. Reminder defaults are set per item category, and can be narrowed down the hierarchy (whole tournament, league, team) wherever that makes sense. An item without its own reminders uses its category's defaults. Replaces "kind" in the UI and in plans (code: `TeamEvent.kind`) and the earlier word "event category". | `kind`@templates/activity/** | REM-3, WD-01, T-02 |
+| Event category | What sort of calendar item it is: match, shift, lunch, ceremony, briefing, interview, and so on. Reminder defaults are set per event category, and can be narrowed down the hierarchy (whole tournament, league, team) wherever that makes sense. An item without its own reminders uses its category's defaults. Replaces "kind" in the UI and in plans (code: `TeamEvent.kind`). The user chose this word (REM-3). Open: whether it becomes "Calendar item category" or stays; until then the exact phrase is in the test's `ALLOWED`. | `kind`@templates/activity/** | REM-3, WD-01, T-02 |
 | Shift | A referee's assignment to a match, seen from the referee's seat. Not a row of its own. | - | CONCEPT-1 |
 | Selection | The calendar items picked with Select all / Select area / Ctrl-click after filtering. Bulk actions act on it. | - | CONCEPT-1, CONCEPT-5 |
 | Saved text | A message text kept for the tournament for one purpose (hand-in link, hand-in reminder). Every send opens the editor prefilled with it. | - | CONCEPT-6 |
@@ -70,6 +70,7 @@ How to write a Banned cell:
 | Mail type | What sort of mail a row in Outgoing mails is (hand-in link, reminder, schedule change e-mail, composed ...); several per mail, as tags. | `Mail kind` | C2 1.7, MISC-2 |
 
 ## Naming conflicts still open
+- "Event category": the user chose it (REM-3), but "event" is banned for calendar items (T-02, T-08). Decide: "Calendar item category" or keep.
 - "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.
 - "Volunteer application" and "volunteer form": two labels for one checkbox (H-N6, H-N38).
 - "Withdraw" and "withdrawn": RUL-29, open.
