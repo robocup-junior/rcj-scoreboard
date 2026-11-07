@@ -99,14 +99,6 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.TEAM_RESOURCES,
             ),
             Tool(
-                "Reservations",
-                "📅",
-                "Slots teams book from their portal (interviews, inspections).",
-                "rescue:reservation_list",
-                ("rescue:reservation_",),
-                Cap.RESCUE_TEAM_SERVICES,
-            ),
-            Tool(
                 "Surveys",
                 "📋",
                 "Questionnaires teams answer from their portal.",

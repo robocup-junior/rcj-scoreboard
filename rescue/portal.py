@@ -26,7 +26,7 @@ from rescue.models import RescueTeamProfile
 
 
 class TeamServicesRequiredMixin(CapabilityRequiredMixin):
-    """Staff pages for cabinet, reservations and surveys: hosts and the rescue committee.
+    """Staff pages for cabinet and surveys: hosts and the rescue committee.
 
     ``Cap.RESCUE_TEAM_SERVICES`` is checked anywhere in the rescue sport; pages that
     show or change one league's data narrow it with ``can_use_league``.

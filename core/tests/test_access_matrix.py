@@ -73,8 +73,6 @@ from rescue.tests.factories import (
     RescueFieldFactory,
     RescueMapFactory,
     RescueMazeMapFactory,
-    RescueReservationFactory,
-    RescueReservationSlotFactory,
     RescueRoundFactory,
     RescueRunFactory,
     RescueTeamDocumentFactory,
@@ -497,11 +495,6 @@ CAPABILITIES = {
     "rescue:survey_edit": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:survey_answers": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:survey_answer_file": CapabilityRule(Cap.TEAM_RESOURCES, None),
-    "rescue:reservation_list": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:reservation_edit": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:reservation_slots": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:reservation_slot_delete": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:reservation_bookings": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "materials:review_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:review_assignments": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:review_status": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -614,7 +607,6 @@ TOKEN = frozenset(
         "rescue:team_document",
         "rescue:team_document_upload_image",
         "rescue:team_survey",
-        "rescue:team_reservation",
         "rescue:document_answer_image",
     }
 )
@@ -907,8 +899,6 @@ class World:
     cabinet_file: object
     survey: object
     survey_file: object
-    reservation: object
-    slot: object
     shortlink: object
     volunteer: object
     volunteer_role: object
@@ -986,7 +976,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     RescueDocumentConfigFactory(league=rl)
     document = RescueTeamDocumentFactory(profile=profile)
     survey = SurveyFactory(tournament=tournament, leagues=[rl])
-    reservation = RescueReservationFactory(tournament=tournament, teams=[rl_team])
 
     return World(
         tournament=tournament,
@@ -1038,8 +1027,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         survey_file=SurveyFileAnswerFactory(
             answer=SurveyAnswerFactory(survey=survey, team=rl_team)
         ),
-        reservation=reservation,
-        slot=RescueReservationSlotFactory(reservation=reservation),
         shortlink=ShortLinkFactory(),
         volunteer=VolunteerFactory(tournament=tournament),
         volunteer_role=VolunteerRoleFactory(tournament=tournament),
@@ -1081,7 +1068,6 @@ _PK_KINDS = [
     ("/modules/<int:pk>/", "module"),
     ("/inspection/items/<int:pk>/", "custom_item"),
     ("/surveys/<int:pk>/", "survey"),
-    ("/reservations/<int:pk>/", "reservation"),
 ]
 # Rescue views that only accept one kind of stage; every other stage is the sport's first one.
 _STAGE_KIND = {
@@ -1121,7 +1107,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "module": world.module,
             "custom_item": world.custom_item,
             "survey": world.survey,
-            "reservation": world.reservation,
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
@@ -1162,8 +1147,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "survey_pk": world.survey.pk,
-        "reservation_pk": world.reservation.pk,
-        "slot_pk": world.slot.pk,
         "token": world.profile.access_token,
         "key": world.answer_image.access_key,
     }

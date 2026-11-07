@@ -382,16 +382,6 @@ from rescue.documents import (  # noqa: E402
     TeamDocument,
 )
 
-# Reservation / slot booking feature — models physically live in
-# rescue/reservations.py (alongside their views, per the migration plan's
-# file layout). Same bare-import-for-migration-autodetection reason as
-# the CabinetFile/DocumentConfig imports above.
-from rescue.reservations import (  # noqa: E402, F401
-    RescueReservation,
-    RescueReservationBooking,
-    RescueReservationSlot,
-)
-
 # Document review (rubric blocks/questions/assignment) feature — models
 # physically live in rescue/review.py (alongside their views, per the
 # migration plan's file layout). Same bare-import-for-migration-
@@ -406,7 +396,7 @@ from rescue.review import (  # noqa: E402
 # Survey / Questionnaire feature — models physically live in
 # rescue/surveys.py (alongside their views, per the migration plan's file
 # layout). Same bare-import-for-migration-autodetection reason as the
-# CabinetFile/DocumentConfig/Reservation imports above.
+# CabinetFile/DocumentConfig imports above.
 from rescue.surveys import (  # noqa: E402, F401
     Survey,
     SurveyAnswer,

@@ -209,55 +209,6 @@ class SurveyFileAnswerFactory(factory.django.DjangoModelFactory):
     file = factory.django.FileField(filename="upload.pdf", data=b"%PDF-1.4 fake")
 
 
-class RescueReservationFactory(factory.django.DjangoModelFactory):
-    """``leagues=[...]``/``teams=[...]`` may be passed to target specific
-    leagues/teams -- unlike ``SurveyFactory``, leaving both unset means
-    this reservation is invisible to every team (see
-    ``rescue.reservations.RescueReservation.targets_team``)."""
-
-    class Meta:
-        model = "rescue.RescueReservation"
-        skip_postgeneration_save = True
-
-    tournament = factory.SubFactory("core.tests.factories.TournamentFactory")
-    name = factory.Sequence(lambda n: f"Reservation {n}")
-    enabled = True
-    deadline = factory.LazyFunction(lambda: timezone.now() + timedelta(days=30))
-
-    @factory.post_generation
-    def leagues(self, create, extracted, **kwargs):
-        if not create or not extracted:
-            return
-        self.leagues.set(extracted)
-
-    @factory.post_generation
-    def teams(self, create, extracted, **kwargs):
-        if not create or not extracted:
-            return
-        self.teams.set(extracted)
-
-
-class RescueReservationSlotFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "rescue.RescueReservationSlot"
-
-    reservation = factory.SubFactory(RescueReservationFactory)
-    start = factory.LazyFunction(lambda: timezone.now() + timedelta(days=1))
-    duration_minutes = 15
-    capacity = 1
-
-
-class RescueReservationBookingFactory(factory.django.DjangoModelFactory):
-    """``reservation`` is not a field here -- ``RescueReservationBooking.save()``
-    always derives it from ``slot.reservation`` (see that model's docstring)."""
-
-    class Meta:
-        model = "rescue.RescueReservationBooking"
-
-    slot = factory.SubFactory(RescueReservationSlotFactory)
-    team = factory.SubFactory("core.tests.factories.TeamFactory")
-
-
 def item_pk(league, template_key):
     """The pk of the league's hand-in item made from ``template_key`` (the URLs are by pk)."""
     from rescue.documents import DocumentConfig

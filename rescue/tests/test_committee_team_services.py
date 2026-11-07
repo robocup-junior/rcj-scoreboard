@@ -1,4 +1,4 @@
-"""The rescue committee manages cabinet, reservations and surveys in rescue leagues only."""
+"""The rescue committee manages cabinet and surveys in rescue leagues only."""
 
 from datetime import timedelta
 
@@ -10,14 +10,10 @@ from django.utils import timezone
 from core.models import League, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from rescue.models import CabinetFile, Survey
-from rescue.reservations import RescueReservationBooking
 from rescue.tests import test_documents as documents_tests
-from rescue.tests import test_reservations as reservations_tests
 from rescue.tests import test_surveys as surveys_tests
 from rescue.tests.factories import (
     CabinetFileFactory,
-    RescueReservationFactory,
-    RescueReservationSlotFactory,
     SurveyAnswerFactory,
     SurveyFactory,
     SurveyFileAnswerFactory,
@@ -56,16 +52,10 @@ def _committee(world, role="rescue.committee"):
     return _staff(world["tournament"], role)
 
 
-@pytest.mark.parametrize("name", ["cabinet_browse", "reservation_list", "survey_list"])
+@pytest.mark.parametrize("name", ["cabinet_browse", "survey_list"])
 def test_roles_without_team_services_are_refused(client, world, name):
     client.force_login(_staff(world["tournament"], "rescue.judge"))
     assert client.get(reverse(f"rescue:{name}", kwargs=_kw(world))).status_code == 403
-
-
-def test_soccer_committee_has_no_reservations(client, world):
-    """Reservations stay Rescue's; the Cabinet and surveys are open to soccer (#402)."""
-    client.force_login(_staff(world["tournament"], "soccer.committee"))
-    assert client.get(reverse("rescue:reservation_list", kwargs=_kw(world))).status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -141,25 +131,6 @@ def test_host_opens_soccer_cabinet_folder(client, world):
     client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
     url = reverse("rescue:cabinet_team", kwargs=_kw(world, team_pk=world["soccer_team"].pk))
     assert client.get(url).status_code == 200
-
-
-# ---------------------------------------------------------------------------
-# Reservations
-# ---------------------------------------------------------------------------
-
-
-def test_committee_manages_reservations(client, world):
-    reservation = RescueReservationFactory(
-        tournament=world["tournament"], leagues=[world["rescue"]]
-    )
-    client.force_login(_committee(world))
-
-    for name in ("reservation_edit", "reservation_slots", "reservation_bookings"):
-        url = reverse(f"rescue:{name}", kwargs=_kw(world, pk=reservation.pk))
-        assert client.get(url).status_code == 200, name
-    assert client.get(reverse("rescue:reservation_list", kwargs=_kw(world))).status_code == 200
-    resp = client.post(reverse("rescue:reservation_list", kwargs=_kw(world)), {"name": "New"})
-    assert resp.status_code == 302
 
 
 # ---------------------------------------------------------------------------
@@ -317,25 +288,6 @@ PREVIEW_ROLES = [
 
 
 @pytest.mark.parametrize(("role", "allowed"), PREVIEW_ROLES)
-def test_reservation_portal_deadline_bypass_follows_the_capability(client, role, allowed):
-    tournament, _league, team, reservation, profile = reservations_tests._setup(
-        reservation_kwargs={"deadline": timezone.now() - timedelta(days=1)}
-    )
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
-    client.force_login(_staff(tournament, role))
-
-    resp = client.post(
-        reservations_tests._team_reservation_url(
-            tournament, team, profile.access_token, reservation
-        ),
-        {"slot_pk": slot.pk},
-    )
-
-    assert (resp.status_code == 302) is allowed
-    assert RescueReservationBooking.objects.filter(slot=slot, team=team).exists() is allowed
-
-
-@pytest.mark.parametrize(("role", "allowed"), PREVIEW_ROLES)
 def test_survey_portal_deadline_bypass_follows_the_capability(client, role, allowed):
     tournament, _league, team, survey, profile = surveys_tests._setup(
         surveys_tests.INPUT_QUESTION,
@@ -371,24 +323,22 @@ def test_landing_and_league_pages_link_the_three_areas_for_the_committee_only(cl
     league = reverse("rescue:league", kwargs=_kw(world, abbrev=world["rescue"].abbrev))
     links = [
         reverse("rescue:cabinet_browse", kwargs=_kw(world)),
-        reverse("rescue:reservation_list", kwargs=_kw(world)),
         reverse("rescue:survey_list", kwargs=_kw(world)),
     ]
 
     client.force_login(_committee(world))
     html = client.get(landing).content.decode()
     assert all(link in html for link in links)
-    assert links[2] in client.get(league).content.decode()
+    assert links[1] in client.get(league).content.decode()
 
     client.force_login(_staff(world["tournament"], "rescue.judge"))
     html = client.get(landing).content.decode()
     assert not any(link in html for link in links)
 
-    # The soccer committee gets the Cabinet and surveys as soccer tools, not reservations.
+    # The soccer committee gets the Cabinet and surveys as soccer tools, only.
     client.force_login(_staff(world["tournament"], "soccer.committee"))
     html = client.get(landing).content.decode()
-    assert reverse("materials:cabinet_browse", kwargs=_kw(world)) in html and links[2] in html
-    assert links[1] not in html
+    assert reverse("materials:cabinet_browse", kwargs=_kw(world)) in html and links[1] in html
 
     client.force_login(_staff(world["tournament"], "soccer.committee"))
     html = client.get(landing).content.decode()

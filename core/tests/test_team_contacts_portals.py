@@ -24,7 +24,6 @@ from rescue.documents import DocumentConfig, TeamDocument
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
     CabinetFileFactory,
-    RescueReservationFactory,
     RescueRunFactory,
     SurveyFactory,
 )
@@ -386,7 +385,6 @@ def test_account_services_keep_account_links_and_recheck_contacts(
     )
     file = CabinetFileFactory(tournament=team.league.tournament, team=team)
     survey = SurveyFactory(tournament=team.league.tournament)
-    reservation = RescueReservationFactory(tournament=team.league.tournament, leagues=[team.league])
     client.force_login(user)
     urls = [
         portal_url(team),
@@ -394,7 +392,6 @@ def test_account_services_keep_account_links_and_recheck_contacts(
         portal_url(team, "team_cabinet"),
         portal_url(team, "team_cabinet_file", file_pk=file.pk),
         portal_url(team, "team_survey", survey_pk=survey.pk),
-        portal_url(team, "team_reservation", reservation_pk=reservation.pk),
     ]
     for url in urls:
         response = client.get(url)
@@ -637,10 +634,9 @@ def test_contact_form_race_rolls_back_team_update(
     assert team.contacts.count() == 1
 
 
-def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
+def test_account_upload_and_survey_redirects_never_reveal_token(
     client, user, contact_team, settings, tmp_path
 ):
-    from rescue.tests.factories import RescueReservationSlotFactory
     from rescue.tests.test_documents import _png_upload
 
     settings.MEDIA_ROOT = tmp_path
@@ -656,8 +652,6 @@ def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
         profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
     )
     survey = SurveyFactory(tournament=team.league.tournament)
-    reservation = RescueReservationFactory(tournament=team.league.tournament, leagues=[team.league])
-    slot = RescueReservationSlotFactory(reservation=reservation)
     client.force_login(user)
     upload = client.post(
         portal_url(team, "team_document_upload_image"),
@@ -666,11 +660,6 @@ def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
     assert upload.status_code == 200
     assert profile.access_token.encode() not in upload.content
     response = client.post(portal_url(team, "team_survey", survey_pk=survey.pk), {})
-    assert response.status_code == 302
-    assert "/account/" in response.url
-    response = client.post(
-        portal_url(team, "team_reservation", reservation_pk=reservation.pk), {"slot_pk": slot.pk}
-    )
     assert response.status_code == 302
     assert "/account/" in response.url
     assert profile.access_token not in response.url
@@ -697,7 +686,6 @@ def test_rotation_keeps_documents_and_revokes_every_service(host_client, contact
         ("team_document_upload_image", {}),
         ("team_cabinet_file", {"file_pk": 1}),
         ("team_survey", {"survey_pk": 1}),
-        ("team_reservation", {"reservation_pk": 1}),
     ]:
         url = portal_url(team, name, token=old_token, **kwargs)
         assert host_client.get(url).status_code == 404

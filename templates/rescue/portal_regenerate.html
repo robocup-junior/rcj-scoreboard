@@ -3,7 +3,7 @@
 <div class="panel">
   <div class="panel-head"><h2 class="panel-title">Regenerate {{ team.name }}'s private link?</h2></div>
   <div class="panel-body">
-    <p>Every previous private link to this team's portal, documents, surveys, reservations and cabinet will stop working. Send the new link to the team after this change. Registered contact emails can still sign in.</p>
+    <p>Every previous private link to this team's portal, documents, surveys and cabinet will stop working. Send the new link to the team after this change. Registered contact emails can still sign in.</p>
     <form method="post">
       {% csrf_token %}
       <button class="btn btn-primary" type="submit">Regenerate private link</button>

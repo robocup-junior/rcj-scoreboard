@@ -177,4 +177,3 @@ def test_the_sidebar_offers_soccer_tools_to_the_soccer_committee(client, world):
     html = client.get(reverse("soccer:landing", kwargs=_kw(world))).content.decode()
     assert reverse("materials:cabinet_browse", kwargs=_kw(world)) in html
     assert reverse("rescue:survey_list", kwargs=_kw(world)) in html
-    assert reverse("rescue:reservation_list", kwargs=_kw(world)) not in html

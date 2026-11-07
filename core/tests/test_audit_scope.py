@@ -75,9 +75,6 @@ UNAUDITED = {
     "rescue.Survey": "not yet decided: survey setup",
     "rescue.SurveyAnswer": "team-authored answers",
     "rescue.SurveyFileAnswer": "team-authored upload",
-    "rescue.RescueReservation": "not yet decided: booking campaign setup",
-    "rescue.RescueReservationSlot": "not yet decided: booking slots",
-    "rescue.RescueReservationBooking": "team-authored booking",
     "rescue.RescueTechnicalChallengeScore": "not yet decided: hand-entered scores",
 }
 #: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.

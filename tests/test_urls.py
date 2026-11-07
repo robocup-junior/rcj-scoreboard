@@ -163,11 +163,6 @@ EXPECTED_GATES = {
         "rescue:document_config_teams",
     },
     "CapabilityRequiredMixin(RESCUE_TEAM_SERVICES; sport=rescue)": {
-        "rescue:reservation_bookings",
-        "rescue:reservation_edit",
-        "rescue:reservation_list",
-        "rescue:reservation_slot_delete",
-        "rescue:reservation_slots",
         "rescue:team_portal_create",
     },
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
@@ -472,7 +467,6 @@ EXPECTED_GATES = {
         "rescue:team_document",
         "rescue:team_document_upload_image",
         "rescue:team_portal_home",
-        "rescue:team_reservation",
         "rescue:team_survey",
     },
     "_ReviewerOrHostRequiredMixin": {

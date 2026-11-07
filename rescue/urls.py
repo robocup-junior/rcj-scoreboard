@@ -16,7 +16,6 @@ from rescue import (
     judging_maze,
     judging_simulation,
     portal,
-    reservations,
     review,
     surveys,
     technical_challenge,
@@ -224,36 +223,6 @@ urlpatterns = [
         "rescue/team/<int:team_pk>/<str:token>/survey/<int:survey_pk>/",
         surveys.RescueSurveyFormView.as_view(),
         name="team_survey",
-    ),
-    path(
-        "rescue/reservations/",
-        reservations.RescueReservationListView.as_view(),
-        name="reservation_list",
-    ),
-    path(
-        "rescue/reservations/<int:pk>/edit/",
-        reservations.RescueReservationEditView.as_view(),
-        name="reservation_edit",
-    ),
-    path(
-        "rescue/reservations/<int:pk>/slots/",
-        reservations.RescueReservationSlotsView.as_view(),
-        name="reservation_slots",
-    ),
-    path(
-        "rescue/reservations/<int:pk>/slots/<int:slot_pk>/delete/",
-        reservations.RescueReservationSlotDeleteView.as_view(),
-        name="reservation_slot_delete",
-    ),
-    path(
-        "rescue/reservations/<int:pk>/bookings/",
-        reservations.RescueReservationBookingsView.as_view(),
-        name="reservation_bookings",
-    ),
-    path(
-        "rescue/team/<int:team_pk>/<str:token>/reservation/<int:reservation_pk>/",
-        reservations.RescueReservationPortalDetailView.as_view(),
-        name="team_reservation",
     ),
     path(
         "leagues/<str:abbrev>/rescue/document-config/review-config/",

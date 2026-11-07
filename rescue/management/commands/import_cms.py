@@ -130,7 +130,7 @@ _SKIPPED_COLLECTIONS = {
     "mails": "Outbound CMS mail log -- superseded by core.mail_models, not backfilled.",
     "mailauths": "CMS mail-auth tokens -- not applicable to scoreboard's auth model.",
     "shorturls": "CMS short-link redirects -- not backfilled into core.shorturl.",
-    "reservations": "Equipment/table reservation bookings -- rescue/reservations.py exists but is out of this command's scope.",
+    "reservations": "Equipment/table reservation bookings -- the reservations feature has been removed from scoreboard.",
     "simruns": "Rescue Simulation (Erebus) runs -- scoreboard supports Simulation stages, but this command does not import Simulation leagues/runs.",
     "users": "CMS operator accounts/passwords -- not imported; grant scoreboard access via TournamentMembership.",
 }

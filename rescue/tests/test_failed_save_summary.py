@@ -20,8 +20,6 @@ from rescue.models import CabinetFile, RescueRun
 from rescue.tests.factories import (
     RescueMapFactory,
     RescueMazeMapFactory,
-    RescueReservationFactory,
-    RescueReservationSlotFactory,
     RescueRunFactory,
 )
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
@@ -162,17 +160,6 @@ def test_run_edit(client):
     assert_not_saved(response, "id_status")
 
 
-def test_reservation_builder(client):
-    tournament = TournamentFactory(is_public=False)
-    reservation = RescueReservationFactory(tournament=tournament)
-    _login(client, tournament)
-    response = client.post(
-        reverse("rescue:reservation_edit", kwargs={"slug": tournament.slug, "pk": reservation.pk}),
-        {"name": "", "description": "", "enabled": "on", "deadline": "2026-06-01T10:00"},
-    )
-    assert_not_saved(response, "id_name")
-
-
 def test_technical_challenge_scores(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -200,46 +187,6 @@ def test_round_and_field_create(client, url_name):
     _login(client, tournament)
     response = client.post(reverse(url_name, kwargs={"slug": tournament.slug}), {"name": ""})
     assert_not_saved(response, "id_name")
-
-
-def test_reservation_list_create(client):
-    tournament = TournamentFactory(is_public=False)
-    _login(client, tournament)
-    response = client.post(
-        reverse("rescue:reservation_list", kwargs={"slug": tournament.slug}), {"name": ""}
-    )
-    assert_not_saved(response, "id_name")
-
-
-def _slots_url(tournament, reservation):
-    return reverse(
-        "rescue:reservation_slots", kwargs={"slug": tournament.slug, "pk": reservation.pk}
-    )
-
-
-def test_reservation_slot_create(client):
-    tournament = TournamentFactory(is_public=False)
-    reservation = RescueReservationFactory(tournament=tournament)
-    _login(client, tournament)
-    response = client.post(
-        _slots_url(tournament, reservation),
-        {"start": "", "duration_minutes": 15, "capacity": 1},
-    )
-    assert_not_saved(response, "id_start")
-
-
-def test_reservation_slot_edit(client):
-    tournament = TournamentFactory(is_public=False)
-    reservation = RescueReservationFactory(tournament=tournament)
-    slot = RescueReservationSlotFactory(reservation=reservation)
-    _login(client, tournament)
-    response = client.post(
-        _slots_url(tournament, reservation),
-        {"slot_pk": slot.pk, "start": "", "duration_minutes": 15, "capacity": 1},
-    )
-    # The edit row has its own ids, so the link lands on it, not the add form.
-    assert_not_saved(response, "id_edit_start")
-    assert 'id="id_edit_start"' in response.content.decode()
 
 
 def test_team_document_row(client):
