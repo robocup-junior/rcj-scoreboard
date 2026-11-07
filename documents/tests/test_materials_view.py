@@ -84,7 +84,7 @@ def test_an_empty_league_prompts_with_the_button_and_the_preview_line(
 def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament, league, host):
     url = reverse("cabinet:browse", kwargs={"slug": tournament.slug}) + "?sport=soccer"
     html = client.get(url).content.decode()
-    assert 'aria-label="Materials"' in html
+    assert 'aria-label="Documents"' in html
     for label in ("Items", "Hand-ins by team", "Mail texts", "Reviewers", "Shared files"):
         assert label in html
     # The tab of the page itself is the active one.
@@ -93,7 +93,7 @@ def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament,
 
 def test_the_rescue_cabinet_page_has_no_materials_tab_bar(client, tournament, league, host):
     html = client.get(reverse("cabinet:browse", kwargs={"slug": tournament.slug})).content.decode()
-    assert 'aria-label="Materials"' not in html
+    assert 'aria-label="Documents"' not in html
 
 
 def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(

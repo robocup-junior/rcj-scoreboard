@@ -28,8 +28,10 @@ class Tool:
     def url(self, slug: str) -> str:
         return reverse(self.url_name, kwargs={"slug": slug}) + self.query
 
-    def owns(self, view_name: str) -> bool:
-        return view_name.startswith(self.prefixes)
+    def owns(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> bool:
+        """Whether the page is under the tool. A tool with a ``query`` is a page several sports
+        share, so it also needs the page to be about ``sport`` (its league or ``?sport=``)."""
+        return view_name.startswith(self.prefixes) and (not self.query or page_sport == sport)
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,7 @@ SPORTS: tuple[Sport, ...] = (
                 "documents:rescue_hub",
                 ("documents:",),
                 Cap.DOCS_CONFIGURE,
+                query=f"?sport={League.Type.RESCUE}",
             ),
             Tool(
                 "Cabinet",
@@ -98,6 +101,7 @@ SPORTS: tuple[Sport, ...] = (
                 "cabinet:browse",
                 ("cabinet:",),
                 Cap.TEAM_RESOURCES,
+                query=f"?sport={League.Type.RESCUE}",
             ),
             Tool(
                 "Surveys",
@@ -106,6 +110,7 @@ SPORTS: tuple[Sport, ...] = (
                 "surveys:list",
                 ("surveys:",),
                 Cap.TEAM_RESOURCES,
+                query=f"?sport={League.Type.RESCUE}",
             ),
             _volunteers(League.Type.RESCUE),
         ),
@@ -142,12 +147,13 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.SOCCER_INSPECT,
             ),
             Tool(
-                "Materials",
+                "Documents",
                 "📄",
                 "Team description papers, posters, videos and journals: setup per league.",
                 "documents:hub",
                 ("documents:",),
                 Cap.DOCS_CONFIGURE,
+                query=f"?sport={League.Type.SOCCER}",
             ),
             Tool(
                 "Cabinet",
@@ -165,6 +171,7 @@ SPORTS: tuple[Sport, ...] = (
                 "surveys:list",
                 ("surveys:",),
                 Cap.TEAM_RESOURCES,
+                query=f"?sport={League.Type.SOCCER}",
             ),
             _volunteers(League.Type.SOCCER),
         ),
@@ -201,7 +208,9 @@ class ToolLink:
     filter_key: str | None = None
 
 
-def tool_links(sport: Sport, caps, *, slug: str, view_name: str = "") -> list[ToolLink]:
+def tool_links(
+    sport: Sport, caps, *, slug: str, view_name: str = "", page_sport: str | None = None
+) -> list[ToolLink]:
     """The sport's tools the caller may open, linked for this tournament."""
     return [
         ToolLink(
@@ -209,7 +218,7 @@ def tool_links(sport: Sport, caps, *, slug: str, view_name: str = "") -> list[To
             tool.icon,
             tool.description,
             tool.url(slug),
-            tool.owns(view_name),
+            tool.owns(view_name, page_sport, sport.key),
             tool.filter_key,
         )
         for tool in sport.tools
@@ -260,15 +269,26 @@ class NavSport:
 
 
 def sport_tree(
-    leagues, *, slug, view_name, section_key, current_league, stage_pk, caps_for, order=()
+    leagues,
+    *,
+    slug,
+    view_name,
+    section_key,
+    current_league,
+    stage_pk,
+    caps_for,
+    order=(),
+    sport_filter=None,
 ) -> list[NavSport]:
     """The sidebar groups for ``leagues`` (ordered, with ``nav_stages`` and ``nav_caps``).
 
     Only sports with a league get a group, in the user's ``order``. ``current_league`` is
-    the page's league (one of ``leagues``, or None). Sets ``league.nav_current`` and each
+    the page's league (one of ``leagues``, or None); ``sport_filter`` is the page's ``?sport=``.
+    Sets ``league.nav_current`` and each
     stage's ``nav_url`` and ``nav_active``; runs no queries.
     """
     view_name = view_name or ""
+    page_sport = current_league.league_type if current_league is not None else sport_filter
     groups = []
     for sport in ordered_sports(order):
         members = [league for league in leagues if league.league_type == sport.key]
@@ -283,7 +303,11 @@ def sport_tree(
         # A page of the shared apps (documents, cabinet, surveys) marks only its own league's sport.
         own_page = current_league is None or current_league.league_type == sport.key
         tools = tool_links(
-            sport, caps_for(sport.key), slug=slug, view_name=view_name if own_page else ""
+            sport,
+            caps_for(sport.key),
+            slug=slug,
+            view_name=view_name if own_page else "",
+            page_sport=page_sport,
         )
         active = view_name == sport.landing
         groups.append(

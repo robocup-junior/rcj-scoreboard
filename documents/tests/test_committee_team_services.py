@@ -79,10 +79,14 @@ def test_committee_browses_only_rescue_folders(client, world):
 def test_host_browses_every_cabinet_folder(client, world):
     client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
 
-    html = client.get(reverse("cabinet:browse", kwargs=_kw(world))).content.decode()
+    everything = client.get(reverse("cabinet:browse", kwargs=_kw(world))).content.decode()
+    assert "RescueTeam" in everything and "SoccerTeam" in everything  # no sport: every league
+    html = client.get(
+        reverse("cabinet:browse", kwargs=_kw(world)) + "?sport=rescue"
+    ).content.decode()
 
     assert "RescueTeam" in html
-    assert "SoccerTeam" not in html  # the Soccer page lists the soccer teams (N125)
+    assert "SoccerTeam" not in html  # each sport's page lists its own teams (N125)
     soccer = client.get(
         reverse("cabinet:browse", kwargs=_kw(world)) + "?sport=soccer"
     ).content.decode()

@@ -42,9 +42,6 @@ class Cap(StrEnum):
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
     DOCS_REVIEW = "documents.review"  # review queue and form
 
-    # Rescue only.
-    RESCUE_TEAM_SERVICES = "rescue.team_services"  # rescue team portal links
-
     # Every sport (#402): the Cabinet and surveys are for the teams of any league.
     TEAM_RESOURCES = "teams.resources"  # cabinet files and surveys
 
@@ -69,7 +66,6 @@ class Cap(StrEnum):
     TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
 
 
-RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
 SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
 # Host-only: whole-tournament setup. Committees never hold these; hosts and admins hold every Cap.
 TOURNAMENT_CAPS = frozenset(c for c in Cap if c.value.startswith("tournament."))
@@ -89,7 +85,6 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
     Cap.DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.DOCS_REVIEW: "Review assigned team documents",
-    Cap.RESCUE_TEAM_SERVICES: "Manage rescue team portal links",
     Cap.TEAM_RESOURCES: "Manage the Cabinet and surveys",
     Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
@@ -129,13 +124,13 @@ class Role:
         return self.label if self.label.startswith(sport) else f"{sport}: {self.label}"
 
     def __post_init__(self):
-        foreign = (SOCCER_CAPS if self.sport == Sport.RESCUE else RESCUE_CAPS) & self.caps
+        foreign = SOCCER_CAPS & self.caps if self.sport == Sport.RESCUE else frozenset()
         if foreign:
             raise ValueError(f"{self.key} holds another sport's capabilities: {sorted(foreign)}")
 
 
 _RESCUE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
-_SOCCER_ALL = frozenset(Cap) - RESCUE_CAPS - TOURNAMENT_CAPS
+_SOCCER_ALL = frozenset(Cap) - TOURNAMENT_CAPS
 
 ROLES: dict[str, Role] = {
     r.key: r
@@ -200,8 +195,8 @@ ROLES: dict[str, Role] = {
         Role(
             "soccer.reviewer",
             Sport.SOCCER,
-            "Materials reviewer",
-            "Reviews the team materials (TDP, poster, video, journal) assigned to them in "
+            "Document reviewer",
+            "Reviews the team documents (TDP, poster, video, journal) assigned to them in "
             "every soccer league (My reviews).",
             frozenset({Cap.DOCS_REVIEW}),
         ),

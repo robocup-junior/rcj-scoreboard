@@ -24,6 +24,9 @@ _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
+_DOCUMENTS = Section("documents", "Documents", "documents:hub")
+_CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
+_SURVEYS = Section("surveys", "Surveys", "surveys:list")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
 _STAFF = Section("staff", "Users & roles", "tournament:staff_roles")
 _MAIL = Section("mail", "Mail", "tournament:mail_outgoing")
@@ -54,6 +57,16 @@ _EXACT: dict[str, Section] = {
     "soccer:volunteers": _SOCCER,
 }
 
+# Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without
+# one they belong to the tournament-level entry (hosts) or, for the portal, to Teams.
+_SHARED: tuple[tuple[str, Section], ...] = (
+    ("documents:", _DOCUMENTS),
+    ("cabinet:", _CABINET),
+    ("surveys:", _SURVEYS),
+    ("portal:", _TEAMS),
+)
+_BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
+
 # The longest matching prefix wins (``tournament:team_event_`` over ``tournament:team_``).
 _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:setup", _DASHBOARD),
@@ -70,10 +83,6 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:event_categor", _CALENDAR),
     ("tournament:ical_", _CALENDAR),
     ("rescue:", _RESCUE),
-    ("cabinet:", _RESCUE),
-    ("surveys:", _RESCUE),
-    ("portal:", _RESCUE),
-    ("documents:", _SOCCER),
     ("tournament:field_", _FIELDS),
     ("soccer:inspection_", _INSPECTION),
     ("soccer:robot_", _INSPECTION),
@@ -86,10 +95,13 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 )
 
 
-def resolve_section(view_name: str | None) -> Section | None:
+def resolve_section(view_name: str | None, sport: str | None = None) -> Section | None:
     if not view_name:
         return None
     if view_name in _EXACT:
         return _EXACT[view_name]
+    for prefix, section in _SHARED:
+        if view_name.startswith(prefix):
+            return _BY_SPORT.get(sport, section)
     matching = [(p, s) for p, s in _PREFIXES if view_name.startswith(p)]
     return max(matching, key=lambda pair: len(pair[0]))[1] if matching else None

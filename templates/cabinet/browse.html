@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load team_tags %}
 
-{% block tournament_heading %}Cabinet &middot; {{ sport_label }}{% endblock %}
+{% block tournament_heading %}Cabinet{% if sport_label %} &middot; {{ sport_label }}{% endif %}{% endblock %}
 
 {% block tournament_content %}
 {% if tabs %}{% include "documents/_tabs.html" %}{% endif %}

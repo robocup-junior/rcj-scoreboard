@@ -52,7 +52,7 @@ def trail(match, section, path, league) -> list[Crumb]:
     crumbs = []
     if sport is not None and sport.landing:
         crumbs.append(Crumb(sport.label, sport.url(slug)))
-        tool = next((t for t in sport.tools if t.owns(view_name)), None)
+        tool = next((t for t in sport.tools if t.owns(view_name, sport.key, sport.key)), None)
         if tool is not None:
             crumbs.append(Crumb(tool.label, tool.url(slug)))
     elif section is not None:

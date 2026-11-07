@@ -42,6 +42,7 @@ from core.roles import Cap
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
 from documents.portal import TeamPortalMixin, TeamResourcesRequiredMixin
+from documents.scope import leagues_for
 
 # ---------------------------------------------------------------------------
 # Host views: browse (folder picker), folder (list/upload/delete), serve
@@ -83,8 +84,8 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
     ``admin.pug`` cabinet page.
 
     ``?sport=<league type>`` picks the sport's page (N125: each sport's page lists only its own
-    leagues and teams); without it the page lists every league type except Soccer, as Rescue's
-    always did. Callers who are not hosts only get the folders they hold the capability in.
+    leagues and teams); without it the page covers every sport, for hosts. Callers who are not
+    hosts only get the folders they hold the capability in.
     """
 
     template_name = "cabinet/browse.html"
@@ -94,30 +95,23 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
         sport = self.request.GET.get("sport")
         return sport if sport in League.Type.values else None
 
-    def _on_page(self, league):
-        if self.page_sport:
-            return league.league_type == self.page_sport
-        return league.league_type != League.Type.SOCCER
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = list(
-            self.tournament.leagues.order_by("order", "name").annotate(
-                cabinet_file_count=Count("cabinet_files")
-            )
+            leagues_for(self.request.user, self.tournament, Cap.TEAM_RESOURCES, self.page_sport)
+            .order_by("order", "name")
+            .annotate(cabinet_file_count=Count("cabinet_files"))
         )
+        allowed = {league.pk for league in leagues}
         teams = list(
-            Team.objects.filter(league__tournament=self.tournament)
+            Team.objects.filter(league__in=allowed)
             .select_related("league")
             .annotate(cabinet_file_count=Count("cabinet_files"))
             .order_by("league__order", "league__name", "name")
         )
-        leagues = [lg for lg in leagues if self._on_page(lg) and self.can_use_league(lg)]
-        allowed = {league.pk for league in leagues}
-        teams = [team for team in teams if team.league_id in allowed]
-        sport = self.page_sport or League.Type.RESCUE
+        sport = self.page_sport or ""
         files = CabinetFile.objects.filter(tournament=self.tournament, league=None, team=None)
-        if self.page_sport == League.Type.SOCCER and Cap.DOCS_CONFIGURE in self.staff.caps(
+        if sport == League.Type.SOCCER and Cap.DOCS_CONFIGURE in self.staff.caps(
             None, League.Type.SOCCER
         ):
             from documents.hub import materials_tabs
@@ -130,11 +124,11 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
                 "leagues": leagues,
                 "teams": teams,
                 "sport": sport,
-                "sport_label": League.Type(sport).label,
+                "sport_label": League.Type(sport).label if sport else "",
                 "everyone_folder": self.can_use_everyone(),
                 "everyone_count": files.filter(sport="").count(),
-                "sport_folder": self.can_use_sport(sport),
-                "sport_count": files.filter(sport=sport).count(),
+                "sport_folder": bool(sport) and self.can_use_sport(sport),
+                "sport_count": files.filter(sport=sport).count() if sport else 0,
             }
         )
         return ctx

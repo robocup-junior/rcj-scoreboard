@@ -127,11 +127,16 @@ class SurveyListView(SurveyStaffMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         from documents.forms import SurveyCreateForm
 
-        surveys = [
-            survey
-            for survey in Survey.objects.filter(tournament=self.tournament).order_by("-opens_at")
-            if self.can_manage_survey(survey)
-        ]
+        surveys = Survey.objects.filter(tournament=self.tournament).order_by("-opens_at")
+        sport = self.request.GET.get("sport")
+        if sport in League.Type.values:
+            # A survey with no target reaches every sport; the rest are filed by their targets.
+            surveys = surveys.filter(
+                models.Q(leagues=None, teams=None)
+                | models.Q(leagues__league_type=sport)
+                | models.Q(teams__league__league_type=sport)
+            ).distinct()
+        surveys = [survey for survey in surveys if self.can_manage_survey(survey)]
         ctx.update(
             {
                 "tournament": self.tournament,

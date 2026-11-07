@@ -391,7 +391,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
             phase=PHASE_SETUP + 5,
             title="Send the hand-in links to teams",
             hint=(
-                "Each team has a private link to hand in its materials; send it with the "
+                "Each team has a private link to hand in its documents; send it with the "
                 "hand-in link mail."
                 if links.unsent
                 else "The hand-in links were sent."
@@ -414,7 +414,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
                 f"{missing_deadlines} item{'s' if missing_deadlines != 1 else ''} in "
                 f"{league.abbrev} {'have' if missing_deadlines != 1 else 'has'} no deadline"
             ),
-            hint="Tick them on the materials page and set one deadline from the bar on top.",
+            hint="Tick them on the Documents page and set one deadline from the bar on top.",
             url=reverse("documents:hub", kwargs={"slug": slug}),
             cap=Cap.DOCS_CONFIGURE,
             required=False,

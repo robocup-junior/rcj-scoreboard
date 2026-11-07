@@ -750,7 +750,7 @@ def test_display_labels_name_the_sport_once():
 
     labels = {key: role.display_label for key, role in ROLES.items()}
     assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
-    assert labels["soccer.reviewer"] == "Soccer: Materials reviewer"
+    assert labels["soccer.reviewer"] == "Soccer: Document reviewer"
     assert labels["soccer.scorekeeper"] == "Soccer: Scorekeeper"
     assert labels["soccer.committee"] == "Soccer committee"
     assert all(label.startswith(("Rescue", "Soccer")) for label in labels.values())

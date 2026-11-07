@@ -135,8 +135,8 @@ STEPS: tuple[Step, ...] = (
     ),
     Step(
         "handin",
-        "Hand-in materials",
-        "Which materials teams hand in, by when, how they are scored and who reviews them.",
+        "Hand-in documents",
+        "Which documents teams hand in, by when, how they are scored and who reviews them.",
         pages=(
             "documents:hub",
             "documents:settings",
@@ -145,7 +145,7 @@ STEPS: tuple[Step, ...] = (
             "documents:review_assignments",
         ),
         needs=("leagues",),
-        side="Materials",
+        side="Documents",
     ),
     Step(
         "remind",

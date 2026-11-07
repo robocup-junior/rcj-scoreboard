@@ -10,6 +10,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
 from core.roles import Cap, Sport
 from documents.models import Document, Submission
+from documents.scope import leagues_for
 
 STATUSES = (
     ("missing", "Missing"),
@@ -108,7 +109,12 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         get = self.request.GET
-        rows = submission_rows(self.tournament)
+        mine = set(
+            leagues_for(
+                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, League.Type.SOCCER
+            ).values_list("pk", flat=True)
+        )
+        rows = [r for r in submission_rows(self.tournament) if r.team.league_id in mine]
         league_ids = {int(v) for v in get.getlist("league") if v.isdigit()}
         status = get.get("status") if get.get("status") in dict(STATUSES) else None
         item = get.get("item") or None

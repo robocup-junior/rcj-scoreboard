@@ -10,7 +10,7 @@
 
 {% block tournament_actions %}
   {% if teams_url %}<a class="btn btn-outline-secondary" href="{{ teams_url }}">Per-team access &amp; links</a>{% endif %}
-  <a class="btn btn-outline-secondary" href="{{ hub_url }}">{% if material %}Materials hub{% else %}Documents hub{% endif %}</a>
+  <a class="btn btn-outline-secondary" href="{{ hub_url }}">{% if material %}Documents hub{% else %}Documents hub{% endif %}</a>
 {% endblock %}
 
 {% block tournament_content %}

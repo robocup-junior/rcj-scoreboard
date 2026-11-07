@@ -61,6 +61,24 @@ _EMPTY_NAV = {
 }
 
 
+def _shared_page_sport(request, match) -> str | None:
+    """The sport of a documents/cabinet/surveys page: its ``?sport=``, else the league (or the
+    team's league) its URL names; None for a page about the whole tournament."""
+    if match is None or match.namespace not in ("documents", "cabinet", "surveys"):
+        return None
+    sport = request.GET.get("sport")
+    if sport in League.Type.values:
+        return sport
+    slug, kwargs = match.kwargs.get("slug"), match.kwargs
+    if kwargs.get("abbrev"):
+        leagues = League.objects.filter(tournament__slug=slug, abbrev__iexact=kwargs["abbrev"])
+    elif kwargs.get("team_pk"):
+        leagues = League.objects.filter(tournament__slug=slug, teams__pk=kwargs["team_pk"])
+    else:
+        return None
+    return leagues.values_list("league_type", flat=True).first()
+
+
 def mail_test_mode(request):
     """The "Test mode: nothing is delivered" strip, for every signed-in user."""
     user = getattr(request, "user", None)
@@ -97,7 +115,7 @@ def draft_count(user, slug, snapshot) -> int:
     return drafts.count() if snapshot.everything else drafts.filter(created_by=user).count()
 
 
-def _tournament_context(user, slug, is_region_admin, match, section_key):
+def _tournament_context(user, slug, is_region_admin, match, section_key, sport_filter=None):
     """Signed-in tournament context, plus the page's league and the per-league caps lookup
     (both reused by the breadcrumb trail)."""
     from documents.models import Reviewer
@@ -174,6 +192,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             stage_pk=match.kwargs.get("pk"),
             caps_for=lambda sport: snapshot.caps(sport=sport),
             order=user.nav_sport_order,
+            sport_filter=sport_filter,
         ),
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         # Tournament-wide caps for the shell (sidebar, topbar): ``"mail.send" in nav_caps``.
@@ -209,7 +228,8 @@ def nav(request):
     ctx = {"current_tournament_slug": slug, **_EMPTY_NAV}
     match = getattr(request, "resolver_match", None)
     # getattr: a hand-built resolver_match (tests, error views) may carry no view name.
-    section = resolve_section(getattr(match, "view_name", None))
+    page_sport_hint = _shared_page_sport(request, match)
+    section = resolve_section(getattr(match, "view_name", None), page_sport_hint)
     if section is not None:
         ctx["nav_section_key"] = section.key
     league = None
@@ -218,7 +238,7 @@ def nav(request):
         ctx.update(_account_context(user, is_region_admin))
         if slug is not None:
             tournament_ctx, league = _tournament_context(
-                user, slug, is_region_admin, match, ctx["nav_section_key"]
+                user, slug, is_region_admin, match, ctx["nav_section_key"], page_sport_hint
             )
             ctx.update(tournament_ctx)
     elif slug is not None:

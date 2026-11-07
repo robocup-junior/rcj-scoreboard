@@ -66,7 +66,7 @@ def test_each_sports_page_lists_only_its_own_leagues(client, world):
     TeamFactory(league=rescue, name="Rescuers")
     TeamFactory(league=soccer, name="Kickers")
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    rescue_page = client.get(_url("cabinet:browse", tournament)).content.decode()
+    rescue_page = client.get(_url("cabinet:browse", tournament) + "?sport=rescue").content.decode()
     soccer_page = client.get(_url("cabinet:browse", tournament) + "?sport=soccer").content.decode()
     assert "Rescuers" in rescue_page and "Kickers" not in rescue_page
     assert "Kickers" in soccer_page and "Rescuers" not in soccer_page

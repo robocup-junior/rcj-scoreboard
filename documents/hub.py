@@ -46,6 +46,7 @@ from documents.models import (
 )
 from documents.portal import team_portal_url
 from documents.review import review_path, sync_review_blocks
+from documents.scope import leagues_for
 from documents.submissions import submission_rows, teams_of_item
 from documents.submit import CABINET_LINK_RE, _builder_can_load, _require_rescue_league
 from soccer.materials import CATALOGUE, STANDARD, blocks_for, deadline_shortcuts, load_template
@@ -83,7 +84,9 @@ class RescueDocumentAdminHubView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = list(
-            self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
+            leagues_for(
+                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, League.Type.RESCUE
+            ).order_by("order", "name")
         )
         configs_by_league = {
             c.league_id: c
@@ -296,7 +299,9 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
 
     def _context(self, error_team_pk=None, error_form=None):
         leagues = list(
-            self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
+            leagues_for(
+                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, League.Type.RESCUE
+            ).order_by("order", "name")
         )
         selected_leagues = [x.strip() for x in self.request.GET.getlist("league") if x.strip()]
         # One league keeps the single-value key the no-JS fallback always had.
@@ -869,21 +874,22 @@ def materials_tabs(tournament, active):
     Reviewers, Shared files."""
     slug = tournament.slug
     tabs = [
-        ("items", "Items", reverse("documents:hub", kwargs={"slug": slug})),
-        (
-            "submissions",
-            "Hand-ins by team",
-            reverse("documents:submissions", kwargs={"slug": slug}),
-        ),
-        ("mail_texts", "Mail texts", reverse("documents:mail_texts", kwargs={"slug": slug})),
-        ("reviewers", "Reviewers", reverse("documents:reviewers", kwargs={"slug": slug})),
-        (
-            "files",
-            "Shared files",
-            reverse("cabinet:browse", kwargs={"slug": slug}) + f"?sport={League.Type.SOCCER}",
-        ),
+        ("items", "Items", "documents:hub"),
+        ("submissions", "Hand-ins by team", "documents:submissions"),
+        ("mail_texts", "Mail texts", "documents:mail_texts"),
+        ("reviewers", "Reviewers", "documents:reviewers"),
+        ("files", "Shared files", "cabinet:browse"),
     ]
-    return [{"key": k, "label": label, "url": url, "active": k == active} for k, label, url in tabs]
+    # ``?sport=`` keeps the sidebar on Soccer's entry on these pages.
+    return [
+        {
+            "key": key,
+            "label": label,
+            "url": reverse(name, kwargs={"slug": slug}) + f"?sport={League.Type.SOCCER}",
+            "active": key == active,
+        }
+        for key, label, name in tabs
+    ]
 
 
 def hand_in_text(config) -> str:
@@ -952,8 +958,17 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
 
     def _leagues(self):
         return list(
-            self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
+            leagues_for(
+                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, League.Type.SOCCER
+            ).order_by("order", "name")
         )
+
+    def get(self, request, *args, **kwargs):
+        # Rescue's documents live on their own hub until the two merge.
+        if request.GET.get("sport") == League.Type.RESCUE:
+            url = reverse("documents:rescue_hub", kwargs={"slug": self.tournament.slug})
+            return redirect(f"{url}?sport={League.Type.RESCUE}")
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         from core.models import tournament_tz
@@ -1376,7 +1391,9 @@ class ReviewersView(DocumentsTabMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = list(
-            self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
+            leagues_for(
+                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, League.Type.SOCCER
+            ).order_by("order", "name")
         )
         by_league = {}
         for row in Reviewer.objects.filter(league__in=leagues).select_related("user"):
