@@ -1,4 +1,5 @@
 import datetime
+import re
 import threading
 import time
 import zoneinfo
@@ -766,7 +767,7 @@ class TestNothingLeftToPlace:
         _place_all(ready_stage)
         for name in ("soccer:stage_progress", "tournament:entry_list"):
             body = host_client.get(_url(ready_stage, name)).content.decode()
-            assert "Schedule automatically" not in body, name
+            assert not re.search(r">\s*Schedule automatically\s*</a>", body), name
             assert "Schedule automatically again" in body, name
 
 
@@ -847,7 +848,7 @@ class TestEntryListCta:
 
     def test_hidden_once_every_match_has_a_time(self, host_client, ready_stage):
         _place_all(ready_stage)
-        assert b">Schedule automatically</a>" not in self._body(host_client, ready_stage)
+        assert not re.search(rb">\s*Schedule automatically\s*</a>", self._body(host_client, ready_stage))
 
     def test_rerun_link_replaces_it_once_every_match_has_a_time(self, host_client, ready_stage):
         _place_all(ready_stage)
