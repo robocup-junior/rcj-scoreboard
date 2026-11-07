@@ -661,7 +661,7 @@ class MailComposeView(_MailScopeMixin, View):
             )
 
         if not found["rows"]:
-            form.add_error(None, "Nobody would get this mail: pick who it is for first.")
+            form.add_error(None, "Nobody would get this message: pick who it is for first.")
             return self._rerender(request, form)
         when = None
         if action in ("send_fixed", "send_rule"):
@@ -707,7 +707,7 @@ class MailComposeView(_MailScopeMixin, View):
             mailing.save()
             messages.success(
                 request,
-                f"Queued for {when.astimezone(tournament_tz_of(self.tournament)):%a %-d %b %H:%M}. See Outgoing mails.",
+                f"Queued for {when.astimezone(tournament_tz_of(self.tournament)):%a %-d %b %H:%M}. See Outgoing messages.",
             )
             return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
         mailing.send_at = None

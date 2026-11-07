@@ -320,7 +320,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             title="Send the document links to teams",
             hint=(
                 "Each team has a private link to hand in its documents; send it with the "
-                "document link mail."
+                "document link message."
                 if links.unsent
                 else "The document links were sent."
             ),

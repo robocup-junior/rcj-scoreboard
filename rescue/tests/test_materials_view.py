@@ -53,11 +53,11 @@ def _bar(tournament, items, **extra):
 def test_the_tabs_are_the_five_the_design_names(client, tournament, league, host):
     html = client.get(_hub(tournament)).content.decode()
     last = -1
-    for label in ("Items", "Documents by team", "Mail texts", "Reviewers", "Shared files"):
+    for label in ("Items", "Documents by team", "Message texts", "Reviewers", "Shared files"):
         at = html.index(f">{label}</a>")
         assert at > last
         last = at
-    assert "Mail texts</div>" not in html  # the texts moved off the hub
+    assert "Message texts</div>" not in html  # the texts moved off the hub
     for name in ("mail_texts", "reviewers", "submissions"):
         assert (
             client.get(reverse(f"materials:{name}", kwargs={"slug": tournament.slug})).status_code
@@ -86,7 +86,7 @@ def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament,
         reverse("materials:cabinet_browse", kwargs={"slug": tournament.slug})
     ).content.decode()
     assert 'aria-label="Documents"' in html
-    for label in ("Items", "Documents by team", "Mail texts", "Reviewers", "Shared files"):
+    for label in ("Items", "Documents by team", "Message texts", "Reviewers", "Shared files"):
         assert label in html
     # The tab of the page itself is the active one.
     assert 'aria-current="page">Shared files</a>' in html
