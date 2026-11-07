@@ -22,7 +22,6 @@ from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory
 from documents.forms import SurveyFileUploadForm
 from documents.models import Survey, SurveyAnswer, SurveyFileAnswer, validate_questions_shape
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import SurveyAnswerFactory, SurveyFactory, SurveyFileAnswerFactory
 from rescue.tests.test_views import _member, _rescue_league, _staff
 
@@ -109,7 +108,7 @@ def _setup(question, survey_kwargs=None, league=None, team=None):
     kwargs = {"tournament": tournament, "questions": [copy.deepcopy(question)]}
     kwargs.update(survey_kwargs or {})
     survey = SurveyFactory(**kwargs)
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     return tournament, league, team, survey, profile
 
 
@@ -624,7 +623,7 @@ def test_survey_not_targeting_team_gets_404(client):
     survey = SurveyFactory(
         tournament=tournament, leagues=[other_league], questions=[INPUT_QUESTION]
     )
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
 
     resp = client.get(_team_survey_url(tournament, team, profile.access_token, survey))
     assert resp.status_code == 404
@@ -767,7 +766,7 @@ def test_teamvote_stores_real_pk_not_display_string(client):
     team = TeamFactory(league=league)
     other_team = TeamFactory(league=league, name="Other FC")
     survey = SurveyFactory(tournament=tournament, questions=[TEAMVOTE_QUESTION])
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
 
     resp = client.post(
         _team_survey_url(tournament, team, profile.access_token, survey),
@@ -785,7 +784,7 @@ def test_teamvote_cannot_vote_for_self(client):
     league = _rescue_league(tournament)
     team = TeamFactory(league=league)
     survey = SurveyFactory(tournament=tournament, questions=[TEAMVOTE_QUESTION])
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
 
     resp = client.post(
         _team_survey_url(tournament, team, profile.access_token, survey), {"q_vote": str(team.pk)}
@@ -803,7 +802,7 @@ def test_teamvote_restricted_to_teamvote_leagues_when_set(client):
     out_of_scope_team = TeamFactory(league=other_league, name="Out Of Scope")
     question = {**TEAMVOTE_QUESTION, "teamvote_leagues": [league.pk]}
     survey = SurveyFactory(tournament=tournament, questions=[question])
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
 
     ok = client.post(
         _team_survey_url(tournament, team, profile.access_token, survey),
@@ -1169,7 +1168,7 @@ def test_portal_home_shows_tournament_wide_survey_with_both_targets_empty(client
     league = _rescue_league(tournament)
     team = TeamFactory(league=league)
     SurveyFactory(tournament=tournament, name="Everyone Survey", questions=[])
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
 
     resp = client.get(_portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
@@ -1182,7 +1181,7 @@ def test_portal_home_hides_survey_from_other_tournament(client):
     team = TeamFactory(league=league)
     other_tournament = TournamentFactory()
     SurveyFactory(tournament=other_tournament, name="Not Mine", questions=[])
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
 
     resp = client.get(_portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
@@ -1207,7 +1206,7 @@ def test_portal_home_shows_multiple_surveys():
     SurveyFactory(tournament=tournament, name="Second Survey", questions=[])
     from django.test import Client
 
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     resp = Client().get(_portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
     assert b"First Survey" in resp.content

@@ -147,8 +147,6 @@ class Route:
             return (SOCCER,) if {"item", "pk"} & set(self.kwarg_names) else (RESCUE,)
         if self.name in SOCCER_ONLY:
             return (SOCCER,)
-        if self.name in BLOCK_OWNER_ROUTES:
-            return (SOCCER, RESCUE)
         module = self.view.__module__ if self.view else ""
         if module.startswith("soccer."):
             return (SOCCER,)
@@ -226,10 +224,6 @@ DOCUMENT_OR_ITEM = frozenset(
         "portal:document_upload_image",
     }
 )
-
-# Routes whose league is the one the object (an event block) belongs to, not one in the URL.
-# The portal link is made for a team of either sport.
-BLOCK_OWNER_ROUTES: frozenset[str] = frozenset({"portal:create"})
 
 
 @dataclass(frozen=True)
@@ -645,14 +639,6 @@ def _reviews_or_configures_soccer_docs(caller, world):
     return bool(caller.caps(SOCCER) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW})
 
 
-def _can_make_portal_link(caller, world):
-    return _holds(caller, Cap.RESCUE_TEAM_SERVICES, RESCUE)
-
-
-def _can_make_soccer_portal_link(caller, world):
-    return _holds(caller, Cap.DOCS_CONFIGURE, SOCCER)
-
-
 _REFEREE_ASSIGN = Rule(
     lambda c, w: _holds(c, Cap.REFEREES_MANAGE, SOCCER),
     "referees.manage in the match's league (view overrides has_required_role)",
@@ -680,11 +666,6 @@ EXCEPTIONS: dict[str, Rule] = {
     "documents:review_queue": _DOCS,
     "documents:review_team": _DOCS,
     "documents:review_file": _DOCS,
-    "portal:create": Rule(
-        _can_make_portal_link,
-        "team services in a rescue team's league, documents.configure in a soccer team's",
-        by_sport={RESCUE: _can_make_portal_link, SOCCER: _can_make_soccer_portal_link},
-    ),
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked,
         "the caller is a referee of this tournament (404 for everyone else, hosts too)",
@@ -1365,11 +1346,7 @@ def test_every_route_is_classified():
             problems.append(f"{route.label}: in PUBLIC but not a PublicOrMemberMixin view")
         if klass == "capability" and view.required_caps is None:
             problems.append(f"{route.label}: CapabilityRequiredMixin view without required_caps")
-        if (
-            klass in ("exception", "token")
-            and issubclass(view, CapabilityRequiredMixin)
-            and route.name != "portal:create"  # its capability follows the team's sport
-        ):
+        if klass in ("exception", "token") and issubclass(view, CapabilityRequiredMixin):
             problems.append(f"{route.label}: plain capability view listed in {klass.upper()}")
     for route in GLOBAL_ROUTES:
         if _global_kind(route) is None:

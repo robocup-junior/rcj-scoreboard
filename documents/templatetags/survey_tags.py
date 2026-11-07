@@ -15,7 +15,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from documents.models import Survey, SurveyAnswer
-from documents.portal import get_or_create_team_profile
 
 register = template.Library()
 
@@ -41,7 +40,7 @@ def targeted_surveys(team, portal_token=None):
     if not surveys:
         return []
 
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     answers = {a.survey_id: a for a in SurveyAnswer.objects.filter(team=team, survey__in=surveys)}
     cards = []
     for survey in surveys:

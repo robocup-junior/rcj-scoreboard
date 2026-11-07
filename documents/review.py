@@ -78,7 +78,6 @@ from documents.models import (
     document_config_for,
     get_or_create_document_config,
 )
-from documents.portal import get_or_create_team_profile
 from documents.submit import _builder_can_load, _render_blocks, render_version_blocks
 
 #: The item the current review request is about: ``"document"`` for Rescue's one document, or
@@ -1134,7 +1133,7 @@ class ReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
                 submission=document, reviewer=request.user
             ).first() or Review(submission=document, reviewer=request.user)
         else:
-            profile = get_or_create_team_profile(team)
+            profile = team.portal
             document, _created = Submission.objects.get_or_create(
                 portal=profile, document=_current_config(league)
             )

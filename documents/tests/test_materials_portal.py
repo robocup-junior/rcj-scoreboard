@@ -8,11 +8,10 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import ensure_soccer_materials
 from documents.models import Document, Submission
-from documents.portal import get_or_create_team_profile
 
 pytestmark = pytest.mark.django_db
 
@@ -30,7 +29,7 @@ def _config(team, kind):
 
 
 def _url(team, kind, token=None, name="document"):
-    token = token or get_or_create_team_profile(team).access_token
+    token = token or team.portal.access_token
     return reverse(
         f"portal:{name}",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk, "token": token}
@@ -96,7 +95,7 @@ def test_a_hard_close_refuses_after_the_deadline(client, team):
 
 def test_a_team_deadline_wins_over_the_leagues(client, team):
     _set(team, "video", default_deadline=timezone.now() + timedelta(days=5), late_policy="closed")
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     Submission.objects.create(
         portal=profile,
         document=_config(team, "video"),
@@ -153,19 +152,3 @@ def test_archived_tournament_takes_no_hand_in(client, team):
     tournament.save()
     assert client.post(url, {"link": "https://example.org/v"}).status_code == 423
     assert not Submission.objects.exists()
-
-
-def test_soccer_committee_creates_portal_links_rescue_committee_does_not(client, team):
-    tournament = team.league.tournament
-    url = reverse("portal:create", kwargs={"slug": tournament.slug, "team_pk": team.pk})
-    rescue_person = UserFactory()
-    StaffGrant.objects.create(user=rescue_person, tournament=tournament, role="rescue.committee")
-    client.force_login(rescue_person)
-    assert client.post(url).status_code == 403
-    soccer_person = UserFactory()
-    StaffGrant.objects.create(user=soccer_person, tournament=tournament, role="soccer.committee")
-    client.force_login(soccer_person)
-    assert client.post(url).status_code == 302
-    from documents.models import TeamPortal
-
-    assert TeamPortal.objects.filter(team=team).exists()

@@ -25,7 +25,8 @@ def _no_outer_audit_context():
 
 
 def _latest_entry():
-    return LogEntry.objects.latest("id")
+    # A new team also gets a portal (documents), whose own entry is not under test here.
+    return LogEntry.objects.exclude(content_type__app_label="documents").latest("id")
 
 
 def _receivers():

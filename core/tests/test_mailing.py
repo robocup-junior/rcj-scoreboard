@@ -151,7 +151,7 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
 
     from django.urls import reverse
 
-    from documents.portal import get_or_create_team_profile, portal_home_path
+    from documents.portal import portal_home_path
 
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
@@ -167,16 +167,13 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
     assert path.startswith(reverse("core:mail_click", args=[row.tracking_token, "x"])[:-2])
     [target] = row.click_map.values()
     team = row.team
-    assert target.endswith(portal_home_path(team, get_or_create_team_profile(team).access_token))
+    assert target.endswith(portal_home_path(team, team.portal.access_token))
     assert target.startswith("https://scoreboard.example.test/")
 
 
-def test_a_mailing_that_never_names_the_portal_link_makes_no_portal_profile(tourney):
-    from documents.models import TeamPortal
-
+def test_a_mailing_that_never_names_the_portal_link_has_no_click_map(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
     outbox.expand_due_mailings(now + HOUR)
     row = OutboundEmail.objects.filter(mailing=mailing).first()
     assert row.click_map == {}
-    assert not TeamPortal.objects.filter(team=row.team).exists()

@@ -30,7 +30,6 @@ from core.tests.factories import (
     VolunteerFactory,
 )
 from core.tests.volunteer_import_helpers import post_confirm
-from documents.portal import get_or_create_team_profile
 from rescue import views as rescue_views
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -960,7 +959,7 @@ def test_rescue_portal_link_regenerate_rechecks_the_archive_under_the_lock(
     host_client, tournament, dispatch_sees_live, archived
 ):
     team = TeamFactory(league=_rescue_stage(tournament).league)
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     before = profile.access_token
     url = reverse("portal:regenerate", kwargs={"slug": tournament.slug, "team_pk": team.pk})
     _settle(tournament, archived)

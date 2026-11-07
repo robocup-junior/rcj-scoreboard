@@ -158,10 +158,6 @@ EXPECTED_GATES = {
         "documents:rescue_hub",
         "documents:teams",
     },
-    # The cap follows the team's sport: team services (rescue) or the documents setup (soccer).
-    "CapabilityRequiredMixin(None; capability_league=TeamPortalCreateView)": {
-        "portal:create",
-    },
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
         "cabinet:browse",
         "cabinet:everyone",

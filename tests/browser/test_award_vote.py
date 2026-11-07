@@ -9,7 +9,6 @@ from playwright.sync_api import expect
 from core.tests.factories import LeagueFactory, TeamFactory
 from documents.hub import seed_wide_item
 from documents.models import Document
-from documents.portal import get_or_create_team_profile
 from tests.browser.conftest import assert_no_console_errors
 
 
@@ -101,7 +100,7 @@ def test_the_team_page_leaves_out_the_voters_own_team(page, smoke):
     ]
     config.blocks = blocks
     config.save()
-    token = get_or_create_team_profile(voter).access_token
+    token = voter.portal.access_token
     page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/{token}/documents/{config.pk}/")
     options = page.locator("select[name=team] option")
     others = sorted(t.name for t in smoke.league.teams.exclude(pk=voter.pk))

@@ -304,7 +304,6 @@ def test_compose_post_omits_portal_url_tracking_when_not_referenced(host_client,
 
     row = OutboundEmail.objects.get(team=team)
     assert row.click_map == {}
-    assert not TeamPortal.objects.filter(team=team).exists()
 
 
 def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(

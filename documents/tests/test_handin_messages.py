@@ -13,7 +13,6 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import ensure_soccer_materials
 from documents.models import Document, Submission, SubmissionFile, SubmissionVersion
-from documents.portal import get_or_create_team_profile
 
 pytestmark = pytest.mark.django_db
 
@@ -46,7 +45,7 @@ def _set(team, kind="poster", **fields):
 
 
 def _url(team, kind="poster"):
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     return reverse(
         "portal:document",
         kwargs={
@@ -225,7 +224,7 @@ def test_a_blank_save_makes_no_version(client, team):
 def test_a_hand_in_from_before_versions_is_kept_at_the_next_save(client, team):
     _late_config(team)
     document = Submission.objects.create(
-        portal=get_or_create_team_profile(team),
+        portal=team.portal,
         document=_config(team),
         answers={"x": "old"},
         submitted_at=timezone.now() - timedelta(hours=2),

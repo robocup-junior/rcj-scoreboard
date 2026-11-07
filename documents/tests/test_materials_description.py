@@ -10,7 +10,6 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import ensure_material
 from documents.models import CabinetFile
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import CabinetFileFactory
 
 pytestmark = pytest.mark.django_db
@@ -87,7 +86,7 @@ def test_the_team_page_links_attached_files_through_its_token(client, tournament
     config.description = f'<p>Read <a href="/cabinet-file/{cabinet_file.pk}/">the rules</a></p>'
     config.save()
     team = TeamFactory(league=league)
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     url = reverse(
         "portal:document",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token, "item": config.pk},
@@ -150,7 +149,7 @@ def test_the_teams_cabinet_list_says_which_items_use_a_file(client, tournament, 
     cabinet_file = CabinetFileFactory(tournament=tournament, league=league)
     config.linked_files.add(cabinet_file)
     team = TeamFactory(league=league)
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     url = reverse(
         "portal:cabinet",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},

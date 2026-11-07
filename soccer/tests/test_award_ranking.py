@@ -10,7 +10,6 @@ from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import ensure_soccer_materials
 from documents.models import Review, Reviewer, Submission
-from documents.portal import get_or_create_team_profile
 from documents.review import compute_material_scores
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
@@ -38,9 +37,7 @@ def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
     config = Document.objects.get(league=league, template_key=kind)
     reviewer = reviewer or UserFactory()
     Reviewer.objects.get_or_create(user=reviewer, league=league)
-    document, _ = Submission.objects.get_or_create(
-        portal=get_or_create_team_profile(team), document=config
-    )
+    document, _ = Submission.objects.get_or_create(portal=team.portal, document=config)
     questions = [q for b in config.review_blocks.all() for q in b.questions.all()]
     scores = {str(q.id): levels[i] for i, q in enumerate(questions)}
     return Review.objects.create(

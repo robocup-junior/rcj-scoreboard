@@ -12,7 +12,6 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import ensure_soccer_materials, materials_todo
 from documents.models import Document, Submission
-from documents.portal import get_or_create_team_profile
 
 pytestmark = pytest.mark.django_db
 
@@ -51,9 +50,7 @@ def test_only_required_missing_materials_are_listed_and_grouped_by_urgency(leagu
     }
     # Handing in removes it.
     config = Document.objects.get(league=league, template_key="tdp")
-    Submission.objects.create(
-        portal=get_or_create_team_profile(team), document=config, submitted_at=now
-    )
+    Submission.objects.create(portal=team.portal, document=config, submitted_at=now)
     assert _keys(materials_todo(league.tournament, now=now)) == {"under_24h": [("Alpha", "poster")]}
 
 
@@ -77,7 +74,7 @@ def test_a_team_deadline_and_an_off_material(league):
     _set(league, "tdp", default_deadline=now + timedelta(days=30))
     _set(league, "poster", requirement="off", enabled=False)
     Submission.objects.create(
-        portal=get_or_create_team_profile(team),
+        portal=team.portal,
         document=Document.objects.get(league=league, template_key="tdp"),
         deadline=now - timedelta(days=1),
     )

@@ -11,7 +11,6 @@ from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import award_vote_blocks, seed_wide_item
 from documents.models import Document, Submission, validate_blocks_shape
-from documents.portal import get_or_create_team_profile
 from documents.submit import choice_labels, choice_options
 
 pytestmark = pytest.mark.django_db
@@ -66,7 +65,7 @@ def _with_options(config, teams, *, own_rule=True, max_choices=1, by_hand=()):
 
 
 def _form_url(team, config):
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     return reverse(
         "portal:document",
         kwargs={
@@ -242,7 +241,7 @@ def _vote(team, config, *keys, why=""):
     from django.utils import timezone
 
     return Submission.objects.create(
-        portal=get_or_create_team_profile(team),
+        portal=team.portal,
         document=config,
         answers=answers,
         submitted_at=timezone.now(),

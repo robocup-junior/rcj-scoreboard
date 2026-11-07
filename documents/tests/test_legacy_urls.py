@@ -10,7 +10,6 @@ from PIL import Image
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.hub import ensure_soccer_materials
 from documents.models import Document, SubmissionImage
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import (
     CabinetFileFactory,
     DocumentFactory,
@@ -27,7 +26,7 @@ def rescue_team():
     league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RSC")
     DocumentFactory(league=league, enabled=True, blocks=[])
     team = TeamFactory(league=league)
-    return team, get_or_create_team_profile(team).access_token
+    return team, team.portal.access_token
 
 
 def _base(team):
@@ -89,7 +88,7 @@ def test_old_soccer_material_links_redirect(client):
     league = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SOC")
     ensure_soccer_materials(league)
     team = TeamFactory(league=league)
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     item = Document.objects.filter(league=league, kind=Document.Kind.ITEM).first()
     base = _base(team)
 
@@ -114,7 +113,7 @@ def test_old_answer_image_url_still_serves(client, rescue_team):
     team, _token = rescue_team
     base = _base(team)
     submission = SubmissionFactory(
-        portal=get_or_create_team_profile(team),
+        portal=team.portal,
         document=Document.objects.get(league=team.league),
     )
     buf = io.BytesIO()

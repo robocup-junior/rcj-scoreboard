@@ -30,7 +30,6 @@ from documents.models import (
     Reviewer,
     ReviewQuestion,
 )
-from documents.portal import get_or_create_team_profile
 from documents.review import (
     compute_document_scores,
     sync_review_blocks,
@@ -59,8 +58,8 @@ pytestmark = pytest.mark.django_db
 
 def _document_for(team, **kwargs):
     """A saved Submission for `team`, via the same
-    get_or_create_team_profile() path the portal views use."""
-    profile = get_or_create_team_profile(team)
+    .portal path the portal views use."""
+    profile = team.portal
     return SubmissionFactory(portal=profile, **kwargs)
 
 

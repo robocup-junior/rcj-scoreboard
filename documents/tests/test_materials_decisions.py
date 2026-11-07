@@ -12,7 +12,6 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import ensure_material, ensure_soccer_materials
 from documents.models import Document, Review, Reviewer, Submission
-from documents.portal import get_or_create_team_profile
 from documents.review import compute_material_scores, material_max_points
 from documents.tests.factories import item_pk
 from soccer import award_ranking as ar
@@ -93,7 +92,7 @@ def test_v4_16_the_journal_defaults_to_unscored_and_shows_no_number(league):
     poster = Document.objects.get(league=league, template_key="poster")
     assert journal.is_unscored and not poster.is_unscored
     team = TeamFactory(league=league)
-    document = Submission.objects.create(portal=get_or_create_team_profile(team), document=journal)
+    document = Submission.objects.create(portal=team.portal, document=journal)
     reviewer = UserFactory()
     Reviewer.objects.create(user=reviewer, league=league)
     ranking = ar.award_ranking(league)
@@ -137,7 +136,7 @@ def test_v4_15_a_review_by_a_later_conflicted_reviewer_still_counts_but_is_flagg
 ):
     config, _ = ensure_material(league, "poster")
     team = TeamFactory(league=league, name="Alpha")
-    document = Submission.objects.create(portal=get_or_create_team_profile(team), document=config)
+    document = Submission.objects.create(portal=team.portal, document=config)
     reviewer = UserFactory(email="rev@example.org")
     Reviewer.objects.create(user=reviewer, league=league)
     questions = [q for b in config.review_blocks.all() for q in b.questions.all()]

@@ -6,7 +6,6 @@ Permissions and the set of existing profiles are worked out once per request, no
 """
 
 from django import template
-from django.urls import reverse
 
 from core.models import League
 from core.roles import Cap
@@ -56,7 +55,6 @@ def team_portal_actions(context, team):
     if tournament.is_archived and token is None:
         # Archived: no portal to open, and nothing may be created.
         return {}
-    slug = tournament.slug
     private_portal_url = None
     if token is not None:
         private_portal_url = request.build_absolute_uri(portal_home_path(team, token))
@@ -70,9 +68,7 @@ def team_portal_actions(context, team):
         "tournament": tournament,
         "private_portal_url": private_portal_url,
         "account_portal_url": portal_home_path(team, "account"),
-        "create_url": reverse("portal:create", kwargs={"slug": slug, "team_pk": team.pk}),
         "can_regenerate": is_host,
-        "can_create": not tournament.is_archived,
         "csrf_token": context.get("csrf_token"),
     }
 

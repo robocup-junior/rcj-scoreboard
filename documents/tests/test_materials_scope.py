@@ -10,7 +10,6 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import create_wide_item, ensure_material, materials_todo, missing_items_by_team
 from documents.models import Document, Submission, items_for_team
-from documents.portal import get_or_create_team_profile
 from documents.submissions import submission_rows
 
 pytestmark = pytest.mark.django_db
@@ -45,7 +44,7 @@ def host(client, tournament):
 
 
 def _portal_home(client, team):
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     return client.get(
         reverse(
             "portal:home",
@@ -94,7 +93,7 @@ def test_a_tournament_wide_item_shows_on_every_soccer_portal(client, tournament,
 def test_a_team_hands_a_wide_item_in(client, tournament, se):
     item = create_wide_item(tournament, "Code of conduct")
     team = TeamFactory(league=se)
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     url = reverse(
         "portal:document",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token, "item": item.pk},
@@ -109,7 +108,7 @@ def test_a_team_hands_a_wide_item_in(client, tournament, se):
 def test_a_wide_item_is_not_reachable_by_a_team_of_another_sport(client, tournament, se):
     item = create_wide_item(tournament, "Soccer only", "soccer")
     rescue_team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="rescue"))
-    token = get_or_create_team_profile(rescue_team).access_token
+    token = rescue_team.portal.access_token
     url = reverse(
         "portal:document",
         kwargs={
@@ -147,9 +146,7 @@ def test_a_team_that_handed_a_wide_item_in_is_no_longer_missing_it(tournament, s
 
     item = create_wide_item(tournament, "Code of conduct")
     team = TeamFactory(league=se)
-    Submission.objects.create(
-        portal=get_or_create_team_profile(team), document=item, submitted_at=timezone.now()
-    )
+    Submission.objects.create(portal=team.portal, document=item, submitted_at=timezone.now())
     assert missing_items_by_team(tournament) == {team.pk: []}
 
 

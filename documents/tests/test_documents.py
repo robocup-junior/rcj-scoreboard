@@ -31,7 +31,6 @@ from documents.models import (
     TeamPortal,
     validate_blocks_shape,
 )
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import (
     DocumentFactory,
     ReviewerFactory,
@@ -141,7 +140,7 @@ def _setup(question, document_kwargs=None):
     blocks = [{"block_id": "b1", "title": "Block", "questions": [copy.deepcopy(question)]}]
     DocumentFactory(league=league, enabled=True, blocks=blocks)
     team = TeamFactory(league=league)
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     if document_kwargs is not None:
         SubmissionFactory(portal=profile, **document_kwargs)
     return tournament, team, profile
@@ -193,7 +192,7 @@ def _setup_mixed_types(document_kwargs=None):
     ]
     DocumentFactory(league=league, enabled=True, blocks=blocks)
     team = TeamFactory(league=league)
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     if document_kwargs is not None:
         SubmissionFactory(portal=profile, **document_kwargs)
     return tournament, team, profile
@@ -578,7 +577,7 @@ def test_host_can_view_team_document_list_with_portal_link(client):
     resp = client.get(_teams_url(tournament))
     assert resp.status_code == 200
     assert team.name.encode() in resp.content
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     assert (
         _team_document_url(tournament, team, token).encode() not in resp.content
     )  # portal home, not doc form
@@ -607,10 +606,10 @@ def test_archived_team_document_list_links_only_existing_portals(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     linked = TeamFactory(league=league)
-    profile = get_or_create_team_profile(linked)
-    unlinked = TeamFactory(league=league)
+    profile = linked.portal
     tournament.is_archived = True
     tournament.save()
+    unlinked = TeamFactory(league=league)  # made after the archive: no portal
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.get(_teams_url(tournament))
@@ -697,7 +696,7 @@ def test_document_form_404_when_config_missing_or_disabled(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     team = TeamFactory(league=league)
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
 
     resp = client.get(_team_document_url(tournament, team, token))
     assert resp.status_code == 404
@@ -1116,7 +1115,7 @@ def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     team = TeamFactory(league=league)
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
 
     resp = client.post(
         _upload_image_url(tournament, team, token), {"question_id": "q_text", "file": _png_upload()}
@@ -1141,7 +1140,7 @@ def test_portal_home_shows_document_card_when_config_enabled(client):
     league = _rescue_league(tournament)
     DocumentFactory(league=league, enabled=True, blocks=[])
     team = TeamFactory(league=league)
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
 
     resp = client.get(_portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
@@ -1156,7 +1155,7 @@ def test_portal_home_hides_document_card_without_enabled_config(client, has_conf
     if has_config:
         DocumentFactory(league=league, enabled=False, blocks=[])
     team = TeamFactory(league=league)
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
 
     resp = client.get(_portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
@@ -1197,12 +1196,10 @@ def test_admin_hub_aggregates_status_per_rescue_league(client):
     team3 = TeamFactory(league=league_a)
     # League B never gets a Document and has no teams at all.
 
-    document1 = SubmissionFactory(portal=get_or_create_team_profile(team1), answers={"q1": "yes"})
-    document2 = SubmissionFactory(
-        portal=get_or_create_team_profile(team2), answers={"q1": "also yes"}
-    )
+    document1 = SubmissionFactory(portal=team1.portal, answers={"q1": "yes"})
+    document2 = SubmissionFactory(portal=team2.portal, answers={"q1": "also yes"})
     # Third team has a document row but with empty answers -- not "submitted".
-    SubmissionFactory(portal=get_or_create_team_profile(team3), answers={})
+    SubmissionFactory(portal=team3.portal, answers={})
 
     ReviewerFactory(league=league_a, user=UserFactory())
     # Only a submitted (non-draft) review should count toward reviewed_count.

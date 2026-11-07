@@ -10,7 +10,6 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import ensure_soccer_materials
 from documents.models import Submission
-from documents.portal import get_or_create_team_profile
 from documents.submissions import filter_rows, submission_rows
 
 pytestmark = pytest.mark.django_db
@@ -35,7 +34,7 @@ def world(client):
 def _hand_in(team, template_key, *, late=False):
     config = team.league.documents.get(template_key=template_key)
     return Submission.objects.create(
-        portal=get_or_create_team_profile(team),
+        portal=team.portal,
         document=config,
         submitted_at=datetime.datetime(2027, 3, 1, tzinfo=datetime.UTC),
         late=late,

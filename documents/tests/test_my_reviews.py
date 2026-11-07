@@ -7,7 +7,6 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import (
     ReviewAssignmentFactory,
     ReviewBlockFactory,
@@ -35,7 +34,7 @@ def _form_url(tournament, league, team):
 
 def _team_with_document(league, name):
     team = TeamFactory(league=league, name=name)
-    document = SubmissionFactory(portal=get_or_create_team_profile(team))
+    document = SubmissionFactory(portal=team.portal)
     return team, document
 
 

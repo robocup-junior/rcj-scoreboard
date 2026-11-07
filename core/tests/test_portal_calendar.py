@@ -5,7 +5,6 @@ from django.urls import reverse
 
 from core.ical import links
 from core.tests.factories import LeagueFactory, TeamFactory
-from documents.portal import get_or_create_team_profile
 
 pytestmark = pytest.mark.django_db
 
@@ -23,7 +22,7 @@ def portal(team, token, name="home"):
 
 
 def test_the_portal_offers_a_link_and_makes_it_on_request(client, team):
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     html = client.get(portal(team, token)).content.decode()
     assert "Create calendar link" in html
     response = client.post(portal(team, token, "calendar"), {"action": "create"})
@@ -35,14 +34,13 @@ def test_the_portal_offers_a_link_and_makes_it_on_request(client, team):
 
 
 def test_a_wrong_portal_token_cannot_make_a_link(client, team):
-    get_or_create_team_profile(team)
     response = client.post(portal(team, "nope", "calendar"), {"action": "create"})
     assert response.status_code == 404
     assert links.active_link(team.league.tournament, "team", team=team) is None
 
 
 def test_the_team_can_turn_its_link_off(client, team):
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     client.post(portal(team, token, "calendar"), {"action": "create"})
     client.post(portal(team, token, "calendar"), {"action": "revoke"})
     assert links.active_link(team.league.tournament, "team", team=team) is None

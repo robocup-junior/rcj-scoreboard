@@ -169,8 +169,7 @@ def _prepare_portal_link(request, team, tracking_token, *texts) -> tuple[str, di
     """If any of ``texts`` (the raw, not-yet-substituted template pieces)
     references ``${portal_url}``, mint a click-tracked redirect URL for
     the team's portal link and return ``(value, click_map)``. Otherwise
-    return ``("", {})`` — no need to lazily create a ``TeamPortal``
-    (see ``documents.portal``) for a template that never uses the variable.
+    return ``("", {})`` — no link is minted for a template that never uses the variable.
     """
     if not any("${portal_url}" in (text or "") for text in texts):
         return "", {}

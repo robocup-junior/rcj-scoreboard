@@ -129,9 +129,6 @@ _TEAM = "team/<int:team_pk>/<str:token>/"
 
 portal_urls = [
     path(
-        "portal-access/<int:team_pk>/create/", portal.TeamPortalCreateView.as_view(), name="create"
-    ),
-    path(
         "portal-access/<int:team_pk>/regenerate/",
         portal.TeamPortalRegenerateView.as_view(),
         name="regenerate",

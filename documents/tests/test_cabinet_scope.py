@@ -8,7 +8,6 @@ from django.urls import reverse
 from core.models import League, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.models import CabinetFile
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import CabinetFileFactory
 from rescue.tests.test_views import _member, _rescue_league, _staff
 
@@ -85,7 +84,7 @@ def test_a_committee_sees_only_its_sports_wider_folder(client, world):
 def test_a_team_downloads_everyone_and_its_sport_folder_but_not_another_sports(client, world):
     tournament, _rescue, soccer = world
     team = TeamFactory(league=soccer)
-    token = get_or_create_team_profile(team).access_token
+    token = team.portal.access_token
     everyone = CabinetFileFactory(tournament=tournament)
     mine = CabinetFileFactory(tournament=tournament, sport="soccer")
     other = CabinetFileFactory(tournament=tournament, sport="rescue")

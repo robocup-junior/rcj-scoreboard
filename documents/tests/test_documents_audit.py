@@ -8,7 +8,6 @@ from core.activity import who_label
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Reviewer, Submission, sync_reviewer_rows
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import DocumentFactory
 
 pytestmark = pytest.mark.django_db
@@ -32,7 +31,7 @@ def team():
 
 
 def test_portal_save_is_logged_as_the_team_portal_with_the_full_old_text(client, team):
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     url = reverse(
         "portal:document",
         kwargs={
@@ -58,7 +57,7 @@ def test_portal_save_is_logged_as_the_team_portal_with_the_full_old_text(client,
 def test_activity_page_folds_long_values(client, team):
     from core.models import TournamentMembership
 
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     url = reverse(
         "portal:document",
         kwargs={

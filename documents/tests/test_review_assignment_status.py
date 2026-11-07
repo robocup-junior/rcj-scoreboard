@@ -29,7 +29,6 @@ from core.mail_models import OutboundEmail
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from documents.models import Review, ReviewAssignment, SubmissionFile, TeamPortal
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -616,8 +615,8 @@ def test_form_on_an_archived_tournament_shows_the_saved_review_and_inserts_nothi
 def test_form_on_an_archived_tournament_404s_a_team_without_a_document(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
     _archive(tournament)
+    team = TeamFactory(league=league)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     assert client.get(_form_url(tournament, league, team)).status_code == 404
@@ -774,7 +773,7 @@ def _review_form_setup(client):
 
 
 def _existing_review(team, reviewer_user, **kwargs):
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     return ReviewFactory(
         submission=SubmissionFactory(portal=profile), reviewer=reviewer_user, **kwargs
     )
@@ -901,9 +900,7 @@ def _submission(league, team):
             }
         ],
     )
-    document = SubmissionFactory(
-        portal=get_or_create_team_profile(team), answers={"q_text": "<p>Our robot</p>"}
-    )
+    document = SubmissionFactory(portal=team.portal, answers={"q_text": "<p>Our robot</p>"})
     return SubmissionFile.objects.create(
         submission=document,
         question_id="q_pdf",

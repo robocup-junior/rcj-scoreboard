@@ -24,6 +24,7 @@ class CabinetFileFactory(factory.django.DjangoModelFactory):
 class TeamPortalFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "documents.TeamPortal"
+        django_get_or_create = ("team",)
 
     team = factory.SubFactory("core.tests.factories.TeamFactory")
 

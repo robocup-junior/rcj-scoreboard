@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from core.models import League, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from documents.models import CabinetFile, Survey, TeamPortal
+from documents.models import CabinetFile, Survey
 from documents.tests.factories import CabinetFileFactory, SurveyFactory
 from rescue.tests.test_views import _member, _rescue_league, _staff
 
@@ -130,7 +130,7 @@ def test_soccer_teams_answer_a_survey_from_the_portal(client, world):
             {"question_id": "q_text", "type": "input", "title": "Community work", "required": True}
         ],
     )
-    profile = TeamPortal.objects.create(team=world["soccer_team"])
+    profile = world["soccer_team"].portal
     url = reverse(
         "portal:survey",
         kwargs=_kw(
@@ -156,7 +156,7 @@ def test_soccer_committee_staff_bypass_applies_on_the_portal(client, world):
         deadline=timezone.now() - timedelta(days=1),
         questions=[{"question_id": "q_text", "type": "input", "title": "Q", "required": True}],
     )
-    profile = TeamPortal.objects.create(team=world["soccer_team"])
+    profile = world["soccer_team"].portal
     url = reverse(
         "portal:survey",
         kwargs=_kw(

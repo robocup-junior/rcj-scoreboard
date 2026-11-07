@@ -10,7 +10,6 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import ensure_material
 from documents.models import Document, Submission
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import SubmissionFileFactory, item_pk
 from tests.audit_guard import unlogged_writes
 
@@ -68,7 +67,7 @@ def test_a_review_file_is_only_served_under_its_own_material_url(client, host, l
     team = TeamFactory(league=league)
     tdp, _ = ensure_material(league, "tdp")
     ensure_material(league, "poster")
-    document = Submission.objects.create(portal=get_or_create_team_profile(team), document=tdp)
+    document = Submission.objects.create(portal=team.portal, document=tdp)
     stored = SubmissionFileFactory(submission=document, question_id="q1")
     kwargs = {"team_pk": team.pk, "file_pk": stored.pk}
     served = client.get(_review_url(league, "file", "tdp", **kwargs))
@@ -135,7 +134,7 @@ def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, 
     poster, _ = ensure_material(league, "poster")
     team = TeamFactory(league=league)
     Submission.objects.create(
-        portal=get_or_create_team_profile(team),
+        portal=team.portal,
         document=poster,
         answers={},
         submitted_at=timezone.now(),
@@ -327,7 +326,7 @@ def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tou
 
     ensure_material(league, "video")
     team = TeamFactory(league=league)
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     config = Document.objects.get(league=league, template_key="video")
     Submission.objects.create(
         portal=profile,
@@ -410,7 +409,7 @@ def test_a_file_hand_in_needs_a_named_format(client, host, league):
 def test_the_hand_in_labels_are_tied_to_their_inputs(client, tournament, league):
     ensure_material(league, "video")
     team = TeamFactory(league=league)
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     page = client.get(
         reverse(
             "portal:document",
@@ -440,7 +439,7 @@ def test_the_reverse_guard_names_the_migrations_it_belongs_to():
 
 
 def _portal(league, team, kind, token=None):
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     return reverse(
         "portal:document",
         kwargs={
@@ -491,7 +490,7 @@ def test_the_legacy_first_version_is_backfilled_once(client, league):
     team = TeamFactory(league=league)
     config = Document.objects.get(league=league, template_key="video")
     document = Submission.objects.create(
-        portal=get_or_create_team_profile(team),
+        portal=team.portal,
         document=config,
         answers={"link": "https://old.example.org"},
         submitted_at=timezone.now(),

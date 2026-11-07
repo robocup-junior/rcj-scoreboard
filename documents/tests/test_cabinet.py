@@ -12,7 +12,6 @@ from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
-from documents.portal import get_or_create_team_profile
 from documents.tests.factories import CabinetFileFactory
 from rescue.tests.test_views import _member, _rescue_league, _staff
 
@@ -29,7 +28,7 @@ def _upload(name="handout.txt", content=b"hello world", content_type="text/plain
 
 
 def _team_token(team):
-    return get_or_create_team_profile(team).access_token
+    return team.portal.access_token
 
 
 def _browse_url(tournament):

@@ -8,17 +8,17 @@ import secrets
 
 from django.contrib import messages
 from django.db import transaction
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.functional import cached_property
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
 from core.archive import lock_tournament
 from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, archive_lock, refusing_late_archive
-from core.models import League, Team, Tournament
+from core.models import Team, Tournament
 from core.roles import Cap
 from core.scopes import can
 from core.team_contacts import linked_teams
@@ -39,14 +39,19 @@ class TeamResourcesRequiredMixin(CapabilityRequiredMixin):
         return Cap.TEAM_RESOURCES in self.staff.caps(league)
 
 
-def get_or_create_team_profile(team):
-    """Lazily create a TeamPortal the first time a self-service
-    feature needs one for ``team``. Teams created through the normal Team
-    CRUD/CSV import don't need a profile until a host enables document
-    submission, a survey targets them, a cabinet folder is uploaded to,
-    etc."""
-    profile, _created = TeamPortal.objects.get_or_create(team=team)
-    return profile
+def ensure_portal(team):
+    """The team's portal, made if missing; ``None`` for an archived tournament (nothing may
+    be written there). Teams get one on creation, so a miss only means an old row."""
+    portal = TeamPortal.objects.filter(team=team).first()
+    if portal is None and not team.league.tournament.is_archived:
+        portal, _created = TeamPortal.objects.get_or_create(team=team)
+    return portal
+
+
+@receiver(post_save, sender=Team, dispatch_uid="documents.portal.on_team_create")
+def _portal_on_team_create(sender, instance, created, raw=False, **kwargs):
+    if created and not raw:
+        ensure_portal(instance)
 
 
 def portal_home_path(team, token):
@@ -58,9 +63,8 @@ def portal_home_path(team, token):
 
 
 def team_portal_url(request, team):
-    """Absolute portal-home URL for ``team``. Creates the profile on first use, so only
-    call it from a write (a POST); GET pages read tokens themselves."""
-    profile = get_or_create_team_profile(team)
+    """Absolute portal-home URL for ``team``."""
+    profile = team.portal
     return request.build_absolute_uri(portal_home_path(team, profile.access_token))
 
 
@@ -133,7 +137,7 @@ class TeamPortalMixin:
             raise Http404
         if self.read_only_profile and self.request.method in ("GET", "HEAD"):
             return TeamPortal(team=self.team)  # unsaved placeholder
-        return get_or_create_team_profile(self.team)
+        return ensure_portal(self.team)
 
     def staff_can(self, cap):
         """Whether the signed-in caller holds ``cap`` in the team's league. Such staff
@@ -207,52 +211,6 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
         return redirect(portal_home_path(self.team, self.portal_token))
 
 
-class TeamPortalCreateView(CapabilityRequiredMixin, View):
-    """POST for hosts and the committee that makes a team's portal profile (and private link)
-    on demand: Rescue's team services in a Rescue league, the documents setup in a Soccer one.
-
-    Pages that list teams only read, so this is the one place a link gets minted for a
-    team that has none. The archive lock answers 423 for an archived tournament.
-    """
-
-    http_method_names = ["post", "options"]
-    caps_by_sport = {
-        League.Type.RESCUE: Cap.RESCUE_TEAM_SERVICES,
-        League.Type.SOCCER: Cap.DOCS_CONFIGURE,
-    }
-
-    @cached_property
-    def team(self):
-        return get_object_or_404(
-            Team,
-            pk=self.kwargs["team_pk"],
-            league__tournament=self.tournament,
-            league__league_type__in=self.caps_by_sport,
-        )
-
-    def capability_league(self):
-        return self.team.league
-
-    def required_cap(self, method):
-        return self.caps_by_sport[self.team.league.league_type]
-
-    def post(self, request, *args, **kwargs):
-        team = self.team
-        _profile, created = TeamPortal.objects.get_or_create(team=team)
-        if created:
-            messages.success(request, f"Portal link created for {team.name}.")
-        else:
-            messages.info(request, f"{team.name} already has a portal link.")
-        back = request.META.get("HTTP_REFERER", "")
-        if back and url_has_allowed_host_and_scheme(
-            back, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-        ):
-            return redirect(back)
-        return redirect(
-            "tournament:team_edit", slug=self.tournament.slug, abbrev=team.league.abbrev, pk=team.pk
-        )
-
-
 class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
     """Only hosts can revoke private links. Rotation leaves account access intact."""
 
@@ -279,8 +237,7 @@ class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
         team = self._team()
         with transaction.atomic():
             lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
-            profile = get_or_create_team_profile(team)
-            profile = TeamPortal.objects.select_for_update().get(pk=profile.pk)
+            profile = TeamPortal.objects.select_for_update().get(team=team)
             profile.access_token = secrets.token_urlsafe(32)
             profile.save(update_fields=["access_token"])
         messages.success(request, "Private link regenerated. Previous links no longer work.")

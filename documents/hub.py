@@ -44,7 +44,7 @@ from documents.models import (
     get_or_create_document_config,
     items_for_team,
 )
-from documents.portal import get_or_create_team_profile, team_portal_url
+from documents.portal import team_portal_url
 from documents.review import review_path, sync_review_blocks
 from documents.submissions import submission_rows, teams_of_item
 from documents.submit import CABINET_LINK_RE, _builder_can_load, _require_rescue_league
@@ -253,9 +253,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
             league__tournament=self.tournament,
             league__league_type=League.Type.RESCUE,
         )
-        # Lazily create the profile the first time a host touches this
-        # team's document access -- do not require pre-created profiles.
-        profile = get_or_create_team_profile(team)
+        profile = team.portal
         config = get_or_create_document_config(team.league, self.tournament)
         document, _created = Submission.objects.get_or_create(portal=profile, document=config)
         form = self._row_form(team, document, data=request.POST)

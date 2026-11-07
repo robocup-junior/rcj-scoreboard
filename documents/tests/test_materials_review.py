@@ -11,7 +11,6 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, 
 from documents.conflicts import active_rules, conflict_reasons
 from documents.hub import ensure_material
 from documents.models import Review, ReviewAssignment, Reviewer, Submission, sync_reviewer_rows
-from documents.portal import get_or_create_team_profile
 from documents.review import sync_review_blocks
 from soccer.models import RefereeTeamConflict
 from soccer.tests.factories import RefereeFactory
@@ -25,7 +24,7 @@ def world():
     league = LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
     config, _ = ensure_material(league, "tdp")
     team = TeamFactory(league=league, name="Alpha")
-    profile = get_or_create_team_profile(team)
+    profile = team.portal
     document = Submission.objects.create(
         portal=profile, document=config, answers={"electrical": "<p>x</p>"}
     )
@@ -163,7 +162,7 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client,
 
 def test_an_all_teams_assignment_leaves_conflicted_teams_out(client, world):
     other = TeamFactory(league=world["league"], name="Bravo")
-    profile = get_or_create_team_profile(other)
+    profile = other.portal
     Submission.objects.create(portal=profile, document=world["config"])
     world["team"].contacts.create(email=world["reviewer"].email, kind="mentor")
     client.force_login(world["reviewer"])
@@ -177,9 +176,7 @@ def test_rescue_documents_have_no_conflict_rules(client):
     tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
     block = ReviewBlockFactory(league=league)
-    document = SubmissionFactory(
-        portal=get_or_create_team_profile(TeamFactory(league=league)), document=block.document
-    )
+    document = SubmissionFactory(portal=TeamFactory(league=league).portal, document=block.document)
     reviewer = UserFactory()
     StaffGrant.objects.create(user=reviewer, tournament=tournament, role="rescue.reviewer")
     sync_reviewer_rows(tournament)
@@ -241,7 +238,7 @@ def test_the_queue_query_count_is_flat_in_the_number_of_teams(client, world):
     few = count()
     for i in range(30):
         team = TeamFactory(league=world["league"], name=f"T{i}")
-        Submission.objects.create(portal=get_or_create_team_profile(team), document=world["config"])
+        Submission.objects.create(portal=team.portal, document=world["config"])
     assert count() == few
 
 

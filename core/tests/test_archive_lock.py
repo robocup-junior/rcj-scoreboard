@@ -292,7 +292,6 @@ LOCKED = frozenset(
         "documents:reviewers",
         "documents:settings",
         "documents:settings_wide",
-        "portal:create",
         "soccer:award_ranking_settings",
         "soccer:award_ranking_publish",
         "soccer:award_ranking_override",
