@@ -37,6 +37,7 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
 from core.event_categories import add_category
+from core.field_types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, Mailing, TeamEvent
@@ -330,6 +331,8 @@ CAPABILITIES = {
     "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_names_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -877,6 +880,7 @@ class World:
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
     event_category: object  # a custom (deletable) event category
+    field_type: object  # a custom (deletable) field type
 
 
 def _team_event(tournament, league, team):
@@ -1014,6 +1018,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             RESCUE: _team_event(tournament, rl, rl_team),
         },
         event_category=add_category(tournament, "Jury walk"),
+        field_type=add_field_type(tournament, "Jury arena"),
     )
 
 
@@ -1025,6 +1030,7 @@ _PK_KINDS = [
     ("/team-events/<int:pk>/", "team_event"),
     ("/referees/requests/<int:pk>/", "volunteer_request"),
     ("/event-categories/<int:pk>/", "event_category"),
+    ("/field-types/<int:pk>/", "field_type"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -1090,6 +1096,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "item": world.material_file.document.config,
             "wide_item": world.wide_item,
             "event_category": world.event_category,
+            "field_type": world.field_type,
         }[kind].pk
 
     def file_pk():

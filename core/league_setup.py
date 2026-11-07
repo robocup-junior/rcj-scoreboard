@@ -2,6 +2,7 @@
 
 from django.db.models import Max
 
+from core import field_types
 from core.league_catalog import CatalogLeague
 from core.models import (
     SOCCER_POINTS_DRAW_DEFAULT,
@@ -37,6 +38,10 @@ def create_catalog_leagues(tournament, entries: list[CatalogLeague]) -> list[Lea
     start = (tournament.leagues.aggregate(m=Max("order"))["m"] or 0) + 1
     created = []
     for order, entry in enumerate(entries, start=start):
+        # The standard list names a field type by code; a standard type the organizers deleted
+        # comes back when a league needs it (TP-10).
+        if entry.table_type:
+            field_types.ensure_code(tournament, entry.table_type)
         league = League.objects.create(
             tournament=tournament,
             name=entry.name,
