@@ -1,5 +1,5 @@
 /**
- * Visual block/question builder for DocumentConfig, replacing the
+ * Visual block/question builder for Document, replacing the
  * v1 raw-JSON textarea with add/remove/reorder controls and per-type
  * fields -- mirrors the source CMS's Angular block/question editor
  * (rcj-rescue-cms-1/views/document/form_editor.pug) minus the pieces
@@ -10,7 +10,7 @@
  *
  * Keeps the exact same POST contract as before: a single
  * `name="blocks_json"` field carrying a JSON string, validated
- * server-side by rescue.documents.validate_blocks_shape via
+ * server-side by documents.models.validate_blocks_shape via
  * RescueDocumentConfigForm.clean_blocks_json -- this file only changes
  * *how* that string gets authored, not what the server accepts.
  *

@@ -7,9 +7,9 @@ import re
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from rescue.documents import DocumentConfig
-from rescue.materials import seed_wide_item
-from rescue.portal import get_or_create_team_profile
+from documents.hub import seed_wide_item
+from documents.models import Document
+from documents.portal import get_or_create_team_profile
 from tests.browser.conftest import assert_no_console_errors
 
 
@@ -58,7 +58,7 @@ def test_the_import_dialog_filters_and_fills_the_list(host_page, smoke):
     _shot(page, "award-imported")
     page.get_by_role("button", name="Save").click()
     page.wait_for_url(re.compile(f"/materials/items/{config.pk}/$"))
-    config = DocumentConfig.objects.get(pk=config.pk)
+    config = Document.objects.get(pk=config.pk)
     question = config.blocks[0]["questions"][0]
     labels = {o["label"] for o in question["options"]}
     assert len(labels) == 10 and "Team Kiel" not in labels

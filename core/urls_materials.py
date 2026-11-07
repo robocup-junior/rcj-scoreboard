@@ -1,74 +1,74 @@
 """Tournament-scoped team materials URLs (#402), mounted under ``/t/<slug:slug>/``.
 
-The soccer side of the document system (``rescue.documents``): TDP, poster, video and
+The soccer side of the document system (``documents``): TDP, poster, video and
 engineering journal per league. Rescue keeps its own ``rescue:`` names."""
 
 from django.urls import path
 
-from rescue import cabinet, documents, materials, portal, review, submissions
+from documents import cabinet, hub, portal, review, submissions, submit
 
 app_name = "materials"
 
 urlpatterns = [
-    path("materials/", materials.MaterialsHubView.as_view(), name="hub"),
+    path("materials/", hub.MaterialsHubView.as_view(), name="hub"),
     path("materials/submissions/", submissions.SubmissionsView.as_view(), name="submissions"),
     path("materials/cabinet/", cabinet.SoccerCabinetBrowseView.as_view(), name="cabinet_browse"),
     path(
         "leagues/<str:abbrev>/materials/<int:pk>/",
-        materials.MaterialConfigView.as_view(),
+        hub.MaterialConfigView.as_view(),
         name="config",
     ),
     path(
         "leagues/<str:abbrev>/materials/<int:pk>/files/",
-        materials.MaterialItemFilesView.as_view(),
+        hub.MaterialItemFilesView.as_view(),
         name="item_files",
     ),
     path(
         "leagues/<str:abbrev>/materials/<int:pk>/delete/",
-        materials.MaterialDeleteView.as_view(),
+        hub.MaterialDeleteView.as_view(),
         name="delete",
     ),
     # An item for everyone or for all soccer teams has no league in its URL (P-M3).
     path(
         "materials/items/<int:pk>/",
-        materials.MaterialConfigView.as_view(),
+        hub.MaterialConfigView.as_view(),
         name="config_wide",
     ),
     path(
         "materials/items/<int:pk>/files/",
-        materials.MaterialItemFilesView.as_view(),
+        hub.MaterialItemFilesView.as_view(),
         name="item_files_wide",
     ),
     path(
         "materials/items/<int:pk>/delete/",
-        materials.MaterialDeleteView.as_view(),
+        hub.MaterialDeleteView.as_view(),
         name="delete_wide",
     ),
     path(
         "materials/items/<int:pk>/results/",
-        materials.MaterialResultsView.as_view(),
+        hub.MaterialResultsView.as_view(),
         name="results",
     ),
     path(
         "materials/import-teams/",
-        materials.ImportTeamsView.as_view(),
+        hub.ImportTeamsView.as_view(),
         name="import_teams",
     ),
-    path("materials/mail-texts/", materials.MaterialsMailTextsView.as_view(), name="mail_texts"),
-    path("materials/reviewers/", materials.MaterialsReviewersView.as_view(), name="reviewers"),
+    path("materials/mail-texts/", hub.MaterialsMailTextsView.as_view(), name="mail_texts"),
+    path("materials/reviewers/", hub.MaterialsReviewersView.as_view(), name="reviewers"),
     path(
         "materials/use-standard-items/",
-        materials.UseStandardItemsView.as_view(),
+        hub.UseStandardItemsView.as_view(),
         name="use_standard",
     ),
     path(
         "leagues/<str:abbrev>/materials/<int:pk>/reset/",
-        materials.MaterialResetView.as_view(),
+        hub.MaterialResetView.as_view(),
         name="reset_item",
     ),
     path(
         "materials/my-reviews/",
-        materials.MaterialsMyReviewsView.as_view(),
+        hub.MaterialsMyReviewsView.as_view(),
         name="my_reviews",
     ),
     path(
@@ -119,12 +119,12 @@ urlpatterns = [
     ),
     path(
         "team/<int:team_pk>/<str:token>/materials/<int:item>/",
-        documents.RescueDocumentFormView.as_view(),
+        submit.RescueDocumentFormView.as_view(),
         name="team_material",
     ),
     path(
         "team/<int:team_pk>/<str:token>/materials/<int:item>/upload-image/",
-        documents.RescueDocumentAnswerImageUploadView.as_view(),
+        submit.RescueDocumentAnswerImageUploadView.as_view(),
         name="team_material_upload_image",
     ),
 ]

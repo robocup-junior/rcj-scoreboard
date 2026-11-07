@@ -1,6 +1,6 @@
 /**
  * Visual block/rubric-question builder for ReviewBlock/
- * ReviewQuestion (rescue.review's RescueReviewConfigView),
+ * ReviewQuestion (documents.review's RescueReviewConfigView),
  * mirroring rescue_document_builder.js's add/remove/reorder pattern --
  * see that file's docstring for the shared conventions (plain text, no
  * i18n, JSON-fallback escape hatch). Simpler than the document builder:
@@ -13,7 +13,7 @@
  * {client_key, title, description, scale_least, scale_most, required, levels, bonus}
  * ]}`. `client_key` is minted once per block/question by this file
  * (`uid()`) and never regenerated -- it is the stable identity
- * `rescue.review.sync_review_blocks` diffs the posted tree against on
+ * `documents.review.sync_review_blocks` diffs the posted tree against on
  * the server (see that function's docstring for why: a block the user
  * just added client-side has no Django PK yet).
  */

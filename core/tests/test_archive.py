@@ -28,7 +28,7 @@ from core.tests.test_access_matrix import (
 )
 from core.tests.test_archive_lock import Snapshot
 from core.views.catigoal_import import CatigoalRefreshView
-from rescue.tests.factories import RescueTeamProfileFactory
+from documents.tests.factories import TeamPortalFactory
 from soccer.api import views as api_views
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch
@@ -47,7 +47,7 @@ def match(stage):
 @pytest.fixture
 def portal(league):
     """A rescue team-portal profile: its token is the role check for portal writes."""
-    return RescueTeamProfileFactory(team=TeamFactory(league=league))
+    return TeamPortalFactory(team=TeamFactory(league=league))
 
 
 def _archive(tournament):

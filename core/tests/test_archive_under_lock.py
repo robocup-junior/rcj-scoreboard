@@ -30,6 +30,7 @@ from core.tests.factories import (
     VolunteerFactory,
 )
 from core.tests.volunteer_import_helpers import post_confirm
+from documents.portal import get_or_create_team_profile
 from rescue import views as rescue_views
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -37,7 +38,6 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
 )
 from rescue.models import RescueField, RescueRound, RescueRun
-from rescue.portal import get_or_create_team_profile
 from rescue.run_writes import run_version
 from rescue.tests.factories import (
     RescueMapFactory,
@@ -974,5 +974,3 @@ def test_rescue_portal_link_regenerate_rechecks_the_archive_under_the_lock(
     else:
         assert response.status_code == 302
         assert profile.access_token != before
-
-

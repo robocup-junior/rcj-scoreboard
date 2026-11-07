@@ -7,8 +7,8 @@ from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.volunteer_peers import _PeerRolesGate
 from core.views.volunteer_request import _VolunteerRequestDeciderMixin
-from rescue.portal import TeamPortalMixin
-from rescue.review import _ReviewerOrHostRequiredMixin
+from documents.portal import TeamPortalMixin
+from documents.review import _ReviewerOrHostRequiredMixin
 from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
 

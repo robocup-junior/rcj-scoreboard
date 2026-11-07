@@ -124,8 +124,8 @@ _SUPPORTED_RANKING_MODES = {
 _SKIPPED_COLLECTIONS = {
     "signages": "Signage/sponsor-board config -- no scoreboard-side model.",
     "technicalchallenges": "Technical Challenge scores -- imported leagues get a Technical Challenge stage, but CMS scores are not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; enter them in scoreboard.",
-    "reviews": "Document review/reviewer assignments -- rescue/review.py exists but is out of this command's scope.",
-    "surveys": "Survey/questionnaire definitions -- rescue/surveys.py exists but is out of this command's scope.",
+    "reviews": "Document review/reviewer assignments -- documents/review.py exists but is out of this command's scope.",
+    "surveys": "Survey/questionnaire definitions -- documents/surveys.py exists but is out of this command's scope.",
     "surveyanswers": "Survey answers -- see 'surveys' above.",
     "mails": "Outbound CMS mail log -- superseded by core.mail_models, not backfilled.",
     "mailauths": "CMS mail-auth tokens -- not applicable to scoreboard's auth model.",

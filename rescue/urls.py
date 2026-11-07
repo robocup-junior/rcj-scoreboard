@@ -9,18 +9,8 @@ from django.urls import path
 from core.models import League
 from core.views.sport import SportOverviewView
 from core.views.volunteer import RescueVolunteerListView
-from rescue import (
-    cabinet,
-    documents,
-    judging_line,
-    judging_maze,
-    judging_simulation,
-    portal,
-    review,
-    surveys,
-    technical_challenge,
-    views,
-)
+from documents import cabinet, hub, portal, review, submit, surveys
+from rescue import judging_line, judging_maze, judging_simulation, technical_challenge, views
 
 app_name = "rescue"
 
@@ -50,13 +40,13 @@ urlpatterns = [
     path("rescue/fields/", views.RescueFieldListView.as_view(), name="fields"),
     path(
         "rescue/document-admin/",
-        documents.RescueDocumentAdminHubView.as_view(),
+        hub.RescueDocumentAdminHubView.as_view(),
         name="document_admin",
     ),
     path("rescue/my-reviews/", review.RescueMyReviewsView.as_view(), name="my_reviews"),
     path(
         "rescue/document-config/teams/",
-        documents.RescueTeamDocumentListView.as_view(),
+        hub.RescueTeamDocumentListView.as_view(),
         name="document_config_teams",
     ),
     path(
@@ -181,22 +171,22 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/rescue/document-config/",
-        documents.RescueDocumentConfigView.as_view(),
+        hub.RescueDocumentConfigView.as_view(),
         name="document_config",
     ),
     path(
         "rescue/team/<int:team_pk>/<str:token>/document/",
-        documents.RescueDocumentFormView.as_view(),
+        submit.RescueDocumentFormView.as_view(),
         name="team_document",
     ),
     path(
         "rescue/team/<int:team_pk>/<str:token>/document/upload-image/",
-        documents.RescueDocumentAnswerImageUploadView.as_view(),
+        submit.RescueDocumentAnswerImageUploadView.as_view(),
         name="team_document_upload_image",
     ),
     path(
         "rescue/document-images/<str:key>/",
-        documents.RescueDocumentAnswerImageView.as_view(),
+        submit.RescueDocumentAnswerImageView.as_view(),
         name="document_answer_image",
     ),
     path(

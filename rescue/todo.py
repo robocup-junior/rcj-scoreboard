@@ -17,7 +17,7 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
-from rescue.documents import DocumentConfig
+from documents.models import Document
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
@@ -90,9 +90,7 @@ def load(ctx: TodoContext) -> RescueData:
             )
         ),
         documents=dict(
-            DocumentConfig.objects.filter(league__in=leagues).values_list(
-                "league_id", "default_deadline"
-            )
+            Document.objects.filter(league__in=leagues).values_list("league_id", "default_deadline")
         ),
         runs=runs,
     )

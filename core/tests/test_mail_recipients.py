@@ -17,8 +17,8 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRoleFactory,
 )
-from rescue.materials import seed_item
-from rescue.tests.factories import RescueTeamDocumentFactory, RescueTeamProfileFactory
+from documents.hub import seed_item
+from documents.tests.factories import SubmissionFactory, TeamPortalFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
 
@@ -40,8 +40,8 @@ def world():
     for team, kind in ((done, "mentor"), (gap, "mentor"), (gap, "member"), (other, "mentor")):
         TeamContact.objects.create(team=team, email=f"{kind}.{team.pk}@x.test", kind=kind)
     TeamContact.objects.create(team=rescue_team, email="r@x.test", kind="mentor")
-    RescueTeamDocumentFactory(
-        profile=RescueTeamProfileFactory(team=done), config=poster, submitted_at=timezone.now()
+    SubmissionFactory(
+        portal=TeamPortalFactory(team=done), document=poster, submitted_at=timezone.now()
     )
     # "video" is optional: handed in by nobody, so both SE teams "still have" it
     ref = RefereeFactory(tournament=t, login_email="ref@x.test")

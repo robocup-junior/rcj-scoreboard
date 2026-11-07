@@ -11,8 +11,8 @@ from django.urls import reverse
 from core.models import League
 from core.roles import Cap
 from core.scopes import can
-from rescue.models import RescueTeamProfile
-from rescue.portal import portal_home_path
+from documents.models import TeamPortal
+from documents.portal import portal_home_path
 
 register = template.Library()
 
@@ -30,7 +30,7 @@ def _tokens(request, tournament):
         request,
         ("tokens", tournament.pk),
         lambda: dict(
-            RescueTeamProfile.objects.filter(team__league__tournament=tournament).values_list(
+            TeamPortal.objects.filter(team__league__tournament=tournament).values_list(
                 "team_id", "access_token"
             )
         ),

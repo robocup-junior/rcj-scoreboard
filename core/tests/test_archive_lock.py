@@ -51,7 +51,7 @@ from core.tests.test_access_matrix import (
     send,
     url_for,
 )
-from rescue.portal import TeamPortalMixin
+from documents.portal import TeamPortalMixin
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -943,19 +943,19 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
 
 
 def _drop_document_config(world):
-    from rescue.documents import DocumentConfig
+    from documents.models import Document
 
-    DocumentConfig.objects.filter(league=world.league["rescue"]).delete()
+    Document.objects.filter(league=world.league["rescue"]).delete()
 
 
 def _drop_team_document(world):
-    from rescue.documents import TeamDocument
+    from documents.models import Submission
 
-    TeamDocument.objects.filter(profile=world.profile).delete()
+    Submission.objects.filter(portal=world.profile).delete()
 
 
 def _drop_survey_answer(world):
-    from rescue.surveys import SurveyAnswer
+    from documents.models import SurveyAnswer
 
     SurveyAnswer.objects.filter(team=world.team["rescue"]).delete()
 

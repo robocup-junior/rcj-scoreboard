@@ -21,7 +21,7 @@ from django.apps import apps
 from core.audit import audited_fields
 
 ROOT = Path(__file__).resolve().parents[2]
-SCANNED = ("core", "soccer", "rescue", "rcj_scoreboard")
+SCANNED = ("core", "soccer", "rescue", "documents", "rcj_scoreboard")
 
 ALWAYS = {"bulk_create", "bulk_update", "raw", "_raw_delete", "update_batch", "cursor"}
 QUERYSET_HOPS = {

@@ -61,7 +61,7 @@ Two allowlist tiers, matching the two current call sites' trust levels:
   team posts the raw HTML, so ``src`` is whatever the client sent: it is
   kept only when it is a relative path resolving to the
   ``rescue:document_answer_image`` capability route (what
-  ``rescue.documents.RescueDocumentAnswerImageUploadView`` returns), so a
+  ``documents.submit.RescueDocumentAnswerImageUploadView`` returns), so a
   submitted answer can never hotlink an external host (tracking pixels,
   content swapped after review, mixed content). External links forced to
   ``rel="noopener noreferrer nofollow" target="_blank"`` so a submitted

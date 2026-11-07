@@ -165,7 +165,7 @@ def _provision(tournament, abbrev, subleague):
 
 
 def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, tournament):
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
 
     line = _provision(tournament, "RL", "line")
     client.force_login(UserFactory(is_superuser=True))
@@ -176,7 +176,7 @@ def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, t
     reviewer = StaffGrant.objects.get(role="rescue.reviewer").user
     maze = _provision(tournament, "RM", "maze")  # created after the grant
 
-    rows = DocumentReviewer.objects.filter(user=reviewer)
+    rows = Reviewer.objects.filter(user=reviewer)
     assert set(rows.values_list("league", flat=True)) == {line.pk, maze.pk}
 
     grant_row = StaffGrant.objects.get(role="rescue.reviewer")
@@ -269,7 +269,7 @@ def test_grant_form_suggests_region_staff_but_not_strangers(client, tournament, 
 
 
 def test_one_account_holds_several_roles(client, tournament, rl):
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
 
     person = UserFactory(email="judge.reviewer@example.org")
     client.force_login(UserFactory(is_superuser=True))
@@ -287,7 +287,7 @@ def test_one_account_holds_several_roles(client, tournament, rl):
         "rescue.judge",
         "rescue.reviewer",
     }
-    assert DocumentReviewer.objects.filter(user=person, league=rl).exists()
+    assert Reviewer.objects.filter(user=person, league=rl).exists()
     assert can(person, tournament, Cap.DOCS_REVIEW, league=rl)
 
     client.force_login(person)
@@ -425,10 +425,10 @@ def test_scorekeeper_sidebar_adds_enter_results_to_the_visitors_navigation(
 
 
 def test_reviewer_keeps_the_league_tree_and_gets_my_reviews(client, tournament, rl):
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
 
     reviewer = UserFactory()
-    DocumentReviewer.objects.create(user=reviewer, league=rl)
+    Reviewer.objects.create(user=reviewer, league=rl)
     client.force_login(reviewer)
 
     aside = _aside(client, tournament)
@@ -618,7 +618,7 @@ def test_advanced_unchecking_everything_removes_the_person(client, tournament, r
 
 
 def test_advanced_reviewer_checkbox_mirrors_league_rows(client, tournament):
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
 
     line = _provision(tournament, "RL", "line")
     person = UserFactory()
@@ -626,11 +626,11 @@ def test_advanced_reviewer_checkbox_mirrors_league_rows(client, tournament):
     client.force_login(UserFactory(is_superuser=True))
 
     _set_roles(client, tournament, person, ["rescue.judge", "rescue.reviewer"])
-    mirrored = DocumentReviewer.objects.filter(user=person, league=line, via_grant=True)
+    mirrored = Reviewer.objects.filter(user=person, league=line, via_grant=True)
     assert mirrored.exists()
 
     _set_roles(client, tournament, person, ["rescue.judge"])
-    assert not DocumentReviewer.objects.filter(user=person).exists()
+    assert not Reviewer.objects.filter(user=person).exists()
 
 
 def test_advanced_save_by_committee_cannot_touch_other_sport_roles(client, tournament, rl, so):

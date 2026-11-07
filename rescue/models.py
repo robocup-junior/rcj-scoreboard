@@ -12,8 +12,6 @@ Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
   stage is the natural owner of its maps in the target model.
 """
 
-import secrets
-
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -48,33 +46,6 @@ def _validate_map_stage(stage):
 def _validate_run_stage(stage):
     if stage.league_app != "rescue" or stage.stage_type not in RUN_STAGE_TYPES:
         raise ValidationError("Rescue runs are only available for Line/Maze/Simulation stages.")
-
-
-def _generate_access_token():
-    return secrets.token_urlsafe(32)
-
-
-class RescueTeamProfile(models.Model):
-    """Shared self-service access for one team: a single bearer token gates
-    every team-portal surface (document submission, survey answers, cabinet
-    read view) -- mirrors the source CMS's ``Team.document.token``, which is
-    *not* document-specific despite its name (migration plan Phase 4/5,
-    "Cross-cutting decision: one shared team self-service token").
-
-    Unlike the source, the token can be regenerated (invalidating any
-    previously-shared link) -- the source token is permanent, a real gap.
-    """
-
-    team = models.OneToOneField(
-        "core.Team", on_delete=models.CASCADE, related_name="rescue_profile"
-    )
-    access_token = models.CharField(
-        max_length=43, unique=True, db_index=True, default=_generate_access_token
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"{self.team} portal"
 
 
 class RescueLeagueConfig(models.Model):
@@ -364,68 +335,13 @@ class RescueRankingConfig(models.Model):
             _validate_run_stage(self.stage)
 
 
-# Cabinet feature — model physically lives in rescue/cabinet.py (alongside
-# its views, per the migration plan's file layout), but Django's migration
-# autodetector only scans models registered when this module loads. This
-# bare import registers it; nothing else in this file references it.
-from rescue.cabinet import CabinetFile  # noqa: E402, F401
-
-# Document submission feature — models physically live in
-# rescue/documents.py (alongside their views, per the migration plan's
-# file layout). Same bare-import-for-migration-autodetection reason as
-# the CabinetFile import above.
-from rescue.documents import (  # noqa: E402
-    DocumentConfig,
-    DocumentFile,
-    DocumentReview,
-    DocumentReviewer,
-    TeamDocument,
-)
-
-# Document review (rubric blocks/questions/assignment) feature — models
-# physically live in rescue/review.py (alongside their views, per the
-# migration plan's file layout). Same bare-import-for-migration-
-# autodetection reason as the CabinetFile/DocumentConfig imports
-# above.
-from rescue.review import (  # noqa: E402
-    ReviewAssignment,
-    ReviewBlock,
-    ReviewQuestion,
-)
-
-# Survey / Questionnaire feature — models physically live in
-# rescue/surveys.py (alongside their views, per the migration plan's file
-# layout). Same bare-import-for-migration-autodetection reason as the
-# CabinetFile/DocumentConfig imports above.
-from rescue.surveys import (  # noqa: E402, F401
-    Survey,
-    SurveyAnswer,
-    SurveyFileAnswer,
-)
-
 # Technical Challenge feature — model physically lives in
 # rescue/technical_challenge.py (alongside its view), per the migration
 # plan's file layout. Same bare-import-for-migration-autodetection reason
-# as the CabinetFile/DocumentConfig imports above.
+# as the other models.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
-audit_register(
-    RescueTeamProfile,
-    tournament="team__league__tournament",
-    exclude_fields=["access_token"],  # a bearer secret: log that a link exists, not its value
-)
-
 for _model, _path in (
-    # Team documents and their review (#402): the answers are logged in full (the old text
-    # must stay available); the Activity page shows long values collapsed.
-    (DocumentConfig, "tournament"),
-    (TeamDocument, "profile__team__league__tournament"),
-    (DocumentFile, "document__profile__team__league__tournament"),
-    (DocumentReviewer, "league__tournament"),
-    (DocumentReview, "document__profile__team__league__tournament"),
-    (ReviewBlock, "league__tournament"),
-    (ReviewQuestion, "review_block__league__tournament"),
-    (ReviewAssignment, "review_block__league__tournament"),
     (RescueRound, "tournament"),
     (RescueField, "tournament"),
     (RescueMap, "stage__league__tournament"),

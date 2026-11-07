@@ -148,7 +148,7 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
     handin = rule.get("handin") or HANDIN_ANY
     excluded = {int(i) for i in rule.get("excluded") or []}
 
-    from rescue.materials import missing_items_by_team
+    from documents.hub import missing_items_by_team
 
     missing = missing_items_by_team(tournament, rule.get("items") if handin != HANDIN_ANY else None)
     teams = (
@@ -242,17 +242,17 @@ def rule_from_post(post, tournament=None) -> dict:
 
 def handin_item_names(tournament) -> list[str]:
     """The names of the hand-in items the filter offers: every item that is on in a soccer league."""
-    from rescue.documents import DocumentConfig
+    from documents.models import Document
 
     names = (
-        DocumentConfig.objects.filter(
+        Document.objects.filter(
             Q(league__league_type=League.Type.SOCCER)
             | Q(league__isnull=True, sport__in=["", League.Type.SOCCER]),
             tournament=tournament,
             enabled=True,
         )
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .exclude(kind=Document.Kind.DOCUMENT)
+        .exclude(requirement=Document.Requirement.OFF)
         .order_by("order", "id")
         .values_list("name", flat=True)
     )

@@ -1,5 +1,5 @@
 // Progressive-enhancement client-side live filter for the tournament-wide
-// team access table (rescue.documents.RescueTeamDocumentListView).
+// team access table (documents.hub.RescueTeamDocumentListView).
 //
 // Every team is always rendered server-side (no ?league=/?q= round-trip
 // needed to see a different slice); the League pick list and team-name

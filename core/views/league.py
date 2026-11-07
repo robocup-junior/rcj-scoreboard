@@ -149,7 +149,7 @@ class LeagueCreateView(
                 provision_rescue_league(self.object, form.cleaned_data["rescue_subleague"])
             elif self.object is not None:
                 # Reviewer grants cover the sport's leagues created later.
-                from rescue.documents import sync_reviewer_rows
+                from documents.models import sync_reviewer_rows
 
                 sync_reviewer_rows(self.tournament)
         if self.object is not None and wizard.on_step(self.request, self.tournament, "leagues"):
@@ -453,7 +453,7 @@ _SETUP_PARTS = [
     ("schedule_overrides", "schedule override", "schedule overrides"),
     ("volunteer_roles", "volunteer role", "volunteer roles"),
     ("team_events", "team event", "team events"),
-    ("document_configs", "document setting", "document settings"),
+    ("documents", "document setting", "document settings"),
     ("cabinet_files", "cabinet file", "cabinet files"),
 ]
 

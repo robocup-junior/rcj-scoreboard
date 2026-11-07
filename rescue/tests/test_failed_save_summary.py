@@ -9,14 +9,15 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
+from documents.forms import CabinetFileUploadForm
+from documents.models import CabinetFile
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
-from rescue.forms import CabinetFileUploadForm
-from rescue.models import CabinetFile, RescueRun
+from rescue.models import RescueRun
 from rescue.tests.factories import (
     RescueMapFactory,
     RescueMazeMapFactory,

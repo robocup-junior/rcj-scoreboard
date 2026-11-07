@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from core.ical import links
 from core.tests.factories import LeagueFactory, TeamFactory
-from rescue.portal import get_or_create_team_profile
+from documents.portal import get_or_create_team_profile
 
 pytestmark = pytest.mark.django_db
 

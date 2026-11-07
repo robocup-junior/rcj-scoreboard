@@ -10,7 +10,7 @@ below is gated by a ``Cap`` (``mail.send`` / ``mail.templates.manage``), scoped 
 Click/open tracking (``MailClickTrackingView`` / ``MailOpenTrackingView``)
 is the one pair of views here that is deliberately public/unauthenticated
 — ``tracking_token`` is the entire security boundary, same shape as
-``rescue.portal``'s team self-service token. Neither view ever raises or
+``documents.portal``'s team self-service token. Neither view ever raises or
 differentiates its response on an unknown token (visibility-safe, same
 pattern as ``core.auth_views``'s enumeration-safe login flow).
 
@@ -154,7 +154,7 @@ def _open_connection(connection) -> None:
 def _build_variables(team, tournament) -> dict:
     """Standard variable bag available to every template, independent of
     whether a click-tracked link is used."""
-    from rescue.materials import team_deadline_text
+    from documents.hub import team_deadline_text
 
     return {
         "team_name": team.name,
@@ -169,12 +169,12 @@ def _prepare_portal_link(request, team, tracking_token, *texts) -> tuple[str, di
     """If any of ``texts`` (the raw, not-yet-substituted template pieces)
     references ``${portal_url}``, mint a click-tracked redirect URL for
     the team's portal link and return ``(value, click_map)``. Otherwise
-    return ``("", {})`` — no need to lazily create a ``RescueTeamProfile``
-    (see ``rescue.portal``) for a template that never uses the variable.
+    return ``("", {})`` — no need to lazily create a ``TeamPortal``
+    (see ``documents.portal``) for a template that never uses the variable.
     """
     if not any("${portal_url}" in (text or "") for text in texts):
         return "", {}
-    from rescue.portal import team_portal_url
+    from documents.portal import team_portal_url
 
     raw_url = team_portal_url(request, team)
     link_key = secrets.token_urlsafe(8)

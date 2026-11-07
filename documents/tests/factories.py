@@ -1,0 +1,161 @@
+"""factory-boy factories for the documents models."""
+
+from datetime import timedelta
+
+import factory
+from django.utils import timezone
+
+
+class CabinetFileFactory(factory.django.DjangoModelFactory):
+    """Callers must pass exactly one of ``league=``/``team=`` (and a
+    matching ``tournament=``) -- CabinetFile.clean(), run on every save(),
+    rejects both-set/neither-set and cross-tournament mismatches."""
+
+    class Meta:
+        model = "documents.CabinetFile"
+
+    tournament = factory.SubFactory("core.tests.factories.TournamentFactory")
+    original_name = factory.Sequence(lambda n: f"handout-{n}.txt")
+    content_type = "text/plain"
+    size = 11
+    file = factory.django.FileField(filename="handout.txt", data=b"hello world")
+
+
+class TeamPortalFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.TeamPortal"
+
+    team = factory.SubFactory("core.tests.factories.TeamFactory")
+
+
+class DocumentFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.Document"
+        django_get_or_create = ("league", "kind")
+
+    league = factory.SubFactory("core.tests.factories.LeagueFactory")
+    kind = "document"
+    tournament = factory.LazyAttribute(lambda o: o.league.tournament)
+    enabled = True
+    blocks = factory.LazyFunction(list)
+
+
+class SubmissionFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.Submission"
+
+    portal = factory.SubFactory(TeamPortalFactory)
+    document = factory.LazyAttribute(
+        lambda o: DocumentFactory(league=o.portal.team.league, enabled=False)
+    )
+
+
+class SubmissionFileFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.SubmissionFile"
+
+    submission = factory.SubFactory(SubmissionFactory)
+    question_id = factory.Sequence(lambda n: f"q{n}")
+    original_name = factory.Sequence(lambda n: f"upload-{n}.pdf")
+    file = factory.django.FileField(filename="upload.pdf", data=b"%PDF-1.4 fake")
+
+
+class ReviewerFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.Reviewer"
+
+    user = factory.SubFactory("core.tests.factories.UserFactory")
+    league = factory.SubFactory("core.tests.factories.LeagueFactory")
+
+
+class ReviewFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.Review"
+
+    submission = factory.SubFactory(SubmissionFactory)
+    reviewer = factory.SubFactory("core.tests.factories.UserFactory")
+    scores = factory.LazyFunction(dict)
+
+
+class ReviewBlockFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.ReviewBlock"
+
+    league = factory.SubFactory("core.tests.factories.LeagueFactory")
+    document = factory.LazyAttribute(lambda o: DocumentFactory(league=o.league))
+    client_key = factory.Sequence(lambda n: f"block-{n}")
+    title = factory.Sequence(lambda n: f"Block {n}")
+
+
+class ReviewQuestionFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.ReviewQuestion"
+
+    review_block = factory.SubFactory(ReviewBlockFactory)
+    client_key = factory.Sequence(lambda n: f"question-{n}")
+    title = factory.Sequence(lambda n: f"Question {n}")
+
+
+class ReviewAssignmentFactory(factory.django.DjangoModelFactory):
+    """``team=None`` (the model default) means "every team in the
+    league" -- pass ``team=`` explicitly for a team-scoped grant."""
+
+    class Meta:
+        model = "documents.ReviewAssignment"
+
+    review_block = factory.SubFactory(ReviewBlockFactory)
+    reviewer = factory.SubFactory(ReviewerFactory)
+
+
+class SurveyFactory(factory.django.DjangoModelFactory):
+    """``leagues=[...]``/``teams=[...]`` may be passed to target specific
+    leagues/teams; leaving both unset targets the whole tournament (see
+    ``documents.surveys.Survey.targets_team``)."""
+
+    class Meta:
+        model = "documents.Survey"
+        skip_postgeneration_save = True
+
+    tournament = factory.SubFactory("core.tests.factories.TournamentFactory")
+    name = factory.Sequence(lambda n: f"Survey {n}")
+    enabled = True
+    opens_at = factory.LazyFunction(lambda: timezone.now() - timedelta(days=1))
+    deadline = factory.LazyFunction(lambda: timezone.now() + timedelta(days=30))
+    questions = factory.LazyFunction(list)
+
+    @factory.post_generation
+    def leagues(self, create, extracted, **kwargs):
+        if not create or not extracted:
+            return
+        self.leagues.set(extracted)
+
+    @factory.post_generation
+    def teams(self, create, extracted, **kwargs):
+        if not create or not extracted:
+            return
+        self.teams.set(extracted)
+
+
+class SurveyAnswerFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.SurveyAnswer"
+
+    survey = factory.SubFactory(SurveyFactory)
+    team = factory.SubFactory("core.tests.factories.TeamFactory")
+
+
+class SurveyFileAnswerFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "documents.SurveyFileAnswer"
+
+    answer = factory.SubFactory(SurveyAnswerFactory)
+    question_id = factory.Sequence(lambda n: f"q{n}")
+    original_name = factory.Sequence(lambda n: f"upload-{n}.pdf")
+    file = factory.django.FileField(filename="upload.pdf", data=b"%PDF-1.4 fake")
+
+
+def item_pk(league, template_key):
+    """The pk of the league's hand-in item made from ``template_key`` (the URLs are by pk)."""
+    from documents.models import Document
+
+    return Document.objects.get(league=league, template_key=template_key).pk

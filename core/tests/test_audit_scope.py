@@ -68,23 +68,23 @@ UNAUDITED = {
     "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
     "rescue.RescueLeagueConfig": "not yet decided: per-league Rescue settings",
     "rescue.RescueRankingConfig": "not yet decided: per-stage ranking settings",
-    "rescue.CabinetFile": "uploaded file store",
-    "rescue.DocumentAnswerImage": "inline image upload; the answer change itself is logged",
-    "rescue.TeamDocumentVersion": "a copy of each hand-in save; the document change itself is logged",
-    "rescue.MaterialsSeeded": "marker that the standard items were created once; the items are logged",
-    "rescue.Survey": "not yet decided: survey setup",
-    "rescue.SurveyAnswer": "team-authored answers",
-    "rescue.SurveyFileAnswer": "team-authored upload",
+    "documents.CabinetFile": "uploaded file store",
+    "documents.SubmissionImage": "inline image upload; the answer change itself is logged",
+    "documents.SubmissionVersion": "a copy of each hand-in save; the document change itself is logged",
+    "documents.MaterialsSeeded": "marker that the standard items were created once; the items are logged",
+    "documents.Survey": "not yet decided: survey setup",
+    "documents.SurveyAnswer": "team-authored answers",
+    "documents.SurveyFileAnswer": "team-authored upload",
     "rescue.RescueTechnicalChallengeScore": "not yet decided: hand-entered scores",
 }
 #: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.
 UNLOGGED_LINKS = {
-    "rescue.DocumentConfig.linked_files": "derived from the description, which is audited",
+    "documents.Document.linked_files": "derived from the description, which is audited",
     "soccer.Match.referees": "through soccer.MatchReferee, whose rows are audited",
     "core.User.groups": "Django groups are unused: access comes from memberships and grants",
     "core.User.user_permissions": "Django permissions are unused, as for groups",
 }
-_APPS = {"core", "soccer", "rescue"}
+_APPS = {"core", "soccer", "rescue", "documents"}
 
 
 def _project_models():

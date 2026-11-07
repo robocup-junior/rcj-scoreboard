@@ -307,27 +307,27 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "soccer.AwardScore": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    "rescue.DocumentConfig": Tags(SETUP, leagues=("league_id",)),
-    "rescue.TeamDocument": Tags(
-        SETUP, leagues=("profile__team__league_id",), teams=("profile__team_id",)
+    "documents.Document": Tags(SETUP, leagues=("league_id",)),
+    "documents.Submission": Tags(
+        SETUP, leagues=("portal__team__league_id",), teams=("portal__team_id",)
     ),
-    "rescue.DocumentFile": Tags(
+    "documents.SubmissionFile": Tags(
         SETUP,
-        leagues=("document__profile__team__league_id",),
-        teams=("document__profile__team_id",),
+        leagues=("submission__portal__team__league_id",),
+        teams=("submission__portal__team_id",),
     ),
-    "rescue.DocumentReviewer": Tags(ACCESS, leagues=("league_id",)),
-    "rescue.DocumentReview": Tags(
+    "documents.Reviewer": Tags(ACCESS, leagues=("league_id",)),
+    "documents.Review": Tags(
         SETUP,
-        leagues=("document__profile__team__league_id",),
-        teams=("document__profile__team_id",),
+        leagues=("submission__portal__team__league_id",),
+        teams=("submission__portal__team_id",),
     ),
-    "rescue.ReviewBlock": Tags(SETUP, leagues=("league_id",)),
-    "rescue.ReviewQuestion": Tags(SETUP, leagues=("review_block__league_id",)),
-    "rescue.ReviewAssignment": Tags(
+    "documents.ReviewBlock": Tags(SETUP, leagues=("league_id",)),
+    "documents.ReviewQuestion": Tags(SETUP, leagues=("review_block__league_id",)),
+    "documents.ReviewAssignment": Tags(
         ACCESS, leagues=("review_block__league_id",), teams=("team_id",)
     ),
-    "rescue.RescueTeamProfile": Tags(ACCESS, leagues=("team__league_id",), teams=("team_id",)),
+    "documents.TeamPortal": Tags(ACCESS, leagues=("team__league_id",), teams=("team_id",)),
 }
 
 
@@ -511,7 +511,7 @@ _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.Match": _match_event,
     "soccer.MatchReferee": _on_create_delete("referee_assigned", "referee_removed"),
     "soccer.MatchCapabilityToken": _token_event,
-    "rescue.RescueTeamProfile": _portal_link_event,
+    "documents.TeamPortal": _portal_link_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
     "core.StaffGrant": _on_create_delete("role_granted", "role_revoked"),

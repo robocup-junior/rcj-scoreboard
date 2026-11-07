@@ -20,14 +20,11 @@ from core.csv_import import parse_teams_csv
 from core.models import OutboundEmail, StaffGrant, TeamContact
 from core.team_contacts import legacy_contacts, linked_teams, parse_contact_lines
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
-from rescue.documents import DocumentConfig, TeamDocument
-from rescue.portal import get_or_create_team_profile
-from rescue.tests.factories import (
-    CabinetFileFactory,
-    RescueRunFactory,
-    SurveyFactory,
-)
-from rescue.tests.test_documents import REQUIRED_TEXT_QUESTION
+from documents.models import Document, Submission
+from documents.portal import get_or_create_team_profile
+from documents.tests.factories import CabinetFileFactory, SurveyFactory
+from documents.tests.test_documents import REQUIRED_TEXT_QUESTION
+from rescue.tests.factories import RescueRunFactory
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
 
@@ -346,15 +343,15 @@ def test_account_access_scoped_to_team_and_tournament(client, user, contact_team
 
 def test_contact_has_no_staff_rights_or_deadline_bypass(client, user, contact_team):
     client.force_login(user)
-    config = DocumentConfig.objects.create(
+    config = Document.objects.create(
         tournament=contact_team.league.tournament,
         league=contact_team.league,
         blocks=[{"block_id": "b1", "title": "General", "questions": [REQUIRED_TEXT_QUESTION]}],
         enabled=True,
     )
-    document = TeamDocument.objects.create(
-        profile=get_or_create_team_profile(contact_team),
-        config=config,
+    document = Submission.objects.create(
+        portal=get_or_create_team_profile(contact_team),
+        document=config,
         enabled=True,
         deadline=timezone.now() - timedelta(days=1),
     )
@@ -374,14 +371,14 @@ def test_account_services_keep_account_links_and_recheck_contacts(
     settings.MEDIA_ROOT = tmp_path
     team = contact_team
     profile = get_or_create_team_profile(team)
-    config = DocumentConfig.objects.create(
+    config = Document.objects.create(
         tournament=team.league.tournament,
         league=team.league,
         blocks=[{"block_id": "b1", "title": "General", "questions": [REQUIRED_TEXT_QUESTION]}],
         enabled=True,
     )
-    TeamDocument.objects.create(
-        profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
+    Submission.objects.create(
+        portal=profile, document=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
     )
     file = CabinetFileFactory(tournament=team.league.tournament, team=team)
     survey = SurveyFactory(tournament=team.league.tournament)
@@ -637,19 +634,19 @@ def test_contact_form_race_rolls_back_team_update(
 def test_account_upload_and_survey_redirects_never_reveal_token(
     client, user, contact_team, settings, tmp_path
 ):
-    from rescue.tests.test_documents import _png_upload
+    from documents.tests.test_documents import _png_upload
 
     settings.MEDIA_ROOT = tmp_path
     team = contact_team
     profile = get_or_create_team_profile(team)
-    config = DocumentConfig.objects.create(
+    config = Document.objects.create(
         tournament=team.league.tournament,
         league=team.league,
         enabled=True,
         blocks=[{"block_id": "b", "title": "Robot", "questions": [REQUIRED_TEXT_QUESTION]}],
     )
-    TeamDocument.objects.create(
-        profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
+    Submission.objects.create(
+        portal=profile, document=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
     )
     survey = SurveyFactory(tournament=team.league.tournament)
     client.force_login(user)
@@ -668,9 +665,9 @@ def test_account_upload_and_survey_redirects_never_reveal_token(
 def test_rotation_keeps_documents_and_revokes_every_service(host_client, contact_team):
     team = contact_team
     profile = get_or_create_team_profile(team)
-    config = DocumentConfig.objects.create(tournament=team.league.tournament, league=team.league)
-    document = TeamDocument.objects.create(
-        profile=profile, config=config, answers={"q_text": "keep me"}
+    config = Document.objects.create(tournament=team.league.tournament, league=team.league)
+    document = Submission.objects.create(
+        portal=profile, document=config, answers={"q_text": "keep me"}
     )
     old_token = profile.access_token
     rotate = reverse(
@@ -844,7 +841,7 @@ def _archive(tournament):
 def test_archived_account_portal_opens_an_existing_profile_and_mints_none(
     client, user, contact_team
 ):
-    from rescue.models import RescueTeamProfile
+    from documents.models import TeamPortal
 
     other = TeamFactory(league=contact_team.league)
     other.contacts.create(email=user.email, kind="member")
@@ -854,11 +851,11 @@ def test_archived_account_portal_opens_an_existing_profile_and_mints_none(
 
     assert client.get(portal_url(contact_team)).status_code == 200
     assert client.get(portal_url(other)).status_code == 404
-    assert list(RescueTeamProfile.objects.values_list("pk", flat=True)) == [profile.pk]
+    assert list(TeamPortal.objects.values_list("pk", flat=True)) == [profile.pk]
 
 
 def test_archived_team_lists_link_only_existing_portals(client_for, contact_team):
-    from rescue.models import RescueTeamProfile
+    from documents.models import TeamPortal
 
     league = contact_team.league
     get_or_create_team_profile(contact_team)
@@ -876,7 +873,7 @@ def test_archived_team_lists_link_only_existing_portals(client_for, contact_team
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": unlinked.pk},
     )
     assert host.get(edit).status_code == 200
-    assert not RescueTeamProfile.objects.filter(team=unlinked).exists()
+    assert not TeamPortal.objects.filter(team=unlinked).exists()
 
 
 def _portal_pages(league):
@@ -890,7 +887,7 @@ def _portal_pages(league):
 
 @pytest.mark.parametrize("archived", [False, True])
 def test_team_pages_create_no_portal_profiles_on_get(client_for, contact_team, archived):
-    from rescue.models import RescueTeamProfile
+    from documents.models import TeamPortal
 
     league = contact_team.league
     TeamFactory(league=league)
@@ -904,7 +901,7 @@ def test_team_pages_create_no_portal_profiles_on_get(client_for, contact_team, a
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": contact_team.pk},
     )
     assert host.get(edit).status_code == 200
-    assert RescueTeamProfile.objects.count() == 0
+    assert TeamPortal.objects.count() == 0
 
 
 def test_live_team_list_offers_create_link_to_hosts_only(client_for, contact_team):
@@ -922,7 +919,7 @@ def test_portal_create_action_is_staff_only_logged_and_idempotent(
 ):
     from auditlog.models import LogEntry
 
-    from rescue.models import RescueTeamProfile
+    from documents.models import TeamPortal
 
     team = contact_team
     url = reverse(
@@ -932,15 +929,15 @@ def test_portal_create_action_is_staff_only_logged_and_idempotent(
     assert client_for("host").get(url).status_code == 405
     client.force_login(user)
     assert client.post(url).status_code == 403
-    assert RescueTeamProfile.objects.count() == 0
+    assert TeamPortal.objects.count() == 0
     assert client_for("anon").post(url).status_code in (302, 401, 403, 404)
     for kind in ("referee", "soccer.committee"):
         assert client_for(kind).post(url).status_code == 403
-    assert RescueTeamProfile.objects.count() == 0
+    assert TeamPortal.objects.count() == 0
 
     host = client_for("host")
     assert host.post(url).status_code == 302
-    profile = RescueTeamProfile.objects.get(team=team)
+    profile = TeamPortal.objects.get(team=team)
     entry = LogEntry.objects.get_for_object(profile).get()
     assert entry.action == LogEntry.Action.CREATE
     assert entry.additional_data["tournament_id"] == team.league.tournament_id
@@ -955,7 +952,7 @@ def test_portal_create_action_is_staff_only_logged_and_idempotent(
 def test_rescue_committee_creates_portal_link_and_sees_button(client_for, contact_team):
     from auditlog.models import LogEntry
 
-    from rescue.models import RescueTeamProfile
+    from documents.models import TeamPortal
 
     team = contact_team
     slug = team.league.tournament.slug
@@ -963,9 +960,9 @@ def test_rescue_committee_creates_portal_link_and_sees_button(client_for, contac
     committee = client_for("rescue.committee")
     page = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
     assert b"Create portal link" in committee.get(page).content
-    assert RescueTeamProfile.objects.count() == 0
+    assert TeamPortal.objects.count() == 0
     assert committee.post(url).status_code == 302
-    profile = RescueTeamProfile.objects.get(team=team)
+    profile = TeamPortal.objects.get(team=team)
     assert LogEntry.objects.get_for_object(profile).get().action == LogEntry.Action.CREATE
     assert b"Create portal link" not in committee.get(page).content
 
@@ -978,7 +975,7 @@ def test_soccer_committee_gets_no_portal_create_button(client_for, contact_team)
 
 
 def test_portal_create_action_is_locked_when_archived(client_for, contact_team):
-    from rescue.models import RescueTeamProfile
+    from documents.models import TeamPortal
 
     _archive(contact_team.league.tournament)
     url = reverse(
@@ -986,15 +983,15 @@ def test_portal_create_action_is_locked_when_archived(client_for, contact_team):
         kwargs={"slug": contact_team.league.tournament.slug, "team_pk": contact_team.pk},
     )
     assert client_for("host").post(url).status_code == 423
-    assert RescueTeamProfile.objects.count() == 0
+    assert TeamPortal.objects.count() == 0
 
 
 def test_first_account_visit_to_the_portal_home_writes_nothing(client, user, contact_team):
-    from rescue.models import RescueTeamProfile
+    from documents.models import TeamPortal
 
     client.force_login(user)
     assert client.get(portal_url(contact_team)).status_code == 200
-    assert RescueTeamProfile.objects.count() == 0
+    assert TeamPortal.objects.count() == 0
 
 
 def test_team_list_query_count_does_not_grow_per_row(
@@ -1010,6 +1007,6 @@ def test_team_list_query_count_does_not_grow_per_row(
         TeamFactory(league=league)
     with CaptureQueriesContext(connection) as many:
         host.get(url)
-    portal = lambda ctx: [q for q in ctx.captured_queries if "rescueteamprofile" in q["sql"]]  # noqa: E731
+    portal = lambda ctx: [q for q in ctx.captured_queries if "documents_teamportal" in q["sql"]]  # noqa: E731
     assert len(portal(many)) == len(portal(few)) == 1
     assert len(many) <= len(few) + 5  # unrelated per-row work is not this fix's concern

@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from rescue.materials import ensure_soccer_materials
+from documents.hub import ensure_soccer_materials
 
 pytestmark = pytest.mark.django_db
 

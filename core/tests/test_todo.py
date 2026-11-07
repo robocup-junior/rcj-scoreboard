@@ -32,6 +32,7 @@ from core.todo import (
     tournament_todo,
     visible_items,
 )
+from documents.tests.factories import DocumentFactory
 from rescue.tests import factories as rescue_factories
 from soccer.fixtures import generate_single_elim, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
@@ -360,20 +361,20 @@ def rescue(tournament):
 
 
 def test_rescue_document_deadline_drives_urgency(rescue):
-    from rescue.documents import DocumentConfig
+    from documents.models import Document
 
     item = _by_step(_items(rescue), "documents")
     assert item.required
     assert item.due is None
     assert item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
     deadline = datetime.datetime(2099, 3, 1, 12, tzinfo=UTC)
-    rescue_factories.RescueDocumentConfigFactory(league=rescue, default_deadline=deadline)
+    DocumentFactory(league=rescue, default_deadline=deadline)
     item = _by_step(_items(rescue), "documents")
     assert item.due == deadline
     assert not item.done
     late = _by_step(_items(rescue, now=deadline + datetime.timedelta(days=1)), "documents")
     assert late.done
-    assert DocumentConfig.objects.filter(league=rescue).count() == 1
+    assert Document.objects.filter(league=rescue).count() == 1
 
 
 def test_rescue_setup_items_and_main_stage_map(rescue):

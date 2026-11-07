@@ -263,7 +263,7 @@ def _portal_link(team, tracking_token, *texts) -> tuple[str, dict]:
     if not any("${portal_url}" in (text or "") for text in texts):
         return "", {}
     from core.notifications.render import absolute_url
-    from rescue.portal import get_or_create_team_profile, portal_home_path
+    from documents.portal import get_or_create_team_profile, portal_home_path
 
     raw_url = absolute_url(portal_home_path(team, get_or_create_team_profile(team).access_token))
     link_key = secrets.token_urlsafe(8)

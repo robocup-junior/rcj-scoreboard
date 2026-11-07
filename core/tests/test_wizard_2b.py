@@ -283,17 +283,15 @@ def test_the_hand_in_step_is_the_materials_page_with_no_frame_of_its_own(host_cl
 
 def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client, started, two):
     sv, _ = two
-    from rescue.documents import DocumentConfig
-    from rescue.materials import use_standard_items
+    from documents.hub import use_standard_items
+    from documents.models import Document
 
     use_standard_items(sv)  # the "Use the standard items" button (P-M1'): no seeding on a visit
     url = reverse("materials:hub", kwargs={"slug": started.slug})
     _at(started, "handin")
     html = host_client.get(url).content.decode()
 
-    item = DocumentConfig.objects.get(
-        league__tournament=started, league__abbrev="SV", template_key="tdp"
-    )
+    item = Document.objects.get(league__tournament=started, league__abbrev="SV", template_key="tdp")
     config = reverse(
         "materials:config", kwargs={"slug": started.slug, "abbrev": "SV", "pk": item.pk}
     )
@@ -303,7 +301,7 @@ def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client,
 
 def test_a_wide_item_page_carries_the_hand_in_step_bar(host_client, started, two):
     # An item for everyone has no league in its URL (P-M3); its page is part of the step too.
-    from rescue.materials import seed_wide_item
+    from documents.hub import seed_wide_item
 
     item = seed_wide_item(started, "community_award")[0]
     _at(started, "handin")

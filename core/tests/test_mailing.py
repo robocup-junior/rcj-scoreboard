@@ -151,7 +151,7 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
 
     from django.urls import reverse
 
-    from rescue.portal import get_or_create_team_profile, portal_home_path
+    from documents.portal import get_or_create_team_profile, portal_home_path
 
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
@@ -172,11 +172,11 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
 
 
 def test_a_mailing_that_never_names_the_portal_link_makes_no_portal_profile(tourney):
-    from rescue.models import RescueTeamProfile
+    from documents.models import TeamPortal
 
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now)
     outbox.expand_due_mailings(now + HOUR)
     row = OutboundEmail.objects.filter(mailing=mailing).first()
     assert row.click_map == {}
-    assert not RescueTeamProfile.objects.filter(team=row.team).exists()
+    assert not TeamPortal.objects.filter(team=row.team).exists()

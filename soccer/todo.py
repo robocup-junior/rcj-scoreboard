@@ -90,7 +90,7 @@ def _item_rows(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
     both read it."""
     from django.db.models import Q
 
-    from rescue.documents import DocumentConfig
+    from documents.models import Document
 
     leagues = list(leagues)
     if not leagues:
@@ -98,13 +98,13 @@ def _item_rows(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
     own: dict[int, list] = {}
     wide: dict[int, list] = {}
     for league_id, tournament_id, sport, requirement, deadline in (
-        DocumentConfig.objects.filter(
+        Document.objects.filter(
             Q(league_id__in={lg.pk for lg in leagues})
             | Q(league__isnull=True, tournament_id__in={lg.tournament_id for lg in leagues}),
             enabled=True,
         )
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .exclude(kind=Document.Kind.DOCUMENT)
+        .exclude(requirement=Document.Requirement.OFF)
         .values_list("league_id", "tournament_id", "sport", "requirement", "default_deadline")
     ):
         if league_id is not None:
@@ -127,14 +127,14 @@ def _hand_in_links(league_ids, rows) -> dict[int, HandInLinks]:
     yet ("sent" is derived from the mails sent, ``OutboundEmail``, not from a stamp)."""
     from core.mail_models import OutboundEmail
     from core.models import Team
-    from rescue.documents import DocumentConfig
+    from documents.models import Document
 
     out: dict[int, HandInLinks] = {}
     pairs = [(league_id, req, dl) for league_id, items in rows.items() for req, dl in items]
     for league_id, requirement, deadline in pairs:
         info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
         info.materials += 1
-        info.required |= requirement == DocumentConfig.Requirement.REQUIRED
+        info.required |= requirement == Document.Requirement.REQUIRED
         if deadline and (info.earliest_deadline is None or deadline < info.earliest_deadline):
             info.earliest_deadline = deadline
     if out:
@@ -159,15 +159,13 @@ def _hand_in_links(league_ids, rows) -> dict[int, HandInLinks]:
 
 
 def _items_without_rubric(league_ids) -> dict[int, list]:
-    from rescue.documents import DocumentConfig
+    from documents.models import Document
 
     out: dict[int, list] = {}
     configs = (
-        DocumentConfig.objects.filter(
-            league_id__in=league_ids, enabled=True, counts_toward_ranking=True
-        )
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        Document.objects.filter(league_id__in=league_ids, enabled=True, counts_toward_ranking=True)
+        .exclude(kind=Document.Kind.DOCUMENT)
+        .exclude(requirement=Document.Requirement.OFF)
         .filter(review_blocks__isnull=True)
         .order_by("order", "id")
     )

@@ -13,7 +13,7 @@ All four source ranking modes are supported:
 - ``MEAN_OF_NORMALIZED_BEST_N_GAMES_NORMALIZED_DOCUMENT`` (0.8 * normalized
   game mean + 0.2 * document review score, both ~0..1-scaled -- source:
   ``routes/api/ranking.js:210-211``; document scores via
-  ``rescue.review.compute_document_scores``)
+  ``documents.review.compute_document_scores``)
 - ``GAMES_DOCUMENT_CHALLENGE`` (0.6 * normalized game mean + 0.2 * document
   review score + 0.2 * Technical Challenge score, source:
   ``routes/api/ranking.js:213-214``; Technical Challenge scores via
@@ -71,7 +71,7 @@ def effective_score(run):
 
 def _document_scores(league):
     """``{team_id: Decimal}`` document scores for the whole league, one pass."""
-    from rescue.review import compute_document_scores
+    from documents.review import compute_document_scores
 
     return {team_id: entry["score"] for team_id, entry in compute_document_scores(league).items()}
 

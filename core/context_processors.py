@@ -99,7 +99,7 @@ def draft_count(user, slug, snapshot) -> int:
 def _tournament_context(user, slug, is_region_admin, match, section_key):
     """Signed-in tournament context, plus the page's league and the per-league caps lookup
     (both reused by the breadcrumb trail)."""
-    from rescue.models import DocumentReviewer
+    from documents.models import Reviewer
 
     membership_role = (
         TournamentMembership.objects.filter(user=user, tournament__slug=slug)
@@ -154,7 +154,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
     if snapshot.everything:
         # A host's snapshot skips grants, but a host may still hold a reviewer grant.
         reviewed_sports = set(
-            DocumentReviewer.objects.filter(
+            Reviewer.objects.filter(
                 user=user, league__in=rescue_league_ids + soccer_league_ids
             ).values_list("league__league_type", flat=True)
         )

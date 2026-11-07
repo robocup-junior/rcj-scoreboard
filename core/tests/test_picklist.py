@@ -171,7 +171,8 @@ def test_bench_and_bring_in_lists_opt_in():
 
 
 def test_rescue_team_lists_are_pick_lists(tour):
-    from rescue.forms import RescueScheduleGeneratorForm, RescueSurveyBuilderForm
+    from documents.forms import RescueSurveyBuilderForm
+    from rescue.forms import RescueScheduleGeneratorForm
 
     league = LeagueFactory(tournament=tour, league_type="rescue", name="Rescue Line", abbrev="RL")
     TeamFactory(league=league, name="Rescuers")

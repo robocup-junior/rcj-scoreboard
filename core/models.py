@@ -229,7 +229,7 @@ class Tournament(models.Model):
     default_roles_excluded = models.JSONField(default=list, blank=True)
     default_roles_for_self_added = models.BooleanField(default=True)
     # Reviewer conflict-of-interest rules switched OFF for the team materials (#402), by key
-    # (``rescue.conflicts.RULES``); stored as exclusions so a new rule is on by default.
+    # (``documents.conflicts.RULES``); stored as exclusions so a new rule is on by default.
     materials_conflicts_off = models.JSONField(default=list, blank=True)
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and ``disclosed``. Empty means

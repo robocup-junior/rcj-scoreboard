@@ -8,8 +8,8 @@ from playwright.sync_api import expect
 
 from core.models import TeamContact
 from core.tests.factories import TeamFactory
-from rescue.documents import DocumentConfig
-from rescue.materials import use_standard_items
+from documents.hub import use_standard_items
+from documents.models import Document
 from tests.browser.conftest import assert_no_console_errors
 
 
@@ -78,9 +78,6 @@ def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, 
     apply.click()
     page.wait_for_url("**/materials/")
     _shot(page, "materials")
-    assert (
-        DocumentConfig.objects.filter(league=smoke.league, default_deadline__isnull=False).count()
-        == 4
-    )
+    assert Document.objects.filter(league=smoke.league, default_deadline__isnull=False).count() == 4
     expect(page.get_by_text(re.compile("AoE")).first).to_be_visible()
     assert_no_console_errors(page)

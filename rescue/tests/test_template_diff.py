@@ -5,9 +5,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from rescue.documents import DocumentConfig
-from rescue.materials import reset_to_template, seed_item, template_diff
-from rescue.review import ReviewBlock
+from documents.hub import reset_to_template, seed_item, template_diff
+from documents.models import Document, ReviewBlock
 
 pytestmark = pytest.mark.django_db
 
@@ -31,7 +30,7 @@ def test_a_changed_hand_in_is_named(league):
 
 
 def test_a_custom_row_has_no_diff(league):
-    config = DocumentConfig.objects.create(
+    config = Document.objects.create(
         league=league, tournament=league.tournament, kind="item", name="Safety"
     )
     assert template_diff(config) == []
@@ -39,7 +38,7 @@ def test_a_custom_row_has_no_diff(league):
 
 def test_the_diff_sees_a_changed_rubric_and_reset_restores_it(league):
     config, _ = seed_item(league, "tdp")
-    block = ReviewBlock.objects.filter(config=config).first()
+    block = ReviewBlock.objects.filter(document=config).first()
     block.title = "Changed"
     block.save()
     assert "rubric" in template_diff(config)

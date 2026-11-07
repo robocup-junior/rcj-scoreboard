@@ -56,6 +56,18 @@ from core.tests.factories import (
     VolunteerRequestFactory,
     VolunteerRoleFactory,
 )
+from documents.hub import seed_wide_item
+from documents.models import SubmissionImage
+from documents.tests.factories import (
+    CabinetFileFactory,
+    DocumentFactory,
+    SubmissionFactory,
+    SubmissionFileFactory,
+    SurveyAnswerFactory,
+    SurveyFactory,
+    SurveyFileAnswerFactory,
+    TeamPortalFactory,
+)
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LINE,
@@ -63,23 +75,13 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
-from rescue.documents import DocumentAnswerImage
-from rescue.materials import seed_wide_item
 from rescue.models import RescueRankingConfig
 from rescue.tests.factories import (
-    CabinetFileFactory,
-    RescueDocumentConfigFactory,
-    RescueDocumentFileFactory,
     RescueFieldFactory,
     RescueMapFactory,
     RescueMazeMapFactory,
     RescueRoundFactory,
     RescueRunFactory,
-    RescueTeamDocumentFactory,
-    RescueTeamProfileFactory,
-    SurveyAnswerFactory,
-    SurveyFactory,
-    SurveyFileAnswerFactory,
 )
 from soccer.models import RefereePlanDraft
 from soccer.tests.factories import (
@@ -145,7 +147,9 @@ class Route:
         module = self.view.__module__ if self.view else ""
         if module.startswith("soccer."):
             return (SOCCER,)
-        if module.startswith("rescue."):
+        if module.startswith(
+            ("rescue.", "documents.")
+        ):  # the moved documents views are Rescue-first
             return (RESCUE,)
         return (SOCCER, RESCUE) if "abbrev" in self.kwarg_names else (None,)
 
@@ -928,14 +932,12 @@ def _team_event(tournament, league, team):
 
 def _material_file(league, team):
     """An uploaded file of a soccer team's TDP, for the soccer review file route."""
-    from rescue.documents import TeamDocument
-    from rescue.materials import ensure_material
+    from documents.hub import ensure_material
+    from documents.models import Submission
 
     config, _ = ensure_material(league, "tdp")
-    document = TeamDocument.objects.create(
-        profile=RescueTeamProfileFactory(team=team), config=config
-    )
-    return RescueDocumentFileFactory(document=document, question_id="q")
+    document = Submission.objects.create(portal=TeamPortalFactory(team=team), document=config)
+    return SubmissionFileFactory(submission=document, question_id="q")
 
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
@@ -972,9 +974,9 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     line_map = RescueMapFactory(stage=line, is_finished=True)
     maze_map = RescueMazeMapFactory(stage=maze, is_finished=True)
     rl_team = TeamFactory(league=rl)
-    profile = RescueTeamProfileFactory(team=rl_team)
-    RescueDocumentConfigFactory(league=rl)
-    document = RescueTeamDocumentFactory(profile=profile)
+    profile = TeamPortalFactory(team=rl_team)
+    DocumentFactory(league=rl)
+    document = SubmissionFactory(portal=profile)
     survey = SurveyFactory(tournament=tournament, leagues=[rl])
 
     return World(
@@ -1016,11 +1018,11 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         rescue_field=RescueFieldFactory(tournament=tournament),
         rescue_round=RescueRoundFactory(tournament=tournament),
         profile=profile,
-        document_file=RescueDocumentFileFactory(document=document),
+        document_file=SubmissionFileFactory(submission=document),
         material_file=_material_file(so, so_team),
         wide_item=seed_wide_item(tournament, "community_award")[0],
-        answer_image=DocumentAnswerImage.objects.create(
-            document=document, question_id="q", file=ContentFile(_PNG, name="answer.png")
+        answer_image=SubmissionImage.objects.create(
+            submission=document, question_id="q", file=ContentFile(_PNG, name="answer.png")
         ),
         cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),
         survey=survey,
@@ -1080,11 +1082,11 @@ _STAGE_KIND = {
 
 def _team_item_pk(world, sport, path):
     """The item a team material URL names: the sport's league's own (Rescue's one document)."""
-    from rescue.documents import DocumentConfig
+    from documents.models import Document
 
     if sport == SOCCER or "/team/" not in path:
-        return world.material_file.document.config.pk
-    return DocumentConfig.objects.get(league=world.league[sport], kind="document").pk
+        return world.material_file.submission.document.pk
+    return Document.objects.get(league=world.league[sport], kind="document").pk
 
 
 def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
@@ -1114,7 +1116,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
-            "item": world.material_file.document.config,
+            "item": world.material_file.submission.document,
             "wide_item": world.wide_item,
             "event_category": world.event_category,
         }[kind].pk

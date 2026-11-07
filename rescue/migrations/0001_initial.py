@@ -2,10 +2,7 @@
 
 import django.core.validators
 import django.db.models.deletion
-import rescue.cabinet
-import rescue.documents
-import rescue.models
-import rescue.surveys
+import documents.models
 from decimal import Decimal
 from django.conf import settings
 from django.db import migrations, models
@@ -237,7 +234,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('question_id', models.CharField(max_length=64)),
-                ('file', models.FileField(upload_to=rescue.documents.rescue_document_file_path)),
+                ('file', models.FileField(upload_to=documents.models.rescue_document_file_path)),
                 ('original_name', models.CharField(max_length=255)),
                 ('uploaded_at', models.DateTimeField(auto_now=True)),
                 ('document', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='files', to='rescue.rescueteamdocument')),
@@ -248,8 +245,8 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('question_id', models.CharField(max_length=64)),
-                ('file', models.ImageField(upload_to=rescue.documents.rescue_document_answer_image_path)),
-                ('access_key', models.CharField(default=rescue.documents._generate_answer_image_key, editable=False, max_length=43, unique=True)),
+                ('file', models.ImageField(upload_to=documents.models.rescue_document_answer_image_path)),
+                ('access_key', models.CharField(default=documents.models._generate_answer_image_key, editable=False, max_length=43, unique=True)),
                 ('uploaded_at', models.DateTimeField(auto_now_add=True)),
                 ('document', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='answer_images', to='rescue.rescueteamdocument')),
             ],
@@ -258,7 +255,7 @@ class Migration(migrations.Migration):
             name='RescueTeamProfile',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('access_token', models.CharField(db_index=True, default=rescue.models._generate_access_token, max_length=43, unique=True)),
+                ('access_token', models.CharField(db_index=True, default=documents.models._generate_access_token, max_length=43, unique=True)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('team', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='rescue_profile', to='core.team')),
             ],
@@ -313,7 +310,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('question_id', models.CharField(max_length=64)),
-                ('file', models.FileField(upload_to=rescue.surveys.survey_answer_file_path)),
+                ('file', models.FileField(upload_to=documents.models.survey_answer_file_path)),
                 ('original_name', models.CharField(max_length=255)),
                 ('uploaded_at', models.DateTimeField(auto_now=True)),
                 ('answer', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='files', to='rescue.surveyanswer')),
@@ -323,7 +320,7 @@ class Migration(migrations.Migration):
             name='CabinetFile',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('file', models.FileField(upload_to=rescue.cabinet.cabinet_file_path)),
+                ('file', models.FileField(upload_to=documents.models.cabinet_file_path)),
                 ('original_name', models.CharField(max_length=255)),
                 ('content_type', models.CharField(blank=True, default='', max_length=100)),
                 ('size', models.PositiveBigIntegerField(default=0)),

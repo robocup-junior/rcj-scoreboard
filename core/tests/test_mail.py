@@ -1,6 +1,6 @@
 """Regression tests for the Mail slice (core/mail_models.py,
 core/mail_views.py) -- compose/send, sent log, template manager,
-click/open tracking. Mirrors rescue/tests/test_documents.py's structure
+click/open tracking. Mirrors documents/tests/test_documents.py's structure
 and rigor.
 """
 
@@ -25,7 +25,7 @@ from core.tests.factories import (
 from core.tests.factories import (
     TeamFactory as LegacyTeamFactory,
 )
-from rescue.models import RescueTeamProfile
+from documents.models import TeamPortal
 from tests.helpers import make_caller
 
 
@@ -283,7 +283,7 @@ def test_compose_post_portal_url_variable_is_click_tracked(host_client, tourname
     row = OutboundEmail.objects.get(team=team)
     assert row.click_map  # one entry minted
     assert "/mail/click/" in row.html_body
-    assert RescueTeamProfile.objects.filter(team=team).exists()
+    assert TeamPortal.objects.filter(team=team).exists()
     link_key, raw_url = next(iter(row.click_map.items()))
     assert raw_url.startswith("http")
     assert _click_url(row.tracking_token, link_key) in row.html_body
@@ -304,7 +304,7 @@ def test_compose_post_omits_portal_url_tracking_when_not_referenced(host_client,
 
     row = OutboundEmail.objects.get(team=team)
     assert row.click_map == {}
-    assert not RescueTeamProfile.objects.filter(team=team).exists()
+    assert not TeamPortal.objects.filter(team=team).exists()
 
 
 def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(
