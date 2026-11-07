@@ -150,6 +150,8 @@ EXPECTED_GATES = {
         "documents:hub",
         "documents:mail_texts",
         "documents:reviewers",
+        "documents:tournament_types",
+        "documents:tournament_type_edit",
         "documents:import_teams",
         "documents:submissions",
     },
@@ -443,6 +445,8 @@ EXPECTED_GATES = {
         "core:shortlink_delete",
         "core:shortlink_edit",
         "core:shortlink_list",
+        "documents:types",
+        "documents:type_edit",
     },
     "TeamPortalMixin": {
         "portal:document",

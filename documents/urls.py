@@ -8,11 +8,11 @@ that were on ``main`` working.
 from urllib.parse import parse_qs, urlencode
 
 from django.http import Http404, HttpResponsePermanentRedirect
-from django.urls import path
+from django.urls import include, path
 from django.views.generic import RedirectView
 
 from core.models import League
-from documents import cabinet, hub, portal, review, submissions, submit, surveys
+from documents import cabinet, hub, portal, review, submissions, submit, surveys, type_views
 from documents.models import Document
 
 # A league's documents are addressed by pk (``<int:pk>`` on the settings pages, ``<int:item>`` on
@@ -24,6 +24,16 @@ documents_urls = [
     path("documents/import-teams/", hub.ImportTeamsView.as_view(), name="import_teams"),
     path("documents/mail-texts/", hub.MailTextsView.as_view(), name="mail_texts"),
     path("documents/reviewers/", hub.ReviewersView.as_view(), name="reviewers"),
+    path(
+        "documents/types/",
+        type_views.TournamentTypesView.as_view(),
+        name="tournament_types",
+    ),
+    path(
+        "documents/types/<int:pk>/",
+        type_views.TournamentTypeEditView.as_view(),
+        name="tournament_type_edit",
+    ),
     path(
         "documents/images/<str:key>/",
         submit.AnswerImageView.as_view(),
@@ -237,10 +247,17 @@ documents_urls += [
     for old in ("rescue/document-admin/", "rescue/document-config/teams/")
 ]
 
-#: Namespace -> patterns, each mounted under ``/t/<slug>/`` (``rcj_scoreboard.urls``).
+#: The site type library: no tournament in the URL, superusers only.
+site_urls = [
+    path("document-types/", type_views.SiteTypesView.as_view(), name="types"),
+    path("document-types/<int:pk>/", type_views.SiteTypeEditView.as_view(), name="type_edit"),
+]
+
+#: Namespace -> patterns, mounted at the site root (``rcj_scoreboard.urls``): the tournament
+#: pages under ``/t/<slug>/``, the site library beside them.
 NAMESPACES = {
-    "documents": documents_urls,
-    "cabinet": cabinet_urls,
-    "portal": portal_urls,
-    "surveys": surveys_urls,
+    "documents": [path("t/<slug:slug>/", include(documents_urls)), *site_urls],
+    "cabinet": [path("t/<slug:slug>/", include(cabinet_urls))],
+    "portal": [path("t/<slug:slug>/", include(portal_urls))],
+    "surveys": [path("t/<slug:slug>/", include(surveys_urls))],
 }

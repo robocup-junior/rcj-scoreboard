@@ -80,6 +80,6 @@ def deadline_label_tag(deadline, config, tournament):
 @register.simple_tag(name="deadline_shortcuts")
 def deadline_shortcuts_tag(tournament):
     """The deadline buttons (first day, two weeks before) of ``tournament``."""
-    from soccer.materials import deadline_shortcuts
+    from documents.deadlines import deadline_shortcuts
 
     return deadline_shortcuts(tournament)

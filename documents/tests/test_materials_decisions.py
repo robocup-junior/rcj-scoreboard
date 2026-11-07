@@ -10,10 +10,9 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import ensure_material
 from documents.models import Document, Review, Reviewer, Submission
 from documents.review import compute_material_scores, material_max_points
-from documents.tests.factories import item_pk, seed_standard
+from documents.tests.factories import SITE_TYPE_NAMES, ensure_material, item_pk, seed_standard
 from soccer import award_ranking as ar
 
 pytestmark = pytest.mark.django_db
@@ -87,15 +86,15 @@ def test_v4_6_the_bonus_cannot_exceed_the_maximum(client, host, league):
 
 def test_v4_16_the_journal_defaults_to_unscored_and_shows_no_number(league):
     seed_standard(league)
-    journal = Document.objects.get(league=league, template_key="journal")
-    poster = Document.objects.get(league=league, template_key="poster")
+    journal = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["journal"])
+    poster = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["poster"])
     assert journal.is_unscored and not poster.is_unscored
     team = TeamFactory(league=league)
     document = Submission.objects.create(portal=team.portal, document=journal)
     reviewer = UserFactory()
     Reviewer.objects.create(user=reviewer, league=league)
     ranking = ar.award_ranking(league)
-    assert [c.template_key for c in ranking.unscored_columns] == ["journal"]
+    assert [c.type.name for c in ranking.unscored_columns] == [SITE_TYPE_NAMES["journal"]]
     assert ranking.rows[0].unscored == {journal.pk: False}
     Review.objects.create(
         submission=document, reviewer=reviewer, scores={}, submitted_at=timezone.now()
@@ -113,7 +112,9 @@ def test_v4_16_any_material_can_be_made_unscored(client, host, league):
     assert client.post(_config_url(league, "poster"), data).status_code == 302
     config.refresh_from_db()
     assert config.is_unscored and not config.counts_toward_ranking
-    assert [c.template_key for c in ar.award_ranking(league).unscored_columns] == ["poster"]
+    assert [c.type.name for c in ar.award_ranking(league).unscored_columns] == [
+        SITE_TYPE_NAMES["poster"]
+    ]
     # And back: a scored material again.
     data = _post_data(config, counts_toward_ranking="on")
     assert client.post(_config_url(league, "poster"), data).status_code == 302

@@ -17,8 +17,7 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRoleFactory,
 )
-from documents.hub import seed_item
-from documents.tests.factories import SubmissionFactory, TeamPortalFactory
+from documents.tests.factories import SubmissionFactory, TeamPortalFactory, seed_item
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
 

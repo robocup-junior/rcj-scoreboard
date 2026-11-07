@@ -56,7 +56,6 @@ from core.tests.factories import (
     VolunteerRequestFactory,
     VolunteerRoleFactory,
 )
-from documents.hub import seed_wide_item
 from documents.models import SubmissionImage
 from documents.tests.factories import (
     CabinetFileFactory,
@@ -67,6 +66,8 @@ from documents.tests.factories import (
     SurveyFactory,
     SurveyFileAnswerFactory,
     TeamPortalFactory,
+    seed_wide_item,
+    tournament_type,
 )
 from documents.urls import LegacyRedirect
 from rescue.constants import (
@@ -435,6 +436,8 @@ CAPABILITIES = {
     "documents:hub": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:mail_texts": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:tournament_types": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:tournament_type_edit": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_publish": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -739,6 +742,8 @@ GLOBAL = {
     "core:shortlink_create": G_SITE_ADMIN,
     "core:shortlink_edit": G_SITE_ADMIN,
     "core:shortlink_delete": G_SITE_ADMIN,
+    "documents:types": G_SITE_ADMIN,  # the site type library
+    "documents:type_edit": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
@@ -855,6 +860,8 @@ class World:
     document_file: object
     material_file: object  # an uploaded file of a soccer team's TDP
     wide_item: object  # an item for all soccer teams (no league)
+    doc_type: object  # a tournament copy of a site document type
+    site_type: object  # a type of the site library
     answer_image: object
     cabinet_file: object
     survey: object
@@ -888,8 +895,8 @@ def _team_event(tournament, league, team):
 
 def _material_file(league, team):
     """An uploaded file of a soccer team's TDP, for the soccer review file route."""
-    from documents.hub import ensure_material
     from documents.models import Submission
+    from documents.tests.factories import ensure_material
 
     config, _ = ensure_material(league, "tdp")
     document = Submission.objects.create(portal=TeamPortalFactory(team=team), document=config)
@@ -977,6 +984,8 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         document_file=SubmissionFileFactory(submission=document),
         material_file=_material_file(so, so_team),
         wide_item=seed_wide_item(tournament, "community_award")[0],
+        doc_type=tournament_type(tournament, "poster"),
+        site_type=tournament_type(tournament, "poster").source,
         answer_image=SubmissionImage.objects.create(
             submission=document, question_id="q", file=ContentFile(_PNG, name="answer.png")
         ),
@@ -1004,6 +1013,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/documents/types/<int:pk>/", "doc_type"),
     ("/<slug:slug>/documents/<int:pk>/", "wide_item"),
     ("/documents/<int:pk>/", "item"),
     ("/calendar/links/<int:pk>/", "export_link"),
@@ -1072,6 +1082,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "team_event": world.team_event[sport],
             "item": _item(world, sport),
             "wide_item": world.wide_item,
+            "doc_type": world.doc_type,
             "event_category": world.event_category,
         }[kind].pk
 
@@ -1623,7 +1634,7 @@ def test_a_survey_for_every_team_is_host_only(kind, settings, tmp_path):
 
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
-        "pk": world.shortlink.pk,
+        "pk": world.site_type.pk if route.name == "documents:type_edit" else world.shortlink.pk,
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern
         else world.shortlink.code,

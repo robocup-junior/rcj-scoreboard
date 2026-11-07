@@ -668,9 +668,15 @@ class Document(models.Model):
     linked_files = models.ManyToManyField(
         "documents.CabinetFile", blank=True, related_name="linked_by_items"
     )
-    #: The template the row was filled from (``soccer.materials.CATALOGUE`` key), or blank for
-    #: an item made from scratch. A template only fills the row once; it has no later effect.
-    template_key = models.CharField(max_length=32, blank=True, default="")
+    #: The type the row was made from (``DocumentType``), or null for an empty document. Only
+    #: "Reset to type" reads it; editing the type never touches the row.
+    type = models.ForeignKey(
+        "documents.DocumentType",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="documents",
+    )
     #: Rows of one "created together" item share this key (P-M3); blank for a single row.
     shared_key = models.UUIDField(null=True, blank=True)
     enabled = models.BooleanField(default=False)
@@ -747,6 +753,70 @@ class Document(models.Model):
         """An unscored submission (V4-16): collected and reviewed, but it gives no number and
         does not feed the ranking. Stored in ``scoring`` so Rescue's rows are untouched."""
         return bool((self.scoring or {}).get("unscored"))
+
+
+class DocumentType(models.Model):
+    """A reusable starting point for documents: the site library (``tournament`` null, edited by
+    a superuser) and a tournament's own copies (edited by its hosts). A document made from a type
+    copies its settings once; nothing is copied into a tournament by itself."""
+
+    class Scope(models.TextChoices):
+        LEAGUE = "league", "One league"
+        EVERYONE = "everyone", "Everyone"
+
+    tournament = models.ForeignKey(
+        "core.Tournament",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="document_types",
+    )
+    #: The site type a tournament copy was made from.
+    source = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="copies"
+    )
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True, default="")
+    hand_in = models.CharField(
+        max_length=8, choices=Document.HandIn.choices, default=Document.HandIn.FORM
+    )
+    formats = models.JSONField(default=list, blank=True)
+    max_file_mb = models.PositiveIntegerField(null=True, blank=True)
+    blocks = models.JSONField(default=list)
+    requirement = models.CharField(
+        max_length=10, choices=Document.Requirement.choices, default=Document.Requirement.OPTIONAL
+    )
+    counts_toward_ranking = models.BooleanField(default=False)
+    unscored = models.BooleanField(default=False)
+    scope = models.CharField(max_length=10, choices=Scope.choices, default=Scope.LEAGUE)
+    #: The review builder's payload (``sync_review_blocks``); empty for no rubric.
+    rubric = models.JSONField(default=list, blank=True)
+    #: Maximum points, level values and bonus of ``absolute`` scoring.
+    scoring = models.JSONField(default=dict, blank=True)
+    score_mode = models.CharField(
+        max_length=10, choices=Document.ScoreMode.choices, default=Document.ScoreMode.ABSOLUTE
+    )
+    late_policy = models.CharField(
+        max_length=12, choices=Document.LatePolicy.choices, default=Document.LatePolicy.ACCEPT_LATE
+    )
+    late_penalty_percent = models.PositiveSmallIntegerField(
+        default=0, validators=[MaxValueValidator(100)]
+    )
+    deadline_zone = models.CharField(max_length=64, blank=True, default="")
+    #: A league type ("soccer") the type is for; blank for any.
+    sport = models.CharField(max_length=16, blank=True, default="")
+    year = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["tournament_id", "name", "id"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        errors = validate_blocks_shape(self.blocks)
+        if errors:
+            raise ValidationError({"blocks": errors})
 
 
 def items_for_team(team, *, on=False):

@@ -2,6 +2,7 @@
 or several, own team left out of imported options only), the team import endpoint, and the
 host-only results."""
 
+import copy
 import json
 
 import pytest
@@ -9,9 +10,9 @@ from django.urls import reverse
 
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import award_vote_blocks, seed_wide_item
 from documents.models import Document, Submission, validate_blocks_shape
 from documents.submit import choice_labels, choice_options
+from documents.tests.factories import SITE_TYPE_NAMES, seed_wide_item
 
 pytestmark = pytest.mark.django_db
 
@@ -77,12 +78,18 @@ def _form_url(team, config):
     )
 
 
+def _type_pk(tournament):
+    from documents.tests.factories import tournament_type
+
+    return tournament_type(tournament, "community_award").pk
+
+
 def test_the_template_seeds_an_unscored_optional_vote_for_everyone(client, tournament, host, world):
     response = client.post(
         reverse("documents:hub", kwargs={"slug": tournament.slug}),
-        {"action": "add_item", "league": "everyone", "template": "community_award"},
+        {"action": "add_item", "league": "everyone", "type": _type_pk(tournament)},
     )
-    config = Document.objects.get(template_key="community_award")
+    config = Document.objects.get(type__name=SITE_TYPE_NAMES["community_award"])
     assert response.status_code == 302
     assert config.league_id is None and config.sport == ""
     assert config.requirement == "optional" and config.is_unscored
@@ -93,34 +100,31 @@ def test_the_template_seeds_an_unscored_optional_vote_for_everyone(client, tourn
     assert why["type"] == "input" and not why["required"]
 
 
-def test_the_template_is_offered_once_and_only_to_everyone(client, tournament, host, world):
+def test_the_type_is_offered_only_to_everyone_and_not_twice(client, tournament, host, world):
     hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
-    page = client.get(hub)
-    assert "From template: Community award vote" in page.content.decode()
+    pk = _type_pk(tournament)
+    assert f'value="{pk}"' in client.get(hub).content.decode()
     # A league cannot add it.
-    client.post(
-        hub, {"action": "add_item", "league": world["se"].pk, "template": "community_award"}
-    )
-    assert not Document.objects.filter(template_key="community_award").exists()
-    client.post(hub, {"action": "add_item", "league": "everyone", "template": "community_award"})
-    again = client.post(
-        hub, {"action": "add_item", "league": "everyone", "template": "community_award"}
-    )
+    client.post(hub, {"action": "add_item", "league": world["se"].pk, "type": pk})
+    assert not Document.objects.filter(type__name=SITE_TYPE_NAMES["community_award"]).exists()
+    client.post(hub, {"action": "add_item", "league": "everyone", "type": pk})
+    again = client.post(hub, {"action": "add_item", "league": "everyone", "type": pk})
     assert again.status_code == 302
-    assert Document.objects.filter(template_key="community_award").count() == 1
-    assert "From template: Community award vote" not in client.get(hub).content.decode()
+    assert Document.objects.filter(type__name=SITE_TYPE_NAMES["community_award"]).count() == 1
 
 
 def test_the_same_template_is_refused_for_all_soccer_teams(client, tournament, host, world):
     client.post(
         reverse("documents:hub", kwargs={"slug": tournament.slug}),
-        {"action": "add_item", "league": "soccer", "template": "community_award"},
+        {"action": "add_item", "league": "soccer", "type": _type_pk(tournament)},
     )
-    assert not Document.objects.filter(template_key="community_award").exists()
+    assert not Document.objects.filter(type__name=SITE_TYPE_NAMES["community_award"]).exists()
 
 
-def test_the_shape_allows_an_empty_list_and_rejects_a_bad_choice():
-    blocks = award_vote_blocks()
+def test_the_shape_allows_an_empty_list_and_rejects_a_bad_choice(tournament):
+    from documents.tests.factories import tournament_type
+
+    blocks = copy.deepcopy(tournament_type(tournament, "community_award").blocks)
     assert validate_blocks_shape(blocks) == []
     question = blocks[0]["questions"][0]
     question["max_choices"] = 0
@@ -275,9 +279,9 @@ def test_the_results_are_for_hosts_only(client, tournament, world):
 
 
 def test_an_item_without_a_choice_question_has_no_results(client, tournament, host, world):
-    from documents.hub import create_wide_item
+    from documents.types import add_wide_document
 
-    item = create_wide_item(tournament, "Plain note")
+    item = add_wide_document(tournament, None, "Plain note")
     url = reverse("documents:results", kwargs={"slug": tournament.slug, "pk": item.pk})
     assert client.get(url).status_code == 404
 

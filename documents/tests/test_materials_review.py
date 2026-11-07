@@ -1,5 +1,7 @@
 """#402 PR6: the soccer review flow, the level picker and reviewer conflicts."""
 
+import copy
+
 import pytest
 from auditlog.models import LogEntry
 from django.db import connection
@@ -9,9 +11,9 @@ from django.urls import reverse
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.conflicts import active_rules, conflict_reasons
-from documents.hub import ensure_material
 from documents.models import Review, ReviewAssignment, Reviewer, Submission, sync_reviewer_rows
 from documents.review import sync_review_blocks
+from documents.tests.factories import ensure_material
 from soccer.models import RefereeTeamConflict
 from soccer.tests.factories import RefereeFactory
 
@@ -223,7 +225,7 @@ def test_reloading_the_template_restores_the_rubric(client, world):
             "pk": world["config"].pk,
         },
     )
-    assert client.post(url, {"action": "load_template"}).status_code == 302
+    assert client.post(url, {"action": "load_type_rubric"}).status_code == 302
     questions = [q for b in world["config"].review_blocks.all() for q in b.questions.all()]
     assert len(questions) == 6 and all(q.levels for q in questions)
 
@@ -247,10 +249,9 @@ def test_the_queue_query_count_is_flat_in_the_number_of_teams(client, world):
 def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
     """#16: the template in the repo is a starting point; each league of each event has its
     own rubric rows and scoring, so editing one never changes another."""
-    from documents.hub import ensure_material, rubric_payload
     from documents.models import ReviewQuestion
     from documents.review import sync_review_blocks
-    from soccer.materials import load_template
+    from documents.tests.factories import ensure_material, tournament_type
 
     first = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")
     second = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")
@@ -258,7 +259,7 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
     configs = [ensure_material(lg, "tdp")[0] for lg in (first, second, sibling)]
     edited, *others = configs
 
-    payload = rubric_payload(load_template("tdp"))
+    payload = copy.deepcopy(tournament_type(first.tournament, "tdp").rubric)
     payload[0]["title"] = "Our own title"
     payload[0]["questions"][0]["title"] = "Our own question"
     sync_review_blocks(first, payload, config=edited)
@@ -275,8 +276,8 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
         assert config.scoring["max_points"] != 99
     # The levels stay with the edited rows too (the builder does not post them).
     assert ReviewQuestion.objects.get(title="Our own question").levels
-    # And the template itself is untouched: a fresh load is the published text.
-    assert load_template("tdp")["blocks"][0]["title"] != "Our own title"
+    # And the type itself is untouched.
+    assert tournament_type(first.tournament, "tdp").rubric[0]["title"] != "Our own title"
 
 
 # --- C-MAT-2: levels and bonus in the visual rubric builder ---------------------------------

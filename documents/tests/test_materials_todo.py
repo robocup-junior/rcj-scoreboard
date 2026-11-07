@@ -12,7 +12,7 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.hub import materials_todo
 from documents.models import Document, Submission
-from documents.tests.factories import seed_standard
+from documents.tests.factories import SITE_TYPE_NAMES, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -25,17 +25,19 @@ def league():
 
 
 def _set(league, kind, **fields):
-    config = Document.objects.get(league=league, template_key=kind)
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[kind])
     for name, value in fields.items():
         setattr(config, name, value)
     config.save()
     return config
 
 
+def _key(document):
+    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
+
+
 def _keys(todo):
-    return {
-        g["key"]: [(i["team"].name, i["config"].template_key) for i in g["items"]] for g in todo
-    }
+    return {g["key"]: [(i["team"].name, _key(i["config"])) for i in g["items"]] for g in todo}
 
 
 def test_only_required_missing_materials_are_listed_and_grouped_by_urgency(league):
@@ -50,7 +52,7 @@ def test_only_required_missing_materials_are_listed_and_grouped_by_urgency(leagu
         "under_24h": [("Alpha", "poster")],
     }
     # Handing in removes it.
-    config = Document.objects.get(league=league, template_key="tdp")
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["tdp"])
     Submission.objects.create(portal=team.portal, document=config, submitted_at=now)
     assert _keys(materials_todo(league.tournament, now=now)) == {"under_24h": [("Alpha", "poster")]}
 
@@ -76,7 +78,7 @@ def test_a_team_deadline_and_an_off_material(league):
     _set(league, "poster", requirement="off", enabled=False)
     Submission.objects.create(
         portal=team.portal,
-        document=Document.objects.get(league=league, template_key="tdp"),
+        document=Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["tdp"]),
         deadline=now - timedelta(days=1),
     )
     assert _keys(materials_todo(league.tournament, now=now)) == {"overdue": [("Alpha", "tdp")]}
@@ -112,16 +114,15 @@ def _rubric_todos(league):
 
 def test_a_scored_item_without_a_rubric_is_a_todo_until_one_is_set(league):
     """MAT-8 a: 'Poster (SOC) has no rubric yet'; unscored items never ask for one."""
-    from documents.hub import rubric_payload
     from documents.review import sync_review_blocks
-    from soccer.materials import load_template
+    from documents.tests.factories import tournament_type
 
     assert _rubric_todos(league) == []
-    poster = Document.objects.get(league=league, template_key="poster")
-    journal = Document.objects.get(league=league, template_key="journal")
+    poster = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["poster"])
+    journal = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["journal"])
     poster.review_blocks.all().delete()
     journal.review_blocks.all().delete()
     titles = [i.title for i in _rubric_todos(league)]
     assert titles == ["Poster (SOC) has no rubric yet"]
-    sync_review_blocks(league, rubric_payload(load_template("poster")), config=poster)
+    sync_review_blocks(league, tournament_type(league.tournament, "poster").rubric, config=poster)
     assert _rubric_todos(league) == []

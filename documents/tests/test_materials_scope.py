@@ -8,9 +8,11 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import create_wide_item, ensure_material, materials_todo, missing_items_by_team
+from documents.hub import materials_todo, missing_items_by_team
 from documents.models import Document, Submission, items_for_team
 from documents.submissions import submission_rows
+from documents.tests.factories import ensure_material
+from documents.types import add_wide_document
 
 pytestmark = pytest.mark.django_db
 
@@ -58,8 +60,8 @@ def test_the_resolver_gives_a_team_its_league_its_sport_and_everyone(
 ):
     own, _ = ensure_material(se, "poster")
     other, _ = ensure_material(sl, "poster")
-    everyone = create_wide_item(tournament, "Code of conduct")
-    soccer = create_wide_item(tournament, "Venue rules", "soccer")
+    everyone = add_wide_document(tournament, None, "Code of conduct")
+    soccer = add_wide_document(tournament, None, "Venue rules", "soccer")
     team = TeamFactory(league=se)
     rescue_team = TeamFactory(league=rescue_league)
     assert set(items_for_team(team)) == {own, everyone, soccer}
@@ -69,12 +71,12 @@ def test_the_resolver_gives_a_team_its_league_its_sport_and_everyone(
 
 
 def test_the_resolver_ignores_another_tournaments_items(tournament, se):
-    create_wide_item(TournamentFactory(), "Elsewhere")
+    add_wide_document(TournamentFactory(), None, "Elsewhere")
     assert not items_for_team(TeamFactory(league=se)).exists()
 
 
 def test_an_off_item_is_not_on(tournament, se):
-    item = create_wide_item(tournament, "Code of conduct")
+    item = add_wide_document(tournament, None, "Code of conduct")
     team = TeamFactory(league=se)
     assert list(items_for_team(team, on=True)) == [item]
     item.requirement = "off"
@@ -84,14 +86,14 @@ def test_an_off_item_is_not_on(tournament, se):
 
 
 def test_a_tournament_wide_item_shows_on_every_soccer_portal(client, tournament, se, sl):
-    create_wide_item(tournament, "Code of conduct")
+    add_wide_document(tournament, None, "Code of conduct")
     for league in (se, sl):
         html = _portal_home(client, TeamFactory(league=league)).content.decode()
         assert "Code of conduct" in html
 
 
 def test_a_team_hands_a_wide_item_in(client, tournament, se):
-    item = create_wide_item(tournament, "Code of conduct")
+    item = add_wide_document(tournament, None, "Code of conduct")
     team = TeamFactory(league=se)
     token = team.portal.access_token
     url = reverse(
@@ -106,7 +108,7 @@ def test_a_team_hands_a_wide_item_in(client, tournament, se):
 
 
 def test_a_wide_item_is_not_reachable_by_a_team_of_another_sport(client, tournament, se):
-    item = create_wide_item(tournament, "Soccer only", "soccer")
+    item = add_wide_document(tournament, None, "Soccer only", "soccer")
     rescue_team = TeamFactory(league=LeagueFactory(tournament=tournament, league_type="rescue"))
     token = rescue_team.portal.access_token
     url = reverse(
@@ -122,7 +124,7 @@ def test_a_wide_item_is_not_reachable_by_a_team_of_another_sport(client, tournam
 
 
 def test_a_required_wide_item_is_on_the_to_do_for_every_soccer_team(tournament, se, sl):
-    item = create_wide_item(tournament, "Code of conduct")
+    item = add_wide_document(tournament, None, "Code of conduct")
     item.requirement = "required"
     item.save()
     teams = [TeamFactory(league=se), TeamFactory(league=sl)]
@@ -132,7 +134,7 @@ def test_a_required_wide_item_is_on_the_to_do_for_every_soccer_team(tournament, 
 
 
 def test_hand_in_filter_and_missing_items_read_wide_items(tournament, se, sl):
-    item = create_wide_item(tournament, "Code of conduct", "soccer")
+    item = add_wide_document(tournament, None, "Code of conduct", "soccer")
     teams = [TeamFactory(league=se), TeamFactory(league=sl)]
     rows = submission_rows(tournament)
     assert {(r.team.pk, r.config.pk, r.status) for r in rows} == {
@@ -144,14 +146,14 @@ def test_hand_in_filter_and_missing_items_read_wide_items(tournament, se, sl):
 def test_a_team_that_handed_a_wide_item_in_is_no_longer_missing_it(tournament, se):
     from django.utils import timezone
 
-    item = create_wide_item(tournament, "Code of conduct")
+    item = add_wide_document(tournament, None, "Code of conduct")
     team = TeamFactory(league=se)
     Submission.objects.create(portal=team.portal, document=item, submitted_at=timezone.now())
     assert missing_items_by_team(tournament) == {team.pk: []}
 
 
 def test_the_hub_has_the_two_wide_groups_above_the_leagues(client, tournament, se, host):
-    item = create_wide_item(tournament, "Code of conduct")
+    item = add_wide_document(tournament, None, "Code of conduct")
     html = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug})).content.decode()
     marks = ("league-everyone", "league-soccer", f"league-{se.pk}")
     everyone, soccer, league = (html.index(f'id="{m}"') for m in marks)
@@ -218,9 +220,9 @@ def test_nothing_refuses_a_scored_item_it_just_is_not_offered(client, tournament
 def test_an_unscored_item_moves_to_everyone_and_the_hub_lists_it_there(
     client, tournament, se, sl, host
 ):
-    from documents.hub import create_blank_item
+    from documents.types import add_document
 
-    config = create_blank_item(se, "Safety declaration")
+    config = add_document(se, None, "Safety declaration")
     assert "everyone" in _scope_choices(client, se, config)
     response = client.post(
         reverse(
@@ -239,7 +241,7 @@ def test_an_unscored_item_moves_to_everyone_and_the_hub_lists_it_there(
 
 
 def test_a_wide_item_goes_back_to_one_league(client, tournament, se, sl, host):
-    item = create_wide_item(tournament, "Safety declaration", "soccer")
+    item = add_wide_document(tournament, None, "Safety declaration", "soccer")
     url = reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
     choices = [v for v, _ in client.get(url).context["form"].fields["scope"].choices]
     assert choices == ["everyone", "soccer", f"league:{se.pk}", f"league:{sl.pk}"]
@@ -253,10 +255,10 @@ def test_a_wide_item_goes_back_to_one_league(client, tournament, se, sl, host):
 
 
 def test_moving_to_a_scope_that_has_the_name_is_refused(client, tournament, se, host):
-    from documents.hub import create_blank_item
+    from documents.types import add_document
 
-    create_wide_item(tournament, "Safety declaration")
-    config = create_blank_item(se, "Safety declaration")
+    add_wide_document(tournament, None, "Safety declaration")
+    config = add_document(se, None, "Safety declaration")
     response = client.post(
         reverse(
             "documents:settings",
@@ -270,7 +272,7 @@ def test_moving_to_a_scope_that_has_the_name_is_refused(client, tournament, se, 
 
 
 def test_the_wide_settings_page_has_no_review_links_and_deletes(client, tournament, se, host):
-    item = create_wide_item(tournament, "Code of conduct")
+    item = add_wide_document(tournament, None, "Code of conduct")
     page = client.get(
         reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
     )

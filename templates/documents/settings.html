@@ -25,14 +25,14 @@
   <div class="panel-body d-flex flex-wrap gap-2 align-items-center">
     {% for label, url in review_links %}<a class="btn btn-outline-secondary" href="{{ url }}">{{ label }}</a>{% endfor %}
     {% if results_url %}<a class="btn btn-outline-secondary" href="{{ results_url }}">Results (hosts only)</a>{% endif %}
-    {% if not read_only and has_template_rubric %}
-      <button type="button" class="btn btn-outline-secondary" data-open-dialog="reload-rubric">Reload the 2026 rubric</button>
+    {% if not read_only and has_type_rubric %}
+      <button type="button" class="btn btn-outline-secondary" data-open-dialog="reload-rubric">Reload the rubric from the type</button>
       <dialog id="reload-rubric" aria-labelledby="reload-rubric-title">
         <form method="post" class="p-3">{% csrf_token %}
-          <input type="hidden" name="action" value="load_template">
-          <h2 class="h5" id="reload-rubric-title">Reload the published 2026 rubric?</h2>
+          <input type="hidden" name="action" value="load_type_rubric">
+          <h2 class="h5" id="reload-rubric-title">Reload the rubric of {{ type_name }}?</h2>
           <p class="alert alert-danger">Replaced: rubric blocks and questions you added or changed. Removed: the reviewer assignments of blocks that go. Kept: your scoring settings.</p>
-          <button type="submit" class="btn btn-danger">Replace the rubric with the 2026 one</button>
+          <button type="submit" class="btn btn-danger">Replace the rubric with the type's</button>
           <button type="button" class="btn btn-outline-secondary" data-close-dialog>Cancel</button>
         </form>
       </dialog>

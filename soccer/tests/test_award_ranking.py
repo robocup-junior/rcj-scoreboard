@@ -10,7 +10,7 @@ from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Review, Reviewer, Submission
 from documents.review import compute_material_scores
-from documents.tests.factories import seed_standard
+from documents.tests.factories import SITE_TYPE_NAMES, seed_standard
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
 
@@ -34,7 +34,7 @@ def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
     """A review of ``team``'s ``kind`` giving each question the level in ``levels`` (by order)."""
     from documents.models import Document
 
-    config = Document.objects.get(league=league, template_key=kind)
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[kind])
     reviewer = reviewer or UserFactory()
     Reviewer.objects.get_or_create(user=reviewer, league=league)
     document, _ = Submission.objects.get_or_create(portal=team.portal, document=config)
@@ -51,7 +51,7 @@ def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
 def _score(league, team, kind):
     from documents.models import Document
 
-    config = Document.objects.get(league=league, template_key=kind)
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[kind])
     return compute_material_scores(config)[team.pk]["score"]
 
 
@@ -84,7 +84,9 @@ def test_drafts_and_strangers_do_not_count_and_scores_average(league):
     _review(league, team, "poster", [5] * 6)
     _review(league, team, "poster", [1] * 6)
     assert _score(league, team, "poster") == Decimal("3.00")  # the average level is 3 of 5
-    document = Submission.objects.get(portal__team=team, document__template_key="poster")
+    document = Submission.objects.get(
+        portal__team=team, document__type__name=SITE_TYPE_NAMES["poster"]
+    )
     document.penalty_percent = 20
     document.save()
     assert _score(league, team, "poster") == Decimal("2.40")

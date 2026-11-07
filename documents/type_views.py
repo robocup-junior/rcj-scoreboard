@@ -1,0 +1,180 @@
+"""The document type library pages: the site library (superuser) and a tournament's types
+(hosts). Editing a type never touches a document."""
+
+from django.contrib import messages
+from django.http import Http404
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.views.generic import TemplateView
+
+from core.archive import locks_tournament
+from core.shorturl import SiteAdminRequiredMixin
+from documents.forms import DocumentTypeForm
+from documents.hub import DocumentsTabMixin
+from documents.models import Document, DocumentType
+from documents.types import copy_to_tournament, default_blocks
+
+SITE_BASE = "base.html"
+TOURNAMENT_BASE = "tournament/_base_tournament.html"
+
+
+class _TypePages:
+    """List and edit pages shared by the site library and a tournament's types. ``tournament``
+    is None for the site library."""
+
+    list_name = ""
+    edit_name = ""
+
+    def scope_tournament(self):
+        return None
+
+    def type_route_kwargs(self, **extra):
+        tournament = self.scope_tournament()
+        return {**({"slug": tournament.slug} if tournament else {}), **extra}
+
+    def types(self):
+        return DocumentType.objects.filter(tournament=self.scope_tournament())
+
+    def get_type(self):
+        chosen = self.types().filter(pk=self.kwargs["pk"]).first()
+        if chosen is None:
+            raise Http404
+        return chosen
+
+    def page(self, request, template, context, status=200):
+        tournament = self.scope_tournament()
+        context = {
+            "base_template": TOURNAMENT_BASE if tournament else SITE_BASE,
+            "type_scope": tournament,
+            "list_url": reverse(self.list_name, kwargs=self.type_route_kwargs()),
+            **context,
+        }
+        if tournament:
+            context.update(self.tab_context())
+        return render(request, template, context, status=status)
+
+    def edit_url(self, doc_type):
+        return reverse(self.edit_name, kwargs=self.type_route_kwargs(pk=doc_type.pk))
+
+
+class _ListPage(_TypePages):
+    def list_context(self):
+        return {}
+
+    def get(self, request, *args, **kwargs):
+        return self.page(
+            request,
+            "documents/types.html",
+            {
+                "types": [(t, self.edit_url(t)) for t in self.types()],
+                "edit_name": self.edit_name,
+                **self.list_context(),
+            },
+        )
+
+    def create(self, request):
+        name = (request.POST.get("name") or "").strip()
+        if not name:
+            messages.error(request, "Give the new type a name.")
+            return redirect(self.list_url())
+        created = DocumentType.objects.create(
+            tournament=self.scope_tournament(),
+            name=name,
+            hand_in=Document.HandIn.FORM,
+            blocks=default_blocks(Document.HandIn.FORM, name),
+        )
+        messages.success(request, f"Added the type {created.name}.")
+        return redirect(self.edit_url(created))
+
+    def list_url(self):
+        return reverse(self.list_name, kwargs=self.type_route_kwargs())
+
+
+class _EditPage(_TypePages):
+    def get(self, request, *args, **kwargs):
+        chosen = self.get_type()
+        return self.page(
+            request,
+            "documents/type_form.html",
+            {"doc_type": chosen, "form": DocumentTypeForm(instance=chosen)},
+        )
+
+    def save(self, request):
+        chosen = self.get_type()
+        if request.POST.get("action") == "delete":
+            chosen.delete()  # documents made from it keep their settings (SET_NULL)
+            messages.success(request, f"Deleted the type {chosen.name}.")
+            return redirect(reverse(self.list_name, kwargs=self.type_route_kwargs()))
+        form = DocumentTypeForm(request.POST, instance=chosen)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Type saved.")
+            return redirect(reverse(self.list_name, kwargs=self.type_route_kwargs()))
+        return self.page(
+            request, "documents/type_form.html", {"doc_type": chosen, "form": form}, status=400
+        )
+
+
+class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
+    """The site library: the types every tournament can copy. Superusers only."""
+
+    list_name = "documents:types"
+    edit_name = "documents:type_edit"
+
+    def post(self, request, *args, **kwargs):
+        return self.create(request)
+
+
+class SiteTypeEditView(SiteAdminRequiredMixin, _EditPage, TemplateView):
+    list_name = "documents:types"
+    edit_name = "documents:type_edit"
+
+    def post(self, request, *args, **kwargs):
+        return self.save(request)
+
+
+class _TournamentPage(DocumentsTabMixin):
+    active_tab = "types"
+
+    def scope_tournament(self):
+        return self.tournament
+
+    def tab_context(self):
+        return super().get_context_data()
+
+
+class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
+    """The tournament's own types, and "Copy from library"."""
+
+    list_name = "documents:tournament_types"
+    edit_name = "documents:tournament_type_edit"
+
+    def list_context(self):
+        copied = set(self.types().values_list("source_id", flat=True))
+        library = DocumentType.objects.filter(tournament__isnull=True)
+        return {
+            "library": [(t, t.pk in copied) for t in library],
+            "archived": self.tournament.is_archived,
+        }
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        if request.POST.get("action") != "copy":
+            return self.create(request)
+        wanted = [pk for pk in request.POST.getlist("types") if pk.isdigit()]
+        site_types = list(DocumentType.objects.filter(tournament__isnull=True, pk__in=wanted))
+        if not site_types:
+            messages.error(request, "Tick at least one type to copy.")
+        else:
+            copies = copy_to_tournament(site_types, self.tournament)
+            messages.success(request, f"Copied {len(copies)} type(s) from the library.")
+        return redirect(self.list_url())
+
+
+class TournamentTypeEditView(_TournamentPage, _EditPage, TemplateView):
+    list_name = "documents:tournament_types"
+    edit_name = "documents:tournament_type_edit"
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        return self.save(request)

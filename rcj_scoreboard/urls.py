@@ -20,7 +20,7 @@ urlpatterns = [
     path("t/<slug:slug>/", include("soccer.urls")),
     path("t/<slug:slug>/", include("rescue.urls")),
     *(
-        path("t/<slug:slug>/", include((patterns, namespace)))
+        path("", include((patterns, namespace)))
         for namespace, patterns in documents_urls.NAMESPACES.items()
     ),
     path("", include("core.urls")),

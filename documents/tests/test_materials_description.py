@@ -8,9 +8,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import ensure_material
 from documents.models import CabinetFile
-from documents.tests.factories import CabinetFileFactory
+from documents.tests.factories import CabinetFileFactory, ensure_material
 
 pytestmark = pytest.mark.django_db
 

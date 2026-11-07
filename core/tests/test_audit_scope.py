@@ -71,6 +71,10 @@ UNAUDITED = {
     "documents.CabinetFile": "uploaded file store",
     "documents.SubmissionImage": "inline image upload; the answer change itself is logged",
     "documents.SubmissionVersion": "a copy of each hand-in save; the document change itself is logged",
+    "documents.DocumentType": (
+        "not yet decided: the type library mixes site rows (no tournament) and tournament copies, "
+        "which the one-scope audit layer cannot express; documents made from a type are audited"
+    ),
     "documents.Survey": "not yet decided: survey setup",
     "documents.SurveyAnswer": "team-authored answers",
     "documents.SurveyFileAnswer": "team-authored upload",

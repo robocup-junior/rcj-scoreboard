@@ -7,8 +7,8 @@ import re
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from documents.hub import seed_wide_item
 from documents.models import Document
+from documents.tests.factories import seed_wide_item
 from tests.browser.conftest import assert_no_console_errors
 
 

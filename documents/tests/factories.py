@@ -158,11 +158,76 @@ class SurveyFileAnswerFactory(factory.django.DjangoModelFactory):
     file = factory.django.FileField(filename="upload.pdf", data=b"%PDF-1.4 fake")
 
 
-def item_pk(league, template_key):
-    """The pk of the league's hand-in item made from ``template_key`` (the URLs are by pk)."""
+#: The site types of the seeded library, by the short names the soccer tests use.
+SITE_TYPE_NAMES = {
+    "tdp": "Team description paper",
+    "poster": "Poster",
+    "video": "Short-form video",
+    "journal": "Engineering journal",
+    "community_award": "Community award vote",
+}
+#: What a standard document used to be worth in points; seed_standard turns them into weights.
+STANDARD_POINTS = {"tdp": 7, "poster": 5, "video": 1}
+
+
+def ensure_site_library():
+    """The seeded site library. Migrations seed it, but a transactional test flushes every table
+    (and the migration tests run 0008 again); this puts it back the way the migration made it."""
+    from importlib import import_module
+
+    from django.apps import apps
+
+    import_module("documents.migrations.0008_seed_document_types").seed_site_types(apps)
+
+
+def tournament_type(tournament, key):
+    """The tournament's copy of the site type ``key`` (made on first use)."""
+    from documents.models import DocumentType
+    from documents.types import copy_to_tournament
+
+    name = SITE_TYPE_NAMES[key]
+    existing = DocumentType.objects.filter(tournament=tournament, name=name).first()
+    if existing:
+        return existing
+    ensure_site_library()
+    site = DocumentType.objects.get(tournament__isnull=True, name=name)
+    return copy_to_tournament([site], tournament)[0]
+
+
+def item_pk(league, key):
+    """The pk of the league's document made from the site type ``key`` (the URLs are by pk)."""
     from documents.models import Document
 
-    return Document.objects.get(league=league, template_key=template_key).pk
+    return Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[key]).pk
+
+
+def seed_item(league, key, tournament=None, deadline=None):
+    """``(document, created)``: the league's document of the type ``key``, added when it has
+    none (the old "seed the template" behaviour the soccer tests rely on)."""
+    from documents.models import Document
+    from documents.types import add_document
+
+    tournament = tournament or league.tournament
+    existing = Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES[key]).first()
+    if existing is not None:
+        return existing, False
+    return add_document(league, tournament_type(tournament, key), deadline=deadline), True
+
+
+ensure_material = seed_item
+
+
+def seed_wide_item(tournament, key, name=None):
+    """``(document, created)``: the document for everyone made from the type ``key``."""
+    from documents.models import Document
+    from documents.types import add_wide_document
+
+    existing = Document.objects.filter(
+        tournament=tournament, league__isnull=True, type__name=SITE_TYPE_NAMES[key]
+    ).first()
+    if existing is not None:
+        return existing, False
+    return add_wide_document(tournament, tournament_type(tournament, key), name), True
 
 
 def seed_standard(league, *, together=False):
@@ -172,12 +237,11 @@ def seed_standard(league, *, together=False):
     how many were created."""
     from decimal import ROUND_HALF_UP, Decimal
 
-    from documents.hub import link_shared, seed_item
     from documents.models import Document
-    from soccer.materials import STANDARD
+    from documents.types import link_shared
 
     created = 0
-    for key in STANDARD:
+    for key in ("tdp", "poster", "video", "journal"):
         config, fresh = seed_item(league, key)
         if fresh:
             created += 1
@@ -190,20 +254,25 @@ def seed_standard(league, *, together=False):
         )
         if not d.is_unscored
     ]
-    total = sum(STANDARD[d.template_key].ranking_points for d in counting)
+    points = {d.pk: STANDARD_POINTS[_key_of(d)] for d in counting}
+    total = sum(points.values())
     given = Decimal(0)
     for index, d in enumerate(counting):
         last = index == len(counting) - 1
         d.ranking_weight = (
             Decimal(100) - given
             if last
-            else (Decimal(STANDARD[d.template_key].ranking_points) / total * 100).quantize(
+            else (Decimal(points[d.pk]) / total * 100).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             )
         )
         given += d.ranking_weight
         d.save(update_fields=["ranking_weight"])
     return created
+
+
+def _key_of(document):
+    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
 
 
 def rescue_document(league):

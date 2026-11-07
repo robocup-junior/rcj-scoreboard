@@ -13,12 +13,17 @@ from django.urls import reverse
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.forms import DocumentFileUploadForm
-from documents.hub import ensure_material, rubric_payload
-from documents.models import Document, Submission, validate_blocks_shape
+from documents.models import Document, DocumentType, Submission, validate_blocks_shape
 from documents.review import validate_review_blocks_payload
 from documents.submit import _validate_answers
-from documents.tests.factories import TeamPortalFactory, item_pk, seed_standard
-from soccer.materials import KINDS, blocks_for, load_template
+from documents.tests.factories import (
+    SITE_TYPE_NAMES,
+    TeamPortalFactory,
+    ensure_material,
+    item_pk,
+    seed_standard,
+)
+from documents.types import default_blocks
 
 pytestmark = pytest.mark.django_db
 
@@ -45,6 +50,10 @@ def _hub(tournament):
     return reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
+def _key(document):
+    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
+
+
 def _config_url(league, kind):
     return reverse(
         "documents:settings",
@@ -56,21 +65,33 @@ def _config_url(league, kind):
     )
 
 
-def test_templates_and_catalogue_are_valid():
-    for kind in KINDS:
-        template = load_template(kind)
-        assert template["version"] == 2 and template["kind"] == kind
-        assert validate_review_blocks_payload(rubric_payload(template)) == []
+def _site_types():
+    return {t.name: t for t in DocumentType.objects.filter(tournament__isnull=True)}
+
+
+def test_site_types_are_valid():
+    types = _site_types()
+    assert len(types) == 5
+    for site in types.values():
+        assert validate_review_blocks_payload(site.rubric) == []
+        assert validate_blocks_shape(site.blocks) == []
         for hand_in in ("file", "link", "form"):
-            assert validate_blocks_shape(blocks_for(kind, hand_in)) == []
+            assert validate_blocks_shape(default_blocks(hand_in, site.name)) == []
 
 
-def test_templates_carry_the_published_2026_rubric_items():
-    def titles(kind):
-        return [q["title"] for b in load_template(kind)["blocks"] for q in b["questions"]]
+def test_site_types_carry_the_published_2026_rubric_items():
+    types = _site_types()
 
-    assert titles("tdp")[:4] == ["Electrical", "Mechanical", "Software", "Presentation"]
-    assert titles("poster") == [
+    def titles(name):
+        return [q["title"] for b in types[name].rubric for q in b["questions"]]
+
+    assert titles("Team description paper")[:4] == [
+        "Electrical",
+        "Mechanical",
+        "Software",
+        "Presentation",
+    ]
+    assert titles("Poster") == [
         "Abstract",
         "Method, Production & Design",
         "Data, Results & Discussion",
@@ -78,24 +99,16 @@ def test_templates_carry_the_published_2026_rubric_items():
         "Layout & Design",
         "Presentation",
     ]
-    assert titles("video") == ["Short Form Video TDP"]
-    for kind in ("tdp", "poster", "video"):
-        template = load_template(kind)
-        assert template["source"]["url"].startswith(
-            "https://robocup-junior.github.io/soccer-rules/"
-        )
-        questions = [q for b in template["blocks"] for q in b["questions"] if not q["bonus"]]
+    assert titles("Short-form video") == ["Short Form Video TDP"]
+    for name in ("Team description paper", "Poster", "Short-form video"):
+        questions = [q for b in types[name].rubric for q in b["questions"] if not q["bonus"]]
         assert all(level["description"] for q in questions for level in q["levels"])
-    # No engineering journal rubric is published: it stays a marked placeholder.
-    journal = load_template("journal")
-    assert journal["placeholder"] is True and journal["source"] is None
-    assert "TODO: confirm with committee" in journal["notes"][0]
 
 
 def test_defaults_follow_the_decisions(league):
     assert seed_standard(league) == 4
     assert seed_standard(league) == 0  # idempotent
-    configs = {c.template_key: c for c in Document.objects.filter(league=league)}
+    configs = {_key(c): c for c in Document.objects.filter(league=league)}
     assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
     assert configs["poster"].requirement == "required" and configs["poster"].hand_in == "file"
     assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
@@ -132,7 +145,7 @@ def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament
     tournament.save(update_fields=["timezone"])
     seed_standard(league)
     deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
-    config = Document.objects.get(league=league, template_key="tdp")
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["tdp"])
     config.default_deadline = deadline
     config.save()
     TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list

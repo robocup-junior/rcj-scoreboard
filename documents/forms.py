@@ -11,6 +11,7 @@ from core.widgets import PickList, team_league_group
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
     Document,
+    DocumentType,
     ReviewBlock,
     Reviewer,
     Submission,
@@ -437,3 +438,86 @@ class SurveyFileUploadForm(forms.Form):
                 f"File is too large (max {self.MAX_FILE_BYTES // (1024 * 1024)} MB)."
             )
         return upload
+
+
+class _JSONField(forms.CharField):
+    """A JSON value typed into a textarea; the model's JSONField would show it as one line."""
+
+    widget = forms.Textarea(attrs={"rows": 8, "class": "form-control font-monospace"})
+
+    def __init__(self, *, empty, **kwargs):
+        self.empty = empty
+        super().__init__(required=False, **kwargs)
+
+    def prepare_value(self, value):
+        return value if isinstance(value, str) else json.dumps(value, indent=2)
+
+    def clean(self, value):
+        text = super().clean(value)
+        try:
+            return json.loads(text) if text.strip() else self.empty
+        except json.JSONDecodeError as exc:
+            raise forms.ValidationError(f"Not valid JSON: {exc}") from exc
+
+
+class DocumentTypeForm(forms.ModelForm):
+    """Edit a type of the library (site or tournament copy). The blocks, the rubric and the
+    scoring are the same JSON the document settings page edits."""
+
+    formats = forms.CharField(
+        required=False,
+        label="File formats",
+        help_text="Comma separated, e.g. pdf, png. Only for file hand-ins.",
+    )
+    blocks = _JSONField(empty=[], label="Hand-in form (JSON)")
+    rubric = _JSONField(empty=[], label="Rubric (JSON)", help_text="Empty for no rubric.")
+    scoring = _JSONField(empty={}, label="Scoring (JSON)", help_text="Maximum and bonus points.")
+
+    class Meta:
+        model = DocumentType
+        fields = [
+            "name",
+            "description",
+            "hand_in",
+            "formats",
+            "max_file_mb",
+            "requirement",
+            "counts_toward_ranking",
+            "unscored",
+            "scope",
+            "score_mode",
+            "late_policy",
+            "late_penalty_percent",
+            "deadline_zone",
+            "sport",
+            "year",
+            "blocks",
+            "rubric",
+            "scoring",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and not self.is_bound:
+            self.initial["formats"] = ", ".join(self.instance.formats)
+
+    def clean_formats(self):
+        return [
+            f.strip().lower().lstrip(".")
+            for f in self.cleaned_data["formats"].split(",")
+            if f.strip()
+        ]
+
+    def clean_blocks(self):
+        errors = validate_blocks_shape(self.cleaned_data["blocks"])
+        if errors:
+            raise forms.ValidationError(errors)
+        return self.cleaned_data["blocks"]
+
+    def clean_rubric(self):
+        from documents.review import validate_review_blocks_payload
+
+        errors = validate_review_blocks_payload(self.cleaned_data["rubric"])
+        if errors:
+            raise forms.ValidationError(errors)
+        return self.cleaned_data["rubric"]

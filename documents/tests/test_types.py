@@ -1,0 +1,250 @@
+"""The editable document type library: site types (superuser) and tournament copies (host)."""
+
+import pytest
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.urls import reverse
+
+from core.models import League, TournamentMembership
+from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from documents.models import Document, DocumentType
+from documents.tests.factories import ensure_site_library
+from documents.types import add_document, copy_to_tournament, reset_to_type
+
+pytestmark = pytest.mark.django_db
+
+SITE_NAMES = {
+    "Team description paper",
+    "Poster",
+    "Short-form video",
+    "Engineering journal",
+    "Community award vote",
+}
+
+
+@pytest.fixture
+def tournament():
+    return TournamentFactory()
+
+
+@pytest.fixture
+def league(tournament):
+    return LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
+
+
+def _site(name):
+    ensure_site_library()
+    return DocumentType.objects.get(tournament__isnull=True, name=name)
+
+
+def _login(client, tournament, *, superuser=False):
+    user = UserFactory(is_superuser=superuser, is_staff=superuser)
+    if not superuser:
+        TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
+    client.force_login(user)
+    return user
+
+
+def test_site_library_seeded_with_five_soccer_types():
+    ensure_site_library()  # the migration's own seed step, in case an earlier test flushed it
+    types = DocumentType.objects.filter(tournament__isnull=True)
+    assert {t.name for t in types} == SITE_NAMES
+    assert all(t.year == 2026 and t.sport == "soccer" and t.source_id is None for t in types)
+    tdp = _site("Team description paper")
+    assert tdp.requirement == "required" and tdp.hand_in == "form" and tdp.counts_toward_ranking
+    assert [q["title"] for b in tdp.rubric for q in b["questions"]][:4] == [
+        "Electrical",
+        "Mechanical",
+        "Software",
+        "Presentation",
+    ]
+    assert _site("Engineering journal").unscored
+    assert _site("Community award vote").scope == "everyone"
+
+
+def test_only_superuser_edits_site_library(client, tournament):
+    poster = _site("Poster")
+    _login(client, tournament)
+    edit = reverse("documents:type_edit", kwargs={"pk": poster.pk})
+    assert client.get(reverse("documents:types")).status_code == 403
+    assert client.post(edit, {"name": "Hacked"}).status_code == 403
+    poster.refresh_from_db()
+    assert poster.name == "Poster"
+
+    admin = UserFactory(is_superuser=True, is_staff=True)
+    client.force_login(admin)
+    assert client.get(reverse("documents:types")).status_code == 200
+    assert client.get(edit).status_code == 200
+
+
+def test_copy_from_library_creates_editable_tournament_copies(client, tournament):
+    poster, video = _site("Poster"), _site("Short-form video")
+    _login(client, tournament)
+    url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
+    response = client.post(url, {"action": "copy", "types": [poster.pk, video.pk]})
+    assert response.status_code == 302
+    copies = DocumentType.objects.filter(tournament=tournament)
+    assert {c.source_id for c in copies} == {poster.pk, video.pk}
+    copy = copies.get(source=poster)
+    assert copy.rubric == poster.rubric and copy.blocks == poster.blocks and copy.year == 2026
+
+    edit = reverse(
+        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    )
+    assert client.get(edit).status_code == 200
+    data = {
+        "name": "Poster (ours)",
+        "description": "",
+        "hand_in": "file",
+        "formats": "pdf",
+        "max_file_mb": 5,
+        "requirement": "required",
+        "counts_toward_ranking": "on",
+        "scope": "league",
+        "score_mode": "absolute",
+        "late_policy": "accept_late",
+        "late_penalty_percent": 0,
+        "deadline_zone": "",
+        "sport": "soccer",
+        "year": 2026,
+        "blocks": _json(copy.blocks),
+        "rubric": _json(copy.rubric),
+        "scoring": _json(copy.scoring),
+    }
+    assert client.post(edit, data).status_code == 302
+    copy.refresh_from_db()
+    assert copy.name == "Poster (ours)" and copy.max_file_mb == 5 and copy.formats == ["pdf"]
+    poster.refresh_from_db()
+    assert poster.name == "Poster" and poster.max_file_mb == 20
+
+
+def _json(value):
+    import json
+
+    return json.dumps(value)
+
+
+def test_add_document_from_type_copies_settings_and_rubric(tournament, league):
+    (copy,) = copy_to_tournament([_site("Poster")], tournament)
+    document = add_document(league, copy)
+    assert document.type_id == copy.pk and document.league == league
+    assert document.name == "Poster" and document.hand_in == "file"
+    assert document.file_formats == ["pdf", "png", "jpg"] and document.max_file_mb == 20
+    assert document.requirement == "required" and document.enabled
+    assert document.counts_toward_ranking and document.scoring["max_points"] == 5
+    questions = [q for b in document.review_blocks.all() for q in b.questions.all()]
+    assert questions and all(q.levels for q in questions)
+    assert add_document(league, copy).name == "Poster (2)"
+    blank = add_document(league, name="Safety form")
+    assert blank.type_id is None and blank.is_unscored
+
+
+def test_editing_type_leaves_documents_unchanged(tournament, league):
+    (copy,) = copy_to_tournament([_site("Poster")], tournament)
+    document = add_document(league, copy)
+    copy.hand_in, copy.max_file_mb, copy.rubric = "link", 1, []
+    copy.save()
+    document.refresh_from_db()
+    assert document.hand_in == "file" and document.max_file_mb == 20
+    assert document.review_blocks.exists()
+
+
+def test_reset_to_type_restores_settings(tournament, league):
+    (copy,) = copy_to_tournament([_site("Poster")], tournament)
+    document = add_document(league, copy)
+    document.hand_in, document.max_file_mb = "link", 1
+    document.save()
+    document.review_blocks.all().delete()
+    reset_to_type(document)
+    document.refresh_from_db()
+    assert document.hand_in == "file" and document.max_file_mb == 20
+    assert document.review_blocks.exists()
+
+
+def test_new_league_gets_no_documents_or_types_by_itself(client, tournament):
+    _login(client, tournament)
+    client.post(
+        reverse("tournament:league_create", kwargs={"slug": tournament.slug}),
+        {
+            "name": "Soccer Open",
+            "abbrev": "SOC",
+            "league_type": "soccer",
+            "points_win": 3,
+            "points_draw": 1,
+            "points_loss": 0,
+            "bye_home_goals": 10,
+        },
+    )
+    assert League.objects.filter(tournament=tournament, abbrev="SOC").exists()
+    assert not Document.objects.filter(tournament=tournament).exists()
+    assert not DocumentType.objects.filter(tournament=tournament).exists()
+
+
+def _migrate(targets):
+    executor = MigrationExecutor(connection)
+    executor.loader.build_graph()
+    leaves = [n for n in executor.loader.graph.leaf_nodes() if n[0] != "documents"]
+    executor.migrate([*targets, *leaves])
+    return executor.loader.project_state([*targets, *leaves]).apps
+
+
+@pytest.mark.django_db(transaction=True)
+def test_existing_soccer_document_linked_to_tournament_copy_after_migration():
+    apps = _migrate([("documents", "0006_drop_kind_and_points")])
+    try:
+        Tournament = apps.get_model("core", "Tournament")
+        League = apps.get_model("core", "League")
+        Document = apps.get_model("documents", "Document")
+        tournament = Tournament.objects.create(
+            name="T", slug="t-types", start_date="2026-01-01", end_date="2026-01-02"
+        )
+        soccer = League.objects.create(
+            tournament=tournament, name="Soccer", abbrev="SOC", league_type="soccer", order=0
+        )
+        poster = Document.objects.create(
+            tournament=tournament,
+            league=soccer,
+            name="Poster",
+            template_key="poster",
+            hand_in="file",
+            blocks=[],
+        )
+        custom = Document.objects.create(tournament=tournament, league=soccer, name="Mine")
+
+        leaf = _migrate(
+            [
+                n
+                for n in MigrationExecutor(connection).loader.graph.leaf_nodes()
+                if n[0] == "documents"
+            ]
+        )
+        Document = leaf.get_model("documents", "Document")
+        Type = leaf.get_model("documents", "DocumentType")
+        poster = Document.objects.get(pk=poster.pk)
+        assert poster.type.tournament_id == tournament.pk and poster.type.name == "Poster"
+        assert poster.type.source.tournament_id is None
+        assert Type.objects.filter(tournament_id=tournament.pk).count() == 1
+        assert Document.objects.get(pk=custom.pk).type_id is None
+        assert not hasattr(Document, "template_key") or "template_key" not in {
+            f.name for f in Document._meta.get_fields()
+        }
+    finally:
+        _migrate(
+            [
+                n
+                for n in MigrationExecutor(connection).loader.graph.leaf_nodes()
+                if n[0] == "documents"
+            ]
+        )
+
+
+def test_the_type_pages_render_for_hosts_and_the_superuser(client, tournament):
+    _login(client, tournament)
+    copy_to_tournament([_site("Poster")], tournament)
+    page = client.get(reverse("documents:tournament_types", kwargs={"slug": tournament.slug}))
+    html = page.content.decode()
+    assert page.status_code == 200 and "Copy from library" in html and "copy of Poster" in html
+    admin = UserFactory(is_superuser=True, is_staff=True)
+    client.force_login(admin)
+    page = client.get(reverse("documents:types"))
+    assert page.status_code == 200 and "Team description paper" in page.content.decode()

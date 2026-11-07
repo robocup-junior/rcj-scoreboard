@@ -11,6 +11,7 @@ from core import breaks_setup, setup_templates, wizard
 from core.models import TeamEvent
 from core.setup_apply import apply_template
 from core.tests.factories import LeagueFactory, StageFactory
+from documents.tests.factories import SITE_TYPE_NAMES
 from soccer.models import LeagueInspectionProfile
 from tests.helpers import assert_access
 
@@ -293,7 +294,9 @@ def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client,
     _at(started, "handin")
     html = host_client.get(url).content.decode()
 
-    item = Document.objects.get(league__tournament=started, league__abbrev="SV", template_key="tdp")
+    item = Document.objects.get(
+        league__tournament=started, league__abbrev="SV", type__name=SITE_TYPE_NAMES["tdp"]
+    )
     config = reverse(
         "documents:settings", kwargs={"slug": started.slug, "abbrev": "SV", "pk": item.pk}
     )
@@ -303,7 +306,7 @@ def test_the_hand_in_step_still_links_each_material_to_its_settings(host_client,
 
 def test_a_wide_item_page_carries_the_hand_in_step_bar(host_client, started, two):
     # An item for everyone has no league in its URL (P-M3); its page is part of the step too.
-    from documents.hub import seed_wide_item
+    from documents.tests.factories import seed_wide_item
 
     item = seed_wide_item(started, "community_award")[0]
     _at(started, "handin")

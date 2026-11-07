@@ -113,7 +113,7 @@
               </td>
               <td data-label="Type">
                 {% if cell.custom %}<span class="muted">custom</span>
-                {% elif cell.changed %}<span class="pill warn">changed from type</span>{% if not tournament.is_archived and not row.wide %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset</a>{% endif %}
+                {% elif cell.changed %}<span class="pill warn">changed from type</span>{% if not tournament.is_archived and not row.wide %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to type</a>{% endif %}
                 {% else %}<span class="pill mute">from type</span>{% endif %}
                 {% if cell.shared_with %}<div class="muted">shared with {{ cell.shared_with|join:", " }}</div>{% endif %}
               </td>
@@ -153,10 +153,10 @@
       <form method="post" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add a document to {{ row.league.abbrev }}">{% csrf_token %}
         <input type="hidden" name="action" value="add_item">
         <input type="hidden" name="league" value="{{ row.league.pk }}">
-        <div><label class="form-label" for="add-template-{{ row.league.pk }}">Add document</label>
-          <select class="form-select" id="add-template-{{ row.league.pk }}" name="template">
+        <div><label class="form-label" for="add-type-{{ row.league.pk }}">Add document</label>
+          <select class="form-select" id="add-type-{{ row.league.pk }}" name="type">
             <option value="">An empty document</option>
-            {% for t in row.templates %}<option value="{{ t.key }}">From template: {{ t.label }}</option>{% endfor %}
+            {% for t in row.types %}<option value="{{ t.pk }}">From type: {{ t.name }}</option>{% endfor %}
           </select></div>
         <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
           <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty document"></div>

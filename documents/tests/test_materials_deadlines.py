@@ -11,10 +11,10 @@ from core.models import TournamentMembership
 from core.scopes import StaffSnapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from core.todo import TodoContext, league_todo
+from documents.deadlines import deadline_shortcuts
 from documents.hub import parse_deadline
 from documents.models import Document
-from documents.tests.factories import item_pk, seed_standard
-from soccer.materials import deadline_shortcuts
+from documents.tests.factories import SITE_TYPE_NAMES, item_pk, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -102,7 +102,7 @@ def test_the_settings_page_shows_the_buttons(client, tournament, league, host):
 
 
 def test_a_seeded_item_starts_with_the_given_deadline_or_none(league):
-    from documents.hub import seed_item
+    from documents.tests.factories import seed_item
 
     deadline = datetime.datetime(2027, 3, 15, 0, 0, tzinfo=BERLIN)
     assert seed_item(league, "tdp", deadline=deadline)[0].default_deadline == deadline
@@ -168,10 +168,10 @@ def test_a_league_with_only_off_materials_has_no_todo(league):
 def test_the_todo_is_due_at_the_earliest_deadline(league, tournament):
     seed_standard(league)
     early = datetime.datetime(2027, 3, 1, tzinfo=BERLIN)
-    _update(league, {"template_key": "poster"}, default_deadline=early)
+    _update(league, {"type__name": SITE_TYPE_NAMES["poster"]}, default_deadline=early)
     _update(
         league,
-        {"template_key": "tdp"},
+        {"type__name": SITE_TYPE_NAMES["tdp"]},
         default_deadline=datetime.datetime(2027, 3, 20, tzinfo=BERLIN),
     )
     assert _todo_item(league)[0].due == early
@@ -182,7 +182,7 @@ def test_the_zone_is_saved_shown_and_the_local_reading_is_left_to_the_browser(
 ):
     import json
 
-    from documents.hub import ensure_material
+    from documents.tests.factories import ensure_material
     from documents.tests.test_materials_description import _item_kwargs
 
     config, _ = ensure_material(league, "tdp")
@@ -224,7 +224,7 @@ def test_any_zone_is_stored_and_shown_and_a_late_evening_utc_hand_in_is_on_time(
 ):
     import json
 
-    from documents.hub import ensure_material
+    from documents.tests.factories import ensure_material
     from documents.tests.test_materials_description import _item_kwargs
 
     config, _ = ensure_material(league, "tdp")

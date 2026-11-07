@@ -7,10 +7,8 @@ from django.urls import reverse
 
 from core.models import League, StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.hub import seed_item, templates_not_yet_in
 from documents.models import Document
-from documents.tests.factories import seed_standard
-from soccer.materials import KINDS
+from documents.tests.factories import SITE_TYPE_NAMES, seed_item, seed_standard, tournament_type
 
 pytestmark = pytest.mark.django_db
 
@@ -79,30 +77,39 @@ def test_a_custom_item_named_like_a_template_does_not_block_it(tournament, leagu
     assert created and config.name == "Poster (2)"
 
 
-def test_templates_not_yet_in_lists_only_the_missing_ones(tournament, league):
-    assert {t["key"] for t in templates_not_yet_in(league)} == set(KINDS)
-    seed_item(league, "tdp")
-    assert "tdp" not in {t["key"] for t in templates_not_yet_in(league)}
+def test_add_document_offers_the_tournament_types_not_the_site_library(tournament, league):
+    from documents.tests.factories import tournament_type
+    from documents.types import types_for_league
+
+    assert not types_for_league(tournament, league).exists()
+    tournament_type(tournament, "tdp")
+    tournament_type(tournament, "community_award")  # scope Everyone: not for a league
+    assert [t.name for t in types_for_league(tournament, league)] == ["Team description paper"]
 
 
 def test_add_item_from_a_template_and_blank_and_duplicate_names(client, tournament, league):
     _login(client, tournament)
     seed_standard(league, together=True)
-    Document.objects.filter(league=league, template_key="video").delete()
+    Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES["video"]).delete()
     client.post(
         _hub(tournament),
-        {"action": "add_item", "league": league.pk, "template": "video", "name": ""},
+        {
+            "action": "add_item",
+            "league": league.pk,
+            "type": tournament_type(tournament, "video").pk,
+            "name": "",
+        },
     )
-    assert Document.objects.filter(league=league, template_key="video").exists()
+    assert Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES["video"]).exists()
     client.post(
         _hub(tournament),
-        {"action": "add_item", "league": league.pk, "template": "", "name": "Safety form"},
+        {"action": "add_item", "league": league.pk, "type": "", "name": "Safety form"},
     )
     custom = Document.objects.get(league=league, name="Safety form")
-    assert custom.template_key == ""
+    assert custom.type_id is None
     client.post(
         _hub(tournament),
-        {"action": "add_item", "league": league.pk, "template": "", "name": "safety form"},
+        {"action": "add_item", "league": league.pk, "type": "", "name": "safety form"},
     )
     assert Document.objects.filter(league=league, name__iexact="safety form").count() == 1
 

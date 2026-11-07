@@ -10,7 +10,7 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Submission
 from documents.submissions import filter_rows, submission_rows
-from documents.tests.factories import seed_standard
+from documents.tests.factories import SITE_TYPE_NAMES, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -31,8 +31,12 @@ def world(client):
     return {"tournament": tournament, "se": se, "ls": ls, "teams": (alpha, beta, gamma)}
 
 
+def _key(document):
+    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
+
+
 def _hand_in(team, template_key, *, late=False):
-    config = team.league.documents.get(template_key=template_key)
+    config = team.league.documents.get(type__name=SITE_TYPE_NAMES[template_key])
     return Submission.objects.create(
         portal=team.portal,
         document=config,
@@ -51,7 +55,7 @@ def test_one_row_per_team_and_item_including_the_missing(world):
     _hand_in(alpha, "tdp", late=True)
     rows = submission_rows(world["tournament"])
     assert len(rows) == 3 * 4  # three teams, four items on
-    by = {(r.team.name, r.config.template_key): r.status for r in rows}
+    by = {(r.team.name, _key(r.config)): r.status for r in rows}
     assert by[("Alpha", "poster")] == "submitted"
     assert by[("Alpha", "tdp")] == "late"
     assert by[("Beta", "poster")] == "missing"
@@ -64,7 +68,7 @@ def test_filters_and_chip_counts(world, client):
     base, shown = filter_rows(rows, leagues={world["se"].pk}, item="Poster", status="missing")
     assert [r.team.name for r in shown] == ["Beta"] and len(base) == 2
     base, _ = filter_rows(rows, required_only=True)
-    assert {r.config.template_key for r in base} == {"tdp", "poster"}
+    assert {_key(r.config) for r in base} == {"tdp", "poster"}
     _, shown = filter_rows(rows, query="gam")
     assert {r.team.name for r in shown} == {"Gamma"}
     page = client.get(_url(world["tournament"]), {"status": "missing", "item": "Poster"})

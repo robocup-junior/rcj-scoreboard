@@ -12,7 +12,7 @@ from django.utils import timezone
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document, Submission, SubmissionFile, SubmissionVersion
-from documents.tests.factories import seed_standard
+from documents.tests.factories import SITE_TYPE_NAMES, seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +33,7 @@ def team():
 
 
 def _config(team, kind="poster"):
-    return Document.objects.get(league=team.league, template_key=kind)
+    return Document.objects.get(league=team.league, type__name=SITE_TYPE_NAMES[kind])
 
 
 def _set(team, kind="poster", **fields):

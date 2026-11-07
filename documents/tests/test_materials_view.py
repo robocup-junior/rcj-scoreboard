@@ -8,7 +8,7 @@ from django.urls import reverse
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from documents.models import Document
-from documents.tests.factories import seed_standard
+from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, tournament_type
 
 pytestmark = pytest.mark.django_db
 
@@ -69,9 +69,13 @@ def test_an_empty_league_offers_the_standard_types_to_add(client, tournament, le
     html = client.get(_hub(tournament)).content.decode()
     assert "Use the standard items" not in html
     assert 'aria-label="Add a document to SE"' in html
-    for label in ("Team description paper", "Poster", "Short-form video", "Engineering journal"):
-        assert f"From template: {label}" in html
-    assert html.count("From template: Community award vote") == 1  # only "Everyone" offers it
+    # Only the tournament's own types are offered; nothing is copied into it by itself.
+    assert "From type:" not in html
+    for key in ("tdp", "poster", "community_award"):
+        tournament_type(tournament, key)
+    html = client.get(_hub(tournament)).content.decode()
+    assert "From type: Team description paper" in html and "From type: Poster" in html
+    assert html.count("From type: Community award vote") == 1  # only "Everyone" offers it
 
 
 def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament, league, host):
@@ -94,7 +98,7 @@ def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
 ):
     seed_standard(league, together=True)
     html = client.get(_hub(tournament)).content.decode()
-    poster = Document.objects.get(league=league, template_key="poster")
+    poster = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["poster"])
     edit = reverse(
         "documents:settings", kwargs={"slug": tournament.slug, "abbrev": "SE", "pk": poster.pk}
     )
@@ -111,7 +115,7 @@ def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
 
 def test_the_requirement_is_set_inline_and_off_keeps_the_row(client, tournament, league, host):
     seed_standard(league, together=True)
-    video = Document.objects.get(league=league, template_key="video")
+    video = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
     client.post(
         _hub(tournament), {"action": "set_requirement", "item": video.pk, "requirement": "off"}
     )
@@ -193,7 +197,7 @@ def test_the_inline_date_keeps_the_time_and_zone_and_blank_clears_it(
     client, tournament, league, host
 ):
     seed_standard(league, together=True)
-    poster = Document.objects.get(league=league, template_key="poster")
+    poster = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["poster"])
     client.post(
         _hub(tournament), {"action": "set_deadline", "item": poster.pk, "date": "2026-11-06"}
     )
@@ -248,7 +252,7 @@ def test_the_to_do_counts_the_items_without_a_deadline(league):
         return [i.title for i in league_todo(league, ctx=ctx) if i.step == "item_deadline"]
 
     assert titles() == ["4 items in SE have no deadline"]
-    video = Document.objects.get(league=league, template_key="video")
+    video = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
     video.requirement, video.enabled = "off", False
     video.save()
     assert titles() == ["3 items in SE have no deadline"]
