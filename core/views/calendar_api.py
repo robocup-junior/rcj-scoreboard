@@ -752,7 +752,7 @@ class CalendarMoveColumnView(_Api):
         body = self.body()
         target = self.tournament.fields.filter(pk=_int(body.get("target"))).first()
         if target is None:
-            raise _BadRequest("Choose the table to move to.")
+            raise _BadRequest("Choose the field to move to.")
         confirm = [int(i) for i in body.get("confirm", []) if str(i).isdigit()]
         apply = not body.get("preview")
         staff = self.staff
@@ -785,7 +785,7 @@ class CalendarMoveColumnView(_Api):
             else:
                 source = self.tournament.fields.filter(pk=_int(body.get("source"))).first()
                 if source is None:
-                    raise _BadRequest("Choose the table that is out.")
+                    raise _BadRequest("Choose the field that is out.")
                 source_pk = source.pk
                 since = self.local_time(body.get("since"))
                 plan = run_swap(

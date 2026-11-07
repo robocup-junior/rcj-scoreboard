@@ -624,7 +624,7 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
                 messages.warning(
                     request,
                     f"You were added as a referee of {match.code}, but you have a {label} "
-                    "there. The conflict is flagged for the organizing committee to resolve.",
+                    "there. The conflict is flagged for the organizers to resolve.",
                 )
             else:
                 messages.info(request, f"You were added as a referee of {match.code}.")

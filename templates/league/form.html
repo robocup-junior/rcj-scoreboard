@@ -50,7 +50,7 @@
         {% include "soccer/_setup_field.html" with field=form.tiebreak_order %}
       </div>
       <p class="setup-intro" data-bye-line>A bye counts as a <strong data-bye-goals>{{ form.bye_home_goals.value|default_if_none:"" }}</strong>:0 win, worth <strong data-bye-points>{{ form.points_win.value|default_if_none:"" }}</strong> points. (The points are the win points.)</p>
-      <p class="setup-intro" data-cap-example>Try it: a finished game
+      <p class="setup-intro" data-cap-example>Try it: a finished match
         <input type="number" min="0" value="15" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-home aria-label="Home goals in the example">
         :
         <input type="number" min="0" value="3" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-away aria-label="Away goals in the example">

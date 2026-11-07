@@ -182,7 +182,7 @@ def test_a_conflicted_referee_is_added_and_flagged(scorer_client, scorer, match)
     assert resp.status_code == 200
     row = MatchReferee.objects.get()
     assert row.referee == ref
-    assert b"flagged for the organizing committee" in resp.content
+    assert b"flagged for the organizers" in resp.content
     entry = LogEntry.objects.filter(
         object_pk=str(row.pk), additional_data__opened_in_app=True
     ).get()

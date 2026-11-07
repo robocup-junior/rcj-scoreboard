@@ -511,7 +511,7 @@ class LeagueForm(forms.ModelForm):
         min_value=1,
         label="Goal difference cap",
         help_text=(
-            "A game counts for at most this goal difference in the standings: with 10, "
+            "A match counts for at most this goal difference in the standings: with 10, "
             "15:3 counts as 13:3. Results keep the actual score. Leave empty for no cap."
         ),
     )

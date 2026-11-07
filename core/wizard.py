@@ -156,7 +156,7 @@ STEPS: tuple[Step, ...] = (
     ),
     Step(
         "modules",
-        "Comms modules",
+        "Soccer communication modules",
         "Which communication module (by MAC address) belongs to which robot and team.",
         pages=("setup_modules",),
         needs=("leagues",),

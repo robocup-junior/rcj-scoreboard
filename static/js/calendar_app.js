@@ -1018,7 +1018,7 @@
       const others = D.tables.filter((t) => t.id !== +id).map((t) => [t.id, t.name]);
       if (!others.length) continue;
       const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
-        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the table below', strong: false, select: { label: 'Table', options: others } });
+        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
       if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
     }
   }

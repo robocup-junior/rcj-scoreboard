@@ -30,7 +30,7 @@ from soccer.models import (
 )
 
 MODE_HELP = (
-    "Once per event: a robot's latest inspection counts for the rest of the event. "
+    "Once per tournament: a robot's latest inspection counts for the rest of the tournament. "
     "Once a day: each match day needs its own inspection. "
     "Before every game: each robot needs a full inspection right before each game "
     "(soccer only, the default); a robot without one shows as blocked until it is inspected. "
