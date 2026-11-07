@@ -190,7 +190,7 @@ REGISTRY: dict[str, WarningKind] = {
             TEST_TABLE,
             "Test field",
             AMBER,
-            "This is a test field: {name} is not used for matches by auto-place.",
+            "This is a test field: {name} is not used for matches by automatic scheduling.",
             detail="This is a test field",
             collision="is on a test field",
         ),

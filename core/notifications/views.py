@@ -683,9 +683,9 @@ def _plan_text(offsets: dict, floor: dict, fixed: int) -> str:
     )
     parts.append(f"least a team may be sent: {least or 'no minimum'}")
     parts.append(
-        f"{fixed} fixed time{'s' if fixed != 1 else ''} for one-off events"
+        f"{fixed} fixed time{'s' if fixed != 1 else ''} for one-off calendar items"
         if fixed
-        else "no fixed times for one-off events"
+        else "no fixed times for one-off calendar items"
     )
     return "; ".join(parts)
 

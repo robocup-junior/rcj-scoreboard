@@ -449,7 +449,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "autoplace",
             3,
-            title=f"Place {stage.name} on the calendar",
+            title=f"Schedule {stage.name} on the calendar",
             hint=(
                 f"{summary.unscheduled_count} match(es) without a time."
                 if summary and summary.unscheduled_count

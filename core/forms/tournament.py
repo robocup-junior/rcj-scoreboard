@@ -54,11 +54,11 @@ _DAY_WINDOW_LABELS = {
 _DAY_WINDOW_HELP = {
     "day_starts_at": (
         "The same hours apply to every day of the tournament; different hours per day are not "
-        "supported. To block time on one day, add an Avoid event to the calendar."
+        "supported. To block time on one day, add an Avoid calendar item to the calendar."
     ),
     "day_ends_at": (
         "The same on every day. Set both times or neither. To block time on one day, add a "
-        "Avoid event to the calendar."
+        "Avoid calendar item to the calendar."
     ),
 }
 # The first and last day: plain date inputs, which ``js/date_range.js`` pairs with a small month
@@ -211,7 +211,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         label="Copy the setup of",
         required=False,
         help_text=(
-            "Leagues, fields, Avoid events, stage plans and checklists of an earlier tournament "
+            "Leagues, fields, Avoid calendar items, stage plans and checklists of an earlier tournament "
             "you run, shifted onto the new dates. Teams, referees, people and results are never "
             "copied. This replaces the template above."
         ),
