@@ -173,7 +173,7 @@ class TestPreviewConfirm:
         body = resp.content.decode()
         assert "Only region admins of Germany and site admins can import there." in body
         assert "ask a site admin to make your account a region admin" in body
-        assert "ask a host of the tournament" not in body
+        assert "ask an organizer of the tournament" not in body
 
     def test_confirm_without_session_restarts(self, client, region):
         resp = client.post(CONFIRM_URL)

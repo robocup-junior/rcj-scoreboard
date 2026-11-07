@@ -197,7 +197,9 @@ def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
     if sent:
         messages.success(request, f"Sent {sent} email(s).")
     if errors:
-        messages.error(request, f"{errors} email(s) failed to send — see the sent log for details.")
+        messages.error(
+            request, f"{errors} email(s) failed to send — see the outgoing messages for details."
+        )
     if skipped:
         messages.warning(
             request, f"Skipped {skipped} team(s) with no matching contact email on file."
@@ -206,7 +208,7 @@ def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
         messages.error(
             request,
             f"Stopped after {settings.MAIL_BATCH_SECONDS} s: {unsent} recipient(s) were not emailed. "
-            "Check the sent log and send again to the remaining teams.",
+            "Check the outgoing messages and send again to the remaining teams.",
         )
     if not (sent or errors or skipped or unsent):
         messages.warning(request, "No recipients selected.")

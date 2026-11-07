@@ -5,10 +5,11 @@
   <span class="cur">Templates</span>
 {% endblock %}
 
-{% block tournament_heading %}Mail templates{% endblock %}
+{% block page_title %}Message Templates · {% endblock %}
+{% block tournament_heading %}Message templates{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing mails</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
   <a class="btn btn-primary" href="{% url 'tournament:mail_template_create' slug=tournament.slug %}">New template</a>
 {% endblock %}
 
@@ -19,7 +20,7 @@
   </div>
   {% if templates %}
     <div class="table-wrap">
-      <table class="table table-sm table-borderless stack" aria-label="Mail templates">
+      <table class="table table-sm table-borderless stack" aria-label="Message templates">
         <thead>
           <tr><th>Name</th><th>Subject</th><th>Scope</th><th style="text-align:right">Actions</th></tr>
         </thead>

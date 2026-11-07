@@ -1,6 +1,6 @@
 {% extends "accounts/_auth_page.html" %}
 
-{% block title %}Check your email · RCJ Scoreboard{% endblock %}
+{% block title %}Check Your Email · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs %}<span class="cur">Check your email</span>{% endblock %}
 {% block auth_heading %}Check your email{% endblock %}
 {% block auth_sub %}{{ message }}{% endblock %}
@@ -11,7 +11,7 @@
 </p>
 {% if new_accounts_busy %}
 <p class="mb-0 mt-2" style="color:var(--ink-2)">
-  Too many login requests right now, so no link can be sent to an address that has no
+  Too many sign-in requests right now, so no link can be sent to an address that has no
   account yet. If you do not receive one, try again later.
 </p>
 {% endif %}

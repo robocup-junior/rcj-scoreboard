@@ -294,7 +294,7 @@ def plan_recipient(
             "manage_path": aud.manage_path,
             "why": "you follow a team"
             if isinstance(aud.optin, FollowerPrefs)
-            else "your address was signed up for schedule emails",
+            else "an organizer added your address to the schedule emails",
         }
         if expires:
             payload["expires_at"] = expires.isoformat()

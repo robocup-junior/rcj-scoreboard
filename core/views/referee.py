@@ -195,9 +195,9 @@ class RefereePastEventsView(
         if raw.isdigit() and int(raw) <= 32767:
             referee.past_events = int(raw)
             referee.save(update_fields=["past_events"])
-            messages.success(request, f"Past events set to {raw}.")
+            messages.success(request, f"Past tournaments set to {raw}.")
         else:
-            messages.error(request, "Choose a whole number of past events.")
+            messages.error(request, "Choose a whole number of past tournaments.")
         return redirect(self.referee_detail_url())
 
 
@@ -506,14 +506,14 @@ class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
 
     def get_confirm_warning(self):
         warning = (
-            f"Auto-place may then pick {_full_name(self.referee)} for "
+            f"Automatic scheduling may then pick {_full_name(self.referee)} for "
             f"{self.object.team.name}'s matches, and assigning them by hand no longer asks "
             "for a confirmation."
         )
         if self.object.reason:
             # Named but never shown: a manager without the reason capability removes it too.
             warning += (
-                " A reason was recorded for this conflict (only hosts and admins see it). "
+                " A reason was recorded for this conflict (only organizers and admins see it). "
                 "It is deleted too."
             )
         return warning

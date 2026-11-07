@@ -1,6 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {# One page for every sport (core.views.sport); the sport's tools come from core.sports. #}
 
+{% block page_title %}{{ sport.label }} · {% endblock %}
 {% block tournament_heading %}{{ sport.label }}{% endblock %}
 
 {% block tournament_actions %}

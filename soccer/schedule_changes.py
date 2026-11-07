@@ -616,7 +616,7 @@ def resolve_match(match, *, version, actor=None):
         template = match.stage.league.tournament.schedule_template
         if not template.autoplace_enabled:
             raise ScheduleChangeError(
-                ["Automatic placement is disabled in tournament schedule settings."]
+                ["Automatic scheduling is disabled in tournament schedule settings."]
             )
         count = referees_per_match_for(match.stage)[0]
         try:
@@ -627,7 +627,7 @@ def resolve_match(match, *, version, actor=None):
         result = _attempt_match(match, state, count)
         if isinstance(result, Unplaced):
             raise ScheduleChangeError(
-                [f"No automatic placement found: {result.reason.value.replace('_', ' ')}."]
+                [f"No automatic scheduling found: {result.reason.value.replace('_', ' ')}."]
             )
         return _apply_changes(
             [
