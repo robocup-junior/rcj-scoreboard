@@ -26,7 +26,7 @@ from soccer.past_events import counts_for
 
 CONFLICT_HELP = (
     "Teams this referee must not officiate, e.g. their own school's or a relative's team. "
-    "Auto-place never picks them for these teams' matches, and assigning them by hand "
+    "Automatic scheduling never picks them for these teams' matches, and assigning them by hand "
     "asks for a confirmation."
 )
 CONFLICT_EDIT_HELP = (

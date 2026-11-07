@@ -6,7 +6,7 @@
   {% if limited %}<p>Too many requests from your network. Please try again later.</p>
   {% elif not follow %}<p>This link is not valid any more.</p>
   {% elif refused %}<p>Following is not possible for this tournament any more.</p>
-  {% elif done %}<div class="alert alert-success" role="status">You now follow {{ follow.team.name }}. Every mail has a link to stop.</div>
+  {% elif done %}<div class="alert alert-success" role="status">You now follow {{ follow.team.name }}. Every message has a link to stop.</div>
   {% else %}
     <p>Follow <strong>{{ follow.team.name }}</strong> at {{ follow.tournament.name }} by email as <strong>{{ follow.email }}</strong>? You get a reminder before each match and a note when it moves. We record when these emails are sent and opened.</p>
     <form method="post">{% csrf_token %}<button class="btn btn-primary" type="submit">Yes, follow</button></form>

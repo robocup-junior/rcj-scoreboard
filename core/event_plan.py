@@ -32,7 +32,7 @@ class PlanError(ValueError):
 @dataclass
 class Params:
     mode: str = "once"
-    name: str = "Event"
+    name: str = "Calendar item"
     length: int = 60
     instances: int = 2
     day: datetime.date | None = None
@@ -89,7 +89,7 @@ def parse(tournament, body: dict) -> Params:
         )
     return Params(
         mode=mode,
-        name=(body.get("name") or "Event").strip()[:100] or "Event",
+        name=(body.get("name") or "Calendar item").strip()[:100] or "Calendar item",
         length=length,
         instances=instances,
         day=day,

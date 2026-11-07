@@ -37,7 +37,7 @@ def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields
         tournament=tournament,
         disciplines=disciplines,
         **{
-            "name": "Event",
+            "name": "Calendar item",
             "kind": "briefing",
             "starts_at": at(tournament, hour),
             "ends_at": at(tournament, hour, 30),

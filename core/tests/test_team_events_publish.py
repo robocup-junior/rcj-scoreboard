@@ -152,7 +152,7 @@ def test_the_calendar_marks_the_state_and_the_publish_page_lists_changes(
     page = host_client.get(
         reverse("tournament:team_event_publish", kwargs={"slug": tournament.slug})
     ).content.decode()
-    assert "Publishing 1 event" in page
+    assert "Publishing 1 calendar item" in page
 
 
 def test_save_through_the_service_keeps_published_state(tournament, team):
