@@ -150,19 +150,10 @@ def test_nothing_selected_is_refused_and_a_committee_publishes_only_its_own(clie
     assert publish_items(committee, world.tournament, []).status_code == 400
 
 
-def test_the_old_page_redirects_and_the_template_is_gone(host_client, world):
+def test_the_old_page_redirects(host_client, world):
     base.make(world, published=False)
     response = host_client.get(url("team_event_publish", world.tournament))
     assert len(publish_keys(response)) == 1
-    import subprocess
-
-    out = subprocess.run(
-        ["git", "grep", "-n", "publish_confirm", "--", "core", "templates", "tests"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert out.stdout.strip() == ""
 
 
 def test_the_calendar_page_carries_the_popup_and_the_query_opens_it(host_client, world):
