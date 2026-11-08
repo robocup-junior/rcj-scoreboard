@@ -35,29 +35,33 @@
 
   function show(node, visible) { node.hidden = !visible; }
 
+  // The state of the item as the server last said it. The answers (ok and stale) go in through
+  // store.applyState; the screen follows it in place, so what is typed in the form above stays.
+  var store = window.rcj.store({ data: { item: { token: box.dataset.token, cancelled: !reinstateForm.hidden } } });
+  var focusAfter = false;
+  store.subscribe(function (s) {
+    var item = s.data && s.data.item;
+    if (!item) return;
+    box.dataset.token = item.token;
+    show(cancelBtn, !item.cancelled);
+    show(reinstateForm, item.cancelled);
+    var line = document.querySelector("[data-status-cancelled]");
+    if (line) show(line, item.cancelled);
+    if (focusAfter) (item.cancelled ? reinstateForm.querySelector("button") : cancelBtn).focus();
+  });
+
   function run(cmd, opener) {
     ask(cmd, opener).then(function (answer) {
       if (!answer.ok) return;
       var url = (cmd === "reinstate" ? reinstateForm : box.querySelector('[data-item-cmd="' + cmd + '"]')).dataset.url;
-      var payload = { token: box.dataset.token };
+      var payload = {};
       if (answer.ticks.leagues) payload.confirm_leagues = true;
-      window.rcj.command(url, payload).then(function (res) {
-        if (res.cancelled) return;
-        if (!res.ok) {
-          window.rcj.dialog.info({ title: res.stale ? "Changed meanwhile" : "That did not work", body: res.message || "Nothing was changed.", action: res.stale ? "Reload" : "OK" })
-            .then(function () { if (res.stale) location.reload(); });
-          return;
-        }
+      focusAfter = true;
+      window.rcj.command(url, payload, { store: store, token: function (d) { return d.item.token; } }).then(function (res) {
+        focusAfter = false;
+        if (res.cancelled || !res.ok) return; // rcj.command showed the message; the form keeps its draft
         if (cmd === "delete") { location.assign(res.state.next); return; } // the calendar shows the message
-        box.dataset.token = res.state.item.token;
-        var cancelled = !!(res.state.item && res.state.item.cancelled);
-        show(cancelBtn, !cancelled);
-        show(reinstateForm, cancelled);
-        var line = document.querySelector("[data-status-cancelled]");
-        if (line) show(line, cancelled);
         window.rcj.toast(res.message, { level: "success" });
-        // focus moves to the replacement button
-        (cancelled ? reinstateForm.querySelector("button") : cancelBtn).focus();
         if (window.RCJCalendar && window.RCJCalendar.reload) window.RCJCalendar.reload();
       });
     });

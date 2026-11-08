@@ -114,3 +114,36 @@ def test_ck_calitem_22_no_javascript_fallback_posts_to_the_old_url(host_page, sm
     slug = smoke.tournament.slug
     r = page.request.get(f"/t/{slug}/team-events/{item.pk}/cancel/")
     assert r.status == 200 and "Cancel the calendar item" in r.text()
+
+
+def test_a_stale_cancel_keeps_what_is_typed_and_updates_the_page_in_place(host_page, smoke, item):
+    """RA-S2: someone else saved the item; Cancel answers stale. The page explains, applies the
+    new state and does not reload, so the typed name in the form above stays."""
+    page = host_page
+    edit(page, smoke, item)
+    name = page.locator('input[name="name"]')
+    name.fill("My typed name")
+    other = TeamEvent.objects.get(pk=item.pk)
+    other.place = "Somewhere else"
+    other.save()
+    page.evaluate("window.__noReload = true")
+    page.get_by_role("link", name="Cancel the calendar item").click()
+    dialog = page.locator(".rcj-dialog")
+    dialog.locator('[data-rcj="action"]').click()
+    expect(dialog).to_contain_text("Nothing was saved")
+    expect(dialog.locator('[data-rcj="action"]')).to_have_text("Reload")
+    dialog.locator('[data-rcj="action"]').click()
+    expect(dialog).to_have_count(0)
+    assert page.evaluate("window.__noReload") is True  # the page was not reloaded
+    expect(name).to_have_value("My typed name")
+    # the browser logs the 409 itself; anything else would still fail the test
+    assert page.console_errors == ["Failed to load resource: the server responded with a status of 409 (Conflict)"]
+    page.console_errors.clear()
+    item.refresh_from_db()
+    assert item.status == "scheduled"
+    # the new token is in place: the same click now works
+    page.get_by_role("link", name="Cancel the calendar item").click()
+    dialog.locator('[data-rcj="action"]').click()
+    expect(page.get_by_role("button", name="Reinstate the calendar item")).to_be_visible()
+    item.refresh_from_db()
+    assert item.status == "cancelled"

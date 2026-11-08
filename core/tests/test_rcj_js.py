@@ -142,6 +142,39 @@ def test_command_keeps_earlier_confirmations_across_rounds():
     }
 
 
+def test_command_sends_the_token_from_the_store_and_applies_state_on_stale_with_a_reload_dialog():
+    """RA-S2: stale -> applyState(state), then rcj.dialog.info with the message and "Reload"."""
+    out = run_js(
+        """const infos = [];
+        rcj.dialog.info = (o) => { infos.push(o); return Promise.resolve(); };
+        const store = rcj.store({data: {item: {token: 'T1'}}});
+        __script.push([409, {stale: true, message: 'Poster was changed by Anna 2 minutes ago. Nothing was saved.', state: {item: {token: 'T2'}}}]);
+        const a = await rcj.command('/m/', {x: 1}, {store, token: (d) => d.item.token});
+        return {sent: JSON.parse(calls[0].init.body), kind: a.kind, handled: a.handled, token: store.data.item.token, infos};"""
+    )
+    assert out["sent"] == {"x": 1, "token": "T1"}
+    assert out["kind"] == "stale" and out["handled"] is True and out["token"] == "T2"
+    assert len(out["infos"]) == 1
+    assert out["infos"][0]["action"] == "Reload" and "Nothing was saved" in out["infos"][0]["body"]
+
+
+def test_command_shows_errors_and_archived_in_the_dialog_and_can_opt_out():
+    out = run_js(
+        """const infos = [];
+        rcj.dialog.info = (o) => { infos.push(o); return Promise.resolve(); };
+        __script.push([400, {error: 'Choose a table.'}], [423, {ok: false, reason: 'archived'}], [403, {error: 'No.'}], [200, {ok: true, state: {a: 1}}]);
+        const store = rcj.store({data: {}});
+        const e = await rcj.command('/m/', {});
+        const r = await rcj.command('/m/', {});
+        const quiet = await rcj.command('/m/', {}, {handle: false});
+        const ok = await rcj.command('/m/', {}, {store});
+        return {e: e.handled, r: r.handled, quiet: quiet.handled || false, infos: infos.map((i) => i.body), data: store.data, ok: ok.ok};"""
+    )
+    assert out["e"] and out["r"] and out["quiet"] is False and out["ok"]
+    assert out["infos"][0] == "Choose a table." and "archived" in out["infos"][1]
+    assert len(out["infos"]) == 2 and out["data"] == {"a": 1}
+
+
 def test_command_cancel_stops_without_a_second_post():
     out = run_js(
         """__script.push([409, {needs_confirm: true, warnings: []}]);

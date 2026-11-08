@@ -131,6 +131,26 @@
     return out;
   }
   // options.onWarn(answer) -> Promise<truthy | {ok}>; default: rcj.dialog.warn when it is loaded.
+  // options.token: the token of what the user saw, a value or fn(store.data); options.store: a rcj.store.
+  // The four answers are handled here (FRONTEND-ARCHITECTURE 1.3, 1.5, 5) unless options.handle === false:
+  //   ok     -> the answer's state goes into the store;
+  //   stale  -> the state goes into the store, then an info dialog with the message and "Reload";
+  //   error / archived -> an info dialog with the message.
+  // The caller's form is never reloaded or re-rendered by this, so a draft stays. answer.handled is true
+  // when a dialog was shown.
+  function settle(answer, options) {
+    if (options.handle === false) return answer;
+    if (answer.state && options.store && (answer.ok || answer.stale)) options.store.applyState(answer.state);
+    if (answer.ok || answer.cancelled || answer.needsConfirm) return answer;
+    answer.handled = true;
+    if (!rcj.dialog || !rcj.dialog.info) return answer;
+    var body = answer.message || (answer.archived ? "This tournament has been archived, so nothing can be changed." : "Nothing was changed.");
+    return rcj.dialog.info({
+      title: answer.stale ? "Changed meanwhile" : answer.archived ? "Archived" : "That did not work",
+      body: body,
+      action: answer.stale ? "Reload" : "OK",
+    }).then(function () { return answer; });
+  }
   rcj.command = function (url, body, options) {
     options = options || {};
     var rounds = options.rounds || 6;
@@ -140,7 +160,8 @@
         return Promise.resolve(classify(409, { error: "That kept asking for confirmation. Nothing was changed." }));
       }
       var payload = Object.assign({}, body);
-      if (options.token !== undefined) payload.token = options.token;
+      var token = typeof options.token === "function" ? options.token(options.store ? options.store.data : undefined) : options.token;
+      if (token !== undefined) payload.token = token;
       if (n > 0 || Object.keys(confirm).length) payload.confirm = confirm;
       return rcj.api.post(url, payload).then(function (answer) {
         if (!answer.needsConfirm) return answer;
@@ -158,7 +179,7 @@
         });
       });
     }
-    return round(0);
+    return round(0).then(function (answer) { return settle(answer, options); });
   };
 
   // ---- data: the json_script element -------------------------------------------------------
