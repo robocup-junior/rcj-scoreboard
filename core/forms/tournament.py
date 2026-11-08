@@ -1050,7 +1050,7 @@ class ScheduleTemplateForm(forms.ModelForm):
 
     #: The "Warnings" section of the page, in order (``templates/tournament/schedule_settings.html``).
     WARNING_LABELS = {
-        "rest_threshold_minutes": "Rest between a team's matches",
+        "rest_threshold_minutes": "Minimum rest before match (minutes)",
         "transition_minutes": "Transition between a team's other items",
     }
 
