@@ -28,6 +28,7 @@ from django.utils import timezone
 from core.mail_models import OutboundEmail
 from core.models import TournamentMembership
 from core.tests.factories import (
+    LeagueFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -35,7 +36,9 @@ from core.tests.factories import (
     add_staff,
     make_rescue_league,
 )
-from documents.models import Review, ReviewAssignment, SubmissionFile, TeamPortal
+from documents.models import Review, ReviewAssignment, Submission, SubmissionFile, TeamPortal
+from documents.review import reviewers_path
+from documents.submissions import submission_rows
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -56,13 +59,15 @@ pytestmark = pytest.mark.django_db
 
 
 def _assignments_url(tournament, league):
-    return reverse(
-        "documents:review_assignments",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "item": DocumentFactory(league=league).pk,
-        },
+    """The Reviewers tab, where reviewers are assigned."""
+    return reverse("documents:reviewers", kwargs={"slug": tournament.slug})
+
+
+def _assign(client, tournament, league, data):
+    """POST ``data`` to the Reviewers tab for the league's document."""
+    return client.post(
+        _assignments_url(tournament, league),
+        {"document": DocumentFactory(league=league).pk, **data},
     )
 
 
@@ -112,7 +117,7 @@ def _csv_upload(rows, header="ReviewerEmail,BlockTitle,TeamName"):
 
 
 def _session_key(league):
-    return f"rescue_review_assignment_import:{league.id}"
+    return f"review_assignment_import:{league.tournament_id}"
 
 
 # ---------------------------------------------------------------------------
@@ -127,8 +132,10 @@ def test_add_blank_team_creates_all_teams_assignment(client):
     reviewer = ReviewerFactory(league=league)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(
-        _assignments_url(tournament, league),
+    resp = _assign(
+        client,
+        tournament,
+        league,
         {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": ""},
     )
     assert resp.status_code in (302, 303)
@@ -145,8 +152,10 @@ def test_add_with_team_creates_team_scoped_assignment(client):
     team = TeamFactory(league=league)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(
-        _assignments_url(tournament, league),
+    resp = _assign(
+        client,
+        tournament,
+        league,
         {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": team.pk},
     )
     assert resp.status_code in (302, 303)
@@ -162,8 +171,8 @@ def test_add_duplicate_does_not_create_second_row_shows_info(client):
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     payload = {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": ""}
 
-    client.post(_assignments_url(tournament, league), payload)
-    resp = client.post(_assignments_url(tournament, league), payload)
+    _assign(client, tournament, league, payload)
+    resp = _assign(client, tournament, league, payload)
 
     assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 1
     assert any("already exists" in m for m in _messages(resp))
@@ -177,28 +186,191 @@ def test_remove_deletes_assignment_in_same_league(client):
     assignment = ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(
-        _assignments_url(tournament, league), {"action": "remove", "assignment_pk": assignment.pk}
-    )
+    resp = _assign(client, tournament, league, {"action": "remove", "assignment_pk": assignment.pk})
     assert resp.status_code in (302, 303)
     assert not ReviewAssignment.objects.filter(pk=assignment.pk).exists()
 
 
-def test_remove_cross_league_assignment_is_not_deletable(client):
+def test_remove_of_another_sports_assignment_is_forbidden(client):
     tournament = TournamentFactory(is_public=False)
-    league = make_rescue_league(tournament)
-    other_league = make_rescue_league(tournament, abbrev="RSB", name="Other Rescue")
-    other_block = ReviewBlockFactory(league=other_league)
-    other_reviewer = ReviewerFactory(league=other_league)
-    other_assignment = ReviewAssignmentFactory(review_block=other_block, reviewer=other_reviewer)
-    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    rescue = make_rescue_league(tournament)
+    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
+    assignment = ReviewAssignmentFactory(
+        review_block=ReviewBlockFactory(league=soccer), reviewer=ReviewerFactory(league=soccer)
+    )
+    client.force_login(add_staff(tournament, "rescue.committee"))
 
     resp = client.post(
-        _assignments_url(tournament, league),
-        {"action": "remove", "assignment_pk": other_assignment.pk},
+        _assignments_url(tournament, rescue), {"action": "remove", "assignment_pk": assignment.pk}
     )
-    assert resp.status_code in (302, 303)
-    assert ReviewAssignment.objects.filter(pk=other_assignment.pk).exists()
+    assert resp.status_code == 403
+    assert ReviewAssignment.objects.filter(pk=assignment.pk).exists()
+
+
+def _soccer_rubric(tournament, sections=2):
+    """A soccer league with one document, its sections, a reviewer and three teams."""
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    document = DocumentFactory(league=league, name="Team description paper")
+    blocks = [ReviewBlockFactory(league=league, document=document) for _ in range(sections)]
+    reviewer = ReviewerFactory(league=league)
+    teams = [TeamFactory(league=league) for _ in range(3)]
+    return league, document, blocks, reviewer, teams
+
+
+def test_adding_one_section_for_two_teams_creates_just_those_rows(client):
+    tournament = TournamentFactory(is_public=False)
+    league, document, blocks, reviewer, teams = _soccer_rubric(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = _assign(
+        client,
+        tournament,
+        league,
+        {
+            "action": "add",
+            "document": document.pk,
+            "review_block": [blocks[0].pk],
+            "reviewer": [reviewer.pk],
+            "team": [teams[0].pk, teams[1].pk],
+        },
+    )
+
+    assert resp.status_code == 302 and f"document={document.pk}" in resp["Location"]
+    assert set(ReviewAssignment.objects.values_list("review_block_id", "team_id")) == {
+        (blocks[0].pk, teams[0].pk),
+        (blocks[0].pk, teams[1].pk),
+    }
+
+
+def test_adding_with_no_section_ticked_assigns_every_section(client):
+    tournament = TournamentFactory(is_public=False)
+    league, document, blocks, reviewer, _teams = _soccer_rubric(tournament, sections=3)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    _assign(
+        client,
+        tournament,
+        league,
+        {"action": "add", "document": document.pk, "reviewer": [reviewer.pk]},
+    )
+
+    assert set(ReviewAssignment.objects.values_list("review_block_id", "team_id")) == {
+        (block.pk, None) for block in blocks
+    }
+
+
+def test_another_sports_committee_cannot_assign_on_a_document_outside_its_leagues(client):
+    tournament = TournamentFactory(is_public=False)
+    league, document, blocks, reviewer, _teams = _soccer_rubric(tournament)
+    client.force_login(add_staff(tournament, "rescue.committee"))
+
+    resp = _assign(
+        client,
+        tournament,
+        league,
+        {
+            "action": "add",
+            "document": document.pk,
+            "review_block": [blocks[0].pk],
+            "reviewer": [reviewer.pk],
+        },
+    )
+
+    assert resp.status_code == 403
+    assert not ReviewAssignment.objects.exists()
+    page = client.get(_assignments_url(tournament, league))
+    assert document not in page.context["documents"]
+
+
+def test_the_old_assignments_url_redirects_to_the_reviewers_tab_of_that_document(client):
+    tournament = TournamentFactory(is_public=False)
+    league, document, _blocks, _reviewer, _teams = _soccer_rubric(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(
+        reverse(
+            "documents:review_assignments",
+            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "item": document.pk},
+        )
+    )
+
+    assert resp.status_code == 302
+    assert resp["Location"] == f"{_assignments_url(tournament, league)}?document={document.pk}"
+
+
+def test_the_tab_lists_the_assignments_of_the_filtered_document_with_their_teams(client):
+    tournament = TournamentFactory(is_public=False)
+    league, document, blocks, reviewer, teams = _soccer_rubric(tournament)
+    other = DocumentFactory(league=league, name="Poster")
+    ReviewAssignmentFactory(review_block=blocks[0], reviewer=reviewer, team=teams[0])
+    ReviewAssignmentFactory(review_block=blocks[0], reviewer=reviewer, team=teams[1])
+    ReviewAssignmentFactory(
+        review_block=ReviewBlockFactory(league=league, document=other), reviewer=reviewer
+    )
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    page = client.get(_assignments_url(tournament, league), {"document": document.pk})
+
+    (row,) = page.context["assignments"]
+    assert row["document"] == document and row["block"] == blocks[0]
+    assert {a.team for a in row["teams"]} == {teams[0], teams[1]}
+    assert len(client.get(_assignments_url(tournament, league)).context["assignments"]) == 2
+
+
+def test_status_rows_count_reviewers_and_tell_each_ones_progress(client):
+    tournament = TournamentFactory(is_public=False)
+    league, document, blocks, _reviewer, teams = _soccer_rubric(tournament, sections=2)
+    team = teams[0]
+    questions = [ReviewQuestionFactory(review_block=b) for b in blocks for _ in range(2)]
+    submission = Submission.objects.create(
+        portal=team.portal, document=document, answers={}, submitted_at=timezone.now()
+    )
+    reviewers = [
+        ReviewerFactory(league=league, user=UserFactory(email=f"r{i}@x.test")) for i in range(3)
+    ]
+    for reviewer in reviewers:
+        for block in blocks:
+            ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
+    done_at = timezone.now()
+    ReviewFactory(
+        submission=submission,
+        reviewer=reviewers[0].user,
+        scores={str(q.pk): 4 for q in questions},
+        submitted_at=done_at,
+    )
+    ReviewFactory(
+        submission=submission, reviewer=reviewers[1].user, scores={str(questions[0].pk): 2}
+    )
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    (row,) = [
+        r
+        for r in submission_rows(tournament, with_reviewers=True)
+        if r.team == team and r.config == document
+    ]
+
+    assert (row.reviewers_done, row.reviewers_expected, row.reviewers_missing) == (1, 3, True)
+    done, halfway, untouched = row.reviewers
+    assert (done.state, done.submitted_at) == ("submitted", done_at)
+    assert (halfway.state, halfway.answered, halfway.total) == ("in_progress", 1, 4)
+    assert (untouched.state, untouched.answered) == ("not_started", 0)
+    assert halfway.sections == [b.title for b in blocks]
+    page = client.get(reverse("documents:submissions", kwargs={"slug": tournament.slug}))
+    assert "1 of 3 reviewers done" in page.content.decode()
+    assert "answered 1 of 4" in page.content.decode()
+
+
+def test_status_row_without_an_assigned_reviewer_says_so(client):
+    tournament = TournamentFactory(is_public=False)
+    _league, document, _blocks, _reviewer, teams = _soccer_rubric(tournament)
+    Submission.objects.create(
+        portal=teams[0].portal, document=document, answers={}, submitted_at=timezone.now()
+    )
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    page = client.get(reverse("documents:submissions", kwargs={"slug": tournament.slug}))
+
+    assert "No reviewer assigned" in page.content.decode()
 
 
 # ---------------------------------------------------------------------------
@@ -221,9 +393,7 @@ def test_csv_preview_valid_stashes_session_without_writing_db(client):
             f"{reviewer_user.email},{block.title},",
         ]
     )
-    resp = client.post(
-        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
-    )
+    resp = _assign(client, tournament, league, {"action": "csv_preview", "file": upload})
     assert resp.status_code in (302, 303)
     assert ReviewAssignment.objects.count() == 0
     rows = client.session[_session_key(league)]
@@ -245,9 +415,9 @@ def test_csv_execute_commits_previewed_rows(client):
             f"{reviewer_user.email},{block.title},",
         ]
     )
-    client.post(_assignments_url(tournament, league), {"action": "csv_preview", "file": upload})
+    _assign(client, tournament, league, {"action": "csv_preview", "file": upload})
 
-    resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
+    resp = _assign(client, tournament, league, {"action": "csv_execute"})
     assert resp.status_code in (302, 303)
     assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
     assert ReviewAssignment.objects.filter(
@@ -265,7 +435,7 @@ def test_csv_execute_without_pending_preview_shows_error_and_no_op(client):
     league = make_rescue_league(tournament)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
+    resp = _assign(client, tournament, league, {"action": "csv_execute"})
     assert resp.status_code in (302, 303)
     assert ReviewAssignment.objects.count() == 0
     assert any("Nothing to import" in m for m in _messages(resp))
@@ -279,11 +449,11 @@ def test_csv_execute_second_run_after_consumed_session_is_a_no_op(client):
     ReviewerFactory(league=league, user=reviewer_user)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload([f"{reviewer_user.email},{block.title},"])
-    client.post(_assignments_url(tournament, league), {"action": "csv_preview", "file": upload})
-    client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
+    _assign(client, tournament, league, {"action": "csv_preview", "file": upload})
+    _assign(client, tournament, league, {"action": "csv_execute"})
     assert ReviewAssignment.objects.count() == 1
 
-    resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
+    resp = _assign(client, tournament, league, {"action": "csv_execute"})
     assert ReviewAssignment.objects.count() == 1
     assert any("Nothing to import" in m for m in _messages(resp))
 
@@ -294,9 +464,7 @@ def test_csv_preview_missing_required_column_shows_error_no_session(client):
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload(["a@example.test,"], header="ReviewerEmail,TeamName")
 
-    resp = client.post(
-        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
-    )
+    resp = _assign(client, tournament, league, {"action": "csv_preview", "file": upload})
     assert resp.status_code in (302, 303)
     assert any("must have columns" in m for m in _messages(resp))
     assert _session_key(league) not in client.session
@@ -308,9 +476,7 @@ def test_csv_preview_with_nul_shows_file_error_no_session(client):
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload(["a@example.test\x00,Block"])
 
-    resp = client.post(
-        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
-    )
+    resp = _assign(client, tournament, league, {"action": "csv_preview", "file": upload})
     assert resp.status_code in (302, 303)
     assert any("NUL" in m for m in _messages(resp))
     assert _session_key(league) not in client.session
@@ -324,9 +490,7 @@ def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload([f"nobody@example.test,{block.title},"])
 
-    resp = client.post(
-        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
-    )
+    resp = _assign(client, tournament, league, {"action": "csv_preview", "file": upload})
     assert any("no granted reviewer" in m for m in _messages(resp))
     assert _session_key(league) not in client.session
     assert ReviewAssignment.objects.count() == 0
@@ -340,9 +504,7 @@ def test_csv_preview_unknown_block_title_shows_error_no_session(client):
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload([f"{reviewer_user.email},Nonexistent Block,"])
 
-    resp = client.post(
-        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
-    )
+    resp = _assign(client, tournament, league, {"action": "csv_preview", "file": upload})
     assert any("no review block titled" in m for m in _messages(resp))
     assert _session_key(league) not in client.session
 
@@ -356,9 +518,7 @@ def test_csv_preview_unknown_team_name_shows_error_no_session(client):
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     upload = _csv_upload([f"{reviewer_user.email},{block.title},Ghost Team"])
 
-    resp = client.post(
-        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
-    )
+    resp = _assign(client, tournament, league, {"action": "csv_preview", "file": upload})
     assert any("no team named" in m for m in _messages(resp))
     assert _session_key(league) not in client.session
 
@@ -525,14 +685,7 @@ def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_revie
     # The Assignments screen is host-only: point the reviewer at a host
     # instead of linking them to a page that would 403.
     assert b"ask a host to assign you" in resp.content
-    assignments = reverse(
-        "documents:review_assignments",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "item": DocumentFactory(league=league).pk,
-        },
-    )
+    assignments = reviewers_path(tournament, document=DocumentFactory(league=league))
     assert assignments.encode() not in resp.content
 
 
@@ -1092,5 +1245,5 @@ def test_several_blocks_and_reviewers_give_one_assignment_each(client):
         "review_block": [b.pk for b in blocks],
         "reviewer": [r.pk for r in reviewers],
     }
-    client.post(_assignments_url(tournament, league), payload)
+    _assign(client, tournament, league, payload)
     assert ReviewAssignment.objects.filter(team__isnull=True).count() == 4

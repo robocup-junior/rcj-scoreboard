@@ -37,6 +37,7 @@ import json
 import secrets
 from collections import defaultdict
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
@@ -61,6 +62,7 @@ from core.mixins import (
     RoleRequiredMixin,
     TournamentScopedMixin,
 )
+from core.picklists import league_filter_groups
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 from documents.conflicts import conflict_reasons
@@ -370,60 +372,90 @@ def rubric_seed(blocks):
 
 
 # ---------------------------------------------------------------------------
-# Host: block-level reviewer assignment (optionally team-scoped) + CSV import
+# Host: reviewer assignment (the Documents -> Reviewers tab) + CSV import
 # ---------------------------------------------------------------------------
 
 
-class ReviewAssignmentView(
-    DocumentScopedMixin, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
-):
-    """League-scoped host screen assigning granted reviewers to specific
-    review blocks -- the second, independent half of review setup (see
-    :class:`RescueDocumentReviewerListView`'s docstring). One
-    add-assignment row (block + reviewer + optional team) plus a table
-    of existing assignments with a remove action; several reviewers may
-    share a block (a judging panel) and one reviewer may cover several
-    blocks. A CSV bulk-import (``ReviewerEmail``, ``BlockTitle``,
-    ``TeamName`` -- ``TeamName`` optional, blank applies to every team)
-    is a preview-then-confirm two-step, mirroring
-    ``rescue.views.RescueScheduleView``'s CSV tab."""
+def reviewers_path(tournament, *, document=None, sport="") -> str:
+    """URL of the Reviewers tab, narrowed to ``document`` (a pk or a ``Document``)."""
+    query = {"sport": sport, "document": getattr(document, "pk", document) or ""}
+    query = {key: value for key, value in query.items() if value}
+    url = reverse("documents:reviewers", kwargs={"slug": tournament.slug})
+    return f"{url}?{urlencode(query)}" if query else url
+
+
+def assignable_documents(leagues) -> list:
+    """The documents of ``leagues`` that have a rubric: reviewers are assigned to its sections."""
+    return list(
+        Document.objects.filter(league__in=leagues, review_blocks__isnull=False)
+        .select_related("league")
+        .distinct()
+        .order_by(models.F("league__order").asc(), "league__name", "order", "id")
+    )
+
+
+class ReviewAssignmentView(DocumentScopedMixin, CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """The old per-document assignment page: now the Reviewers tab narrowed to the document."""
 
     required_caps = Cap.DOCS_CONFIGURE
 
-    template_name = "documents/review_assignments.html"
-
-    def _session_key(self, league):
-        return f"rescue_review_assignment_import:{league.id}"
-
-    def _redirect(self, league):
-        return redirect(self.review_page("assignments"))
-
     def get(self, request, *args, **kwargs):
-        league = self.config.league
-        return render(request, self.template_name, self._context(league))
+        return redirect(reviewers_path(self.tournament, document=self.config))
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        league = self.config.league
-        action = request.POST.get("action")
-        if action == "add":
-            return self._add(request, league)
-        if action == "remove":
-            return self._remove(request, league)
-        if action == "csv_preview":
-            return self._csv_preview(request, league)
-        if action == "csv_execute":
-            return self._csv_execute(request, league)
-        raise Http404
 
-    def _add(self, request, league):
+class AssignmentActions:
+    """Assigning reviewers on the Reviewers tab (``documents.hub.ReviewersView``): the add row
+    (sections + reviewers + optional teams, a conflict confirmation), remove, and a CSV bulk
+    import (``ReviewerEmail``, ``BlockTitle``, ``TeamName``; ``TeamName`` blank means every
+    team) that is a preview-then-confirm two-step. Several reviewers may share a section (a
+    judging panel) and one reviewer may cover several sections. Needs ``self.leagues()`` (the
+    leagues the caller configures documents in), ``self.tournament`` and ``self.sport``."""
+
+    def _import_key(self) -> str:
+        return f"review_assignment_import:{self.tournament.pk}"
+
+    def _back(self, document=None):
+        return redirect(reviewers_path(self.tournament, document=document, sport=self.sport))
+
+    def _document(self, raw) -> Document:
+        """The posted document: 404 for none, 403 for one of a league the caller does not
+        configure."""
+        if not str(raw or "").isdigit():
+            raise Http404
+        config = get_object_or_404(
+            Document.objects.select_related("league"),
+            pk=raw,
+            tournament=self.tournament,
+            league__isnull=False,
+        )
+        self._require_league(config.league_id)
+        return config
+
+    def _require_league(self, league_id):
+        if league_id not in {league.pk for league in self.leagues(all_sports=True)}:
+            raise PermissionDenied
+
+    def assignment_action(self, request, action):
+        """The response for a posted assignment ``action``, ``None`` for any other."""
+        handlers = {
+            "add": self._add,
+            "remove": self._remove,
+            "csv_preview": self._csv_preview,
+            "csv_execute": self._csv_execute,
+        }
+        handler = handlers.get(action)
+        return handler(request) if handler else None
+
+    def _add(self, request):
         from documents.forms import ReviewAssignmentForm
 
-        form = ReviewAssignmentForm(request.POST, config=self.config)
+        config = self._document(request.POST.get("document"))
+        form = ReviewAssignmentForm(request.POST, config=config)
         if not form.is_valid():
             messages.error(request, "; ".join(e for errs in form.errors.values() for e in errs))
-            return self._redirect(league)
-        blocks = list(form.cleaned_data["review_block"])
+            return self._back(config)
+        # No section ticked: every section of the document.
+        blocks = list(form.cleaned_data["review_block"]) or list(_document_blocks(config))
         reviewers = list(form.cleaned_data["reviewer"])
         teams = list(form.cleaned_data["team"]) or [None]
         # Conflicts of interest first, for the whole batch: one unconfirmed pair stops it.
@@ -431,7 +463,7 @@ class ReviewAssignmentView(
         unconfirmed = []
         for reviewer in reviewers:
             real_teams = [t for t in teams if t is not None]
-            found = _conflicts(reviewer.user, self.config, real_teams) if real_teams else {}
+            found = _conflicts(reviewer.user, config, real_teams) if real_teams else {}
             for team in real_teams:
                 reasons = found.get(team.pk, [])
                 if not reasons:
@@ -448,7 +480,7 @@ class ReviewAssignmentView(
                 request,
                 "; ".join(unconfirmed) + ". Tick the confirmation to assign them anyway.",
             )
-            return self._redirect(league)
+            return self._back(config)
         created_count = existing = 0
         for reviewer in reviewers:
             for team in teams:
@@ -469,20 +501,17 @@ class ReviewAssignmentView(
                         created_count += created
                         existing += not created
         if created_count == 1 and not existing:
-            assignment = ReviewAssignment.objects.filter(
-                review_block=blocks[0], reviewer=reviewers[0], team=teams[0]
-            ).first()
-            team = assignment.team
+            team = teams[0]
             messages.success(
                 request,
-                f'Assigned {assignment.reviewer.user.email} to "{assignment.review_block.title}"'
+                f'Assigned {reviewers[0].user.email} to "{blocks[0].title}"'
                 + (f" for {team.name}." if team else " (all teams)."),
             )
         elif created_count:
             messages.success(request, f"Added {created_count} assignment(s).")
         if created_count and teams == [None]:
             for reviewer in reviewers:
-                skipped = len(_conflicts(reviewer.user, self.config))
+                skipped = len(_conflicts(reviewer.user, config))
                 if skipped:
                     messages.info(
                         request,
@@ -493,34 +522,43 @@ class ReviewAssignmentView(
             messages.info(request, "That assignment already exists.")
         elif existing:
             messages.info(request, f"{existing} assignment(s) already existed.")
-        return self._redirect(league)
+        return self._back(config)
 
-    def _remove(self, request, league):
-        _review_assignments(self.config).filter(pk=request.POST.get("assignment_pk")).delete()
+    def _remove(self, request):
+        pks = [pk for pk in request.POST.getlist("assignment_pk") if pk.isdigit()]
+        assignments = list(
+            ReviewAssignment.objects.filter(pk__in=pks).select_related("review_block")
+        )
+        for assignment in assignments:
+            self._require_league(assignment.review_block.league_id)
+        for assignment in assignments:
+            assignment.delete()
         messages.success(request, "Assignment removed.")
-        return self._redirect(league)
+        return self._back(assignments[0].review_block.document_id if assignments else None)
 
-    def _csv_preview(self, request, league):
+    def _csv_preview(self, request):
         from documents.forms import ReviewAssignmentCsvImportForm
 
+        config = self._document(request.POST.get("document"))
+        league = config.league
         form = ReviewAssignmentCsvImportForm(request.POST, request.FILES)
         if not form.is_valid():
             messages.error(request, "Choose a CSV file.")
-            return self._redirect(league)
+            return self._back(config)
 
         raw = decode_upload(request.FILES["file"])
         if isinstance(raw, ParsedImport):
             messages.error(request, " ".join(raw.file_errors))
-            return self._redirect(league)
+            return self._back(config)
         reader = csv.DictReader(io.StringIO(raw))
         expected = {"ReviewerEmail", "BlockTitle"}
         if not expected.issubset(set(reader.fieldnames or [])):
             messages.error(
                 request, "CSV must have columns: ReviewerEmail, BlockTitle, TeamName (optional)."
             )
-            return self._redirect(league)
+            return self._back(config)
 
-        blocks_by_title = {b.title.strip().lower(): b for b in _document_blocks(self.config)}
+        blocks_by_title = {b.title.strip().lower(): b for b in _document_blocks(config)}
         reviewers_by_email = {
             r.user.email.lower(): r
             for r in Reviewer.objects.filter(league=league).select_related("user")
@@ -544,7 +582,7 @@ class ReviewAssignmentView(
             if team_name and not team:
                 errors.append(f"Row {i}: no team named '{team_name}' in this league.")
                 continue
-            if team and _conflicts(reviewer.user, self.config, [team]).get(team.pk):
+            if team and _conflicts(reviewer.user, config, [team]).get(team.pk):
                 errors.append(
                     f"Row {i}: {reviewer.user.email} has a conflict of interest with {team.name}; "
                     "assign them by hand and confirm it."
@@ -554,6 +592,7 @@ class ReviewAssignmentView(
                 {
                     "reviewer_id": reviewer.id,
                     "reviewer_email": reviewer.user.email,
+                    "document_name": config.name,
                     "block_id": block.id,
                     "block_title": block.title,
                     "team_id": team.id if team else None,
@@ -564,20 +603,27 @@ class ReviewAssignmentView(
         if errors:
             extra = f" (+{len(errors) - 5} more)" if len(errors) > 5 else ""
             messages.error(request, " ".join(errors[:5]) + extra)
-            return self._redirect(league)
+            return self._back(config)
         if not rows:
             messages.warning(request, "No rows found in that CSV.")
-            return self._redirect(league)
+            return self._back(config)
 
-        request.session[self._session_key(league)] = rows
+        request.session[self._import_key()] = rows
         messages.info(request, f"Previewing {len(rows)} assignment(s) below -- confirm to import.")
-        return self._redirect(league)
+        return self._back(config)
 
-    def _csv_execute(self, request, league):
-        rows = request.session.pop(self._session_key(league), None)
+    def _csv_execute(self, request):
+        rows = request.session.pop(self._import_key(), None)
         if not rows:
             messages.error(request, "Nothing to import -- upload a CSV first.")
-            return self._redirect(league)
+            return self._back()
+        allowed = set(
+            ReviewBlock.objects.filter(
+                pk__in={row["block_id"] for row in rows},
+                league__in=self.leagues(all_sports=True),
+            ).values_list("pk", flat=True)
+        )
+        rows = [row for row in rows if row["block_id"] in allowed]
         created = 0
         with transaction.atomic():
             for row in rows:
@@ -594,25 +640,67 @@ class ReviewAssignmentView(
             f"Imported {created} new assignment(s)."
             + (f" {skipped} already existed." if skipped else ""),
         )
-        return self._redirect(league)
+        block = ReviewBlock.objects.filter(pk=rows[0]["block_id"]).first() if rows else None
+        return self._back(block.document_id if block else None)
 
-    def _context(self, league):
+    def assignment_context(self) -> dict:
+        """The assignment half of the tab: the league and document filters, the add row for the
+        chosen document, and the assignments of the filtered scope."""
         from documents.forms import ReviewAssignmentCsvImportForm, ReviewAssignmentForm
 
-        assignments = list(
-            _review_assignments(self.config)
-            .select_related("review_block", "reviewer__user", "team")
-            .order_by("review_block__order", "reviewer__user__email")
+        get = self.request.GET
+        leagues = self.leagues()
+        mine = {league.pk for league in leagues}
+        league_ids = {int(v) for v in get.getlist("league") if v.isdigit()} & mine
+        documents = assignable_documents(
+            [league for league in leagues if not league_ids or league.pk in league_ids]
         )
+        chosen = next((d for d in documents if str(d.pk) == get.get("document")), None)
+        if chosen is None and len(documents) == 1:
+            chosen = documents[0]
+        scope = [chosen] if chosen else documents
+        assignments = (
+            ReviewAssignment.objects.filter(review_block__document__in=scope)
+            .select_related("review_block__document__league", "reviewer__user", "team")
+            .order_by(
+                "review_block__document__league__order",
+                "review_block__document__order",
+                "review_block__document_id",
+                "review_block__order",
+                "review_block_id",
+                "reviewer__user__email",
+                "team__name",
+            )
+        )
+        # One row per document, section and reviewer, listing their teams.
+        grouped: dict[tuple, dict] = {}
+        for assignment in assignments:
+            key = (assignment.review_block_id, assignment.reviewer_id)
+            row = grouped.setdefault(
+                key,
+                {
+                    "document": assignment.review_block.document,
+                    "block": assignment.review_block,
+                    "reviewer": assignment.reviewer,
+                    "all_teams": False,
+                    "teams": [],
+                    "pks": [],
+                },
+            )
+            row["pks"].append(assignment.pk)
+            if assignment.team_id is None:
+                row["all_teams"] = True
+            else:
+                row["teams"].append(assignment)
         return {
-            "tournament": self.tournament,
-            "league": league,
-            "blocks": list(_document_blocks(self.config)),
-            "reviewers": list(Reviewer.objects.filter(league=league).select_related("user")),
-            "assignments": assignments,
-            "csv_preview": self.request.session.get(self._session_key(league)),
-            "add_form": ReviewAssignmentForm(config=self.config),
+            "league_groups": league_filter_groups(leagues),
+            "selected_leagues": sorted(league_ids),
+            "documents": documents,
+            "document": chosen,
+            "assignments": list(grouped.values()),
+            "add_form": ReviewAssignmentForm(config=chosen) if chosen else None,
             "csv_form": ReviewAssignmentCsvImportForm(),
+            "csv_preview": self.request.session.get(self._import_key()),
         }
 
 

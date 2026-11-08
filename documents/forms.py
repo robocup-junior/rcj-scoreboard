@@ -26,14 +26,17 @@ from rescue.forms import PICTURE_EXTENSIONS, localize_datetime_fields
 
 
 class ReviewAssignmentForm(forms.Form):
-    """Add grants on ``documents.review.ReviewAssignmentView``: every ticked block for every
-    ticked reviewer. ``team`` with none ticked means "every team in the league"
+    """Add grants on the Reviewers tab (``documents.review.AssignmentActions``) for one document:
+    every ticked section for every ticked reviewer; no section ticked means every section.
+    ``team`` with none ticked means "every team in the league"
     (``ReviewAssignment.team`` nullable); several teams give one grant each."""
 
     review_block = forms.ModelMultipleChoiceField(
         queryset=ReviewBlock.objects.none(),
-        widget=PickList(rows=6, noun="blocks selected"),
-        label="Blocks",
+        required=False,
+        widget=PickList(rows=6, noun="sections selected"),
+        label="Sections",
+        help_text="None ticked: all sections.",
     )
     reviewer = forms.ModelMultipleChoiceField(
         queryset=Reviewer.objects.none(),
@@ -59,8 +62,8 @@ class ReviewAssignmentForm(forms.Form):
 
 
 class ReviewAssignmentCsvImportForm(forms.Form):
-    """Upload a bulk reviewer-assignment CSV (Review config -> Assignments
-    -> CSV import): columns ``ReviewerEmail``, ``BlockTitle``, ``TeamName``
+    """Upload a bulk reviewer-assignment CSV on the Reviewers tab: columns
+    ``ReviewerEmail``, ``BlockTitle``, ``TeamName``
     (``TeamName`` optional, blank applies to every team)."""
 
     file = forms.FileField()

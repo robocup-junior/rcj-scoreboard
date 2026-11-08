@@ -167,7 +167,7 @@ def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
             {"action": "load_type_rubric"},
         ),
         "review_assignments": (
-            _review_url(league, "assignments", "tdp"),
+            reverse("documents:reviewers", kwargs={"slug": tournament.slug}),
             {"action": "remove"},
         ),
         "review_form": (_review_url(league, "team", "tdp", team_pk=team.pk), {"action": "draft"}),

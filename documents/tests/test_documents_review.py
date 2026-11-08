@@ -160,11 +160,18 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client,
     client.force_login(host)
     block = world["config"].review_blocks.first()
     row = Reviewer.objects.get(user=reviewer, league=world["league"])
-    data = {"action": "add", "review_block": block.pk, "reviewer": row.pk, "team": team.pk}
-    page = client.post(_url(world, "assignments"), data, follow=True)
+    data = {
+        "action": "add",
+        "document": world["config"].pk,
+        "review_block": block.pk,
+        "reviewer": row.pk,
+        "team": team.pk,
+    }
+    url = reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug})
+    page = client.post(url, data, follow=True)
     assert "conflict of interest" in page.content.decode()
     assert not ReviewAssignment.objects.exists()
-    client.post(_url(world, "assignments"), {**data, "confirm_conflict": "1"})
+    client.post(url, {**data, "confirm_conflict": "1"})
     assignment = ReviewAssignment.objects.get()
     assert assignment.conflict_confirmed
     entry = LogEntry.objects.filter(

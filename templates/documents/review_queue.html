@@ -9,7 +9,7 @@
 {% block tournament_actions %}
   {% if is_host %}
     <a class="btn btn-outline-secondary" href="{% review_url 'config' league %}">Review config</a>
-    <a class="btn btn-outline-secondary" href="{% review_url 'assignments' league %}">Assignments</a>
+    <a class="btn btn-outline-secondary" href="{% reviewers_url %}">Assignments</a>
     <a class="btn btn-outline-secondary" href="{% review_url 'status' league %}">Review status</a>
   {% endif %}
 {% endblock %}

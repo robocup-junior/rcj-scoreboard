@@ -35,7 +35,7 @@ from documents.models import (
     Reviewer,
     Submission,
 )
-from documents.review import document_max_points
+from documents.review import AssignmentActions, document_max_points
 from documents.scope import leagues_for, wide_sports
 from documents.scoring import (
     TOLERANCE,
@@ -626,9 +626,10 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         )
 
 
-class ReviewersView(DocumentsTabMixin, TemplateView):
-    """The Reviewers tab: who reviews each league, the reviewer conflict rules, and where the
-    role is granted."""
+class ReviewersView(AssignmentActions, DocumentsTabMixin, TemplateView):
+    """The Reviewers tab: hosts assign reviewers to a document's rubric sections (optionally for
+    some teams, or by CSV), see who has the reviewer role in each league, and set the reviewer
+    conflict rules. ``?league=`` and ``?document=`` narrow the assignments."""
 
     template_name = "documents/reviewers.html"
     active_tab = "reviewers"
@@ -639,6 +640,7 @@ class ReviewersView(DocumentsTabMixin, TemplateView):
         by_league = {}
         for row in Reviewer.objects.filter(league__in=leagues).select_related("user"):
             by_league.setdefault(row.league_id, []).append(row.user)
+        ctx.update(self.assignment_context())
         ctx.update(
             {
                 "leagues": [
@@ -655,6 +657,9 @@ class ReviewersView(DocumentsTabMixin, TemplateView):
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
+        response = self.assignment_action(request, request.POST.get("action"))
+        if response is not None:
+            return response
         on = set(request.POST.getlist("rules")) & set(RULES)
         self.tournament.materials_conflicts_off = [rule for rule in RULES if rule not in on]
         self.tournament.save(update_fields=["materials_conflicts_off"])

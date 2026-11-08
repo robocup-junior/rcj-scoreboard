@@ -68,6 +68,15 @@ def review_url(context, page, league, **extra):
     return review_path(page, context["tournament"], league, item=item, **extra)
 
 
+@register.simple_tag(takes_context=True)
+def reviewers_url(context, item=None):
+    """URL of the Reviewers tab narrowed to the document the current request is about (or ``item=``)."""
+    from documents.review import reviewers_path
+
+    match = getattr(context.get("request"), "resolver_match", None)
+    return reviewers_path(context["tournament"], document=item or match.kwargs["item"])
+
+
 @register.simple_tag(name="deadline_label")
 def deadline_label_tag(deadline, config, tournament):
     """A deadline with its zone (``Fri 7 Nov 23:59 AoE``); the page script adds the viewer's

@@ -129,6 +129,7 @@ READ_ONLY = frozenset(
         "cabinet:browse",
         "documents:submissions",
         "documents:review_config",  # redirects to the editor's Rubric tab
+        "documents:review_assignments",  # redirects to the Reviewers tab
         "documents:tournament_type_rubric",  # redirects to the editor's Rubric tab
         "cabinet:file",
         "surveys:answer_file",
@@ -292,6 +293,7 @@ LOCKED = frozenset(
         "documents:reviewers",
         "documents:tournament_types",
         "documents:tournament_type_edit",
+        "documents:tournament_type_update",
         "documents:settings",
         "documents:settings_wide",
         "soccer:award_ranking_settings",
@@ -307,7 +309,6 @@ LOCKED = frozenset(
         "documents:reset",
         "documents:files",
         "documents:files_wide",
-        "documents:review_assignments",
         "documents:review_status",
         "documents:review_team",
         "portal:document",
@@ -409,6 +410,7 @@ ROOT = {
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
     "documents:types": R_NONE,  # the site type library, not tournament rows
+    "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,
     "documents:type_rubric": R_NONE,
     "core:shortlink_redirect": R_NONE,

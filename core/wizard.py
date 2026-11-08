@@ -142,7 +142,7 @@ STEPS: tuple[Step, ...] = (
             "documents:settings",
             "documents:settings_wide",
             "documents:review_config",
-            "documents:review_assignments",
+            "documents:reviewers",
         ),
         needs=("leagues",),
         side="Documents",

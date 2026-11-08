@@ -9,22 +9,150 @@
 
 {% block tournament_content %}
 {% include "documents/_tabs.html" %}
-<section class="panel" aria-labelledby="rev-title">
-  <div class="panel-head"><div class="panel-title" id="rev-title">Reviewers</div></div>
+
+<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-3 filter-even" aria-label="Filter the assignments" data-auto-submit>
+  {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
+  <div class="filter-field">{% include "_league_filter.html" with filter_id="rev-league" %}</div>
+  <div class="filter-field"><label class="form-label" for="rev-document">Document</label>
+    <select class="form-select" id="rev-document" name="document">
+      <option value="">All documents</option>
+      {% for doc in documents %}<option value="{{ doc.pk }}"{% if doc == document %} selected{% endif %}>{{ doc.league.abbrev }} &middot; {{ doc.name }}</option>{% endfor %}
+    </select></div>
+  <button type="submit" class="btn btn-outline-secondary" data-auto-submit-fallback>Filter</button>
+</form>
+
+<section class="panel mb-3" aria-labelledby="assign-title">
+  <div class="panel-head"><div class="panel-title" id="assign-title">Assign reviewers{% if document %} <span class="muted">&middot; {{ document.league.abbrev }} &middot; {{ document.name }}</span>{% endif %}</div></div>
   <div class="panel-body">
-    <p class="muted">Grant the Document reviewer role on Users &amp; roles, then assign the reviewer to documents on each document's Reviewers page.</p>
+    {% if not documents %}
+      <div class="panel-empty" id="assign-help">No document has a rubric yet. Add one in the document's settings, then assign reviewers here.</div>
+    {% elif not document %}
+      <div class="panel-empty" id="assign-help">Choose a document above to assign reviewers to its sections.</div>
+    {% elif not add_form.fields.reviewer.queryset.exists %}
+      <div class="alert alert-warning mb-0" id="assign-help">
+        No reviewers in {{ document.league.abbrev }} yet. Give someone the Document reviewer role under
+        <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a> first.
+      </div>
+    {% elif not tournament.is_archived %}
+      <form method="post" class="row g-2 align-items-end">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add">
+        <input type="hidden" name="document" value="{{ document.pk }}">
+        <div class="col-md-3">
+          <label class="form-label">Sections</label>
+          {{ add_form.review_block }}
+          <div class="form-text">{{ add_form.review_block.help_text }}</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">Reviewers</label>
+          {{ add_form.reviewer }}
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">Teams</label>
+          {{ add_form.team }}
+          <div class="form-text">{{ add_form.team.help_text }}</div>
+        </div>
+        <div class="col-md-3">
+          <label class="muted d-block mb-2"><input type="checkbox" name="confirm_conflict" value="1"> Assign even if the reviewer has a conflict of interest with the team (logged)</label>
+          <button type="submit" class="btn btn-primary">Assign</button>
+        </div>
+      </form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel mb-3" aria-labelledby="assigned-title">
+  <div class="panel-head"><div class="panel-title" id="assigned-title">Assignments <span class="muted">&middot; {{ assignments|length }}</span></div></div>
+  <div class="panel-body">
+    {% if assignments %}
+      <div class="table-wrap">
+        <table class="table table-sm" aria-label="Review assignments">
+          <thead>
+            <tr><th scope="col">Document</th><th scope="col">League</th><th scope="col">Section</th><th scope="col">Reviewer</th><th scope="col">Teams</th><th scope="col" style="text-align:right">Remove</th></tr>
+          </thead>
+          <tbody>
+            {% for row in assignments %}
+              <tr>
+                <td>{{ row.document.name }}</td>
+                <td>{{ row.document.league.abbrev }}</td>
+                <td>{{ row.block.title }}</td>
+                <td>{{ row.reviewer.user.email }}</td>
+                <td>{% if row.all_teams %}<span class="muted">All teams</span>{% if row.teams %}, {% endif %}{% endif %}{% for a in row.teams %}{{ a.team.name }}{% if a.conflict_confirmed %} <span class="pill warn" title="A host confirmed this conflict of interest">conflict confirmed</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                <td style="text-align:right">
+                  {% if not tournament.is_archived %}
+                  <form method="post" class="d-inline">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="remove">
+                    {% for pk in row.pks %}<input type="hidden" name="assignment_pk" value="{{ pk }}">{% endfor %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Remove {{ row.reviewer.user.email }} from {{ row.block.title }}">Remove</button>
+                  </form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="panel-empty">No assignments yet.</div>
+    {% endif %}
+  </div>
+</section>
+
+{% if document and not tournament.is_archived %}
+<section class="panel mb-3" aria-labelledby="csv-title">
+  <div class="panel-head"><div class="panel-title" id="csv-title">CSV bulk import <span class="muted">&middot; {{ document.league.abbrev }} &middot; {{ document.name }}</span></div></div>
+  <div class="panel-body">
+    <p class="muted">
+      Columns: <code>ReviewerEmail</code>, <code>BlockTitle</code> (a section of this document), <code>TeamName</code>
+      (optional; blank applies to every team).
+    </p>
+    <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end mb-3">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="csv_preview">
+      <input type="hidden" name="document" value="{{ document.pk }}">
+      <div class="col-md-6">{{ csv_form.file }}</div>
+      <div class="col-md-3"><button type="submit" class="btn btn-outline-primary">Preview</button></div>
+    </form>
+    {% if csv_preview %}
+      <div class="alert alert-info">Previewing {{ csv_preview|length }} assignment(s) below.</div>
+      <div class="table-wrap mb-2">
+        <table class="table table-sm" aria-label="CSV import preview">
+          <thead><tr><th scope="col">Document</th><th scope="col">Reviewer</th><th scope="col">Section</th><th scope="col">Team</th></tr></thead>
+          <tbody>
+            {% for row in csv_preview %}
+              <tr><td>{{ row.document_name }}</td><td>{{ row.reviewer_email }}</td><td>{{ row.block_title }}</td><td>{{ row.team_name }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="csv_execute">
+        <button type="submit" class="btn btn-primary">Confirm import</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+<section class="panel" aria-labelledby="rev-title">
+  <div class="panel-head"><div class="panel-title" id="rev-title">Who can review</div></div>
+  <div class="panel-body">
+    <p class="muted">Grant the Document reviewer role on <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a>; assign the reviewers to documents above.</p>
     <ul>
       {% for entry in leagues %}
         <li><strong>{{ entry.league.abbrev }}</strong>
           {% if entry.reviewers %}{% for user in entry.reviewers %}{{ user.get_full_name|default:user.email }}{% if not forloop.last %}, {% endif %}{% endfor %}
           {% else %}<span class="pill warn">No reviewers</span>{% endif %}</li>
-      {% empty %}<li class="muted">This tournament has no soccer leagues.</li>{% endfor %}
+      {% empty %}<li class="muted">This tournament has no leagues.</li>{% endfor %}
     </ul>
   </div>
 </section>
 {% if not tournament.is_archived %}
 <form method="post" class="panel mt-3">
   {% csrf_token %}
+  <input type="hidden" name="action" value="rules">
   <div class="panel-head"><div class="panel-title">Reviewer conflicts of interest</div></div>
   <div class="panel-body">
     <p class="muted">A reviewer never sees, scores or opens the files of a team they have a conflict with. A host can still assign them to one team on purpose and confirm it.</p>

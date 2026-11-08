@@ -438,6 +438,7 @@ CAPABILITIES = {
     "documents:tournament_types": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_type_edit": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_type_rubric": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:tournament_type_update": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_publish": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -540,7 +541,6 @@ EMPTY_POST_404 = frozenset(
         "soccer:robot_module_attach",  # module_pk
         "documents:teams",  # team_pk
         "rescue:stage_schedule",  # action
-        "documents:review_assignments",  # block / reviewer
         "documents:review_status",  # team_pk / reviewer_pk
     }
 )
@@ -743,6 +743,7 @@ GLOBAL = {
     "core:shortlink_edit": G_SITE_ADMIN,
     "core:shortlink_delete": G_SITE_ADMIN,
     "documents:types": G_SITE_ADMIN,  # the site type library
+    "documents:types_export": G_SITE_ADMIN,
     "documents:type_edit": G_SITE_ADMIN,
     "documents:type_rubric": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
