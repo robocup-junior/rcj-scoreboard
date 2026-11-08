@@ -50,6 +50,29 @@ def test_staff_see_the_sidebar(client_for, public_t, role):
     assert ">Teams<" in body and ">Fields<" in body
 
 
+@pytest.mark.parametrize(
+    "role,visible",
+    [
+        ("anon", True),
+        ("viewer", False),
+        ("referee", False),
+        ("host", True),
+        ("soccer.committee", True),
+        ("soccer.scorekeeper", True),
+    ],
+)
+def test_dashboard_fields_button_for_visitors_and_staff_only(client_for, public_t, role, visible):
+    caller = client_for(role)
+    body = _dash(caller, public_t)
+    header = re.search(r'<div class="main-head-actions">(.*?)</div>', body, re.S)
+    assert header is not None
+    fields_url = reverse("tournament:field_list_all", kwargs={"slug": public_t.slug})
+    assert (f'href="{fields_url}">Fields</a>' in header.group(1)) is visible
+    if role == "anon":
+        assert _sidebar(body) == ""
+        assert caller.get(fields_url).status_code == 200
+
+
 def test_sidebar_team_count_includes_every_league(client_for, public_t):
     soccer = public_t.leagues.get(abbrev="SO")
     rescue = LeagueFactory(tournament=public_t, abbrev="RE", league_type="rescue")

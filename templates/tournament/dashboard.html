@@ -3,7 +3,7 @@
 
 {% block tournament_actions %}
   {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
-  {% if nav_is_staff %}<a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>{% endif %}
+  {% if nav_is_staff or not request.user.is_authenticated %}<a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>{% endif %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
