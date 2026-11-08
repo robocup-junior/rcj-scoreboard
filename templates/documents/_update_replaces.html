@@ -1,0 +1,19 @@
+{# What "Update from template" replaces and keeps. part: "general", "blocks", "rubric", or empty for the whole document. #}
+<ul class="mb-2">
+  {% if part == "general" %}
+  <li><strong>Replaced:</strong> the name, the settings (requirement, hand-in, file formats, largest file, late hand-ins, scoring) and the description. Whatever you changed in them is lost.</li>
+  <li><strong>Kept:</strong> the hand-in form, the rubric, the deadline, the scope and what teams have handed in.</li>
+  {% elif part == "blocks" %}
+  <li><strong>Replaced:</strong> the blocks of the hand-in form. Whatever you changed in them is lost.</li>
+  <li><strong>Kept:</strong> the settings, the rubric, the deadline, the scope and what teams have handed in.</li>
+  {% elif part == "rubric" %}
+  <li><strong>Replaced:</strong> the whole rubric with its questions, descriptions, required flags and levels. Whatever you changed in it is lost.</li>
+  <li><strong>Removed:</strong> the reviewer assignments of rubric blocks the template does not have.</li>
+  <li><strong>Kept:</strong> the settings, the hand-in form, the deadline, the scope, what teams have handed in and the reviewer assignments of the blocks that stay.</li>
+  {% else %}
+  <li><strong>Replaced:</strong> the name, the settings, the description, the file formats, the hand-in form and the scoring{% if has_rubric %}, and the whole rubric with its questions, descriptions, required flags and levels{% endif %}. Whatever you changed in them is lost.</li>
+  {% if has_rubric %}<li><strong>Removed:</strong> the reviewer assignments of rubric blocks the template does not have.</li>{% endif %}
+  <li><strong>Kept:</strong> the deadline, the scope, what teams have handed in{% if has_rubric %} and the reviewer assignments of the blocks that stay{% endif %}.</li>
+  {% endif %}
+  {% if in_editor %}<li>Changes on this page that you have not saved are lost.</li>{% endif %}
+</ul>

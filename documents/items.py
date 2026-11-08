@@ -1,7 +1,6 @@
 """The pages of one document: settings, files, delete, reset, results and the team import."""
 
 import json
-from copy import deepcopy
 
 from django.contrib import messages
 from django.db import transaction
@@ -22,7 +21,6 @@ from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
     CabinetFile,
     Document,
-    ReviewAssignment,
     ReviewBlock,
     Submission,
     SubmissionVersion,
@@ -38,7 +36,29 @@ from documents.scope import leagues_for, wide_sports
 from documents.submissions import submission_rows
 from documents.submit import CABINET_LINK_RE, builder_can_load, choice_keys, choice_labels
 from documents.tabs import document_tabs, editor_tab
-from documents.types import TYPE_FIELDS, link_shared, reset_to_type, type_differences
+from documents.types import PARTS, link_shared, update_from_template
+
+PART_NAMES = {"general": "general settings", "blocks": "blocks", "rubric": "rubric"}
+
+
+def updated_from_template(request, config, parts=PARTS):
+    """Run "Update from template" on ``parts`` of ``config`` and say so, with the reviewer
+    assignments it removed. The editor's dialogs and the hub's confirmation page both end
+    here."""
+    removed = update_from_template(config, parts)
+    note = (
+        f" {removed} reviewer assignment(s) of blocks that are gone were removed."
+        if removed
+        else ""
+    )
+    if parts == PARTS:
+        messages.success(request, f"{config.name} was updated from its template.{note}")
+    else:
+        messages.success(
+            request,
+            f"Updated the {' and '.join(PART_NAMES[p] for p in parts)} of {config.name} "
+            f"from its template.{note}",
+        )
 
 
 def scope_files(config):
@@ -189,23 +209,12 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        if request.POST.get("action") == "load_type_rubric":
+        if request.POST.get("action") == "update_from_template":
             league, config = self._config()
-            if config.type is None or not config.type.rubric:
+            part = request.POST.get("part")
+            if config.type_id is None or part not in PARTS or (part == "rubric" and league is None):
                 raise Http404
-            with transaction.atomic():
-                dropped = ReviewAssignment.objects.filter(review_block__document=config).count()
-                sync_review_blocks(league, deepcopy(config.type.rubric), config=config)
-                kept = ReviewAssignment.objects.filter(review_block__document=config).count()
-            messages.success(
-                request,
-                "The rubric of the template was loaded. Your scoring settings stay."
-                + (
-                    f" {dropped - kept} reviewer assignment(s) of blocks that are gone were removed."
-                    if dropped > kept
-                    else ""
-                ),
-            )
+            updated_from_template(request, config, (part,))
             return self._redirect(league, stay=True)
         return self._save(request)
 
@@ -252,8 +261,10 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
         pk = config.pk
         ctx.update(
             {
-                "has_type_rubric": bool(config.type_id and config.type.rubric),
                 "type_name": config.type.name if config.type_id else "",
+                "update_parts": [
+                    (part, PART_NAMES[part]) for part in PARTS if part != "rubric" or league
+                ],
                 "picker_url": self.item_url("files", config),
                 "delete_url": self.item_url("delete", config),
                 "hub_url": reverse("documents:hub", kwargs={"slug": self.tournament.slug})
@@ -550,9 +561,8 @@ class ItemDeleteView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixin,
 
 
 class ItemResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
-    """ "Update from template": a red confirmation page naming each field of the document that is
-    replaced by its template's current state, then the POST (P-M1'). Only template-governed fields
-    change."""
+    """ "Update from template": a red confirmation page that says what is replaced and what
+    stays, then the POST, which runs the same ``update_from_template`` as the editor's dialog."""
 
     required_caps = Cap.DOCS_CONFIGURE
     template_name = "documents/reset.html"
@@ -571,8 +581,8 @@ class ItemResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
                 "tournament": self.tournament,
                 "league": self.league,
                 "config": config,
-                "fields": [TYPE_FIELDS[k] for k in type_differences(config)],
                 "type_name": config.type.name,
+                "has_rubric": True,
                 "cancel_url": reverse("documents:hub", kwargs={"slug": self.tournament.slug}),
             }
         )
@@ -581,11 +591,5 @@ class ItemResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         config = self._config()
-        changed = reset_to_type(config)
-        if changed:
-            messages.success(
-                request, f"{config.name} updated from its template: {', '.join(changed).lower()}."
-            )
-        else:
-            messages.info(request, f"{config.name} already matches its template.")
+        updated_from_template(request, config)
         return redirect("documents:hub", slug=self.tournament.slug)

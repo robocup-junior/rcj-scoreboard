@@ -15,8 +15,9 @@ from operator import attrgetter
 
 from django.db import transaction
 
+from core.richtext import sanitize_host_html
 from documents.library import FIELDS as TEMPLATE_FIELDS
-from documents.models import Document, DocumentType
+from documents.models import Document, DocumentType, ReviewAssignment
 from documents.review import sync_review_blocks
 
 
@@ -98,12 +99,14 @@ def _blank_fields(name: str) -> dict:
     }
 
 
-def free_name(league, name: str) -> str:
+def free_name(league, name: str, *, tournament=None, exclude_pk=None) -> str:
     """``name``, or ``name (2)``, ``name (3)`` and so on: the first that no document of ``league``
-    has (any case)."""
-    taken = {
-        n.lower() for n in Document.objects.filter(league=league).values_list("name", flat=True)
-    }
+    has (any case), not counting the document ``exclude_pk``. With no league, the tournament's
+    league-less documents count."""
+    rows = Document.objects.filter(league=league).exclude(pk=exclude_pk)
+    if league is None:
+        rows = rows.filter(tournament=tournament)
+    taken = {n.lower() for n in rows.values_list("name", flat=True)}
     candidate, n = name, 1
     while candidate.lower() in taken:
         n += 1
@@ -166,7 +169,8 @@ TYPE_FIELDS = {
 
 
 def rubric_signature(payload) -> list:
-    """A comparable form of a rubric tree (the payload of ``sync_review_blocks``)."""
+    """A comparable form of a rubric tree (the payload of ``sync_review_blocks``): titles,
+    weights, scales, descriptions, required flags and levels."""
     return [
         (
             b["client_key"],
@@ -176,8 +180,10 @@ def rubric_signature(payload) -> list:
                 (
                     q["client_key"],
                     q["title"],
+                    sanitize_host_html(q.get("description") or ""),
                     int(q["scale_least"]),
                     int(q["scale_most"]),
+                    bool(q.get("required", True)),
                     json.dumps(q.get("levels") or None, sort_keys=True),
                 )
                 for q in b.get("questions", [])
@@ -207,8 +213,10 @@ def _document_values(document: Document) -> dict:
                 {
                     "client_key": q.client_key,
                     "title": q.title,
+                    "description": q.description,
                     "scale_least": q.scale_least,
                     "scale_most": q.scale_most,
+                    "required": q.required,
                     "levels": q.levels,
                 }
                 for q in sorted(block.questions.all(), key=by_order)
@@ -237,25 +245,45 @@ def type_differences(document: Document) -> list[str]:
     return differing
 
 
+#: The parts of a document the template governs: the settings (and the name), the team-facing
+#: blocks, and the rubric. The scoring settings (score mode, counting toward the ranking, the
+#: scoring dict) belong to the settings; the rubric's level values travel with the rubric.
+PARTS = ("general", "blocks", "rubric")
+
+
 @transaction.atomic
-def reset_to_type(document: Document) -> list[str]:
-    """Put every type-governed field of ``document`` back to its type; the name, the deadline,
-    the scope and the teams' hand-ins stay. Returns the labels of the fields that changed."""
-    changed = type_differences(document)
-    if not changed:
-        return []
-    type, fields = document.type, _fields_of(document.type)
-    for key in changed:
-        if key != "rubric":
-            setattr(document, key, fields[key])
-    if "rubric" in changed and document.league_id:
-        sync_review_blocks(document.league, deepcopy(type.rubric), config=document)
-    scoring = dict(document.scoring or {})
-    scoring.update(type.scoring)
-    scoring.pop("unscored", None)
-    document.scoring = {**scoring, **({"unscored": True} if type.unscored else {})}
+def update_from_template(document: Document, parts=PARTS) -> int:
+    """Make ``document`` its template again, whatever was edited, for ``parts`` (all by
+    default). ``general``: every template-governed setting, including the description, file
+    formats and scoring, and the name (``free_name`` when the league already has a document of
+    that name). ``blocks``: the team-facing blocks. ``rubric``: the whole rubric with its
+    descriptions, required flags and levels; not for a document with no league. The deadline,
+    the scope, the teams' hand-ins and the reviewer assignments of rubric blocks that still
+    exist stay; those of blocks that go are removed. Returns how many reviewer assignments that
+    removed."""
+    type = document.type
+    fields = _fields_of(type)
+    if "general" in parts:
+        for field, value in fields.items():
+            if field != "blocks":
+                setattr(document, field, value)
+        document.name = free_name(
+            document.league, type.name, tournament=document.tournament, exclude_pk=document.pk
+        )
+    if "blocks" in parts:
+        document.blocks = fields["blocks"]
     document.save()
-    return [TYPE_FIELDS[key] for key in changed]
+    if "rubric" not in parts or not document.league_id:
+        return 0
+    rubric = deepcopy(type.rubric)
+    for block in rubric:
+        for question in block.get("questions", []):
+            # sync_review_blocks keeps the levels of a question that posts none.
+            question.setdefault("levels", None)
+    assignments = ReviewAssignment.objects.filter(review_block__document=document)
+    before = assignments.count()
+    sync_review_blocks(document.league, rubric, config=document)
+    return before - assignments.count()
 
 
 def link_shared(document):

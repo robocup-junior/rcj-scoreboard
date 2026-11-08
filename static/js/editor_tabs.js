@@ -16,6 +16,10 @@
       const other = form.querySelector("[data-tab-" + link.dataset.tab + "]");
       if (other) other.hidden = !on;
     });
+    // The "Update <tab> from template" button of the action row follows the tab.
+    form.querySelectorAll("[data-update-tab]").forEach(function (button) {
+      button.hidden = button.dataset.updateTab !== key;
+    });
     const url = new URL(location.href);
     url.searchParams.set("tab", key);
     history.replaceState(history.state, "", url);

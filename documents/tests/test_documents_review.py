@@ -232,7 +232,7 @@ def test_my_materials_reviews_lists_the_materials(client, world):
     )
 
 
-def test_reloading_the_template_restores_the_rubric(client, world):
+def test_updating_from_the_template_restores_the_rubric(client, world):
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
@@ -246,7 +246,7 @@ def test_reloading_the_template_restores_the_rubric(client, world):
             "pk": world["config"].pk,
         },
     )
-    assert client.post(url, {"action": "load_type_rubric"}).status_code == 302
+    assert client.post(url, {"action": "update_from_template", "part": "rubric"}).status_code == 302
     questions = [q for b in world["config"].review_blocks.all() for q in b.questions.all()]
     assert len(questions) == 6 and all(q.levels for q in questions)
 

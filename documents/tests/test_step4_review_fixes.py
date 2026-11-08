@@ -142,7 +142,7 @@ def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, 
     [
         "hub_rules",
         "config",
-        "load_type_rubric",
+        "update_from_template",
         "review_assignments",
         "review_form",
     ],
@@ -162,9 +162,9 @@ def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
             {"rules": []},
         ),
         "config": (reverse("documents:settings", kwargs=cfg_kwargs), {"requirement": "off"}),
-        "load_type_rubric": (
+        "update_from_template": (
             reverse("documents:settings", kwargs=cfg_kwargs),
-            {"action": "load_type_rubric"},
+            {"action": "update_from_template", "part": "rubric"},
         ),
         "review_assignments": (
             reverse("documents:reviewers", kwargs={"slug": tournament.slug}),
@@ -291,7 +291,7 @@ def test_a_blank_rubric_payload_deletes_nothing(client, host, league, posted):
 # V4-18 -----------------------------------------------------------------------------------
 
 
-def test_reloading_the_rubric_says_which_assignments_went(client, host, league):
+def test_updating_from_the_template_says_which_assignments_went(client, host, league):
     from documents.models import ReviewAssignment, ReviewBlock, Reviewer
 
     config, _ = seed_item(league, "tdp")
@@ -308,11 +308,13 @@ def test_reloading_the_rubric_says_which_assignments_went(client, host, league):
             "pk": item_pk(league, "tdp"),
         },
     )
-    response = client.post(url, {"action": "load_type_rubric"}, follow=True)
+    response = client.post(url, {"action": "update_from_template", "part": "rubric"}, follow=True)
     text = " ".join(str(m) for m in response.context["messages"])
     assert "1 reviewer assignment(s)" in text
     assert not ReviewAssignment.objects.exists()
-    assert "reviewer assignments of blocks that go" in response.content.decode()
+    assert "reviewer assignments of rubric blocks the template does not have" in (
+        response.content.decode()
+    )
 
 
 # V4-19 -----------------------------------------------------------------------------------

@@ -10,7 +10,7 @@ from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.review import document_max_points
 from documents.tests.factories import ensure_site_library, migrate_documents
-from documents.types import add_document, copy_to_tournament, reset_to_type
+from documents.types import add_document, copy_to_tournament, update_from_template
 
 pytestmark = pytest.mark.django_db
 
@@ -139,13 +139,13 @@ def test_editing_type_leaves_documents_unchanged(tournament, league):
     assert document.review_blocks.exists()
 
 
-def test_reset_to_type_restores_settings(tournament, league):
+def test_update_from_template_restores_settings(tournament, league):
     (copy,) = copy_to_tournament([_site("Poster")], tournament)
     document = add_document(league, copy)
     document.hand_in, document.max_file_mb = "link", 1
     document.save()
     document.review_blocks.all().delete()
-    reset_to_type(document)
+    update_from_template(document)
     document.refresh_from_db()
     assert document.hand_in == "file" and document.max_file_mb == 20
     assert document.review_blocks.exists()

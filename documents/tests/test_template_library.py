@@ -241,7 +241,7 @@ def test_update_from_template_pulls_the_copys_current_state_into_a_document(
         "documents:reset",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": document.pk},
     )
-    assert "replaced with the template" in client.get(url).content.decode()
+    assert "Replaced:" in client.get(url).content.decode()
     client.post(url)
     document.refresh_from_db()
     assert document.max_file_mb == 7
