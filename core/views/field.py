@@ -514,8 +514,7 @@ class TournamentFieldNamesView(
         # The anchor scrolls to the "Fields" heading, so the list of what now exists is in view.
         return redirect(f"{self.field_list_url()}#fields-list")
 
-    @staticmethod
-    def _check_add(state) -> str:
+    def _check_add(self, state) -> str:
         try:
             count = int(state["count"])
         except ValueError:
