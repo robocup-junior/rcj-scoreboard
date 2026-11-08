@@ -38,7 +38,7 @@
   {% if rows %}
   <div class="table-responsive">
     <table class="table table-sm" aria-label="Hand-ins">
-      <thead><tr><th scope="col"><span class="visually-hidden">Mail</span></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Document</th><th scope="col">Status</th><th scope="col">Deadline</th></tr></thead>
+      <thead><tr><th scope="col"><span class="visually-hidden">Mail</span></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Document</th><th scope="col">Status</th><th scope="col">Reviewers</th><th scope="col">Deadline</th></tr></thead>
       <tbody>
       {% for row in rows %}
         <tr>
@@ -47,6 +47,28 @@
           <td>{{ row.team.league.abbrev }}</td>
           <td>{{ row.config.name }}{% if row.review_url %} <a class="muted" href="{{ row.review_url }}">Reviews</a>{% endif %}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
           <td>{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "reviewed" %}<span class="pill ok">Reviewed</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
+          <td>
+            {% if row.status == "missing" %}<span class="muted">&mdash;</span>
+            {% elif not row.reviewers %}{% if row.review_url %}<span class="muted">No reviewer assigned</span>{% else %}<span class="muted">&mdash;</span>{% endif %}
+            {% else %}
+            <details class="row-disclosure">
+              <summary>{% if row.reviewers_missing %}<span class="pill warn">{% else %}<span class="pill ok">{% endif %}{{ row.reviewers_done }} of {{ row.reviewers_expected }} reviewer{{ row.reviewers_expected|pluralize }} done</span></summary>
+              <ul class="row-disclosure-body list-unstyled mb-0">
+                {% for p in row.reviewers %}
+                <li{% if p.missing %} class="fw-semibold"{% endif %}>
+                  {{ p.reviewer.get_full_name|default:p.reviewer.email }}
+                  {% if p.state == "submitted" %}<span class="pill ok">Submitted{% if p.submitted_at %} {% timezone tournament.timezone %}{{ p.submitted_at|date:"j M H:i" }}{% endtimezone %}{% endif %}</span>
+                  {% elif p.state == "in_progress" %}<span class="pill warn">In progress &middot; answered {{ p.answered }} of {{ p.total }}</span>
+                  {% elif p.state == "skipped" %}<span class="pill mute">Conflict &middot; left out</span>
+                  {% else %}<span class="pill warn">Not started</span>{% endif %}
+                  <span class="muted">{{ p.sections|join:", " }}</span>
+                  {% if p.conflict %}<span class="muted">&middot; conflict: {{ p.conflict }}{% if p.conflict_confirmed %} (confirmed by a host){% endif %}</span>{% endif %}
+                </li>
+                {% endfor %}
+              </ul>
+            </details>
+            {% endif %}
+          </td>
           <td class="muted">{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>
         </tr>
       {% endfor %}
