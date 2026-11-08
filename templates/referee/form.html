@@ -85,21 +85,6 @@
   </fieldset>
   </div>
   <div>
-  {% if form.add_initial_availability %}
-  <fieldset class="setup-section" data-referee-availability>
-    <legend>First availability</legend>
-    <p class="setup-intro" id="{{ form.add_initial_availability.auto_id }}_helptext">Set the hours this referee can work. You can add more windows from their referee page.</p>
-    <div class="setup-choice">
-      {{ form.add_initial_availability|render_with_error_aria }}
-      <label for="{{ form.add_initial_availability.id_for_label }}">{{ form.add_initial_availability.label }}</label>
-    </div>
-    <div id="referee-first-window" class="setup-grid setup-window" data-availability-fields>
-      {% include "soccer/_setup_field.html" with field=form.availability_start %}
-      {% include "soccer/_setup_field.html" with field=form.availability_end %}
-      <p class="setup-note">The initial dates cover the whole tournament. Adjust the hours before saving.</p>
-    </div>
-  </fieldset>
-  {% endif %}
   <fieldset class="setup-section">
     <legend>Experience and notes</legend>
     <div class="setup-grid">
@@ -114,6 +99,5 @@
 
 {% block form_after %}
 {% if referee %}{% include "referee/_page_extras.html" %}{% endif %}
-<script src="{% static 'js/referee_setup.js' %}" defer></script>
 <script src="{% static 'js/referee_conflict_filter.js' %}" defer></script>
 {% endblock %}
