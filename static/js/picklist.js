@@ -251,8 +251,11 @@
       var search = pop.querySelector(".pl-search");
       if (search) search.focus();
     }
-    var auto = pop.hasAttribute("data-pl-auto");
+    // A pick list in a GET filter form applies on tick (debounced) and has no Apply link.
+    var gform = pop.closest("form");
+    var auto = !!gform && (gform.getAttribute("method") || "get").toLowerCase() === "get" && !pop.closest("[data-pl-no-submit]");
     var timer = null;
+    if (auto && apply) { apply.closest(".pl-pop-foot").remove(); apply = null; }
     function submitForm() {
       var form = pop.closest("form");
       if (form && !pop.closest("[data-pl-no-submit]")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
