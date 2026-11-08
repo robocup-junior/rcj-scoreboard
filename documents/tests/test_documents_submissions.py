@@ -75,7 +75,7 @@ def test_filters_and_chip_counts(world, client):
     html = page.content.decode()
     assert page.status_code == 200
     assert "Beta" in html and "Gamma" in html and "Alpha" not in html
-    assert "Missing 2" in html and "Handed in 1" in html
+    assert "2 rows" in html and "Missing 2" not in html
 
 
 def test_several_leagues_come_in_as_repeated_league_parameters(world, client):
