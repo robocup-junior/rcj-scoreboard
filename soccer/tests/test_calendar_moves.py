@@ -982,3 +982,21 @@ def test_an_old_token_is_refused_with_the_state_and_nothing_is_written(
     assert body["stale"] is True and "Nothing was saved" in body["message"]
     assert body["state"]["matches"] is not None  # the current calendar, so the page can catch up
     assert world() == before
+
+
+def test_a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
+    host_client, w, monkeypatch
+):
+    """RA-S1: the service's own stale refusal (a change between the check and the lock) used to
+    answer {error, errors, stale} without ``state``; it must be the same answer as check_token's."""
+    from soccer import calendar_moves
+
+    def raced(*args, **kwargs):
+        raise ScheduleChangeError(["A match changed since you loaded the page. Reload."], stale=True)
+
+    monkeypatch.setattr(calendar_moves, "commit", raced)
+    r = post(host_client, api("calendar_move", w.t), move_payload(w, w.m, "11:05", w.f2))
+    assert r.status_code == 409
+    body = r.json()
+    assert body["stale"] is True and "changed since you loaded the page" in body["message"]
+    assert body["state"]["matches"] is not None

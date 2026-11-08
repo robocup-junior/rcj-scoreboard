@@ -188,7 +188,7 @@
         await reload();
         return false;
       }
-      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
       if (j.stale) await reload();
       return false;
     }
@@ -1126,7 +1126,7 @@
         confirm = { shift: true, strong: !!j.strong, published: !!res.published };
         continue;
       }
-      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
       if (j.stale) await reload();
       return false;
     }

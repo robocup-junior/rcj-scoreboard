@@ -119,7 +119,7 @@ class _Api(CapabilityRequiredMixin, View):
     def dispatch(self, request, *args, **kwargs):
         try:
             return super().dispatch(request, *args, **kwargs)
-        except Stale as exc:
+        except (Stale, _StaleRefusal) as exc:
             return _json(
                 {
                     "stale": True,
@@ -241,7 +241,14 @@ def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False, accepted=(),
     )
 
 
+class _StaleRefusal(Exception):
+    """A service refused as stale (a change between the token check and the lock): answered like
+    ``Stale``, with ``message`` and ``state``."""
+
+
 def _refuse(errors, *, stale=False):
+    if stale:
+        raise _StaleRefusal(errors[0] if errors else "Someone changed this. Nothing was saved.")
     return _json(
         {"error": errors[0] if errors else "Refused.", "errors": list(errors), "stale": stale},
         409 if stale else 400,
