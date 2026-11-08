@@ -23,7 +23,7 @@
             <button type="submit" name="action" value="enable" class="btn btn-sm btn-primary">Turn on</button>
           {% endif %}
         </form>
-        <form method="post" action="{{ link_action }}" data-confirm-label="Deactivate the link for good" data-confirm="The link and QR code of {{ entry.link.label }} stop working for good. People who already joined keep their roles.">
+        <form method="post" action="{{ link_action }}" data-confirm-label="Deactivate the link for good" data-confirm-danger data-confirm="The link and QR code of {{ entry.link.label }} stop working for good. People who already joined keep their roles.">
           {% csrf_token %}
           <input type="hidden" name="next" value="{{ request.get_full_path }}">
           <button type="submit" name="action" value="deactivate" class="btn btn-sm btn-outline-danger">Deactivate code</button>

@@ -411,6 +411,11 @@ urlpatterns = [
         name="team_event_cancel",
     ),
     path(
+        "team-events/<int:pk>/reinstate/",
+        team_event.TeamEventReinstateView.as_view(),
+        name="team_event_reinstate",
+    ),
+    path(
         "team-events/<int:pk>/delete/",
         team_event.TeamEventDeleteView.as_view(),
         name="team_event_delete",

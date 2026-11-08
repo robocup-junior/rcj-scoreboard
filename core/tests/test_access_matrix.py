@@ -277,6 +277,7 @@ CAPABILITIES = {
     # test_calendar_events.py.
     "tournament:team_event_edit": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_cancel": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_reinstate": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_discard": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),

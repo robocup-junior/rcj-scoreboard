@@ -11,6 +11,7 @@
   </nav>
   <div class="alert alert-{% if status_line.state == 'changed' %}warning{% elif status_line.state == 'draft' %}secondary{% else %}success{% endif %} mb-3" role="status" data-status-line>
     <strong>{{ status_line.label }}</strong>
+    <span data-status-cancelled{% if not item_box.cancelled %} hidden{% endif %}><strong>&middot; Cancelled</strong> Teams see it as cancelled; it blocks nobody's time.</span>
     {% if status_line.state == "changed" %}
       {{ status_line.since }} &mdash; {{ status_line.changes|join:", " }}{% if status_line.still %} &middot; {{ status_line.still }}{% endif %}
       <div class="mt-2 d-flex flex-wrap gap-2 align-items-start">
@@ -33,7 +34,7 @@
   {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
   {% include "team_events/_warnings.html" %}
   <input type="hidden" name="public_present" value="1">
-  {% if edit %}<input type="hidden" name="reminders_present" value="1">{{ form.status }}{% else %}{{ form.skip_teams }}{% endif %}
+  {% if edit %}<input type="hidden" name="reminders_present" value="1">{% else %}{{ form.skip_teams }}{% endif %}
   {{ form.items_json }}
   <div class="row g-3">
     <div class="col-12 col-lg-8">
@@ -109,6 +110,25 @@
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
+{% if edit %}
+<section class="border rounded p-3 mt-4" aria-labelledby="item-box-h" data-item-box
+         data-name="{{ item_box.name }}" data-token="{{ item_box.token }}" data-lead="{{ item_box.lead }}" data-foreign="{{ item_box.foreign }}"
+         data-cancel-warning="{{ item_box.cancel_warning }}" data-reinstate-warning="{{ item_box.reinstate_warning }}"
+         data-delete-warning="{{ item_box.delete_warning }}">
+  <h2 class="h6" id="item-box-h">Cancel or delete this calendar item</h2>
+  <p class="small text-muted">Cancel keeps it on the calendar and the schedules as cancelled. Delete removes it for good.</p>
+  <div class="d-flex flex-wrap gap-2">
+    {# Without JavaScript: Cancel and Delete lead to the confirmation page, Reinstate posts. #}
+    <a class="btn btn-outline-secondary" href="{{ item_box.cancel_url }}" data-item-cmd="cancel" data-url="{{ item_box.cancel_url }}"{% if item_box.cancelled %} hidden{% endif %}>Cancel the calendar item&hellip;</a>
+    <form method="post" action="{{ item_box.reinstate_url }}" class="d-inline" data-item-cmd="reinstate" data-url="{{ item_box.reinstate_url }}"{% if not item_box.cancelled %} hidden{% endif %}>
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-secondary">Reinstate the calendar item&hellip;</button>
+    </form>
+    <a class="btn btn-outline-danger" href="{{ item_box.delete_url }}" data-item-cmd="delete" data-url="{{ item_box.delete_url }}">Delete the calendar item&hellip;</a>
+  </div>
+</section>
+<script src="{% static 'js/item_commands.js' %}" defer></script>
+{% endif %}
 <div class="cal2-banner warn mt-3" data-proposed-warnings hidden><strong data-proposed-count></strong><ul class="mb-0"></ul></div>
 {{ category_info|json_script:"category-info" }}
 {% include "calendar/_component.html" %}

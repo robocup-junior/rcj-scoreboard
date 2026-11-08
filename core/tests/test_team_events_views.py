@@ -106,8 +106,12 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     host_client.post(url("team_event_cancel", tournament, pk=created.pk))
     created.refresh_from_db()
     assert created.status == "cancelled"
-    host_client.post(
-        edit, as_edit_event(payload(tournament, leagues=[league.pk], status="scheduled"))
+    # Saving the edit form no longer changes the status; Reinstate is its own command.
+    host_client.post(edit, as_edit_event(payload(tournament, leagues=[league.pk])))
+    created.refresh_from_db()
+    assert created.status == "cancelled"
+    assert (
+        host_client.post(url("team_event_reinstate", tournament, pk=created.pk)).status_code == 302
     )
     created.refresh_from_db()
     assert created.status == "scheduled"
@@ -413,16 +417,8 @@ def test_a_committee_publish_only_touches_its_own_drafts(
     assert publish_keys(committee.get(url("team_event_publish", tournament))) == [
         f"event:{mine.pk}"
     ]
-    committee.post(
-        url("calendar_publish", tournament),
-        json.dumps(
-            {
-                "verb": "publish",
-                "items": [{"kind": "event", "id": mine.pk}, {"kind": "event", "id": theirs.pk}],
-            }
-        ),
-        content_type="application/json",
-    )
+    response = publish_items(committee, tournament, [("event", mine.pk), ("event", theirs.pk)])
+    assert response.status_code == 200
     mine.refresh_from_db()
     theirs.refresh_from_db()
     assert (mine.publish_state, theirs.publish_state) == ("published", "draft")
@@ -542,3 +538,138 @@ def test_a_new_avoid_category_ticks_its_label_for_you(host_client, tournament, l
         as_add_events(payload(tournament, name="Photo", kind="blocked", grid_after="restart")),
     )
     assert TeamEvent.objects.get(name="Photo").scheduling == "avoid"
+
+
+# --- cancel, reinstate and delete as commands (W3-A17) -------------------------------------
+
+make_event = event
+
+
+def _item(tournament, league, **fields):
+    return make_event(tournament, leagues=[league], **fields)
+
+
+def _command(client, name, tournament, event, body=None):
+    return client.post(
+        url(name, tournament, pk=event.pk),
+        data=json.dumps({"token": event.updated_at.isoformat(), **(body or {})}),
+        content_type="application/json",
+        headers={"X-Requested-With": "fetch", "Accept": "application/json"},
+    )
+
+
+def _audit(event):
+    return LogEntry.objects.filter(content_type__model="teamevent", object_pk=str(event.pk))
+
+
+def test_cancel_and_reinstate_commands_answer_with_state_and_log_one_entry_each(
+    host_client, tournament, league
+):
+    event = _item(tournament, league)
+    before = _audit(event).count()
+    r = _command(host_client, "team_event_cancel", tournament, event)
+    assert r.status_code == 200 and r.json()["ok"] is True
+    event.refresh_from_db()
+    assert r.json()["state"]["item"] == {
+        "id": event.pk,
+        "status": "cancelled",
+        "cancelled": True,
+        "token": event.updated_at.isoformat(),
+    }
+    assert event.status == "cancelled" and _audit(event).count() == before + 1
+    r = _command(host_client, "team_event_reinstate", tournament, event)
+    assert r.status_code == 200 and r.json()["state"]["item"]["cancelled"] is False
+    event.refresh_from_db()
+    assert event.status == "scheduled" and _audit(event).count() == before + 2
+
+
+@pytest.mark.parametrize(
+    "command", ["team_event_cancel", "team_event_reinstate", "team_event_delete"]
+)
+@pytest.mark.parametrize("missing", [False, True])
+def test_item_commands_refuse_stale_or_missing_tokens_without_writing(
+    host_client, tournament, league, command, missing
+):
+    event = _item(tournament, league)
+    other = TeamEvent.objects.get(pk=event.pk)
+    other.name = "Another editor's change"
+    other.save()
+    before = _audit(event).count()
+    response = _command(
+        host_client, command, tournament, event, {"token": None} if missing else None
+    )
+    assert response.status_code == 409 and response.json()["stale"]
+    assert response.json()["state"]["item"]["token"] == other.updated_at.isoformat()
+    event.refresh_from_db()
+    assert event.name == other.name and event.status == "scheduled"
+    assert _audit(event).count() == before
+
+
+def test_delete_command_removes_the_item_and_names_where_to_go_next(
+    host_client, tournament, league
+):
+    event = _item(tournament, league)
+    r = _command(host_client, "team_event_delete", tournament, event)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["state"]["removed"] is True and body["state"]["next"].endswith("/calendar/")
+    assert body["message"].startswith("Deleted ") and "Activity log" in body["message"]
+    assert not TeamEvent.objects.filter(pk=event.pk).exists()
+    assert _audit(event).filter(action=LogEntry.Action.DELETE).count() == 1
+
+
+def test_a_league_you_may_not_edit_needs_the_confirmation_in_the_command(
+    client, tournament, league, soccer_league, rescue_league
+):
+    from tests.helpers import make_caller
+
+    committee = make_caller("soccer.committee", tournament)
+    client.force_login(committee)
+    event = make_event(tournament, leagues=[rescue_league])
+    r = _command(client, "team_event_cancel", tournament, event)
+    assert r.status_code == 409 and r.json()["needs_confirm"] is True
+    assert r.json()["confirm"] == {"leagues": True}
+    event.refresh_from_db()
+    assert event.status == "scheduled"
+    r = _command(client, "team_event_cancel", tournament, event, {"confirm_leagues": True})
+    assert r.status_code == 200
+    event.refresh_from_db()
+    assert event.status == "cancelled"
+
+
+def test_the_command_accepts_the_confirm_shape_it_asked_for(
+    client, tournament, league, soccer_league, rescue_league
+):
+    """RA note 11: rcj.command posts back {confirm: <the answer's confirm>}."""
+    from tests.helpers import make_caller
+
+    client.force_login(make_caller("soccer.committee", tournament))
+    event = make_event(tournament, leagues=[rescue_league])
+    asked = _command(client, "team_event_cancel", tournament, event)
+    assert asked.status_code == 409
+    r = _command(client, "team_event_cancel", tournament, event, {"confirm": asked.json()["confirm"]})
+    assert r.status_code == 200, r.json()
+    event.refresh_from_db()
+    assert event.status == "cancelled"
+
+
+def test_the_plain_post_still_redirects_and_the_edit_form_has_no_status_choice(
+    host_client, tournament, league
+):
+    event = _item(tournament, league)
+    page = host_client.get(url("team_event_edit", tournament, pk=event.pk)).content.decode()
+    assert 'name="status"' not in page
+    assert "Cancel the calendar item" in page and "Delete the calendar item" in page
+    assert host_client.post(url("team_event_cancel", tournament, pk=event.pk)).status_code == 302
+
+
+def test_a_cancelled_item_stays_in_the_calendar_data_faded_and_not_draggable(
+    host_client, tournament, league
+):
+    event = _item(tournament, league, status="cancelled")
+    data = host_client.get(url("calendar_data", tournament)).json()
+    (item,) = [e for e in data["events"] if e["id"] == event.pk]
+    assert item["cancelled"] is True and item["edit"] is False and item["held"] == []
+    assert item["url"]  # double-click still opens the edit page
+    page = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
+    assert "is-cancelled" in page and "Cancelled" in page

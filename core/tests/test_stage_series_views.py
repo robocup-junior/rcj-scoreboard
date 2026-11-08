@@ -76,3 +76,37 @@ def test_a_league_of_another_type_is_not_offered_and_not_accepted(host_client, t
     )
     assert response.status_code == 302
     assert [s.name for s in mine.stages.all()] == ["Old"]
+
+
+def test_save_league_only_writes_its_block(host_client, two_leagues):
+    mine, other = two_leagues
+    previous = list(other.stages.values_list("name", flat=True))
+    response = host_client.post(
+        _url(mine.tournament),
+        {
+            "save_league": mine.abbrev,
+            f"s.{mine.abbrev}.0.name": "New first stage",
+            f"s.{mine.abbrev}.0.kind": "swiss",
+            f"s.{mine.abbrev}.0.rounds": "3",
+            f"s.{other.abbrev}.0.name": "Must not save",
+            f"s.{other.abbrev}.0.kind": "swiss",
+            f"s.{other.abbrev}.0.rounds": "3",
+        },
+    )
+    assert response.status_code == 302
+    assert list(mine.stages.values_list("name", flat=True)) == ["New first stage"]
+    assert list(other.stages.values_list("name", flat=True)) == previous
+
+
+def test_no_js_add_stage_in_one_block_keeps_the_other_blocks_saved_rows(host_client, tournament):
+    """RA-S3: each league block is its own form. "Add stage" in SR's form posts only SR's fields;
+    SE's block must still show SE's saved stage, not a blank row."""
+    wizard.enable(tournament)
+    LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest", order=1)
+    se = LeagueFactory(tournament=tournament, abbrev="SE", name="Soccer Entry", order=2)
+    series.apply_series(se, [series.Row(name="Swisszz", kind=series.SWISS, rounds=3)])
+    html = host_client.post(
+        _url(tournament),
+        {"save_league": "SR", "add_stage": "SR", "s.SR.0.name": "A", "s.SR.0.kind": "swiss"},
+    ).content.decode()
+    assert 'value="Swisszz"' in html

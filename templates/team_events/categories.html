@@ -4,9 +4,9 @@
 
 {% block tournament_content %}
 <p class="text-muted">What sort of calendar item something is. The first category of an item decides its color and what it starts from: who it is for, how the scheduler treats it, and whether it is also public. Reminders are set per category in <a href="{% url 'tournament:notification_settings' slug=tournament.slug %}">the reminder settings</a>.{% if not can_edit %} Only organizers can change them.{% endif %}</p>
-{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-<form method="post">
+<form method="post" id="categories-form" data-keep-place data-swap="#categories-form">
   {% csrf_token %}
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
   <div class="table-responsive">
   <table class="table table-sm align-middle" aria-label="Calendar item categories">
     <thead>
@@ -39,7 +39,8 @@
           <td><input type="checkbox" name="public_{{ c.pk }}" value="1" aria-label="{{ c.label }} is public"{% if c.default_public %} checked{% endif %}{% if not can_edit %} disabled{% endif %}></td>
           <td class="text-end">{{ row.count }}</td>
           <td>{% if row.reminders %}{{ row.reminders }}{% else %}<span class="text-muted">no reminders set</span>{% endif %}</td>
-          <td>{% if can_edit and row.deletable %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:event_category_delete' slug=tournament.slug pk=c.pk %}">Delete</a>{% endif %}</td>
+          <td>{% if can_edit and row.deletable %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:event_category_delete' slug=tournament.slug pk=c.pk %}"
+               data-category-delete data-label="{{ c.label }}" data-count="{{ row.count }}" data-others="{{ row.others_json }}">Delete</a>{% endif %}</td>
         </tr>
         {% endwith %}
       {% endfor %}
@@ -59,4 +60,5 @@
   {% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:calendar' slug=tournament.slug %}">Back to the calendar</a>
 </form>
+{% load static %}<script src="{% static 'js/category_delete.js' %}" defer></script>
 {% endblock %}

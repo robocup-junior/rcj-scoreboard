@@ -171,9 +171,6 @@ class _EventFields(_EventFormBase):
         help_text="And on the tournament page. The calendar item category gives the default; "
         "who it is told is set by publishing.",
     )
-    status = forms.ChoiceField(
-        choices=TeamEvent.Status.choices, initial="scheduled", required=False
-    )
 
 
 class EditEventForm(_EventFields):
@@ -262,7 +259,6 @@ class EditEventForm(_EventFields):
         tables = list(self.cleaned_data.get("tables") or [])
         data["fields"] = tables or list(self.item["tables"])
         data["starts_at"], data["ends_at"] = self.item["start"], self.item["end"]
-        data["status"] = data.get("status") or TeamEvent.Status.SCHEDULED
         return data
 
 
@@ -277,7 +273,6 @@ class AddEventsForm(_EventFields):
         ("per_team", "One slot per team"),
     ]
 
-    status = None  # not on this screen
     custom_start = None
     grid_after = forms.ChoiceField(
         choices=[

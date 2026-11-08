@@ -13,6 +13,7 @@ from core.notifications.planner import plan_tournament
 from soccer import publishing
 from soccer.published import CHANGED
 from soccer.tests import test_publish_changes as _base
+from tests.calendar_tokens import with_tokens
 
 world = _base.world  # the fixture of the publish tests
 publish, resave = _base.publish, _base.resave
@@ -25,7 +26,7 @@ def url(w, name):
 
 
 def post(client, u, payload):
-    return client.post(u, json.dumps(payload), content_type="application/json")
+    return client.post(u, json.dumps(with_tokens(payload, client, u)), content_type="application/json")
 
 
 def _soon_changed(w, minutes):

@@ -27,7 +27,7 @@
   const S = {
     view: INIT.view, level: INIT.level, day: INIT.day,
     chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
-    sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null, silentUntil: 0,
+    sel: new Set(), area: false, paint: false, hoursMode: 'available', everyDay: false, zoom: false, drag: null,
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
   const bulk = [];
@@ -126,35 +126,28 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 15000 : type === 'bad' ? 6000 : 2500);
   }
+  /* Every question goes through the one dialog (rcj.dialog, static/js/rcj.js). This keeps the
+     calendar's call shape: ask(lines, {title, button, cancel, strong, neutral, silence, published,
+     tick, select}) -> {ok, silence, published, value, tick}. */
   function ask(lines, o) {
-    const dlg = $('#cal2-confirm');
-    return new Promise((resolve) => {
-      const list = $('[data-confirm-list]'); list.replaceChildren(...lines.map((l) => h('li', {}, l)));
-      $('#cal2-confirm-h').textContent = o.title;
-      $('[data-confirm-box]').className = 'cal2-banner ' + (o.strong ? 'bad' : o.neutral ? 'info' : 'warn');
-      const yes = $('[data-confirm-yes]');
-      yes.textContent = o.button; yes.className = 'btn ' + (o.strong ? 'btn-danger' : 'btn-primary');
-      $('[data-silence-row]').hidden = !o.silence; $('[data-silence]').checked = false;
-      const pubRow = $('[data-published-row]'), pub = $('[data-published]');
-      pubRow.hidden = !o.published; pub.checked = false;
-      if (o.published) $('[data-published-text]').textContent = 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + " 'published, changed since' and the teams are told at Publish";
-      const tick = $('[data-confirm-tick]'); $('[data-tick-row]').hidden = !o.tick; tick.checked = false; if (o.tick) $('[data-tick-label]').textContent = o.tick.label;
-      const sel = $('[data-confirm-select]'); $('[data-select-row]').hidden = !o.select;
-      if (o.select) { $('[data-select-label]').textContent = o.select.label; sel.replaceChildren(...o.select.options.map(([v, t]) => h('option', { value: v }, t))); }
-      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; const value = o.select ? sel.value : null; dlg.close(); resolve({ ok, silence: ok && s, published: ok && !!o.published && pub.checked, value, tick: ok && !!o.tick && tick.checked }); };
-      yes.onclick = () => {
-        if (o.published && !pub.checked) { pubRow.classList.add('cal2-need'); pub.focus(); return; } // refused without the tick
-        done(true);
-      };
-      $('[data-confirm-no]').onclick = () => done(false);
-      dlg.oncancel = (e) => { e.preventDefault(); done(false); };
-      // Every calendar question is semi-modal (the calendar stays visible and scrollable behind it).
-      dlg.classList.add('cal2-semi');
-      dlg.show();
-      yes.focus();
-    });
+    const ticks = [];
+    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + " 'published, changed since' and the teams are told at Publish" });
+    if (o.tick) ticks.push({ key: 'tick', label: o.tick.label });
+    const opts = {
+      title: o.title, action: o.button, cancel: o.cancel, danger: !!o.strong, frame: root, ticks,
+      select: o.select ? { label: o.select.label, options: o.select.options } : null,
+      tone: o.strong ? 'red' : o.neutral ? 'info' : 'amber',
+    };
+    // "Don't warn about this for 5 minutes" is per kind: the neutral swap question is its own kind.
+    if (o.silence) opts.warnings = lines.map((text) => ({ kind: o.silence, level: 'amber', text })); else opts.lines = lines;
+    return rcj.dialog.ask(opts).then((r) => ({ ok: r.ok, silence: r.suppress.length > 0, published: !!r.ticks.published, value: r.value, tick: !!r.ticks.tick }));
   }
   async function post(url, body) {
+    // Tokens come from the displayed dataset, including bulk field moves and Publish.
+    const tokens = {};
+    D.matches.concat(D.unplaced || []).forEach((m) => { tokens['match:' + m.id] = m.token; });
+    D.events.forEach((e) => { tokens['event:' + e.id] = e.token; });
+    body = Object.assign({}, body, { tokens });
     const r = await fetch(url, {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
@@ -172,17 +165,16 @@
       if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); return true; }
       const j = r.json;
       if (r.status === 409 && j.needs_confirm) {
-        const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && Date.now() < S.silentUntil;
+        const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && rcj.dialog.isSuppressed('swap');
         let ok = quiet;
         if (!quiet) {
           const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
-            strong: j.strong, neutral, silence: neutral,
+            strong: j.strong, neutral, silence: neutral ? 'swap' : null,
             title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway (red)' : 'Schedule it anyway (red)') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway',
+            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway' : 'Schedule it anyway') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway',
           });
           ok = res.ok;
-          if (res.silence) S.silentUntil = Date.now() + 300000;
         }
         if (!ok) return false;
         confirm = {
@@ -196,7 +188,7 @@
         await reload();
         return false;
       }
-      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
       if (j.stale) await reload();
       return false;
     }
@@ -431,7 +423,7 @@
     const events = D.events.map((e) => ({ e, seg: e.segments.find((s) => s.day === day.date) }))
       .filter((x) => x.seg && eventState(x.e) !== 'hide');
     for (const { e, seg } of events) { // a band across the tables of the event's scope
-      if (!hasBand(e)) continue;
+      if (!hasBand(e) || e.cancelled) continue; // a cancelled item blocks nothing
       const big = e.kind === 'lunch', teamOnly = ['team', 'group'].includes(e.scope.kind);
       for (const run of bandRuns(e, cols)) {
         body.append(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : ''),
@@ -457,13 +449,13 @@
     const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
     for (const { e, seg } of (LW ? events : [])) {
       const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
-      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
+      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
-        'aria-label': e.name + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
+        'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
         title: e.kind === 'count' ? e.kindLabel : e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
-      badge(e), h('b', {}, e.name), h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
-      wireItem(el, 'event:' + e.id, e.url, e.edit);
+      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'cal2-pill cx' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
+      wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
       if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
         el.addEventListener('click', () => { location.href = e.url; });
         el.style.cursor = 'pointer';
@@ -891,7 +883,7 @@
     }
     if (d.kind === 'event') {
       if (d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
-      await write(D.urls.eventMove, { event: d.obj.id, start: when });
+      await write(D.urls.eventMove, { event: d.obj.id, token: d.obj.token, start: when });
     } else if (d.kind === 'block') {
       if (!t.delta) return;
       await moveRound(d.obj, t.delta);
@@ -984,10 +976,7 @@
       j = await r.json();
     } catch (err) { toast('That did not work. Nothing was changed.', 'bad'); return null; }
     if (r.status === 409 && j.assigned) { // painting not available over a shift: unassign, or keep it (flagged)
-      const no = $('[data-confirm-no]'), was = no.textContent;
-      no.textContent = 'Keep the shift (⚠)';
-      const a = await ask(j.assigned.map((x) => x.referee + ' is assigned to ' + x.code + ' at ' + x.start), { title: 'These referees have shifts then', button: 'Unassign them', strong: false });
-      no.textContent = was;
+      const a = await ask(j.assigned.map((x) => x.referee + ' is assigned to ' + x.code + ' at ' + x.start), { title: 'These referees have shifts then', button: 'Unassign them', cancel: 'Keep the shift (⚠)', strong: false });
       fd.set(a.ok ? 'unassign' : 'keep', '1');
       return sendHours(fd);
     }
@@ -1130,14 +1119,14 @@
       if (r.status === 409 && j.needs_confirm) {
         const res = await ask([j.head].concat(j.warnings), {
           title: j.strong ? 'Needs confirmation' : 'Move the selection?', semi: true, strong: j.strong,
-          button: j.strong ? 'Move them anyway (red)' : 'Move them anyway',
+          button: 'Move them anyway',
           published: j.published || 0,
         });
         if (!res.ok) return false;
         confirm = { shift: true, strong: !!j.strong, published: !!res.published };
         continue;
       }
-      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
       if (j.stale) await reload();
       return false;
     }
@@ -1356,7 +1345,7 @@
     go.addEventListener('click', () => {
       if (verb.value === 'publish') { openPublishPopup(picked()); return; }
       const ask = warning();
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run()); else run();
+      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(), 'Make them internal', { anchor: go }); else run();
     });
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */

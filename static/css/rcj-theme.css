@@ -2721,3 +2721,32 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .audience-tree .aud-contacts[data-inactive] { opacity: 0.45; }
 .audience-tree.aud-everyone [data-aud-main] .pl-group { opacity: 0.6; }
 .audience-tree .aud-live ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+
+/* The one confirmation and warning dialog (rcj.dialog; templates/_dialog.html). Semi-modal:
+   a non-modal <dialog>, so the page behind keeps scrolling; the scrim covers the frame only. */
+.rcj-dialog {
+  position: fixed; top: 5rem; left: 50%; transform: translateX(-50%); margin: 0; z-index: 1070;
+  width: min(32rem, calc(100vw - 2rem)); padding: 1rem 1.25rem; border: 1px solid var(--line-2, #d4cdd2);
+  border-radius: .5rem; background: var(--surface, #fff); color: var(--ink, inherit);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 30%);
+}
+.rcj-dialog.rcj-anchored { position: absolute; transform: none; }
+.rcj-dialog-title { font-size: 1.05rem; margin: 0 0 .5rem; }
+.rcj-dialog-box { border-radius: .4rem; padding: .1rem 0; }
+.rcj-dialog-box.rcj-tone-amber { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); padding: .5rem .8rem; }
+.rcj-dialog-box.rcj-tone-red { background: #fbe4e2; color: #8a1c14; border: 1px solid #b3261e; padding: .5rem .8rem; }
+.rcj-dialog-box.rcj-tone-info { background: rgb(45 111 224 / 12%); border: 1px solid #2d6fe0; padding: .5rem .8rem; }
+.rcj-dialog-p { margin: 0 0 .4rem; }
+.rcj-dialog-p:last-child { margin-bottom: 0; }
+.rcj-dialog-head { font-weight: 600; margin: 0 0 .35rem; }
+.rcj-dialog-lines, .rcj-dialog-warnings { margin: 0; padding-left: 1.1rem; }
+.rcj-dialog-warnings { list-style: none; padding-left: 0; }
+.rcj-warning { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; margin-bottom: .25rem; }
+.rcj-dot { width: .6rem; height: .6rem; border-radius: 50%; flex: none; background: #b3261e; }
+.rcj-warning-amber .rcj-dot { background: #c88a00; }
+.rcj-mute { flex-basis: 100%; margin-left: 1.1rem; font-size: .82rem; opacity: .85; }
+.rcj-dialog-extras { display: flex; flex-direction: column; gap: .35rem; margin-top: .6rem; font-size: .9rem; }
+.rcj-need { color: #b00020; font-weight: 600; }
+.rcj-dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .9rem; }
+.rcj-scrim { position: absolute; inset: 0; background: rgb(0 0 0 / 16%); z-index: 1060; }
+.rcj-dialog [hidden], [data-item-box] [hidden], [data-status-cancelled][hidden] { display: none !important; }

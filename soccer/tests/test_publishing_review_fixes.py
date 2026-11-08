@@ -11,6 +11,7 @@ from soccer.models import Match
 from soccer.published import PUBLISHED
 from soccer.tests import test_publish_changes as base
 from tests.audit_guard import unlogged_writes
+from tests.calendar_tokens import with_tokens
 
 at, publish, resave = base.at, base.publish, base.resave
 # The publishing world (fixtures) of the publish-changes tests.
@@ -251,7 +252,9 @@ def test_v8_15_copy_names_the_verbs_the_same_everywhere(world, host_client, monk
 
     def post(verb):
         return host_client.post(
-            calendar, json.dumps({"verb": verb, "matches": [m.pk]}), content_type="application/json"
+            calendar,
+            json.dumps(with_tokens({"verb": verb, "matches": [m.pk]}, host_client, calendar)),
+            content_type="application/json",
         )
 
     assert post("unpublish").json()["message"] == "Made internal 1 match(es)."

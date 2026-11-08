@@ -4,6 +4,7 @@ import zoneinfo
 from django import forms
 from django.db.models import BLANK_CHOICE_DASH
 
+from core.concurrency import TokenFormMixin as TokenFormMixin
 from core.regions import canonical_timezone, region_choices, timezone_regions
 from core.scopes import can_create_tournament_in_region
 
