@@ -18,24 +18,21 @@ MAC = "A1:B2:C3:D4:E5:F6"
 
 
 @pytest.fixture(scope="session", params=["chromium", "firefox"])
-def browser(request):
+def browser(request, playwright):
     """Run the camera contract sequentially in both supported desktop engines."""
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as pw:
-        if request.param == "chromium":
-            instance = pw.chromium.launch(
-                args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
-            )
-        else:
-            instance = pw.firefox.launch(
-                firefox_user_prefs={
-                    "media.navigator.streams.fake": True,
-                    "media.navigator.permission.disabled": True,
-                }
-            )
-        yield instance
-        instance.close()
+    if request.param == "chromium":
+        instance = playwright.chromium.launch(
+            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
+        )
+    else:
+        instance = playwright.firefox.launch(
+            firefox_user_prefs={
+                "media.navigator.streams.fake": True,
+                "media.navigator.permission.disabled": True,
+            }
+        )
+    yield instance
+    instance.close()
 
 
 @pytest.fixture
@@ -59,6 +56,13 @@ def _take_photo_in_slot(page):
     slot = page.locator("#photo-top")
     slot.get_by_role("button", name="Take photo").click()
     expect(page.locator(".camera-overlay")).to_be_visible()
+    # Opening the dialog does not mean getUserMedia has delivered its first frame yet.
+    page.wait_for_function(
+        """() => {
+          const video = document.querySelector('.camera-overlay video');
+          return video && video.videoWidth > 0 && video.readyState >= video.HAVE_CURRENT_DATA;
+        }"""
+    )
     page.locator(".camera-overlay").get_by_role("button", name="Take photo").click()
     expect(page.locator("#photo-top .pill.ok")).to_be_visible()
     assert RobotPhoto.objects.filter(slot="top").count() == 1
@@ -126,7 +130,7 @@ def test_scan_a_qr_that_encodes_a_mac(host_page, context, robot_url):
     )
     _open(page, context, robot_url)
     page.get_by_role("button", name="Scan QR").first.click()
-    expect(page.locator(".camera-overlay")).to_be_visible()
+    # A ready QR frame may decode and close the overlay before the click returns.
     expect(page.locator('input[name="mac_address"]').first).to_have_value(MAC, timeout=15000)
     expect(page.locator(".camera-overlay")).to_have_count(0)
 

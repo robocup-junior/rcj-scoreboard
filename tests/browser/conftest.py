@@ -49,16 +49,21 @@ def pytest_runtest_makereport(item, call):
 
 
 @pytest.fixture(scope="session")
-def browser():
+def playwright():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
-        # A fake camera, so the in-page camera (static/js/camera.js) can be tested without hardware.
-        chromium = pw.chromium.launch(
-            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
-        )
-        yield chromium
-        chromium.close()
+        yield pw
+
+
+@pytest.fixture(scope="session")
+def browser(playwright):
+    # Share the driver with module-specific engines: two sync drivers cannot nest their loops.
+    chromium = playwright.chromium.launch(
+        args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
+    )
+    yield chromium
+    chromium.close()
 
 
 @pytest.fixture

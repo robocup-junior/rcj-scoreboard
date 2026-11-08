@@ -73,6 +73,7 @@ WRITERS: dict[str, str] = {
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
     "soccer.AwardScore": "soccer:award_scores",
     "soccer.SoccerStageConfig": "tournament:stage_create",
+    "soccer.LeagueInspectionProfile": "tournament:setup_inspection",  # robots per team
     "soccer.InspectionPoint": "tournament:setup_inspection",
     "soccer.InspectionChecklist": "soccer:inspection_checklist_new",
     "soccer.InspectionChecklistItem": "soccer:inspection_checklist_edit",
