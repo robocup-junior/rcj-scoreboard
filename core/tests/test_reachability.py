@@ -494,19 +494,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "",
         "a signed-out visitor may open a referee's schedule; it is linked from the referee's page, which they cannot reach",
     ),
-    "tournament:setup_inspection": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "IN-07",
-        "W3-C1",
-        "wizard-only Inspection page; the wizard step is redesigned and the stray pages go",
-    ),
     "tournament:setup_modules": (
         (
             "host-private",
