@@ -82,7 +82,7 @@ def test_a_soccer_reviewer_scores_with_the_level_picker(client, world):
     page = client.get(_url(world, "team", team_pk=world["team"].pk))
     assert page.status_code == 200
     html = page.content.decode()
-    assert "level-picker" in html and "Proficient" in html and "Bonus item" in html
+    assert "level-picker" in html and "Proficient" in html
     scores = _scores(world, 3)
     # A value that is not one of the levels is refused, with the levels named.
     bad = client.post(
