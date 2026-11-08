@@ -11,6 +11,7 @@ from core.notifications import optin as optins
 from core.team_events import publish_events
 from core.tests import test_team_events_notify as base
 from soccer.tests.factories import MatchFactory, StageFactory
+from tests.calendar_tokens import with_tokens
 from tests.helpers import publish_items, publish_keys
 
 pytestmark = pytest.mark.django_db
@@ -120,7 +121,7 @@ def test_matches_alone_still_publish_as_before(host_client, world):
     match.save()
     old = host_client.post(
         url("calendar_publish", world.tournament),
-        json.dumps({"verb": "publish", "matches": [match.pk]}),
+        json.dumps(with_tokens({"verb": "publish", "matches": [match.pk]})),
         content_type="application/json",
     )
     assert old.status_code == 200 and "1 match(es)" in old.json()["message"]

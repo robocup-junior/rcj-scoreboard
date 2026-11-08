@@ -16,6 +16,7 @@ from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, swap_match_slots
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
+from tests.calendar_tokens import with_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -73,7 +74,7 @@ def marks(host_client, w, match, **extra):
 
 
 def post(client, url, payload):
-    return client.post(url, json.dumps(payload), content_type="application/json")
+    return client.post(url, json.dumps(with_tokens(payload)), content_type="application/json")
 
 
 def move_payload(w, match, start, field, **extra):

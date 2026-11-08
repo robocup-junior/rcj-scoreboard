@@ -194,9 +194,13 @@ def publish_items(client, tournament, items, verb="publish", **extra):
 
     from django.urls import reverse
 
+    from tests.calendar_tokens import with_tokens
+
     return client.post(
         reverse("tournament:calendar_publish", kwargs={"slug": tournament.slug}),
-        json.dumps({"verb": verb, "items": [{"kind": k, "id": i} for k, i in items], **extra}),
+        json.dumps(
+            with_tokens({"verb": verb, "items": [{"kind": k, "id": i} for k, i in items], **extra})
+        ),
         content_type="application/json",
     )
 
