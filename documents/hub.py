@@ -603,8 +603,8 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
 
     @locks_tournament
     def _add_item(self, request):
-        """ "Add document": from one of the tournament's templates, or an empty document with a
-        name, to one league."""
+        """ "Add document": from one of the tournament's templates (named after it, no name
+        needed), or an empty document with a name, to one league."""
         target = request.POST.get("league")
         league = next((lg for lg in self.leagues(all_sports=True) if str(lg.pk) == target), None)
         if league is None:
@@ -615,17 +615,12 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         if raw and doc_type is None:
             raise Http404  # a type that is not on offer
         name = (request.POST.get("name") or "").strip()
-        back = self._back()
-        chosen = name or (doc_type.name if doc_type else "")
-        if not chosen:
+        if doc_type is None and not name:
             messages.error(request, "Give the new document a name.")
-            return back
-        if name_taken(league, chosen, tournament=self.tournament):
-            messages.error(
-                request,
-                f"{league.abbrev} already has a document called {chosen}.",
-            )
-            return back
+            return self._back()
+        if name and name_taken(league, name, tournament=self.tournament):
+            messages.error(request, f"{league.abbrev} already has a document called {name}.")
+            return self._back()
         config = add_document(league, doc_type, name or None)
         messages.success(request, f"Added {config.name} to {league.abbrev}.")
         return redirect(

@@ -70,6 +70,27 @@ def test_add_document_offers_the_tournament_types_not_the_site_library(tournamen
     ]
 
 
+def test_a_template_adds_again_without_a_name_and_lands_on_the_new_document(
+    client, tournament, league, hub_url
+):
+    _login(client, tournament)
+    template = tournament_type(tournament, "tdp")
+    post = {"action": "add_item", "league": league.pk, "type": template.pk, "name": "  "}
+    responses = [client.post(hub_url, post) for _ in range(3)]
+    assert list(
+        Document.objects.filter(league=league).order_by("pk").values_list("name", flat=True)
+    ) == ["Team description paper", "Team description paper (2)", "Team description paper (3)"]
+    last = Document.objects.get(league=league, name="Team description paper (3)")
+    assert responses[-1]["Location"] == reverse(
+        "documents:settings",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": last.pk},
+    )
+    assert last.type_id == template.pk and last.review_blocks.exists()
+    # A name the host typed that is taken is still refused.
+    client.post(hub_url, {**post, "name": "team description paper"})
+    assert Document.objects.filter(league=league).count() == 3
+
+
 def test_add_item_from_a_template_and_blank_and_duplicate_names(
     client, tournament, league, hub_url
 ):

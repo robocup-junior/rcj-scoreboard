@@ -154,9 +154,12 @@ fields, maps, runs, schedule) stays.
   stays.
 - The per-team table from Rescue (`document_teams.html`: enabled, public, deadline, penalty %,
   portal link) stays, per document.
-- "Add document": from a type, or empty. There are no default or standard documents: nothing
-  is added to a league by itself and there is no "Use the standard items" button (user: each
-  league sets up its own documents, they differ per league). `MaterialsSeeded` goes.
+- "Add document": from a template, or empty. A template needs no name: the document is named
+  after it, with " (2)", " (3)" when the league already has one of that name, and the host lands
+  on its edit page. An empty document needs a name. There are no default or standard
+  documents: nothing is added to a league by itself and there is no "Use the standard items"
+  button (user: each league sets up its own documents, they differ per league).
+  `MaterialsSeeded` goes.
 - "Created together" documents (`shared_key`, "shared with X" on the hub) stay (my call: it is
   a visible Soccer feature; nothing is lost).
 - Document settings page: today's shared item page (`document_config.html` + builder), with
@@ -182,8 +185,10 @@ fields, maps, runs, schedule) stays.
 - Tournament types: a host copies site types into the tournament (all of a sport's, or picked
   ones, with "Copy from library") and edits the copies. Nothing is copied by itself.
 - A league's document keeps a link to the tournament type it came from. "Reset to type" copies
-  the type's settings and rubric back (today's "Reset to template").
-- Editing a type never changes existing documents.
+  the type's settings and rubric back (today's "Reset to template"). The hub names the template
+  ("From <template>") and, once the document differs from it, calls it "Custom (from
+  <template>)". File formats count as a difference only for a file hand-in.
+- Editing a type never changes existing documents, and editing a document never changes its type.
 - Existing data (my call): the migration gives every tournament that has documents a copy of
   the site types those documents came from (by `template_key`, year 2026) and links the
   documents to the copies, so "from type", "changed from type" and Reset keep working.

@@ -19,9 +19,9 @@
 {{ builder_blocks|json_script:"blocks-data" }}
 
 {% if read_only %}<p class="muted">This tournament is archived, so the config is read-only.</p>{% endif %}
+{% if results_url or not read_only and has_type_rubric %}
 <div class="panel mb-3">
   <div class="panel-body d-flex flex-wrap gap-2 align-items-center">
-    {% for label, url in review_links %}<a class="btn btn-outline-secondary" href="{{ url }}">{{ label }}</a>{% endfor %}
     {% if results_url %}<a class="btn btn-outline-secondary" href="{{ results_url }}">Results (hosts only)</a>{% endif %}
     {% if not read_only and has_type_rubric %}
       <button type="button" class="btn btn-outline-secondary" data-open-dialog="reload-rubric">Reload the rubric from the template</button>
@@ -43,9 +43,9 @@
         });
       </script>
     {% endif %}
-    {% if not read_only %}<a class="btn btn-outline-danger ms-auto" href="{{ delete_url }}">Delete this document</a>{% endif %}
   </div>
 </div>
+{% endif %}
 <div class="panel mb-3">
   <div class="panel-head">
     <div class="panel-title">Settings</div>
@@ -64,7 +64,12 @@
       {% include "documents/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" import_teams_url=import_teams_url %}
       </div>
 
-      {% if not read_only %}<button type="submit" class="btn btn-primary mt-3">Save</button>{% endif %}
+      {% if not read_only %}
+      <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+        <button type="submit" class="btn btn-primary">Save</button>
+        <a class="btn btn-outline-danger" href="{{ delete_url }}">Delete this document</a>
+      </div>
+      {% endif %}
     </form>
   </div>
 </div>

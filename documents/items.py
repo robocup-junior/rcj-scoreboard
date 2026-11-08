@@ -27,7 +27,7 @@ from documents.models import (
     Submission,
     SubmissionVersion,
 )
-from documents.review import review_path, sync_review_blocks
+from documents.review import sync_review_blocks
 from documents.scope import leagues_for, wide_sports
 from documents.submissions import submission_rows
 from documents.submit import CABINET_LINK_RE, builder_can_load, choice_keys, choice_labels
@@ -245,13 +245,6 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
                     if self.staff.everything and choice_questions(config)
                     else None
                 ),
-                # Review pages belong to a league's rubric; an item for several leagues has none.
-                "review_links": [
-                    (label, review_path(page, self.tournament, league, item=pk))
-                    for label, page in (("Reviewers", "assignments"),)
-                ]
-                if league is not None
-                else [],
                 "form_fields": [form[name] for name in DocumentForm.ORDER],
             }
         )

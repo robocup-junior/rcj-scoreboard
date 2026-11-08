@@ -86,17 +86,32 @@ def _blank_fields(name: str) -> dict:
     }
 
 
+def free_name(league, name: str) -> str:
+    """``name``, or ``name (2)``, ``name (3)`` and so on: the first that no document of ``league``
+    has (any case)."""
+    taken = {
+        n.lower() for n in Document.objects.filter(league=league).values_list("name", flat=True)
+    }
+    candidate, n = name, 1
+    while candidate.lower() in taken:
+        n += 1
+        suffix = f" ({n})"
+        candidate = name[: Document._meta.get_field("name").max_length - len(suffix)] + suffix
+    return candidate
+
+
 @transaction.atomic
 def add_document(league, type=None, name=None, *, deadline=None) -> Document:
-    """A new document in ``league``: a copy of ``type``'s settings and rubric (named after the
-    type unless ``name`` is given), or an empty one called ``name`` when there is no type. The
-    caller checks the name is free (``documents.forms.name_taken``). ``deadline`` starts the
+    """A new document in ``league``: a copy of ``type``'s settings and rubric, or an empty one
+    called ``name`` when there is no type. Unless ``name`` is given, a document from a type is
+    named after it (``free_name`` when the league already has one of that name); the caller
+    checks a given name is free (``documents.forms.name_taken``). ``deadline`` starts the
     hand-in deadline."""
     order = 1000 + Document.objects.filter(league=league).count()
     if type is None:
         fields = _blank_fields(name)
     else:
-        fields = {**_fields_of(type), "name": name or type.name}
+        fields = {**_fields_of(type), "name": name or free_name(league, type.name)}
     document = Document.objects.create(
         league=league,
         tournament=league.tournament,
@@ -199,11 +214,15 @@ def _document_values(document: Document) -> dict:
 
 def type_differences(document: Document) -> list[str]:
     """The keys of ``TYPE_FIELDS`` in which ``document`` differs from its type; empty for a
-    document with no type and for one right after it was added."""
+    document with no type and for one right after it was added. File formats count only when a
+    file is handed in: the settings page stores its default list for any other hand-in."""
     if document.type_id is None:
         return []
     want, have = _type_values(document.type), _document_values(document)
-    return [key for key in TYPE_FIELDS if want[key] != have[key]]
+    differing = [key for key in TYPE_FIELDS if want[key] != have[key]]
+    if Document.HandIn.FILE not in (want["hand_in"], have["hand_in"]):
+        differing = [key for key in differing if key != "file_formats"]
+    return differing
 
 
 @transaction.atomic
