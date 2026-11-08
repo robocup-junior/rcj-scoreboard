@@ -64,6 +64,7 @@ EXPECTED_GATES = {
         "tournament:team_event_discard",
         "tournament:team_event_delete",
         "tournament:team_event_edit",
+        "tournament:team_event_reinstate",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {},
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {

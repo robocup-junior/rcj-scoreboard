@@ -5,7 +5,7 @@
   const form = document.getElementById('add-events-form');
   if (!form) return;
   const $ = (s, r) => (r || form).querySelector(s), $$ = (s, r) => [...(r || form).querySelectorAll(s)];
-  const field = (n) => form.elements[n] || null;
+  const field = (n) => form.elements.namedItem(n); // "length" must not read the collection's length.
   const edit = form.dataset.edit === '1', excludeEvent = form.dataset.excludeEvent || '';
   const val = (n) => (field(n) ? field(n).value : '');
   const out = field('items_json');
@@ -95,7 +95,7 @@
   for (const n of ['name', 'length', 'instances', 'place']) if (field(n)) field(n).addEventListener('input', () => { syncMode(); schedule(); });
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { syncMode(); schedule(); } });
   for (const n of ['when', 'scheduling']) $$('[name="' + n + '"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
-  field('tables').addEventListener('change', () => { skip.clear(); schedule(); });
+  form.addEventListener('change', (e) => { if (e.target && e.target.name === 'tables') { skip.clear(); schedule(); } });
   const tree = $('[data-audience-tree]');
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, () => { skip.clear(); schedule(); });
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });

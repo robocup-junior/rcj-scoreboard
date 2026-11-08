@@ -275,6 +275,7 @@ class CalendarData:
                 # internal / published / changed: the publish state (soccer.published).
                 "pub": match.publish_state,
                 "version": match.version,
+                "token": match.version,
                 "done": match.status in Match.TERMINAL_STATUSES,
                 "edit": edit[league.pk] and not locked and match.is_reschedulable,
                 "url": self._url("soccer:match_schedule", number=match.number)
@@ -331,6 +332,7 @@ class CalendarData:
                     "awayTeam": None,
                     "pending": False,
                     "version": 0,
+                    "token": None,
                     "done": run.status in (run.Status.SCORED, run.Status.SIGNED),
                     "edit": False,  # runs are shown, never moved (D-RES-03-1)
                     "url": self._url(
@@ -347,9 +349,7 @@ class CalendarData:
     def events(self):
         mine = editable_leagues(self.staff, self.tournament)
         rows = list(
-            calendar_events(self.tournament)
-            .exclude(status=TeamEvent.Status.CANCELLED)
-            .prefetch_related("staff_referees", "staff_users")
+            calendar_events(self.tournament).prefetch_related("staff_referees", "staff_users")
         )
         if not can_see_drafts(self.staff, editable=mine):
             # Viewers see published events only: no name, place, time or count of a draft.
@@ -359,7 +359,10 @@ class CalendarData:
             for team in event.teams.all():
                 team_league[team.pk] = team.league_id
         members = audiences([e for e in rows if not e.is_venue])
-        conflicts = conflict_count(self.tournament, rows)
+        # A cancelled item stays on the calendar but blocks nothing and clashes with nothing.
+        conflicts = conflict_count(
+            self.tournament, [e for e in rows if e.status != TeamEvent.Status.CANCELLED]
+        )
         locked = self.tournament.is_archived
         shown = [
             f for f in self._fields_raw if not f["leagues"] or set(f["leagues"]) & self.visible_ids
@@ -380,11 +383,16 @@ class CalendarData:
                 for f in shown
                 if event.is_competition_wide or not f["leagues"] or set(f["leagues"]) & league_ids
             ]
-            editable = can_edit_event(self.staff, event, editable=mine) and not locked
+            may_edit = can_edit_event(self.staff, event, editable=mine) and not locked
+            cancelled = event.status == TeamEvent.Status.CANCELLED
+            editable = (
+                may_edit and not cancelled
+            )  # drag, select and bulk actions: not for a cancelled item
             start, end = self.local(event.starts_at), self.local(event.ends_at)
             out.append(
                 {
                     "id": event.pk,
+                    "token": event.updated_at.isoformat(),
                     "name": event.name,
                     "kind": event.kind,
                     "kindLabel": event.get_kind_display(),
@@ -404,15 +412,17 @@ class CalendarData:
                     if start.date() == end.date()
                     else end.strftime("%Y-%m-%d %H:%M"),
                     "segments": self.segments(event.starts_at, event.ends_at),
-                    "held": sorted(event.field_ids),
+                    "held": [] if cancelled else sorted(event.field_ids),
+                    "cancelled": cancelled,
                     "table": min(event.field_ids) if event.field_ids else None,
                     "tables": band_tables,
                     "place": event.place,
                     "teamCount": len(members.get(event.pk, ())),
                     "conflicts": conflicts.get(event.pk, 0),
                     "edit": editable,
+                    # A cancelled item still opens its edit page (that is where Reinstate is).
                     "url": self._url("tournament:team_event_edit", pk=event.pk)
-                    if editable
+                    if may_edit
                     else None,
                 }
             )

@@ -524,40 +524,6 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "W3-C1",
         "wizard-only Modules page; the stray link goes with the redesign",
     ),
-    "tournament:team_event_cancel": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-team_event_cancel",
-        "",
-        "Cancel was a button on the calendar-item list; the calendar page (e3b2d68c) removed it and nothing replaced it",
-    ),
-    "tournament:team_event_delete": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-team_event_delete",
-        "",
-        "Delete was a button on the calendar-item list; the calendar page (e3b2d68c) removed it and nothing replaced it",
-    ),
     "tournament:team_event_people": (
         (
             "host-private",
@@ -618,9 +584,7 @@ def reach_world(public: bool):
     # worker has run, so fixed orders (50/60/70) fell behind the world's stages and the Swiss
     # stage was not the last one on a busy worker. Count up from above every existing stage.
     base = max([s.order for s in league.stages.all()] + [0]) + 1
-    swiss = StageFactory(
-        league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS, order=base + 20
-    )
+    swiss = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS, order=base + 20)
     SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
     for _ in range(4):
         StageEntryFactory(stage=swiss)

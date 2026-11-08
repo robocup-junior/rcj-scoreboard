@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.dateparse import parse_datetime
 from django.views import View
@@ -23,7 +23,8 @@ from django.views.generic import TemplateView
 
 from core import audience as audience_module
 from core import event_categories as cats
-from core.archive import TournamentArchived
+from core.archive import TournamentArchived, lock_tournament
+from core.concurrency import Stale, check_token, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.nav import safe_next_url
@@ -351,7 +352,6 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "custom_start": event.custom_start,
             "staff": event.staff,
             "public": event.public,
-            "status": event.status,
             "items_json": json.dumps([item]),
         }
 
@@ -403,6 +403,37 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "befores": eff.befores,
         }
 
+    def item_box(self) -> dict:
+        """The box under the form (W3-A17): Cancel or Reinstate, and Delete, each a command whose
+        dialog texts are the views' own. "foreign": leagues whose schedule the caller may not edit
+        (today's tick, now in the dialog)."""
+        event = self.event
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        lead = (
+            f"{event.starts_at.astimezone(tz):%A %-d %B, %H:%M} \u00b7 {event.get_kind_display()}"
+        )
+        if event.place_label:
+            lead += f" \u00b7 {event.place_label}"
+        foreign = unschedulable_leagues(
+            self.staff,
+            self.tournament,
+            event_league_ids(event),
+            editable=self.editable_leagues,
+        )
+        return {
+            "cancelled": event.status == TeamEvent.Status.CANCELLED,
+            "token": token_for(event),
+            "name": event.name,
+            "lead": lead,
+            "foreign": ", ".join(league.abbrev for league in foreign),
+            "cancel_url": self.url("tournament:team_event_cancel", pk=event.pk),
+            "reinstate_url": self.url("tournament:team_event_reinstate", pk=event.pk),
+            "delete_url": self.url("tournament:team_event_delete", pk=event.pk),
+            "cancel_warning": CANCEL_WARNING,
+            "reinstate_warning": REINSTATE_WARNING,
+            "delete_warning": DELETE_WARNING,
+        }
+
     def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
         from core import reminders, reminders_describe
 
@@ -422,6 +453,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             event=self.event,
             form_title=self.form_title,
             status_line=self.status_line(),
+            item_box=self.item_box(),
             reminder_now=now["text"],
             reminder_rows=rows,
             reminder_at=at,
@@ -516,12 +548,34 @@ class TeamEventDiscardView(_EventObjectMixin, _EventAccessMixin, View):
 # --- Cancel and delete -----------------------------------------------------------------
 
 
+def _wants_json(request) -> bool:
+    """The dialog's POST (``rcj.command``) asks for JSON; a plain form post still redirects."""
+    return (
+        request.headers.get("X-Requested-With") == "fetch"
+        or request.content_type == "application/json"
+    )
+
+
+def _posted(request) -> dict:
+    if request.content_type == "application/json":
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            return {}
+        return body if isinstance(body, dict) else {}
+    return request.POST
+
+
 class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
+    """Cancel, delete and reinstate one calendar item. Without JavaScript: the confirmation page
+    and a redirect. With it (the dialog of the edit page): a command with the four answers."""
+
     template_name = "team_events/confirm.html"
     heading = ""
     warning = ""
     submit_label = ""
     danger = False
+    done_message = ""
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -549,7 +603,69 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
     def apply(self):
         raise NotImplementedError
 
+    def state(self) -> dict:
+        event = TeamEvent.objects.filter(pk=self.event.pk, tournament=self.tournament).first()
+        return {
+            "item": None
+            if event is None
+            else {
+                "id": event.pk,
+                "status": event.status,
+                "cancelled": event.status == "cancelled",
+                "token": token_for(event),
+            },
+            "removed": event is None,
+            "next": self.url("tournament:calendar"),
+        }
+
+    def command(self, request):
+        """The four answers: 200 {ok, message, state}; 409 needs_confirm (a league you may not
+        edit); 423 archived; 404."""
+        if self.foreign_leagues and not _posted(request).get("confirm_leagues"):
+            names = ", ".join(league.abbrev for league in self.foreign_leagues)
+            return JsonResponse(
+                {
+                    "needs_confirm": True,
+                    "warnings": [
+                        {
+                            "kind": "leagues",
+                            "level": "red",
+                            "text": f"This calendar item touches {names}, whose schedule you may not edit.",
+                        }
+                    ],
+                    "confirm": {"leagues": True},
+                },
+                status=409,
+            )
+        name = self.event.name
+        try:
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                current = TeamEvent.objects.get(pk=self.event.pk, tournament=self.tournament)
+                check_token(current, _posted(request).get("token"))
+                self.apply()
+        except Stale as exc:
+            return JsonResponse(
+                {"stale": True, "message": str(exc), "state": self.state()}, status=409
+            )
+        except TournamentArchived:
+            return archived_response(request, self.tournament)
+        except TeamEvent.DoesNotExist:
+            return JsonResponse(
+                {"error": "That calendar item is gone.", "errors": ["That calendar item is gone."]},
+                status=404,
+            )
+        message = self.done_message.format(name=name)
+        state = self.state()
+        if state["removed"]:
+            messages.success(
+                request, message
+            )  # Delete lands on the calendar; others toast in place.
+        return JsonResponse({"ok": True, "message": message, "state": state})
+
     def post(self, request, *args, **kwargs):
+        if _wants_json(request):
+            return self.command(request)
         if self.foreign_leagues and request.POST.get("confirm_leagues") != "1":
             context = self.get_context_data(leagues_unconfirmed=True)
             return self.render_to_response(context, status=400)
@@ -562,29 +678,67 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
         return redirect(self.url("tournament:team_event_list"))
 
 
+CANCEL_WARNING = (
+    "A cancelled calendar item stays on the calendar and on the team's schedule as cancelled, and it "
+    "stops blocking the teams' time and its field. You can reinstate it on this page."
+)
+REINSTATE_WARNING = (
+    "The calendar item is scheduled again and blocks the teams' time and its field again."
+)
+DELETE_WARNING = (
+    "The calendar item disappears for good (the change stays in the Activity log). If it was "
+    "published to teams or the public, the people who were told about it and have schedule "
+    'change notices on get a "No longer on your schedule" notice (drafts, lunch and '
+    "Avoid calendar items tell nobody). If they have seen it, cancel it instead: it then stays "
+    "on the schedule as cancelled."
+)
+
+
 class TeamEventCancelView(_EventConfirmView):
     heading = "Cancel this calendar item"
-    warning = (
-        "A cancelled calendar item stays on the list and on the team's schedule as cancelled, and it "
-        "stops blocking the teams' time and its field. You can reinstate it by editing it."
-    )
+    warning = CANCEL_WARNING
     submit_label = "Cancel the calendar item"
+    done_message = "Cancelled {name}."
 
     def apply(self):
         set_cancelled(self.tournament, self.event, cancelled=True)
 
 
+class TeamEventReinstateView(_EventConfirmView):
+    """Puts a cancelled calendar item back (``set_cancelled(cancelled=False)``, the path the edit
+    form's status choice used). POST only: reinstating needs no confirmation page."""
+
+    http_method_names = ["post", "options"]
+    heading = "Reinstate this calendar item"
+    warning = REINSTATE_WARNING
+    submit_label = "Reinstate the calendar item"
+    done_message = "Reinstated {name}."
+
+    def apply(self):
+        set_cancelled(self.tournament, self.event, cancelled=False)
+
+    def post(self, request, *args, **kwargs):
+        if _wants_json(request):
+            return self.command(request)
+        if self.foreign_leagues and request.POST.get("confirm_leagues") != "1":
+            return self.render_to_response(
+                self.get_context_data(leagues_unconfirmed=True), status=400
+            )
+        try:
+            self.apply()
+        except TournamentArchived as exc:
+            return _archived(request, exc)
+        except TeamEvent.DoesNotExist:
+            raise Http404 from None
+        return redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
+
+
 class TeamEventDeleteView(_EventConfirmView):
     heading = "Delete this calendar item"
-    warning = (
-        "The calendar item disappears for good (the change stays in the Activity log). If it was "
-        "published to teams or the public, the people who were told about it and have schedule "
-        'change notices on get a "No longer on your schedule" notice (drafts, lunch and '
-        "Avoid calendar items tell nobody). If they have seen it, cancel it instead: it then stays "
-        "on the schedule as cancelled."
-    )
+    warning = DELETE_WARNING
     submit_label = "Delete the calendar item"
     danger = True
+    done_message = "Deleted {name}. The change is in the Activity log."
 
     def apply(self):
         delete_team_event(self.tournament, self.event)
@@ -665,10 +819,15 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                 tournament=self.tournament, discipline="", league=None, team=None, item_key=""
             )
         }
+        movable = [
+            c for c in cats.categories_of(self.tournament, for_events=True) if c.pk is not None
+        ]
         return [
             {
                 "c": c,
                 "count": counts.get(c.key, 0),
+                # Where the items of this category can go: the Delete dialog's "Move them to".
+                "others_json": json.dumps([[o.pk, o.label] for o in movable if o.pk != c.pk]),
                 "reminders": _reminder_text(rules.get(c.key)),
                 "has_rule": c.key in rules,
                 "deletable": not c.built_in and c.pk is not None,
