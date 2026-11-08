@@ -25,6 +25,12 @@ def normalize_mac(raw: str) -> str:
     return stripped
 
 
+def robots_per_team(profile) -> int:
+    """How many robots a team of the profile's league fields. Every reader asks here, so the
+    number can move (for example to a per-robot setting) without hunting for call sites."""
+    return profile.robots_per_team
+
+
 def mint_robots(teams, profile) -> None:
     """Create any missing Robot rows 1..robots_per_team for ``teams``; one read when none are.
 
@@ -33,12 +39,12 @@ def mint_robots(teams, profile) -> None:
     from soccer.models import Robot
 
     existing = set(
-        Robot.objects.filter(team__in=teams, number__lte=profile.robots_per_team).values_list(
+        Robot.objects.filter(team__in=teams, number__lte=robots_per_team(profile)).values_list(
             "team_id", "number"
         )
     )
     for team in teams:
-        for number in range(1, profile.robots_per_team + 1):
+        for number in range(1, robots_per_team(profile) + 1):
             if (team.pk, number) not in existing:
                 Robot.objects.get_or_create(team=team, number=number)
 

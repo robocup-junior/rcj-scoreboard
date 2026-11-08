@@ -16,7 +16,7 @@ from django_ratelimit.decorators import ratelimit
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
 from core.ratelimit import client_ip
-from soccer.inspection import confirm_conditions
+from soccer.inspection import confirm_conditions, robots_per_team
 from soccer.inspection_notices import notices_for_league
 from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
@@ -200,12 +200,12 @@ def _team_module_macs(team):
         return []
     by_robot = {}
     for mac, number in (
-        Module.objects.filter(robot__team=team, robot__number__lte=profile.robots_per_team)
+        Module.objects.filter(robot__team=team, robot__number__lte=robots_per_team(profile))
         .order_by("robot__number", "mac_address")
         .values_list("mac_address", "robot__number")
     ):
         by_robot.setdefault(number, mac)
-    return [by_robot.get(n, "") for n in range(1, profile.robots_per_team + 1)]
+    return [by_robot.get(n, "") for n in range(1, robots_per_team(profile) + 1)]
 
 
 def _checklist_payload(inspection):

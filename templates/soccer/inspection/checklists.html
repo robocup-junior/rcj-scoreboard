@@ -1,0 +1,51 @@
+{% extends "tournament/_base_tournament.html" %}
+{% comment %} Inspection checklists (soccer.views.inspection_checklists.ChecklistListView). {% endcomment %}
+{% block page_title %}Checklists · {% endblock %}
+{% block tournament_heading %}Checklists{% endblock %}
+{% block tournament_actions %}
+  <details class="position-relative" data-create-menu>
+    <summary class="btn btn-primary btn-sm">Create new checklist ▾</summary>
+    <div class="panel p-2 position-absolute end-0" style="z-index:5;min-width:18rem">
+      {% for kind, label, sub in kinds %}
+        <a class="d-block py-1" href="{% url 'soccer:inspection_checklist_new' slug=tournament.slug kind=kind %}"><strong>{{ label }}</strong><span class="d-block small text-muted">{{ sub }}</span></a>
+      {% endfor %}
+    </div>
+  </details>
+{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">A checklist is what inspectors check a robot against. Any league can use any checklist, and one checklist can serve no league, one league or all of them. Choose which on the <a href="{{ settings_url }}">Inspection page</a>.</p>
+<div class="panel">
+  <div class="table-wrap">
+  <table class="table table-sm align-middle mb-0">
+    <thead><tr><th scope="col">Name</th><th scope="col">Used by</th><th scope="col">Items</th><th scope="col">Versions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+    {% for label, rows in groups %}
+      <tr class="table-light"><th colspan="5" scope="rowgroup">{{ label }}</th></tr>
+      {% for row in rows %}
+        <tr data-checklist="{{ row.pk }}">
+          <td>{{ row.name }}</td>
+          <td>
+            {% if row.all_leagues %}<span class="pill ok">all {{ league_count }} leagues</span>
+            {% elif row.users %}{% for abbrev in row.users %}<span class="pill mute">{{ abbrev }}</span> {% endfor %}
+            {% else %}<span class="text-muted">no league</span><span class="d-block small text-muted">Not used yet. Assign it to a point on the Inspection page, or leave it for later.</span>{% endif %}
+          </td>
+          <td>{{ row.item_count }}</td>
+          <td>{% if row.latest %}v{{ row.latest }}{% else %}<span class="text-muted">never recorded</span>{% endif %}</td>
+          <td class="text-nowrap">
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'soccer:inspection_checklist_edit' slug=tournament.slug pk=row.pk %}">Edit</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ row.assign_url }}">Assign this checklist</a>
+            <form method="post" class="d-inline" action="{% url 'soccer:inspection_checklist_copy' slug=tournament.slug pk=row.pk %}">{% csrf_token %}<button type="submit" class="btn btn-outline-secondary btn-sm">Copy</button></form>
+            <a class="btn btn-outline-danger btn-sm" href="{% url 'soccer:inspection_checklist_delete' slug=tournament.slug pk=row.pk %}">Delete</a>
+          </td>
+        </tr>
+      {% endfor %}
+    {% empty %}
+      <tr><td colspan="5" class="text-muted">No checklists yet. Create one from a template.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% if own_type_label %}<p class="text-muted small mt-2">{{ own_type_label }} checklists are listed first because {{ own_type_label|lower }} leagues are in this tournament. Any league can still choose a checklist of another type.</p>{% endif %}
+{% endblock %}

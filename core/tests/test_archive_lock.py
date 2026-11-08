@@ -112,8 +112,11 @@ READ_ONLY = frozenset(
         "soccer:advance_report",
         "soccer:advance_pairings",
         "soccer:advance_placement",
+        "soccer:inspection_checklists",
         "soccer:inspection_dashboard",
         "soccer:inspection_scan_robot",
+        "soccer:inspection_profile",
+        "soccer:inspection_items",
         "soccer:robot_photo_image",
         "rescue:landing",
         "rescue:league",
@@ -159,6 +162,10 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "soccer:inspection_checklist_new",
+        "soccer:inspection_checklist_edit",
+        "soccer:inspection_checklist_copy",
+        "soccer:inspection_checklist_delete",
         "tournament:field_detail",
         "tournament:field_detail_all",
         "tournament:edit",
@@ -253,10 +260,6 @@ LOCKED = frozenset(
         "soccer:advance_teams",
         "soccer:advance_seeding",
         "soccer:advance_generate",
-        "soccer:inspection_profile",
-        "soccer:inspection_items",
-        "soccer:inspection_item_update",
-        "soccer:inspection_standard_item",
         "soccer:robot_inspection",
         "soccer:robot_inspection_clear",
         "soccer:robot_inspection_delete",
