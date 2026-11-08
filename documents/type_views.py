@@ -1,11 +1,13 @@
 """The document type library pages: the site library (superuser) and a tournament's types
-(hosts). Editing a type never touches a document."""
+(hosts). Editing a type never touches a copy or a document; copying and "Update from library"
+are the only ways a library template reaches a tournament."""
 
 from django.contrib import messages
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
@@ -13,10 +15,17 @@ from core.shorturl import SiteAdminRequiredMixin
 from documents.forms import DocumentTypeForm
 from documents.hub import DocumentsTabMixin
 from documents.items import builder_seed
+from documents.library import (
+    MAX_BYTES,
+    LibraryFileError,
+    export_json,
+    import_bundled,
+    import_library,
+)
 from documents.models import Document, DocumentType
 from documents.review import PostedRubric, payload_max_points, points_line
 from documents.tabs import editor_tab, editor_tabs
-from documents.types import copy_to_tournament, default_blocks
+from documents.types import copy_to_tournament, default_blocks, update_from_library
 
 SITE_BASE = "base.html"
 TOURNAMENT_BASE = "tournament/_base_tournament.html"
@@ -141,6 +150,12 @@ class _EditPage(_TypePages):
                 "editor_tabs": editor_tabs(self.edit_url(chosen), tab),
                 "form_fields": [form[name] for name in self.FIELDS],
                 "builder_blocks": blocks,
+                "update_url": reverse(
+                    "documents:tournament_type_update",
+                    kwargs=self.type_route_kwargs(pk=chosen.pk),
+                )
+                if self.scope_tournament() and chosen.source_id
+                else "",
                 "raw_blocks_json": raw,
                 **rubric.context(chosen.rubric, points_line(payload_max_points(chosen.rubric))),
             },
@@ -181,13 +196,42 @@ class _RubricPage(_TypePages):
 
 
 class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
-    """The site library: the types every tournament can copy. Superusers only."""
+    """The site library: the types every tournament can copy. Superusers only. It also takes the
+    library file (import) and the set that ships with the app."""
 
     list_name = "documents:types"
     edit_name = "documents:type_edit"
+    MAX_SHOWN = 10
 
     def post(self, request, *args, **kwargs):
-        return self.create(request)
+        action = request.POST.get("action")
+        if action not in ("import", "import_bundled"):
+            return self.create(request)
+        try:
+            if action == "import_bundled":
+                added, updated = import_bundled()
+            else:
+                upload = request.FILES.get("file")
+                if upload is None:
+                    raise LibraryFileError(["Choose a template file to import."])
+                added, updated = import_library(upload.read(MAX_BYTES + 1))
+        except LibraryFileError as error:
+            shown = error.errors[: self.MAX_SHOWN]
+            if len(error.errors) > len(shown):
+                shown.append(f"... and {len(error.errors) - len(shown)} more.")
+            messages.error(request, "Nothing was imported. " + " ".join(shown))
+        else:
+            messages.success(request, f"Imported the templates: {added} added, {updated} updated.")
+        return redirect(self.list_url())
+
+
+class SiteTypesExportView(SiteAdminRequiredMixin, View):
+    """The site library as a downloadable file."""
+
+    def get(self, request, *args, **kwargs):
+        response = HttpResponse(export_json(), content_type="application/json")
+        response["Content-Disposition"] = 'attachment; filename="rcj-templates.json"'
+        return response
 
 
 class SiteTypeEditView(SiteAdminRequiredMixin, _EditPage, TemplateView):
@@ -231,29 +275,41 @@ class _TournamentPage(DocumentsTabMixin):
 
 
 class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
-    """The tournament's own types, and "Copy from library"."""
+    """The tournament's own templates, and the library they are copied from."""
 
     list_name = "documents:tournament_types"
     edit_name = "documents:tournament_type_edit"
 
     def list_context(self):
-        copied = set(self.types().values_list("source_id", flat=True))
+        copies = {t.source_id: t for t in self.types() if t.source_id}
         return {
-            "library": [(t, t.pk in copied) for t in self.library()],
+            "library": [
+                {
+                    "type": t,
+                    "copy": copies.get(t.pk),
+                    "copy_url": self.edit_url(copies[t.pk]) if t.pk in copies else "",
+                    "original_url": reverse("documents:type_edit", kwargs={"pk": t.pk}),
+                }
+                for t in self.library()
+            ],
             "archived": self.tournament.is_archived,
+            "is_site_admin": self.request.user.is_superuser,
         }
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") != "copy":
             return self.create(request)
-        wanted = [pk for pk in request.POST.getlist("types") if pk.isdigit()]
-        site_types = list(self.library().filter(pk__in=wanted))
-        if not site_types:
-            messages.error(request, "Tick at least one template to copy.")
+        pk = request.POST.get("type", "")
+        site = self.library().filter(pk=pk).first() if pk.isdigit() else None
+        if site is None:
+            messages.error(request, "That template is not in the library.")
+            return redirect(self.list_url())
+        (copy,) = copy_to_tournament([site], self.tournament) or (None,)
+        if copy is None:
+            messages.info(request, f"{site.name} is already copied to this tournament.")
         else:
-            copies = copy_to_tournament(site_types, self.tournament)
-            messages.success(request, f"Copied {len(copies)} template(s) from the library.")
+            messages.success(request, f"Copied {site.name} to this tournament.")
         return redirect(self.list_url())
 
 
@@ -269,3 +325,33 @@ class TournamentTypeEditView(_TournamentPage, _EditPage, TemplateView):
 class TournamentTypeRubricView(_TournamentPage, _RubricPage, TemplateView):
     list_name = "documents:tournament_types"
     edit_name = "documents:tournament_type_edit"
+
+
+class TournamentTypeUpdateView(_TournamentPage, _TypePages, TemplateView):
+    """ "Update from library": a confirm page, then the POST that replaces the copy's settings,
+    hand-in form and rubric with its library template's current version. Documents made from the
+    copy keep what they have."""
+
+    list_name = "documents:tournament_types"
+    edit_name = "documents:tournament_type_edit"
+
+    def _copy(self):
+        copy = self.get_type()
+        if copy.source_id is None:
+            raise Http404
+        return copy
+
+    def get(self, request, *args, **kwargs):
+        copy = self._copy()
+        return self.page(
+            request,
+            "documents/type_update.html",
+            {"doc_type": copy, "source": copy.source, "cancel_url": self.edit_url(copy)},
+        )
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        copy = self._copy()
+        update_from_library(copy)
+        messages.success(request, f"{copy.name} now matches the library version.")
+        return redirect(self.edit_url(copy))

@@ -177,20 +177,13 @@ STANDARD_POINTS = {"tdp": 7, "poster": 5, "video": 1}
 
 
 def ensure_site_library():
-    """The seeded site library. Migrations seed it, but a transactional test flushes every table
-    (and the migration tests run 0008 again); this puts it back the way the migration made it."""
-    from importlib import import_module
+    """The site library, loaded from the bundled file when it is empty (the migrations seed
+    nothing, and a transactional test flushes every table)."""
+    from documents.library import import_bundled
+    from documents.models import DocumentType
 
-    from django.apps import apps
-
-    import_module("documents.migrations.0008_seed_document_types").seed_site_types(apps)
-    # 0013 made the one Everyone template league-scoped; 0014 dropped its bonus points and 0016
-    # its bonus wording.
-    apps.get_model("documents", "DocumentType").objects.filter(scope="everyone").update(
-        scope="league"
-    )
-    import_module("documents.migrations.0014_drop_bonus_points_data").strip_points(apps)
-    import_module("documents.migrations.0016_rename_bonus_questions").rename_bonus_questions(apps)
+    if not DocumentType.objects.filter(tournament__isnull=True).exists():
+        import_bundled()
 
 
 def tournament_type(tournament, key):

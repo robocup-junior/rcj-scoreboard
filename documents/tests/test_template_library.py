@@ -1,0 +1,255 @@
+"""The template library as a file, the Library table and the two "update" actions."""
+
+import json
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+
+from core.models import TournamentMembership
+from core.tests.factories import UserFactory
+from documents.library import BUNDLED, export_library, import_bundled, import_library
+from documents.models import Document, DocumentType
+from documents.tests.factories import ensure_site_library, tournament_type
+from documents.types import add_document, copy_to_tournament
+
+pytestmark = pytest.mark.django_db
+
+SITE = reverse("documents:types")
+
+
+def _bundled():
+    return json.loads(BUNDLED.read_text(encoding="utf-8"))
+
+
+def _upload(data):
+    raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+    return {"action": "import", "file": SimpleUploadedFile("t.json", raw)}
+
+
+def _superuser(client):
+    client.force_login(UserFactory(is_superuser=True, is_staff=True))
+
+
+def _host(client, tournament):
+    user = UserFactory()
+    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
+    client.force_login(user)
+
+
+def _site_count():
+    return DocumentType.objects.filter(tournament__isnull=True).count()
+
+
+def test_the_bundled_file_imports_then_updates_in_place():
+    total = len(_bundled()["templates"])
+    assert import_bundled() == (total, 0)
+    assert _site_count() == total
+    assert import_bundled() == (0, total)
+    assert _site_count() == total
+
+
+def test_the_superuser_imports_the_bundled_set_and_sees_a_summary(client):
+    _superuser(client)
+    response = client.post(SITE, {"action": "import_bundled"}, follow=True)
+    total = len(_bundled()["templates"])
+    assert f"{total} added, 0 updated" in response.content.decode()
+    assert _site_count() == total
+
+
+def test_an_export_imports_back_as_the_same_library(client):
+    ensure_site_library()
+    _superuser(client)
+    exported = client.get(reverse("documents:types_export"))
+    assert exported.status_code == 200 and "attachment" in exported["Content-Disposition"]
+    before = export_library()
+    DocumentType.objects.filter(tournament__isnull=True).delete()
+    response = client.post(SITE, _upload(exported.content), follow=True)
+    assert f"{len(before['templates'])} added, 0 updated" in response.content.decode()
+    assert export_library() == before
+
+
+def test_import_updates_a_template_by_name_year_and_sport_and_adds_the_rest():
+    ensure_site_library()
+    data = _bundled()
+    poster = next(t for t in data["templates"] if t["name"] == "Poster")
+    poster["max_file_mb"] = 3
+    data["templates"].append({**poster, "name": "A brand new one"})
+    added, updated = import_library(json.dumps(data))
+    assert (added, updated) == (1, len(data["templates"]) - 1)
+    assert DocumentType.objects.get(tournament__isnull=True, name="Poster").max_file_mb == 3
+
+
+def test_an_import_never_touches_tournament_copies_or_documents(tournament, league):
+    copy = tournament_type(tournament, "poster")
+    document = add_document(league, copy)
+    data = _bundled()
+    for template in data["templates"]:
+        template["description"] = "<p>Changed in the file</p>"
+        template["max_file_mb"] = 1
+    import_library(json.dumps(data))
+    copy.refresh_from_db()
+    document.refresh_from_db()
+    assert copy.max_file_mb == 20 and document.max_file_mb == 20
+    assert copy.description != "<p>Changed in the file</p>"
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda d: d.update(version=2), "version"),
+        (lambda d: d["templates"][0].update(hand_in="carrier pigeon"), "hand_in"),
+        (lambda d: d["templates"][0].update(max_file_mb="big"), "max_file_mb"),
+        (lambda d: d["templates"][0].update(year=True), "year"),
+        (lambda d: d["templates"][0].update(surprise=1), "surprise"),
+        (lambda d: d["templates"][0].update(blocks=[{"nope": 1}]), "blocks"),
+        (lambda d: d["templates"][0].update(rubric=[{"nope": 1}]), "rubric"),
+        (lambda d: d["templates"].append(dict(d["templates"][0])), "twice"),
+        (lambda d: d["templates"][0].update(name=""), "name"),
+    ],
+)
+def test_a_bad_file_is_refused_whole_with_a_reason(client, change, message):
+    data = _bundled()
+    change(data)
+    _superuser(client)
+    response = client.post(SITE, _upload(data), follow=True)
+    html = response.content.decode()
+    assert "Nothing was imported" in html and message in html
+    assert _site_count() == 0
+
+
+def test_a_file_that_is_not_json_or_missing_is_refused(client):
+    _superuser(client)
+    assert "not valid JSON" in client.post(SITE, _upload(b"{nope"), follow=True).content.decode()
+    assert (
+        "Choose a template file"
+        in client.post(SITE, {"action": "import"}, follow=True).content.decode()
+    )
+    assert _site_count() == 0
+
+
+def test_only_the_superuser_imports_or_exports(client, tournament):
+    _host(client, tournament)
+    assert client.post(SITE, {"action": "import_bundled"}).status_code == 403
+    assert client.get(reverse("documents:types_export")).status_code == 403
+    assert _site_count() == 0
+
+
+def _types_url(tournament):
+    return reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
+
+
+def test_the_library_table_copies_one_template_and_then_links_to_the_copy(client, tournament):
+    import_bundled()
+    poster = DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    _host(client, tournament)
+    html = client.get(_types_url(tournament)).content.decode()
+    assert "Copy to tournament" in html and "Edit original" not in html
+    client.post(_types_url(tournament), {"action": "copy", "type": poster.pk})
+    client.post(_types_url(tournament), {"action": "copy", "type": poster.pk})
+    (copy,) = DocumentType.objects.filter(tournament=tournament)
+    assert copy.source_id == poster.pk
+    html = client.get(_types_url(tournament)).content.decode()
+    assert "Copied" in html and "Open the copy" in html
+
+
+def test_a_superuser_gets_edit_original_on_the_library_table(client, tournament):
+    import_bundled()
+    _superuser(client)
+    html = client.get(_types_url(tournament)).content.decode()
+    assert "Edit original" in html
+
+
+def test_editing_the_original_changes_no_copy_and_no_document(client, tournament, league):
+    ensure_site_library()
+    copy = tournament_type(tournament, "poster")
+    document = add_document(league, copy)
+    site = copy.source
+    _superuser(client)
+    edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
+    form = client.get(edit).context["form"]
+    data = {name: form.initial.get(name, "") for name in form.fields}
+    data.update(name="Poster v2", max_file_mb=1, blocks=json.dumps(site.blocks), formats="pdf")
+    data = {k: ("" if v is None else v) for k, v in data.items()}
+    assert client.post(edit, data).status_code == 302
+    site.refresh_from_db()
+    copy.refresh_from_db()
+    document.refresh_from_db()
+    assert site.max_file_mb == 1
+    assert copy.name == "Poster" and copy.max_file_mb == 20
+    assert document.max_file_mb == 20
+
+
+def test_editing_a_copy_changes_no_document(tournament, league):
+    copy = tournament_type(tournament, "poster")
+    document = add_document(league, copy)
+    copy.max_file_mb = 1
+    copy.save()
+    document.refresh_from_db()
+    assert document.max_file_mb == 20
+
+
+def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
+    client, tournament, league
+):
+    copy = tournament_type(tournament, "poster")
+    document = add_document(league, copy)
+    site = copy.source
+    site.max_file_mb = 9
+    site.save()
+    copy.name, copy.max_file_mb = "Our poster", 3
+    copy.save()
+    _host(client, tournament)
+    url = reverse(
+        "documents:tournament_type_update", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    )
+    edit = reverse(
+        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    )
+    assert "Update from library" in client.get(edit).content.decode()
+    assert "your edits to them are lost" in client.get(url).content.decode()
+    copy.refresh_from_db()
+    assert copy.max_file_mb == 3  # the confirm page changes nothing
+    assert client.post(url).status_code == 302
+    copy.refresh_from_db()
+    document.refresh_from_db()
+    assert (copy.name, copy.max_file_mb) == ("Poster", 9)
+    assert document.max_file_mb == 20
+
+
+def test_a_template_of_the_tournaments_own_has_no_update_from_library(client, tournament):
+    own = DocumentType.objects.create(tournament=tournament, name="Mine", blocks=[])
+    _host(client, tournament)
+    url = reverse(
+        "documents:tournament_type_update", kwargs={"slug": tournament.slug, "pk": own.pk}
+    )
+    assert client.get(url).status_code == 404
+    assert client.post(url).status_code == 404
+
+
+def test_update_from_template_pulls_the_copys_current_state_into_a_document(
+    client, tournament, league
+):
+    copy = tournament_type(tournament, "poster")
+    document = add_document(league, copy)
+    copy.max_file_mb = 7
+    copy.save()
+    _host(client, tournament)
+    hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
+    assert "Update from template" in client.get(hub).content.decode()
+    url = reverse(
+        "documents:reset",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": document.pk},
+    )
+    assert "replaced with the template" in client.get(url).content.decode()
+    client.post(url)
+    document.refresh_from_db()
+    assert document.max_file_mb == 7
+    assert Document.objects.filter(pk=document.pk, type=copy).exists()
+
+
+def test_copy_to_tournament_is_idempotent_per_source(tournament):
+    ensure_site_library()
+    site = DocumentType.objects.get(tournament__isnull=True, name="Poster")
+    assert len(copy_to_tournament([site], tournament)) == 1
+    assert copy_to_tournament([site], tournament) == []

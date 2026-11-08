@@ -45,8 +45,8 @@ def _config_url(league, kind):
 
 
 def _site_types():
-    ensure_site_library()  # a transactional test elsewhere may have flushed the seeded library
-    return {t.name: t for t in DocumentType.objects.filter(tournament__isnull=True)}
+    ensure_site_library()
+    return {t.name: t for t in DocumentType.objects.filter(tournament__isnull=True, year=2026)}
 
 
 def test_site_types_are_valid():

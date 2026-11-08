@@ -36,9 +36,9 @@ def _login(client, tournament, *, superuser=False):
     return user
 
 
-def test_site_library_seeded_with_five_soccer_types():
-    ensure_site_library()  # the migration's own seed step, in case an earlier test flushed it
-    types = DocumentType.objects.filter(tournament__isnull=True)
+def test_the_bundled_library_has_the_five_2026_soccer_types():
+    ensure_site_library()
+    types = DocumentType.objects.filter(tournament__isnull=True, year=2026)
     assert {t.name for t in types} == SITE_NAMES
     assert all(t.year == 2026 and t.sport == "soccer" and t.source_id is None for t in types)
     tdp = _site("Team description paper")
@@ -72,8 +72,9 @@ def test_copy_from_library_creates_editable_tournament_copies(client, tournament
     poster, video = _site("Poster"), _site("Short-form video")
     _login(client, tournament)
     url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
-    response = client.post(url, {"action": "copy", "types": [poster.pk, video.pk]})
-    assert response.status_code == 302
+    for site in (poster, video):
+        response = client.post(url, {"action": "copy", "type": site.pk})
+        assert response.status_code == 302
     copies = DocumentType.objects.filter(tournament=tournament)
     assert {c.source_id for c in copies} == {poster.pk, video.pk}
     copy = copies.get(source=poster)
@@ -169,50 +170,12 @@ def test_new_league_gets_no_documents_or_types_by_itself(client, tournament):
     assert not DocumentType.objects.filter(tournament=tournament).exists()
 
 
-@pytest.mark.django_db(transaction=True)
-def test_existing_soccer_document_linked_to_tournament_copy_after_migration():
-    apps = migrate_documents([("documents", "0006_drop_kind_and_points")])
-    try:
-        Tournament = apps.get_model("core", "Tournament")
-        League = apps.get_model("core", "League")
-        Document = apps.get_model("documents", "Document")
-        tournament = Tournament.objects.create(
-            name="T", slug="t-types", start_date="2026-01-01", end_date="2026-01-02"
-        )
-        soccer = League.objects.create(
-            tournament=tournament, name="Soccer", abbrev="SOC", league_type="soccer", order=0
-        )
-        poster = Document.objects.create(
-            tournament=tournament,
-            league=soccer,
-            name="Poster",
-            template_key="poster",
-            hand_in="file",
-            blocks=[],
-        )
-        custom = Document.objects.create(tournament=tournament, league=soccer, name="Mine")
-
-        leaf = migrate_documents()
-        Document = leaf.get_model("documents", "Document")
-        Type = leaf.get_model("documents", "DocumentType")
-        poster = Document.objects.get(pk=poster.pk)
-        assert poster.type.tournament_id == tournament.pk and poster.type.name == "Poster"
-        assert poster.type.source.tournament_id is None
-        assert Type.objects.filter(tournament_id=tournament.pk).count() == 1
-        assert Document.objects.get(pk=custom.pk).type_id is None
-        assert not hasattr(Document, "template_key") or "template_key" not in {
-            f.name for f in Document._meta.get_fields()
-        }
-    finally:
-        migrate_documents()
-
-
 def test_the_type_pages_render_for_hosts_and_the_superuser(client, tournament):
     _login(client, tournament)
     copy_to_tournament([_site("Poster")], tournament)
     page = client.get(reverse("documents:tournament_types", kwargs={"slug": tournament.slug}))
     html = page.content.decode()
-    assert page.status_code == 200 and "Copy from library" in html and "copy of Poster" in html
+    assert page.status_code == 200 and "Copy to tournament" in html and "copy of Poster" in html
     admin = UserFactory(is_superuser=True, is_staff=True)
     client.force_login(admin)
     page = client.get(reverse("documents:types"))
@@ -236,14 +199,14 @@ def test_a_rescue_committee_does_not_see_or_touch_soccer_types(client, tournamen
     (soccer_copy,) = copy_to_tournament([_site("Poster")], tournament)
     url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
     html = client.get(url).content.decode()
-    assert "Poster" not in html
+    assert "<td>Poster</td>" not in html and "copy of Poster" not in html
     edit = reverse(
         "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": soccer_copy.pk}
     )
     assert client.get(edit).status_code == 404
     assert client.post(edit, {"action": "delete"}).status_code == 404
     other = _site("Short-form video")
-    client.post(url, {"action": "copy", "types": [other.pk]})
+    client.post(url, {"action": "copy", "type": other.pk})
     assert not DocumentType.objects.filter(tournament=tournament, source=other).exists()
     assert DocumentType.objects.filter(pk=soccer_copy.pk).exists()
 

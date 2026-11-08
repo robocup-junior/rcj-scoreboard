@@ -2,26 +2,26 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Reset {{ config.name }}</span>
+  <span class="cur">Update {{ config.name }}</span>
 {% endblock %}
 
-{% block tournament_heading %}Reset {{ config.name }} to its template &middot; {{ league.abbrev }}{% endblock %}
+{% block tournament_heading %}Update {{ config.name }} from its template &middot; {{ league.abbrev }}{% endblock %}
 
 {% block tournament_content %}
 {% if fields %}
 <div class="alert alert-danger" role="alert">
-  <p class="mb-1"><strong>You are about to put {{ config.name }} in {{ league.abbrev }} back to the {{ type_name }} template.</strong> These fields go back to the template and your changes to them are lost:</p>
+  <p class="mb-1"><strong>You are about to update {{ config.name }} in {{ league.abbrev }} from the {{ type_name }} template.</strong> These fields are replaced with the template's current version and your changes to them are lost:</p>
   <ul class="mb-1">
     {% for field in fields %}<li>{{ field }}</li>{% endfor %}
   </ul>
   <p class="mb-0">The name, the deadline and what teams have handed in stay as they are.</p>
 </div>
 <form method="post">{% csrf_token %}
-  <button type="submit" class="btn btn-danger">Reset {{ config.name }}</button>
+  <button type="submit" class="btn btn-danger">Update {{ config.name }}</button>
   <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
 </form>
 {% else %}
-<p>{{ config.name }} already matches the {{ type_name }} template, so there is nothing to reset.</p>
+<p>{{ config.name }} already matches the {{ type_name }} template, so there is nothing to update.</p>
 <p><a href="{{ cancel_url }}" class="btn btn-outline-secondary">Back to the documents</a></p>
 {% endif %}
 {% endblock %}

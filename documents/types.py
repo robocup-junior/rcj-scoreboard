@@ -1,9 +1,10 @@
 """The document type library: site types (superuser), a tournament's own copies, and the
 documents made from them.
 
-A type is a starting point. A document copies the type's settings once; editing a type never
-touches a document, and "Reset to type" is the only way back. Nothing is copied into a
-tournament, and no document is added to a league, by itself.
+A type is a starting point. Nothing flows by itself: a copy copies its library template once,
+a document copies its template once, and editing a template never touches either. The ways back
+are "Update from library" (a copy) and "Update from template" (a document). Nothing is copied
+into a tournament, and no document is added to a league, by itself.
 """
 
 import json
@@ -14,6 +15,7 @@ from operator import attrgetter
 
 from django.db import transaction
 
+from documents.library import FIELDS as TEMPLATE_FIELDS
 from documents.models import Document, DocumentType
 from documents.review import sync_review_blocks
 
@@ -45,14 +47,24 @@ def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
     for site in site_types:
         if site.pk in done:
             continue
-        copy = DocumentType.objects.get(pk=site.pk)
-        copy.pk = None
-        copy.tournament, copy.source = tournament, site
-        copy.blocks, copy.rubric = deepcopy(site.blocks), deepcopy(site.rubric)
-        copy.formats, copy.scoring = list(site.formats), deepcopy(site.scoring)
+        copy = DocumentType(tournament=tournament, source=site)
+        _take_from(copy, site)
         copy.save()
         copies.append(copy)
     return copies
+
+
+def _take_from(copy: DocumentType, site: DocumentType) -> None:
+    for field in TEMPLATE_FIELDS:
+        setattr(copy, field, deepcopy(getattr(site, field)))
+
+
+@transaction.atomic
+def update_from_library(copy: DocumentType) -> None:
+    """Replace every setting of the tournament copy with its library template's current state.
+    Documents made from the copy are not touched."""
+    _take_from(copy, copy.source)
+    copy.save()
 
 
 def _fields_of(type: DocumentType) -> dict:

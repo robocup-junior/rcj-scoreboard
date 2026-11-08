@@ -65,7 +65,7 @@ def test_the_hub_names_the_template_and_calls_a_changed_document_custom(client, 
     config.late_penalty_percent = 10
     config.save()
     html = client.get(hub).content.decode()
-    assert "Custom (from Poster)" in html and "Reset to template" in html
+    assert "Custom (from Poster)" in html and "Update from template" in html
 
 
 def test_the_diff_sees_a_changed_rubric_and_reset_restores_it(league):

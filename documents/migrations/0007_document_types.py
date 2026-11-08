@@ -1,6 +1,6 @@
-"""The type library: a site library and tournament copies. 0008 seeds and links, 0009 drops
-``template_key``; separate steps because Postgres refuses schema changes in the transaction that
-updated the table (pending trigger events)."""
+"""The type library: a site library and tournament copies. 0009 drops ``template_key``, a
+separate step because Postgres refuses schema changes in the transaction that updated the table
+(pending trigger events). The site library itself ships as ``documents/library/rcj-templates.json``."""
 
 import django.core.validators
 import django.db.models.deletion

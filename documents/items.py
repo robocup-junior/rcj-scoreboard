@@ -550,8 +550,9 @@ class ItemDeleteView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixin,
 
 
 class ItemResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
-    """Reset a document to its type: a red confirmation page naming each field that goes back,
-    then the POST (P-M1'). Only type-governed fields change."""
+    """ "Update from template": a red confirmation page naming each field of the document that is
+    replaced by its template's current state, then the POST (P-M1'). Only template-governed fields
+    change."""
 
     required_caps = Cap.DOCS_CONFIGURE
     template_name = "documents/reset.html"
@@ -583,7 +584,7 @@ class ItemResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
         changed = reset_to_type(config)
         if changed:
             messages.success(
-                request, f"{config.name} is back to its type: {', '.join(changed).lower()}."
+                request, f"{config.name} updated from its template: {', '.join(changed).lower()}."
             )
         else:
             messages.info(request, f"{config.name} already matches its template.")

@@ -1,0 +1,159 @@
+"""The site template library as a file: export it, import it, and the set that ships with the app.
+
+The file is ``{"version": 1, "templates": [{...}]}``; each template carries the ``DocumentType``
+fields in ``FIELDS``. An import is all or nothing: every problem in the file is reported and
+nothing is written. Templates are matched by (name, year, sport); a match is updated, anything
+else is added. Tournament copies and documents are never touched.
+"""
+
+import json
+from pathlib import Path
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from documents.models import DocumentType
+from documents.review import validate_review_blocks_payload
+
+VERSION = 1
+BUNDLED = Path(__file__).with_name("rcj-templates.json")
+
+#: The fields a template file carries, with the JSON type each must have (None: a null is fine).
+FIELDS = {
+    "name": str,
+    "year": int,
+    "sport": str,
+    "description": str,
+    "hand_in": str,
+    "formats": list,
+    "max_file_mb": int,
+    "requirement": str,
+    "scope": str,
+    "counts_toward_ranking": bool,
+    "unscored": bool,
+    "score_mode": str,
+    "late_policy": str,
+    "late_penalty_percent": int,
+    "deadline_zone": str,
+    "blocks": list,
+    "rubric": list,
+    "scoring": dict,
+}
+NULLABLE = {"year", "max_file_mb"}
+MAX_BYTES = 2 * 1024 * 1024
+
+
+class LibraryFileError(Exception):
+    """The file was refused; ``errors`` says why, one sentence each."""
+
+    def __init__(self, errors):
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+def export_library() -> dict:
+    """The site library (the templates no tournament owns) as the file's JSON value."""
+    rows = DocumentType.objects.filter(tournament__isnull=True).order_by("year", "sport", "name")
+    return {
+        "version": VERSION,
+        "templates": [{field: getattr(row, field) for field in FIELDS} for row in rows.iterator()],
+    }
+
+
+def export_json() -> str:
+    return json.dumps(export_library(), indent=2, ensure_ascii=False) + "\n"
+
+
+def _type_ok(field, value):
+    if value is None:
+        return field in NULLABLE
+    wanted = FIELDS[field]
+    if wanted is int:
+        return isinstance(value, int) and not isinstance(value, bool)
+    return isinstance(value, wanted)
+
+
+def _check(index, entry) -> tuple[DocumentType | None, list[str]]:
+    """One template of the file, as an unsaved ``DocumentType``, with its problems."""
+    label = f"Template {index}"
+    if not isinstance(entry, dict):
+        return None, [f"{label} is not an object."]
+    name = entry.get("name")
+    if isinstance(name, str) and name.strip():
+        label = f"Template {index} ({name.strip()})"
+    errors = [f"{label}: unknown field {key!r}." for key in entry if key not in FIELDS]
+    errors += [
+        f"{label}: {field!r} has the wrong type."
+        for field in FIELDS
+        if field in entry and not _type_ok(field, entry[field])
+    ]
+    if not isinstance(name, str) or not name.strip():
+        errors.append(f"{label}: a name is required.")
+    if errors:
+        return None, errors
+    row = DocumentType(**{key: value for key, value in entry.items() if key in FIELDS})
+    row.name = row.name.strip()
+    try:
+        row.full_clean(exclude=["tournament", "source"])
+    except ValidationError as error:
+        for field, messages in error.message_dict.items():
+            errors += [f"{label}: {field}: {message}" for message in messages]
+    errors += [f"{label}: rubric: {e}" for e in validate_review_blocks_payload(row.rubric)]
+    return row, errors
+
+
+def parse(raw: bytes | str) -> list[DocumentType]:
+    """The unsaved templates of a file's text, or ``LibraryFileError`` with every problem."""
+    if len(raw) > MAX_BYTES:
+        raise LibraryFileError(["The file is too large."])
+    try:
+        data = json.loads(raw)
+    except ValueError, UnicodeDecodeError:
+        raise LibraryFileError(["The file is not valid JSON."]) from None
+    if not isinstance(data, dict) or data.get("version") != VERSION:
+        raise LibraryFileError([f"Only version {VERSION} template files can be imported."])
+    entries = data.get("templates")
+    if not isinstance(entries, list) or not entries:
+        raise LibraryFileError(["The file has no templates."])
+    rows, errors, seen = [], [], set()
+    for index, entry in enumerate(entries, start=1):
+        row, problems = _check(index, entry)
+        errors += problems
+        if row is not None:
+            key = (row.name, row.year, row.sport)
+            if key in seen:
+                errors.append(
+                    f"Template {index} ({row.name}): the same name, year and sport appear twice."
+                )
+            seen.add(key)
+            rows.append(row)
+    if errors:
+        raise LibraryFileError(errors)
+    return rows
+
+
+@transaction.atomic
+def import_library(raw: bytes | str) -> tuple[int, int]:
+    """Add or update the site templates of a file; ``(added, updated)``."""
+    added = updated = 0
+    for row in parse(raw):
+        existing = (
+            DocumentType.objects.filter(
+                tournament__isnull=True, name=row.name, year=row.year, sport=row.sport
+            )
+            .order_by("id")
+            .first()
+        )
+        if existing is None:
+            row.save()
+            added += 1
+            continue
+        for field in FIELDS:
+            setattr(existing, field, getattr(row, field))
+        existing.save()
+        updated += 1
+    return added, updated
+
+
+def import_bundled() -> tuple[int, int]:
+    return import_library(BUNDLED.read_bytes())

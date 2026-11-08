@@ -1,0 +1,3641 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "name": "Poster (Rescue Line & Maze 2025)",
+      "year": 2025,
+      "sport": "rescue",
+      "description": "<p>The team poster of Rescue Line and Rescue Maze (one shared set) (at most A1, 60 x 84 cm), graded 0-6 on each key element. It counts 20% of the rubrics score. Rescue rules 2025, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p>",
+      "hand_in": "file",
+      "formats": [
+        "pdf",
+        "png",
+        "jpg"
+      ],
+      "max_file_mb": 20,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "normalized",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Poster",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Poster (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Poster",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Team",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Poster contains team's name, league, country and team members with very general description of their roles (only hardware/software/supervisor etc.)."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Poster contains team's name, league, country and team members with very general description of their roles (only hardware/software/supervisor etc.)."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Poster contains all previous and there are pictures of team members as well as better specified description of their respective roles."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Poster contains all previous and there are pictures of team members as well as better specified description of their respective roles."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Poster contains all previous and notable results and awards won by the team, together with some pictures of the team at national/other competitions."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Poster contains all previous and notable results and awards won by the team, together with some pictures of the team at national/other competitions."
+                }
+              ],
+              "required": true,
+              "client_key": "poster-team",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Hardware",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "There is a picture of the robot with list of sensors and motors without any description."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "There is a picture of the robot with list of sensors and motors without any description."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Previous and there is a description of each sensor for what task they are being used."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Previous and there is a description of each sensor for what task they are being used."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Previous and any interesting hardware solutions/mechanisms are singled out with a separate image/sketch with corresponding explanation."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Previous and any interesting hardware solutions/mechanisms are singled out with a separate image/sketch with corresponding explanation."
+                }
+              ],
+              "required": true,
+              "client_key": "poster-hardware",
+              "scale_most": 6,
+              "description": "Line: interesting hardware solutions could include a custom design chassis (that helps with a task that is part of the RCJ Rescue Line challenge), your victim catching mechanism, or any other hardware solution you think is innovative. Maze: a custom design chassis (that helps with a task that is part of the RCJ Rescue Maze challenge), your rescue kit deployment mechanism, a hardware solution for passing speed bumps, or any other hardware solution you think is innovative.",
+              "scale_least": 0
+            },
+            {
+              "title": "Software",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "There is only a mention of programming language used, an attempt at following information but messy and hard to understand."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "There is only a mention of programming language used, an attempt at following information but messy and hard to understand."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Previous and there is a flow-chart of the main loop with sufficient information to make it understandable."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Previous and there is a flow-chart of the main loop with sufficient information to make it understandable."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Previous and any other interesting algorithms and methods are further explained and accompanied by a relevant pseudocode, flow-chart or some form of testing results (code outputs, graphs etc.)."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Previous and any other interesting algorithms and methods are further explained and accompanied by a relevant pseudocode, flow-chart or some form of testing results (code outputs, graphs etc.)."
+                }
+              ],
+              "required": true,
+              "client_key": "poster-software",
+              "scale_most": 6,
+              "description": "Line: interesting algorithms could include the evacuation zone strategy, victim detection, line following, or any other software solution you think is innovative. Maze: mapping, path and motion planning, victim detection, or any other software solution you think is innovative.",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "poster"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    {
+      "name": "Poster (Rescue Simulation 2025)",
+      "year": 2025,
+      "sport": "rescue",
+      "description": "<p>The team poster of Rescue Simulation (at most A1, 60 x 84 cm), graded 0-6 on each key element. It counts 20% of the rubrics score. Rescue rules 2025, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p>",
+      "hand_in": "file",
+      "formats": [
+        "pdf",
+        "png",
+        "jpg"
+      ],
+      "max_file_mb": 20,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "normalized",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Poster",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Poster (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Poster",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Team",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Poster contains team's name, league, country and team members with very general description of their roles (only hardware/software/supervisor etc.)."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Poster contains team's name, league, country and team members with very general description of their roles (only hardware/software/supervisor etc.)."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Poster contains all previous and there are pictures of team members as well as better specified description of their respective roles."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Poster contains all previous and there are pictures of team members as well as better specified description of their respective roles."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Poster contains all previous and notable results and awards won by the team, together with some pictures of the team at national/other competitions."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Poster contains all previous and notable results and awards won by the team, together with some pictures of the team at national/other competitions."
+                }
+              ],
+              "required": true,
+              "client_key": "poster-team",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Hardware",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Shows just a list of sensors the team decided to use."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Shows just a list of sensors the team decided to use."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows the list of sensors and includes a description of what each sensor is used for."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows the list of sensors and includes a description of what each sensor is used for."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Shows the list of sensors, a description of what the sensor is used for and includes a detailed explanation on strategy used when selecting sensors in comparison with others."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Shows the list of sensors, a description of what the sensor is used for and includes a detailed explanation on strategy used when selecting sensors in comparison with others."
+                }
+              ],
+              "required": true,
+              "client_key": "poster-hardware",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Software",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "There is only a mention of programming language used, an attempt at following information but messy and hard to understand."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "There is only a mention of programming language used, an attempt at following information but messy and hard to understand."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Previous and there is a flow-chart of the main loop with sufficient information to make it understandable."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Previous and there is a flow-chart of the main loop with sufficient information to make it understandable."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Previous and any other interesting algorithms and methods are further explained and accompanied by a relevant pseudocode, flow-chart or some form of testing results (code outputs, graphs etc.)."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Previous and any other interesting algorithms and methods are further explained and accompanied by a relevant pseudocode, flow-chart or some form of testing results (code outputs, graphs etc.)."
+                }
+              ],
+              "required": true,
+              "client_key": "poster-software",
+              "scale_most": 6,
+              "description": "Interesting algorithms you could include are mapping, path and motion planning, victim detection or any other software solution you think is innovative.",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "poster"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    {
+      "name": "Presentation video (Rescue Line & Maze 2025)",
+      "year": 2025,
+      "sport": "rescue",
+      "description": "<p>The presentation video of Rescue Line and Rescue Maze (one shared set): 5 to 7 minutes, in English, .mp4 up to 500 MB (only the first 7 minutes count). It counts 20% of the rubrics score. Rescue rules 2025, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p>",
+      "hand_in": "file",
+      "formats": [
+        "mp4"
+      ],
+      "max_file_mb": 500,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "normalized",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Presentation video",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Presentation video (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Presentation video",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "1. Team introduction",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0,
+                  "description": "The Team Introduction section is not included."
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "The video provides only very limited information about the team. The members of the team were introduced, but no further information."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "The video provides only very limited information about the team. The members of the team were introduced, but no further information."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "The video provides enough information about the team. Team members were introduced with further information, but no pictures of the team were shown."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "The video provides enough information about the team. Team members were introduced with further information, but no pictures of the team were shown."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "The video clearly introduces the team with some pictures of them."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "The video clearly introduces the team with some pictures of them."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation-video-1-team-introduction",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "2. Robot introduction",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0,
+                  "description": "The Robot Introduction section is not included."
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "The video provides only very limited information about the robot. The hardware has been listed, but the robot is not visible and no innovations have been included. The programming class is not included."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "The video provides only very limited information about the robot. The hardware has been listed, but the robot is not visible and no innovations have been included. The programming class is not included."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "The video provides enough information about the robot. Hardware, innovations and programming class will be mentioned, but do not use the robot to present them."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "The video provides enough information about the robot. Hardware, innovations and programming class will be mentioned, but do not use the robot to present them."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "The video clearly introduces the robot. The team uses the robot to showcase its hardware, innovations and programming class."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "The video clearly introduces the robot. The team uses the robot to showcase its hardware, innovations and programming class."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation-video-2-robot-introduction",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "3. Robot in action",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0,
+                  "description": "The Robot In Action section is not included."
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "The video shows the robot in action only with diagrams."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "The video shows the robot in action only with diagrams."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "In the video, the robot is doing a demo, but there is no further information or explanation."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "In the video, the robot is doing a demo, but there is no further information or explanation."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "In the video, the robot is doing a demo while the team is providing information."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "In the video, the robot is doing a demo while the team is providing information."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation-video-3-robot-in-action",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "4. Future plans",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0,
+                  "description": "The Future Plans section is not included."
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "The video provides only very limited information about the team's future plans."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "The video provides only very limited information about the team's future plans."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "The video provides enough information about the team's future plans."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "The video provides enough information about the team's future plans."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "The video clearly introduces the team's future plans."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "The video clearly introduces the team's future plans."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation-video-4-future-plans",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "presentation-video"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    {
+      "name": "Presentation video (Rescue Simulation 2025)",
+      "year": 2025,
+      "sport": "rescue",
+      "description": "<p>The presentation video of Rescue Simulation: 5 to 7 minutes, in English, .mp4 up to 500 MB (only the first 7 minutes count). It counts 20% of the rubrics score. Rescue rules 2025, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p>",
+      "hand_in": "file",
+      "formats": [
+        "mp4"
+      ],
+      "max_file_mb": 500,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "normalized",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Presentation video",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Presentation video (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Presentation video",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "1. Team introduction",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0,
+                  "description": "The Team Introduction section is not included."
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "The video provides only very limited information about the team. The members of the team were introduced, but no further information."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "The video provides only very limited information about the team. The members of the team were introduced, but no further information."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "The video provides enough information about the team. Team members were introduced with further information, but no pictures of the team were shown."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "The video provides enough information about the team. Team members were introduced with further information, but no pictures of the team were shown."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "The video clearly introduces the team with some pictures of them."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "The video clearly introduces the team with some pictures of them."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation-video-1-team-introduction",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "2. Robot introduction",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0,
+                  "description": "The Robot Introduction section is not included."
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "The video provides only very limited information about the robot. The hardware has been listed, but the robot is not visible and no innovations have been included. The programming class is not included."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "The video provides only very limited information about the robot. The hardware has been listed, but the robot is not visible and no innovations have been included. The programming class is not included."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "The video provides enough information about the robot. Hardware, innovations and programming class will be mentioned, but do not use the robot to present them."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "The video provides enough information about the robot. Hardware, innovations and programming class will be mentioned, but do not use the robot to present them."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "The video clearly introduces the robot. The team uses the robot to showcase its hardware, innovations and programming class."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "The video clearly introduces the robot. The team uses the robot to showcase its hardware, innovations and programming class."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation-video-2-robot-introduction",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "3. Robot in action",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0,
+                  "description": "The Robot In Action section is not included."
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "The video shows the robot in action only with diagrams."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "The video shows the robot in action only with diagrams."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "In the video, the robot is doing a demo, but there is no further information or explanation."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "In the video, the robot is doing a demo, but there is no further information or explanation."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "In the video, the robot is doing a demo while the team is providing information."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "In the video, the robot is doing a demo while the team is providing information."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation-video-3-robot-in-action",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "4. Future plans",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0,
+                  "description": "The Future Plans section is not included."
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "The video provides only very limited information about the team's future plans."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "The video provides only very limited information about the team's future plans."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "The video provides enough information about the team's future plans."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "The video provides enough information about the team's future plans."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "The video clearly introduces the team's future plans."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "The video clearly introduces the team's future plans."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation-video-4-future-plans",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "presentation-video"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    {
+      "name": "Technical description paper (Rescue Line & Maze 2025)",
+      "year": 2025,
+      "sport": "rescue",
+      "description": "<p>The technical description paper of Rescue Line and Rescue Maze (one shared set), graded 0-6 on each key element. It counts 60% of the rubrics score. Teams fill in the organiser's web form or follow its PDF template; a paper that does not follow it scores 0. Rescue rules 2025, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p>",
+      "hand_in": "file",
+      "formats": [
+        "pdf"
+      ],
+      "max_file_mb": 20,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "normalized",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Technical description paper",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Technical description paper (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Project planning, from design to deployment",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Requirements definition",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Little sign of a list of requirements to be achieved, without any justification related to the restrictions imposed by the challenges that must be overcome in the competition."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Little sign of a list of requirements to be achieved, without any justification related to the restrictions imposed by the challenges that must be overcome in the competition."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows an incomplete list of requirements that must be achieved to succeed in the competition. There is a lack of definitions of what needs to be done in terms of hardware or software design, or it disregards restrictions imposed by the challenges."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows an incomplete list of requirements that must be achieved to succeed in the competition. There is a lack of definitions of what needs to be done in terms of hardware or software design, or it disregards restrictions imposed by the challenges."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clear definition of requirements on the robot design, algorithm design, and development schedule in order to achieve success in the competition, considering competition rules and challenges."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clear definition of requirements on the robot design, algorithm design, and development schedule in order to achieve success in the competition, considering competition rules and challenges."
+                }
+              ],
+              "required": true,
+              "client_key": "project-planning-from-design-to-deployment-requirements-definition",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Overall project plan",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Little sign of stages of milestones, vague planning. Most tasks are done at the moment of decision."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Little sign of stages of milestones, vague planning. Most tasks are done at the moment of decision."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Show signs of stages with milestones, sort of a project planning, however, team members were not assigned to work or a timeline schedule was not presented."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Show signs of stages with milestones, sort of a project planning, however, team members were not assigned to work or a timeline schedule was not presented."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clear progressive milestones with members assignment and scheduled timeline. It can be used as an overarching guide. Gates to review project progress were also included. It can be used as an overarching guide."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clear progressive milestones with members assignment and scheduled timeline. It can be used as an overarching guide. Gates to review project progress were also included. It can be used as an overarching guide."
+                }
+              ],
+              "required": true,
+              "client_key": "project-planning-from-design-to-deployment-overall-project-plan",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Integration plan / system engineering",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Lacks a well-defined integration plan. Communication between parts is unclear, and the connection between components is not apparent. Also specific requirements addressed by each component are not evident."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Lacks a well-defined integration plan. Communication between parts is unclear, and the connection between components is not apparent. Also specific requirements addressed by each component are not evident."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows informative and structured integration plan, however, there is a lack of clarity in the connection/communication between the parts or in which requirements are being met by each developed component."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows informative and structured integration plan, however, there is a lack of clarity in the connection/communication between the parts or in which requirements are being met by each developed component."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows a well-illustrated integration plan. Connection/communication between parts is clearly structured. Requirements to be achieved by each developed part are clearly defined."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows a well-illustrated integration plan. Connection/communication between parts is clearly structured. Requirements to be achieved by each developed part are clearly defined."
+                }
+              ],
+              "required": true,
+              "client_key": "project-planning-from-design-to-deployment-integration-plan-system-engineering",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "project-planning-from-design-to-deployment"
+        },
+        {
+          "title": "Mechanical design and manufacturing (structural parts)",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Mechanical design structure and diagrams",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Only rudimentary explanation and shows some diagrams to illustrate the mechanical design. Diagrams are hard to follow."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Only rudimentary explanation and shows some diagrams to illustrate the mechanical design. Diagrams are hard to follow."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Detailed explanation of the mechanical design with some good diagrams that are fairly easy to follow."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Detailed explanation of the mechanical design with some good diagrams that are fairly easy to follow."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excellent explanation of the mechanical design. Has clear, quality diagrams that are easy to understand."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excellent explanation of the mechanical design. Has clear, quality diagrams that are easy to understand."
+                }
+              ],
+              "required": true,
+              "client_key": "mechanical-design-and-manufacturing-structural-parts-mechanical-design-structure-and-diagrams",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Sub-module design and workability",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Includes some level of how the system is composed of interacting parts (sub-modules) but is confusing."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Includes some level of how the system is composed of interacting parts (sub-modules) but is confusing."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Give a good amount of design proof to provide a view of the entire system and its interacting parts (modules). Describes the paths of interaction between parts, with diagrams."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Give a good amount of design proof to provide a view of the entire system and its interacting parts (modules). Describes the paths of interaction between parts, with diagrams."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly identifies the major internal system interfaces and their interacting parts. Describes pathways with diagrams and design illustrations."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly identifies the major internal system interfaces and their interacting parts. Describes pathways with diagrams and design illustrations."
+                }
+              ],
+              "required": true,
+              "client_key": "mechanical-design-and-manufacturing-structural-parts-sub-module-design-and-workability",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Maker and/or innovative solutions",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Robot has non-essential mechanical elements designed by the team, built manually, cut by laser or 3D printed. Or, the robot features mechanical elements composed of the integration of parts from kits from different brands."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Robot has non-essential mechanical elements designed by the team, built manually, cut by laser or 3D printed. Or, the robot features mechanical elements composed of the integration of parts from kits from different brands."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Robot has essential mechanical elements designed by the team, built manually, cut by laser or 3D printed. The proposed design is an adaptation of an existing solution, functional and gives the team some competitive advantage."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Robot has essential mechanical elements designed by the team, built manually, cut by laser or 3D printed. The proposed design is an adaptation of an existing solution, functional and gives the team some competitive advantage."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Robot has structure, chassis, wheels, claw, designed by the team, built manually, cut by laser or 3D printed. The proposed design is innovative, functional and gives the team a competitive advantage."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Robot has structure, chassis, wheels, claw, designed by the team, built manually, cut by laser or 3D printed. The proposed design is innovative, functional and gives the team a competitive advantage."
+                }
+              ],
+              "required": true,
+              "client_key": "mechanical-design-and-manufacturing-structural-parts-maker-and-or-innovative-solutions",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Reliability tests and quality assurance",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Show some kind of tests, but only simple ones, and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Show some kind of tests, but only simple ones, and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                }
+              ],
+              "required": true,
+              "client_key": "mechanical-design-and-manufacturing-structural-parts-reliability-tests-and-quality-assurance",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "mechanical-design-and-manufacturing-structural-parts"
+        },
+        {
+          "title": "Electronic design and manufacturing (sensors, controller, power)",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Electronic design structure and diagrams",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Only rudimentary explanation of the used tools and some diagrams to illustrate the electronic design. Diagrams are hard to follow."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Only rudimentary explanation of the used tools and some diagrams to illustrate the electronic design. Diagrams are hard to follow."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Detailed explanation of the electronic design and the used tools with some good diagrams that are fairly easy to follow."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Detailed explanation of the electronic design and the used tools with some good diagrams that are fairly easy to follow."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excellent explanation of the electronic design and the used tools. Has clear, quality diagrams that are easy to understand."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excellent explanation of the electronic design and the used tools. Has clear, quality diagrams that are easy to understand."
+                }
+              ],
+              "required": true,
+              "client_key": "electronic-design-and-manufacturing-sensors-controller-power-electronic-design-structure-and-diagrams",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Sub-module design and workability",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Includes some level of how the system is composed of interacting parts (sub-modules) but is confusing."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Includes some level of how the system is composed of interacting parts (sub-modules) but is confusing."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Give a good amount of design proof to provide a view of the entire system and its interacting parts (modules). Describes the paths of interaction between parts, with diagrams."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Give a good amount of design proof to provide a view of the entire system and its interacting parts (modules). Describes the paths of interaction between parts, with diagrams."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly identifies the major internal system interfaces and their interacting parts. Describes pathways with diagrams and design illustrations."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly identifies the major internal system interfaces and their interacting parts. Describes pathways with diagrams and design illustrations."
+                }
+              ],
+              "required": true,
+              "client_key": "electronic-design-and-manufacturing-sensors-controller-power-sub-module-design-and-workability",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Maker and/or innovative solutions",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Robot has non-essential electronic elements designed and integrated by the team. Or, the robot features electronic elements composed of the integration of parts from kits from different brands."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Robot has non-essential electronic elements designed and integrated by the team. Or, the robot features electronic elements composed of the integration of parts from kits from different brands."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Robot has essential electronic elements designed by the team, integrated into a circuit board. The proposed design is an adaptation of an existing solution, functional and gives the team some competitive advantage."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Robot has essential electronic elements designed by the team, integrated into a circuit board. The proposed design is an adaptation of an existing solution, functional and gives the team some competitive advantage."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Robot has the main controller integrated with sensors and actuators on an (or more) electronic circuit board(s) designed and assembled by the team. The proposed design is innovative, functional and gives the team a competitive advantage."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Robot has the main controller integrated with sensors and actuators on an (or more) electronic circuit board(s) designed and assembled by the team. The proposed design is innovative, functional and gives the team a competitive advantage."
+                }
+              ],
+              "required": true,
+              "client_key": "electronic-design-and-manufacturing-sensors-controller-power-maker-and-or-innovative-solutions",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Reliability tests and quality assurance",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Show some kind of tests, but only simple ones, and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Show some kind of tests, but only simple ones, and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                }
+              ],
+              "required": true,
+              "client_key": "electronic-design-and-manufacturing-sensors-controller-power-reliability-tests-and-quality-assurance",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "electronic-design-and-manufacturing-sensors-controller-power"
+        },
+        {
+          "title": "Software",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Architecture design with diagrams such as flowchart, UML, pseudocode",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Only rudimentary explanation of tools and software design showing some diagrams to visualize the structure and function of the code. Diagrams may be hard to follow."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Only rudimentary explanation of tools and software design showing some diagrams to visualize the structure and function of the code. Diagrams may be hard to follow."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Detailed explanation of tools used and the software design with some good diagrams that are fairly easy to follow."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Detailed explanation of tools used and the software design with some good diagrams that are fairly easy to follow."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excellent explanation of the software architecture and used tools. Has clear, quality diagrams that are easy to understand."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excellent explanation of the software architecture and used tools. Has clear, quality diagrams that are easy to understand."
+                }
+              ],
+              "required": true,
+              "client_key": "software-architecture-design-with-diagrams-such-as-flowchart-uml-pseudocode",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Innovative solutions",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Software has non-essential elements developed in an innovative way. The proposed procedure is an adaptation of an existing solution, functional, but gives the team no or very little competitive advantage."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Software has non-essential elements developed in an innovative way. The proposed procedure is an adaptation of an existing solution, functional, but gives the team no or very little competitive advantage."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Software has one or more essential elements developed in an innovative way. The proposed procedure is an adaptation of an existing solution, functional and gives the team some competitive advantage."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Software has one or more essential elements developed in an innovative way. The proposed procedure is an adaptation of an existing solution, functional and gives the team some competitive advantage."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Software has its main structure and one or more essential elements developed in an innovative way. The proposed design is innovative, functional and gives the team a great competitive advantage."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Software has its main structure and one or more essential elements developed in an innovative way. The proposed design is innovative, functional and gives the team a great competitive advantage."
+                }
+              ],
+              "required": true,
+              "client_key": "software-innovative-solutions",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Reliability tests and quality assurance",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Show some kind of tests, but only simple ones, and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Show some kind of tests, but only simple ones, and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                }
+              ],
+              "required": true,
+              "client_key": "software-reliability-tests-and-quality-assurance",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "software"
+        },
+        {
+          "title": "Performance evaluation (competition challenges)",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Reliability testing and quality assurance",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Show some kind of test cases but only simple ones, and lacking keeping reliability in mind. Shows little understanding of what the problem is and how to improve on it."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Show some kind of test cases but only simple ones, and lacking keeping reliability in mind. Shows little understanding of what the problem is and how to improve on it."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows detailed reliability tests and quality assurance. Includes somewhat insightful evaluation of the problem, but no plans on how to improve on it."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows detailed reliability tests and quality assurance. Includes somewhat insightful evaluation of the problem, but no plans on how to improve on it."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows detailed reliability tests and quality assurance. Includes very insightful evaluation of the problem, e.g., which module causes difficulties and shows how it was fixed."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows detailed reliability tests and quality assurance. Includes very insightful evaluation of the problem, e.g., which module causes difficulties and shows how it was fixed."
+                }
+              ],
+              "required": true,
+              "client_key": "performance-evaluation-competition-challenges-reliability-testing-and-quality-assurance",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "performance-evaluation-competition-challenges"
+        },
+        {
+          "title": "Document",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Contents, conciseness and clarity",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Documentation does not cover all aspects of the TDP, sometimes lacks clarity, and is too lenghtly in some parts."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Documentation does not cover all aspects of the TDP, sometimes lacks clarity, and is too lenghtly in some parts."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Documentation covers most aspects of the TDP, is fairly easy to follow and concise."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Documentation covers most aspects of the TDP, is fairly easy to follow and concise."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Documentation includes all parts of the TDP, has a very clear structure, that is easy to follow and concise."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Documentation includes all parts of the TDP, has a very clear structure, that is easy to follow and concise."
+                }
+              ],
+              "required": true,
+              "client_key": "document-contents-conciseness-and-clarity",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Formatting",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Documentation does not follow the intended formatting and is hard to read."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Documentation does not follow the intended formatting and is hard to read."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Documentation is formatted well and is easy to read."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Documentation is formatted well and is easy to read."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excels at good formatting, and makes the information more accessible for the reader, e.g. highlighting, labeling, etc."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excels at good formatting, and makes the information more accessible for the reader, e.g. highlighting, labeling, etc."
+                }
+              ],
+              "required": true,
+              "client_key": "document-formatting",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "document"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    {
+      "name": "Technical description paper (Rescue Simulation 2025)",
+      "year": 2025,
+      "sport": "rescue",
+      "description": "<p>The technical description paper of Rescue Simulation, graded 0-6 on each key element. It counts 60% of the rubrics score. Teams fill in the organiser's web form or follow its PDF template; a paper that does not follow it scores 0. Rescue rules 2025, section 6.1: the rubrics score is 0.6 x TDP + 0.2 x video + 0.2 x poster, each divided by the best team's.</p>",
+      "hand_in": "file",
+      "formats": [
+        "pdf"
+      ],
+      "max_file_mb": 20,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "normalized",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Technical description paper",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Technical description paper (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Project planning, from design to deployment",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Requirements definition",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Little sign of a list of requirements to be achieved, without any justification related to the restrictions imposed by the challenges that must be overcome in the competition."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Little sign of a list of requirements to be achieved, without any justification related to the restrictions imposed by the challenges that must be overcome in the competition."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows an incomplete list of requirements that must be achieved to succeed in the competition. There is a lack of definitions of what needs to be done in terms of hardware or software design, or it disregards restrictions imposed by the challenges."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows an incomplete list of requirements that must be achieved to succeed in the competition. There is a lack of definitions of what needs to be done in terms of hardware or software design, or it disregards restrictions imposed by the challenges."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clear definition of requirements on the robot design, algorithm design, and development schedule in order to achieve success in the competition, considering competition rules and challenges."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clear definition of requirements on the robot design, algorithm design, and development schedule in order to achieve success in the competition, considering competition rules and challenges."
+                }
+              ],
+              "required": true,
+              "client_key": "project-planning-from-design-to-deployment-requirements-definition",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Overall project plan",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Little sign of stages of milestones, vague planning. Most tasks are done at the moment of decision."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Little sign of stages of milestones, vague planning. Most tasks are done at the moment of decision."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Show signs of stages with milestones, sort of a project planning, however, team members were not assigned to work or a timeline schedule was not presented."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Show signs of stages with milestones, sort of a project planning, however, team members were not assigned to work or a timeline schedule was not presented."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clear progressive milestones with members assignment and scheduled timeline. It can be used as an overarching guide. Gates to review project progress were also included. It can be used as an overarching guide."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clear progressive milestones with members assignment and scheduled timeline. It can be used as an overarching guide. Gates to review project progress were also included. It can be used as an overarching guide."
+                }
+              ],
+              "required": true,
+              "client_key": "project-planning-from-design-to-deployment-overall-project-plan",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "project-planning-from-design-to-deployment"
+        },
+        {
+          "title": "Robot design",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Robot configuration + sensors",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Shows some details about the configuration and sensor placement. Lacks explanation about design choices."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Shows some details about the configuration and sensor placement. Lacks explanation about design choices."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows information about the configuration of the robot. Explains the design choices, keeping the weight system in mind."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows information about the configuration of the robot. Explains the design choices, keeping the weight system in mind."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Shows detailed information about the configuration of the robot and how the design choices affect the software approach, keeping the weight system in mind."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Shows detailed information about the configuration of the robot and how the design choices affect the software approach, keeping the weight system in mind."
+                }
+              ],
+              "required": true,
+              "client_key": "robot-design-robot-configuration-sensors",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "robot-design"
+        },
+        {
+          "title": "Overall software",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Modularization and integration with diagrams such as flowchart, UML, pseudocode",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Only rudimentary explanation of software architecture and used tools. Provides a rough view of the entire system and its interacting parts (modules). Provides few diagrams that are hard to follow."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Only rudimentary explanation of software architecture and used tools. Provides a rough view of the entire system and its interacting parts (modules). Provides few diagrams that are hard to follow."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Good explanation of the software architecture and used tools. Provides a view of the entire system and its interacting parts (modules), supported with diagrams. Diagrams are easy to understand."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Good explanation of the software architecture and used tools. Provides a view of the entire system and its interacting parts (modules), supported with diagrams. Diagrams are easy to understand."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excellent explanation of the software architecture and used tools. Provides a view of the entire system and its interfaces (modules), with clear quality diagrams that are easy to understand."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excellent explanation of the software architecture and used tools. Provides a view of the entire system and its interfaces (modules), with clear quality diagrams that are easy to understand."
+                }
+              ],
+              "required": true,
+              "client_key": "overall-software-modularization-and-integration-with-diagrams-such-as-flowchart-uml-pseudocode",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Innovative solutions",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Software has non-essential elements developed in an innovative way. The proposed procedure is an adaptation of an existing solution, functional, but gives the team no or very little competitive advantage."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Software has non-essential elements developed in an innovative way. The proposed procedure is an adaptation of an existing solution, functional, but gives the team no or very little competitive advantage."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Software has one or more essential elements developed in an innovative way. The proposed procedure is an adaptation of an existing solution, functional and gives the team some competitive advantage."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Software has one or more essential elements developed in an innovative way. The proposed procedure is an adaptation of an existing solution, functional and gives the team some competitive advantage."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Software has its main structure and one or more essential elements developed in an innovative way. The proposed design is innovative, functional and gives the team a great competitive advantage."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Software has its main structure and one or more essential elements developed in an innovative way. The proposed design is innovative, functional and gives the team a great competitive advantage."
+                }
+              ],
+              "required": true,
+              "client_key": "overall-software-innovative-solutions",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "overall-software"
+        },
+        {
+          "title": "Navigation + implementation",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Architecture design with diagrams such as flowchart, UML, pseudocode",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Only rudimentary explanation of the used tools and shows some diagrams to visualize the structure and function of the code. Diagrams may be hard to follow."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Only rudimentary explanation of the used tools and shows some diagrams to visualize the structure and function of the code. Diagrams may be hard to follow."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Detailed explanation of the software architecture and used tools, with good diagrams that are easy to follow and shows good diagrams to visualize."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Detailed explanation of the software architecture and used tools, with good diagrams that are easy to follow and shows good diagrams to visualize."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excellent explanation of the software architecture and used tools. Has clear, quality diagrams that are easy to understand."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excellent explanation of the software architecture and used tools. Has clear, quality diagrams that are easy to understand."
+                }
+              ],
+              "required": true,
+              "client_key": "navigation-implementation-architecture-design-with-diagrams-such-as-flowchart-uml-pseudocode",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Research and analysis",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Barely shows the research of algorithms and prototyping."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Barely shows the research of algorithms and prototyping."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows the research and analysis process of algorithms and includes some prototyping and testing."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows the research and analysis process of algorithms and includes some prototyping and testing."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows the research and analysis process of algorithms, including prototyping and testing in different scenarios."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows the research and analysis process of algorithms, including prototyping and testing in different scenarios."
+                }
+              ],
+              "required": true,
+              "client_key": "navigation-implementation-research-and-analysis",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Reliability tests and quality assurance",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Show some kind of tests, but only simple ones and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Show some kind of tests, but only simple ones and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                }
+              ],
+              "required": true,
+              "client_key": "navigation-implementation-reliability-tests-and-quality-assurance",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "navigation-implementation"
+        },
+        {
+          "title": "Victim detection + implementation",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Architecture design with diagrams such as flowchart, UML, pseudocode",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Only rudimentary explanation of the used tools and shows some diagrams to visualize the structure and function of the code. Diagrams may be hard to follow."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Only rudimentary explanation of the used tools and shows some diagrams to visualize the structure and function of the code. Diagrams may be hard to follow."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Detailed explanation of the software architecture and used tools, with good diagrams that are easy to follow and shows good diagrams to visualize."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Detailed explanation of the software architecture and used tools, with good diagrams that are easy to follow and shows good diagrams to visualize."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excellent explanation of the software architecture and used tools. Has clear, quality diagrams that are easy to understand."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excellent explanation of the software architecture and used tools. Has clear, quality diagrams that are easy to understand."
+                }
+              ],
+              "required": true,
+              "client_key": "victim-detection-implementation-architecture-design-with-diagrams-such-as-flowchart-uml-pseudocode",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Research and analysis",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Barely shows the research of algorithms and prototyping."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Barely shows the research of algorithms and prototyping."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows the research and analysis process of algorithms and includes some prototyping and testing."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows the research and analysis process of algorithms and includes some prototyping and testing."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows the research and analysis process of algorithms, including prototyping and testing in different scenarios."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows the research and analysis process of algorithms, including prototyping and testing in different scenarios."
+                }
+              ],
+              "required": true,
+              "client_key": "victim-detection-implementation-research-and-analysis",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Reliability tests and quality assurance",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Show some kind of tests, but only simple ones and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Show some kind of tests, but only simple ones and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                }
+              ],
+              "required": true,
+              "client_key": "victim-detection-implementation-reliability-tests-and-quality-assurance",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "victim-detection-implementation"
+        },
+        {
+          "title": "Mapping + implementation",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Architecture design with diagrams such as flowchart, UML, pseudocode",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Only rudimentary explanation of the used tools and shows some diagrams to visualize the structure and function of the code. Diagrams may be hard to follow."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Only rudimentary explanation of the used tools and shows some diagrams to visualize the structure and function of the code. Diagrams may be hard to follow."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Detailed explanation of the software architecture and used tools, with good diagrams that are easy to follow and shows good diagrams to visualize."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Detailed explanation of the software architecture and used tools, with good diagrams that are easy to follow and shows good diagrams to visualize."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excellent explanation of the software architecture and used tools. Has clear, quality diagrams that are easy to understand."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excellent explanation of the software architecture and used tools. Has clear, quality diagrams that are easy to understand."
+                }
+              ],
+              "required": true,
+              "client_key": "mapping-implementation-architecture-design-with-diagrams-such-as-flowchart-uml-pseudocode",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Research and analysis",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Barely shows the research of algorithms and prototyping."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Barely shows the research of algorithms and prototyping."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows the research and analysis process of algorithms and includes some prototyping and testing."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows the research and analysis process of algorithms and includes some prototyping and testing."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows the research and analysis process of algorithms, including prototyping and testing in different scenarios."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows the research and analysis process of algorithms, including prototyping and testing in different scenarios."
+                }
+              ],
+              "required": true,
+              "client_key": "mapping-implementation-research-and-analysis",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Reliability tests and quality assurance",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Show some kind of tests, but only simple ones and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Show some kind of tests, but only simple ones and doesn't keep reliability in mind."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows more detailed test cases with some quality assurance and reliability tests."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows thoughtful tests, quality assurance, and integration plans."
+                }
+              ],
+              "required": true,
+              "client_key": "mapping-implementation-reliability-tests-and-quality-assurance",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "mapping-implementation"
+        },
+        {
+          "title": "Performance evaluation (competition challenges)",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Reliability testing and quality assurance",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Show some kind of test cases but only simple ones, and lacking keeping reliability in mind. Shows little understanding of what the problem is and how to improve on it."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Show some kind of test cases but only simple ones, and lacking keeping reliability in mind. Shows little understanding of what the problem is and how to improve on it."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Shows detailed reliability tests and quality assurance. Includes somewhat insightful evaluation of the problem, but no plans on how to improve on it."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Shows detailed reliability tests and quality assurance. Includes somewhat insightful evaluation of the problem, but no plans on how to improve on it."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Clearly shows detailed reliability tests and quality assurance. Includes very insightful evaluation of the problem, e.g., which module causes difficulties and shows how it was fixed."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Clearly shows detailed reliability tests and quality assurance. Includes very insightful evaluation of the problem, e.g., which module causes difficulties and shows how it was fixed."
+                }
+              ],
+              "required": true,
+              "client_key": "performance-evaluation-competition-challenges-reliability-testing-and-quality-assurance",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "performance-evaluation-competition-challenges"
+        },
+        {
+          "title": "Document",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Contents, conciseness and clarity",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Documentation does not cover all aspects of the TDP, sometimes lacks clarity, and is too lenghtly in some parts."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Documentation does not cover all aspects of the TDP, sometimes lacks clarity, and is too lenghtly in some parts."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Documentation covers most aspects of the TDP, is fairly easy to follow and concise."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Documentation covers most aspects of the TDP, is fairly easy to follow and concise."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Documentation includes all parts of the TDP, has a very clear structure, that is easy to follow and concise."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Documentation includes all parts of the TDP, has a very clear structure, that is easy to follow and concise."
+                }
+              ],
+              "required": true,
+              "client_key": "document-contents-conciseness-and-clarity",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            },
+            {
+              "title": "Formatting",
+              "levels": [
+                {
+                  "label": "0",
+                  "points": 0
+                },
+                {
+                  "label": "1 (band 1-2)",
+                  "points": 1,
+                  "description": "Documentation does not follow the intended formatting and is hard to read."
+                },
+                {
+                  "label": "2 (band 1-2)",
+                  "points": 2,
+                  "description": "Documentation does not follow the intended formatting and is hard to read."
+                },
+                {
+                  "label": "3 (band 3-4)",
+                  "points": 3,
+                  "description": "Documentation is formatted well and is easy to read."
+                },
+                {
+                  "label": "4 (band 3-4)",
+                  "points": 4,
+                  "description": "Documentation is formatted well and is easy to read."
+                },
+                {
+                  "label": "5 (band 5-6)",
+                  "points": 5,
+                  "description": "Excels at good formatting, and makes the information more accessible for the reader, e.g. highlighting, labeling, etc."
+                },
+                {
+                  "label": "6 (band 5-6)",
+                  "points": 6,
+                  "description": "Excels at good formatting, and makes the information more accessible for the reader, e.g. highlighting, labeling, etc."
+                }
+              ],
+              "required": true,
+              "client_key": "document-formatting",
+              "scale_most": 6,
+              "description": "",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "document"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    },
+    {
+      "name": "Poster (Soccer 2025)",
+      "year": 2025,
+      "sport": "soccer",
+      "description": "<p>The 2025 team poster (at most A1, 70.7 cm high x 100 cm wide, landscape), graded Developing 0, Satisfactory 1, Proficient 3, Excellent 5.</p>",
+      "hand_in": "file",
+      "formats": [
+        "pdf",
+        "png",
+        "jpg"
+      ],
+      "max_file_mb": 20,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "absolute",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Poster",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Poster (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Poster rubric",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Abstract",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Abstract is missing, unclear or wholy incomplete (i.e omits many critical elements of the poster)."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Abstract is somewhat incomplete (i.e. omits some critical aspects of the poster) OR repeats detailed information already in the poster."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Abstract clearly summarizes each critical component AND uses appropriate scientific language."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 is satisfied AND there is a clear intent to share actionable knowledge."
+                }
+              ],
+              "required": true,
+              "client_key": "abstract",
+              "scale_most": 5,
+              "description": "Poster Requirements: Abstract - A concise summary of the entire project. The abstract should summarize the critical elements of the poster, but should avoid repeating what is stated elsewhere in the poster.",
+              "scale_least": 0
+            },
+            {
+              "title": "Method, Production & Design",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Very little to no information about production (i.e. design, construction, programming, component selection, and overall process)."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Some information about production (i.e. those listed in rubric 1) OR complete information is supplied but descriptions are not clear and concise."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Complete information about production AND the information is clear and concise."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 is satisfied AND there is a clear intent to share all actionable knowledge."
+                }
+              ],
+              "required": true,
+              "client_key": "method-production-design",
+              "scale_most": 5,
+              "description": "Poster Requirements: Method / Robot Production / Design - A description of the choices made during the robots' production, including the rationale underlying those choices. Production includes the design, construction, programming, component selection, and overall process. Teams should indicate the programming language, sensors used, time and cost of development. Also to include a bill of materials for the major components.",
+              "scale_least": 0
+            },
+            {
+              "title": "Data, Results & Discussion",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "No data is displayed OR data analysis is not relevant to project development."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Minor data resulting from testing is displayed OR significant data resulting from testing is displayed but no major modifications based upon the testing are mentioned."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Significant data resulting from testing is displayed AND major modifications were made on the robot as a result of testing AND data and results are displayed clearly (e.g. using graphs or tables)."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 is satisfied AND the poster demonstrates a clear understanding of the link between testing, evaluation and modification based upon the testing AND method of testing is described so it may be repeated by others."
+                }
+              ],
+              "required": true,
+              "client_key": "data-results-discussion",
+              "scale_most": 5,
+              "description": "Poster Requirements: Data / Results / Discussion - The poster has details of the team's development and testing of the robot including any relevant data and modifications made as part of the robot's creation.",
+              "scale_least": 0
+            },
+            {
+              "title": "Photos & Graphics",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Several photos and graphics of a poor quality OR are not relevant to the related section of the poster."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Photos and graphics are relevant to the related section of the poster but some are not labeled or cited."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Photos and graphics are relevant AND excellent quality AND appropriately labeled and cited."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 is satisfied AND the amount of images are appropriate to the content being presented."
+                }
+              ],
+              "required": true,
+              "client_key": "photos-graphics",
+              "scale_most": 5,
+              "description": "Poster Requirements: Photos / Images - All images, including graphics for styling, should either be original or available for non-commercial reuse with modification as per the creative commons license. Any photo or image should be labeled and cited especially if not original.",
+              "scale_least": 0
+            },
+            {
+              "title": "Layout & Design",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "The poster does not follow a logical layout OR contains many spelling or grammatical errors."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "The poster follows a somewhat, but not wholly, logical layout OR the poster contains a few spelling or grammatical errors."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "The poster has a clear and logical layout (i.e. Information is easy to access for the viewer, with graphics, images and text appropriately positioned and font size consistent). Spelling and grammar are error free."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 under “Layout/ Design” AND has an original design that effectively highlights the team’s creativity and professionalism."
+                }
+              ],
+              "required": true,
+              "client_key": "layout-design",
+              "scale_most": 5,
+              "description": "Published rubric item.",
+              "scale_least": 0
+            },
+            {
+              "title": "Presentation",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Team not present during poster presentation session. Poster is outside the format specifications."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Team was absent for a significant portion of the poster session OR was not able to answer any questions adequately."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Team was present during the poster session but was regularly absent OR did not actively engage OR did not adequately answer questions."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Team present during the entire poster session AND actively engaged with judges, participants, and guests AND did their best to answer any/all questions."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation",
+              "scale_most": 5,
+              "description": "Judged at the poster session.",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "poster-rubric"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          3,
+          5
+        ]
+      }
+    },
+    {
+      "name": "Technical description paper (Soccer 2025)",
+      "year": 2025,
+      "sport": "soccer",
+      "description": "<p>The 2025 TDP form, graded Developing 0, Satisfactory 1, Proficient 3, Excellent 5.</p>",
+      "hand_in": "form",
+      "formats": [],
+      "max_file_mb": null,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "absolute",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Team description paper",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "input",
+              "title": "Electrical design",
+              "required": false,
+              "question_id": "electrical"
+            },
+            {
+              "type": "input",
+              "title": "Mechanical design",
+              "required": false,
+              "question_id": "mechanical"
+            },
+            {
+              "type": "input",
+              "title": "Software and strategy",
+              "required": false,
+              "question_id": "software"
+            },
+            {
+              "type": "url",
+              "title": "Link to your open-source repository (optional)",
+              "required": false,
+              "question_id": "open_source"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "TDP rubric",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Electrical",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Team did not submit on time. Little to no original pictures, video, CAD renderings, schematics, sketches, or work. Elements of others’ work without proper accreditation (e.g., non-referenced previous team’s work)."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Documentation provides basic details of electrical design. Includes some original visual artifacts. May have minor attribution issues or lack clarity."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Documentation provides sufficient detail for a technical reader to replicate the design process. Includes original visual artifacts (e.g., wiring diagrams, schematics, photos). Design appears student-created."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Meets all Proficient criteria AND evaluates use of resources (e.g., budget, tools, components). Includes data-driven reasoning for design decisions. Reflects on failures and improvements. Demonstrates growth in electrical knowledge."
+                }
+              ],
+              "required": true,
+              "client_key": "electrical",
+              "scale_most": 5,
+              "description": "Published rubric item (Technical Documentation Paper).",
+              "scale_least": 0
+            },
+            {
+              "title": "Mechanical",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Documentation lacks a clear design process or visuals. Contains minimal mechanical diagrams or construction steps. May include reused content without context or credits."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Includes basic steps of mechanical construction. Shows some original work (e.g., CAD, prototypes). Describes how components were built or assembled."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Clearly describes mechanical strategy and design iterations. Visuals support the narrative (e.g., annotated CAD, exploded views). Includes testing data or notes on how design was evaluated."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Meets all Proficient criteria AND explains design trade-offs and constraints (e.g., weight, materials, mobility). Includes revisions based on performance. Demonstrates a cohesive mechanical strategy tied to the robot's goals."
+                }
+              ],
+              "required": true,
+              "client_key": "mechanical",
+              "scale_most": 5,
+              "description": "Published rubric item (Technical Documentation Paper).",
+              "scale_least": 0
+            },
+            {
+              "title": "Software",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Software documentation is missing or unclear. Code snippets are unoriginal, unexplained, or lack context. No evidence of debugging or iteration."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Some code is explained with comments or screenshots. Includes a basic overview of programming languages, libraries, or platforms used."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Provides meaningful insight into code structure and function. Describes algorithmic logic and control schemes. Includes some discussion of testing and refinement."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Meets all Proficient criteria AND includes version control usage, flowcharts, or pseudocode. Reflects on debugging, testing processes, and how code evolved. Demonstrates thoughtful programming choices tied to performance."
+                }
+              ],
+              "required": true,
+              "client_key": "software",
+              "scale_most": 5,
+              "description": "Published rubric item (Technical Documentation Paper).",
+              "scale_least": 0
+            },
+            {
+              "title": "Presentation",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Disorganized or incomplete documentation. Poor formatting and navigation. No table of contents or labeling of sections."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Document is readable and has a basic structure. Sections are labeled, but may lack clarity or polish. May be missing timestamps or team member attributions."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Well-organized and easy to navigate. Sections are clearly labeled and include context (e.g., team roles, dates). Shows collaboration across sub-teams."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Meets all Proficient criteria AND includes a clear narrative of the team’s journey. Demonstrates thoughtful storytelling, aesthetics, and professionalism. References all sources and includes team reflections."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation",
+              "scale_most": 5,
+              "description": "Published rubric item (Technical Documentation Paper).",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "tdp-rubric"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          3,
+          5
+        ]
+      }
+    },
+    {
+      "name": "Community award vote",
+      "year": 2026,
+      "sport": "soccer",
+      "description": "<p>Vote for the team that helped others most this weekend.</p>",
+      "hand_in": "form",
+      "formats": [],
+      "max_file_mb": null,
+      "requirement": "optional",
+      "scope": "league",
+      "counts_toward_ranking": false,
+      "unscored": true,
+      "score_mode": "absolute",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Community award vote",
+          "block_id": "vote",
+          "questions": [
+            {
+              "type": "choice",
+              "title": "Which team deserves the community award?",
+              "options": [],
+              "required": true,
+              "max_choices": 1,
+              "question_id": "team",
+              "exclude_own_team": true
+            },
+            {
+              "type": "input",
+              "title": "Why?",
+              "required": false,
+              "question_id": "why"
+            }
+          ]
+        }
+      ],
+      "rubric": [],
+      "scoring": {}
+    },
+    {
+      "name": "Engineering journal",
+      "year": 2026,
+      "sport": "soccer",
+      "description": "",
+      "hand_in": "file",
+      "formats": [
+        "pdf"
+      ],
+      "max_file_mb": 20,
+      "requirement": "optional",
+      "scope": "league",
+      "counts_toward_ranking": false,
+      "unscored": true,
+      "score_mode": "absolute",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Engineering journal",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Engineering journal (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Journal review",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Development process",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5
+                }
+              ],
+              "required": true,
+              "client_key": "process",
+              "scale_most": 5,
+              "description": "TODO: confirm with committee. The 2026 Soccer rules publish no engineering journal rubric; this item is a placeholder.",
+              "scale_least": 0
+            },
+            {
+              "title": "Documentation quality",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5
+                }
+              ],
+              "required": true,
+              "client_key": "documentation",
+              "scale_most": 5,
+              "description": "TODO: confirm with committee. The 2026 Soccer rules publish no engineering journal rubric; this item is a placeholder.",
+              "scale_least": 0
+            },
+            {
+              "title": "Testing and reflection",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5
+                }
+              ],
+              "required": true,
+              "client_key": "reflection",
+              "scale_most": 5,
+              "description": "TODO: confirm with committee. The 2026 Soccer rules publish no engineering journal rubric; this item is a placeholder.",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "journal-rubric"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          3,
+          5
+        ]
+      }
+    },
+    {
+      "name": "Poster",
+      "year": 2026,
+      "sport": "soccer",
+      "description": "",
+      "hand_in": "file",
+      "formats": [
+        "pdf",
+        "png",
+        "jpg"
+      ],
+      "max_file_mb": 20,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "absolute",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Poster",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "file",
+              "title": "Poster (file)",
+              "required": false,
+              "question_id": "file"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Poster rubric",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Abstract",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Abstract is missing, unclear or wholy incomplete (i.e omits many critical elements of the poster)."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Abstract is somewhat incomplete (i.e. omits some critical aspects of the poster) OR repeats detailed information already in the poster."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Abstract clearly summarizes each critical component AND uses appropriate scientific language."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 is satisfied AND there is a clear intent to share actionable knowledge."
+                }
+              ],
+              "required": true,
+              "client_key": "abstract",
+              "scale_most": 5,
+              "description": "Poster Requirements: Abstract - A concise summary of the entire project. The abstract should summarize the critical elements of the poster, but should avoid repeating what is stated elsewhere in the poster.",
+              "scale_least": 0
+            },
+            {
+              "title": "Method, Production & Design",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Very little to no information about production (i.e. design, construction, programming, component selection, and overall process)."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Some information about production (i.e. those listed in rubric 1) OR complete information is supplied but descriptions are not clear and concise."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Complete information about production AND the information is clear and concise."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 is satisfied AND there is a clear intent to share all actionable knowledge."
+                }
+              ],
+              "required": true,
+              "client_key": "method-production-design",
+              "scale_most": 5,
+              "description": "Poster Requirements: Method / Robot Production / Design - A description of the choices made during the robots' production, including the rationale underlying those choices. Production includes the design, construction, programming, component selection, and overall process. Teams should indicate the programming language, sensors used, time and cost of development. Also to include a bill of materials for the major components.",
+              "scale_least": 0
+            },
+            {
+              "title": "Data, Results & Discussion",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "No data is displayed OR data analysis is not relevant to project development."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Minor data resulting from testing is displayed OR significant data resulting from testing is displayed but no major modifications based upon the testing are mentioned."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Significant data resulting from testing is displayed AND major modifications were made on the robot as a result of testing AND data and results are displayed clearly (e.g. using graphs or tables)."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 is satisfied AND the poster demonstrates a clear understanding of the link between testing, evaluation and modification based upon the testing AND method of testing is described so it may be repeated by others."
+                }
+              ],
+              "required": true,
+              "client_key": "data-results-discussion",
+              "scale_most": 5,
+              "description": "Poster Requirements: Data / Results / Discussion - The poster has details of the team's development and testing of the robot including any relevant data and modifications made as part of the robot's creation.",
+              "scale_least": 0
+            },
+            {
+              "title": "Photos & Graphics",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Several photos and graphics of a poor quality OR are not relevant to the related section of the poster."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Photos and graphics are relevant to the related section of the poster but some are not labeled or cited."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Photos and graphics are relevant AND excellent quality AND appropriately labeled and cited."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 is satisfied AND the amount of images are appropriate to the content being presented."
+                }
+              ],
+              "required": true,
+              "client_key": "photos-graphics",
+              "scale_most": 5,
+              "description": "Poster Requirements: Photos / Images - All images, including graphics for styling, should either be original or available for non-commercial reuse with modification as per the creative commons license. Any photo or image should be labeled and cited especially if not original.",
+              "scale_least": 0
+            },
+            {
+              "title": "Layout & Design",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "The poster does not follow a logical layout OR contains many spelling or grammatical errors."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "The poster follows a somewhat, but not wholly, logical layout OR the poster contains a few spelling or grammatical errors."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "The poster has a clear and logical layout (i.e. Information is easy to access for the viewer, with graphics, images and text appropriately positioned and font size consistent). Spelling and grammar are error free."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Rubric 3 under “Layout/ Design” AND has an original design that effectively highlights the team’s creativity and professionalism."
+                }
+              ],
+              "required": true,
+              "client_key": "layout-design",
+              "scale_most": 5,
+              "description": "Published rubric item.",
+              "scale_least": 0
+            },
+            {
+              "title": "Presentation",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Team not present during poster presentation session. Poster is outside the format specifications."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Team was absent for a significant portion of the poster session OR was not able to answer any questions adequately."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Team was present during the poster session but was regularly absent OR did not actively engage OR did not adequately answer questions."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Team present during the entire poster session AND actively engaged with judges, participants, and guests AND did their best to answer any/all questions."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation",
+              "scale_most": 5,
+              "description": "Judged at the poster session.",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "poster-rubric"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          3,
+          5
+        ]
+      }
+    },
+    {
+      "name": "Short-form video",
+      "year": 2026,
+      "sport": "soccer",
+      "description": "",
+      "hand_in": "link",
+      "formats": [],
+      "max_file_mb": null,
+      "requirement": "optional",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "absolute",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Short-form video",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "url",
+              "title": "Link to your short-form video",
+              "required": false,
+              "question_id": "link"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "Video rubric",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Short Form Video TDP",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "The explanation is not easy to follow and other teams cannot figure out what has gone into this feature inside the robot."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "The video is easy to follow and a fellow competitor can understand how this feature has been done and why it can be impactful in the robot."
+                }
+              ],
+              "required": true,
+              "client_key": "video",
+              "scale_most": 1,
+              "description": "A video shorter than 3 minutes about the feature the team is most proud of.",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "video-rubric"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "name": "Team description paper",
+      "year": 2026,
+      "sport": "soccer",
+      "description": "",
+      "hand_in": "form",
+      "formats": [],
+      "max_file_mb": null,
+      "requirement": "required",
+      "scope": "league",
+      "counts_toward_ranking": true,
+      "unscored": false,
+      "score_mode": "absolute",
+      "late_policy": "accept_late",
+      "late_penalty_percent": 0,
+      "deadline_zone": "",
+      "blocks": [
+        {
+          "title": "Team description paper",
+          "block_id": "main",
+          "questions": [
+            {
+              "type": "input",
+              "title": "Electrical design",
+              "required": false,
+              "question_id": "electrical"
+            },
+            {
+              "type": "input",
+              "title": "Mechanical design",
+              "required": false,
+              "question_id": "mechanical"
+            },
+            {
+              "type": "input",
+              "title": "Software and strategy",
+              "required": false,
+              "question_id": "software"
+            },
+            {
+              "type": "url",
+              "title": "Link to your open-source repository (optional)",
+              "required": false,
+              "question_id": "open_source"
+            }
+          ]
+        }
+      ],
+      "rubric": [
+        {
+          "title": "TDP rubric",
+          "weight": 1,
+          "questions": [
+            {
+              "title": "Electrical",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Team did not submit on time. Little to no original pictures, video, CAD renderings, schematics, sketches, or work. Elements of others’ work without proper accreditation (e.g., non-referenced previous team’s work)."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Documentation provides basic details of electrical design. Includes some original visual artifacts. May have minor attribution issues or lack clarity."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Documentation provides sufficient detail for a technical reader to replicate the design process. Includes original visual artifacts (e.g., wiring diagrams, schematics, photos). Design appears student-created."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Meets all Proficient criteria AND evaluates use of resources (e.g., budget, tools, components). Includes data-driven reasoning for design decisions. Reflects on failures and improvements. Demonstrates growth in electrical knowledge."
+                }
+              ],
+              "required": true,
+              "client_key": "electrical",
+              "scale_most": 5,
+              "description": "Published rubric item (Technical Documentation Paper).",
+              "scale_least": 0
+            },
+            {
+              "title": "Mechanical",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Documentation lacks a clear design process or visuals. Contains minimal mechanical diagrams or construction steps. May include reused content without context or credits."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Includes basic steps of mechanical construction. Shows some original work (e.g., CAD, prototypes). Describes how components were built or assembled."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Clearly describes mechanical strategy and design iterations. Visuals support the narrative (e.g., annotated CAD, exploded views). Includes testing data or notes on how design was evaluated."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Meets all Proficient criteria AND explains design trade-offs and constraints (e.g., weight, materials, mobility). Includes revisions based on performance. Demonstrates a cohesive mechanical strategy tied to the robot's goals."
+                }
+              ],
+              "required": true,
+              "client_key": "mechanical",
+              "scale_most": 5,
+              "description": "Published rubric item (Technical Documentation Paper).",
+              "scale_least": 0
+            },
+            {
+              "title": "Software",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Software documentation is missing or unclear. Code snippets are unoriginal, unexplained, or lack context. No evidence of debugging or iteration."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Some code is explained with comments or screenshots. Includes a basic overview of programming languages, libraries, or platforms used."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Provides meaningful insight into code structure and function. Describes algorithmic logic and control schemes. Includes some discussion of testing and refinement."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Meets all Proficient criteria AND includes version control usage, flowcharts, or pseudocode. Reflects on debugging, testing processes, and how code evolved. Demonstrates thoughtful programming choices tied to performance."
+                }
+              ],
+              "required": true,
+              "client_key": "software",
+              "scale_most": 5,
+              "description": "Published rubric item (Technical Documentation Paper).",
+              "scale_least": 0
+            },
+            {
+              "title": "Presentation",
+              "levels": [
+                {
+                  "label": "Developing",
+                  "points": 0,
+                  "description": "Disorganized or incomplete documentation. Poor formatting and navigation. No table of contents or labeling of sections."
+                },
+                {
+                  "label": "Satisfactory",
+                  "points": 1,
+                  "description": "Document is readable and has a basic structure. Sections are labeled, but may lack clarity or polish. May be missing timestamps or team member attributions."
+                },
+                {
+                  "label": "Proficient",
+                  "points": 3,
+                  "description": "Well-organized and easy to navigate. Sections are clearly labeled and include context (e.g., team roles, dates). Shows collaboration across sub-teams."
+                },
+                {
+                  "label": "Excellent",
+                  "points": 5,
+                  "description": "Meets all Proficient criteria AND includes a clear narrative of the team’s journey. Demonstrates thoughtful storytelling, aesthetics, and professionalism. References all sources and includes team reflections."
+                }
+              ],
+              "required": true,
+              "client_key": "presentation",
+              "scale_most": 5,
+              "description": "Published rubric item (Technical Documentation Paper).",
+              "scale_least": 0
+            },
+            {
+              "title": "Open-sourcing the CAD files, PCB and Schematic files",
+              "levels": [
+                {
+                  "label": "No",
+                  "points": 0
+                },
+                {
+                  "label": "Yes",
+                  "points": 1,
+                  "description": "1 point for Open-Sourcing the CAD files, PCB and Schematic files."
+                }
+              ],
+              "required": true,
+              "client_key": "bonus-hardware",
+              "scale_most": 1,
+              "description": "The rules give no level descriptors, only the sentence quoted on the Yes level.",
+              "scale_least": 0
+            },
+            {
+              "title": "Open-sourcing software repositories",
+              "levels": [
+                {
+                  "label": "No",
+                  "points": 0
+                },
+                {
+                  "label": "Yes",
+                  "points": 1,
+                  "description": "1 point for Open-Sourcing Software repositories."
+                }
+              ],
+              "required": true,
+              "client_key": "bonus-software",
+              "scale_most": 1,
+              "description": "The rules give no level descriptors, only the sentence quoted on the Yes level.",
+              "scale_least": 0
+            }
+          ],
+          "client_key": "tdp-rubric"
+        }
+      ],
+      "scoring": {
+        "levels": [
+          0,
+          1,
+          3,
+          5
+        ]
+      }
+    }
+  ]
+}

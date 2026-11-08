@@ -34,6 +34,11 @@ documents_urls = [
         name="tournament_type_edit",
     ),
     path(
+        "documents/types/<int:pk>/update/",
+        type_views.TournamentTypeUpdateView.as_view(),
+        name="tournament_type_update",
+    ),
+    path(
         "documents/types/<int:pk>/rubric/",
         type_views.TournamentTypeRubricView.as_view(),
         name="tournament_type_rubric",
@@ -258,6 +263,7 @@ documents_urls += [
 #: The site type library: no tournament in the URL, superusers only.
 site_urls = [
     path("document-types/", type_views.SiteTypesView.as_view(), name="types"),
+    path("document-types/export/", type_views.SiteTypesExportView.as_view(), name="types_export"),
     path("document-types/<int:pk>/", type_views.SiteTypeEditView.as_view(), name="type_edit"),
     path(
         "document-types/<int:pk>/rubric/",
