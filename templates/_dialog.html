@@ -1,0 +1,17 @@
+{# The one confirmation and warning dialog (static/js/rcj.js, rcj.dialog). base.html includes this once; #}
+{# the script clones the template and fills it, so the markup lives in exactly one place. #}
+<template id="rcj-dialog-template">
+  <dialog class="rcj-dialog" role="alertdialog" aria-labelledby="rcj-dialog-title">
+    <h3 class="rcj-dialog-title" id="rcj-dialog-title" data-rcj="title"></h3>
+    <div class="rcj-dialog-box" data-rcj="box">
+      <div data-rcj="body"></div>
+      <ul class="rcj-dialog-lines" data-rcj="lines"></ul>
+      <ul class="rcj-dialog-warnings" data-rcj="warnings" hidden></ul>
+    </div>
+    <div class="rcj-dialog-extras" data-rcj="extras"></div>
+    <div class="rcj-dialog-actions">
+      <button type="button" class="btn btn-outline-secondary" data-rcj="cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" data-rcj="action">Continue</button>
+    </div>
+  </dialog>
+</template>

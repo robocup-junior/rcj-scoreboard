@@ -52,7 +52,7 @@
                   <form method="post"
                         action="{% url 'core:shortlink_delete' pk=link.pk %}"
                         class="d-inline"
-                        data-confirm="Delete this short link? Anything printed with it stops working." data-confirm-label="Delete the short link">
+                        data-confirm="Delete this short link? Anything printed with it stops working." data-confirm-label="Delete the short link" data-confirm-danger>
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                   </form>

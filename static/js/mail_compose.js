@@ -71,7 +71,7 @@
         t.subject = subject.value; t.html_body = body.value;
         say('The saved text "' + t.name + '" was replaced.');
       });
-    }, 'Replace "' + t.name + '" with this text');
+    }, 'Replace "' + t.name + '" with this text', { anchor: saveText });
   });
   var initialPurpose = purposeField.value;
   if (initialPurpose) {

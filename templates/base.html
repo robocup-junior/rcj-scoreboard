@@ -139,6 +139,7 @@
     </div>
 
     <script src="{% static 'js/rcj.js' %}" defer></script>
+    <script src="{% static 'js/scroll-keep.js' %}" defer></script>
     {% if nav_show_results_desk %}
       {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
       {# home score, away score, Save; the close button comes last in the DOM. #}
@@ -168,5 +169,6 @@
     <script src="{% static 'js/fixture_preview.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
     <script src="{% static 'js/volunteer.js' %}" defer></script>
+    {% include "_dialog.html" %}
   </body>
 </html>

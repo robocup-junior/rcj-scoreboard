@@ -9,6 +9,7 @@ from core.models import StaffGrant
 from core.tests.factories import UserFactory
 from soccer.models import FieldAvailability, Match
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
+from tests.calendar_tokens import with_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +39,7 @@ def on(stage, field, hour, minute=0, **kwargs):
 def move(client, tournament, **body):
     return client.post(
         reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug}),
-        json.dumps(body),
+        json.dumps(with_tokens(body)),
         content_type="application/json",
     )
 
@@ -196,4 +197,4 @@ def test_the_dialog_has_one_tick_and_no_second_dialog():
 
     js = (Path(__file__).resolve().parents[2] / "static/js/calendar_app.js").read_text()
     assert "Yes, move the hours" not in js and "title: 'Hours'" not in js
-    assert "move_hours" in js and "data-confirm-tick" in js
+    assert "move_hours" in js and "opts.tick = " in js

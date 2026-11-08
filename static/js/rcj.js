@@ -132,7 +132,7 @@
       if (n > 0 || Object.keys(confirm).length) payload.confirm = confirm;
       return rcj.api.post(url, payload).then(function (answer) {
         if (!answer.needsConfirm) return answer;
-        var ask = options.onWarn || (rcj.dialog && rcj.dialog.onWarn);
+        var ask = options.onWarn || (rcj.dialog && function (a) { return rcj.dialog.onWarn(a, options.warn); });
         if (!ask) return answer; // nobody to ask: the caller sees needsConfirm
         return Promise.resolve(ask(answer)).then(function (res) {
           var ok = res && typeof res === "object" ? res.ok : !!res;
@@ -244,6 +244,86 @@
     return result;
   };
 
+  // ---- form: swap only the saved block; neighbouring drafts stay in the DOM ------------
+  rcj.init = function (scope) {
+    ["RCJPickList", "RCJAudienceTree"].forEach(function (key) {
+      if (root[key] && root[key].init) root[key].init(scope);
+    });
+    if (doc) doc.dispatchEvent(new CustomEvent("rcj:fragment", { detail: { root: scope } }));
+  };
+  rcj.form = async function (form, submitter) {
+    if (form.dataset.rcjPending) return;
+    form.dataset.rcjPending = "1";
+    var x = root.scrollX, y = root.scrollY;
+    var active = doc.activeElement;
+    var focusId = active && active.id;
+    var selector = form.dataset.swap;
+    var target = selector ? doc.querySelector(selector) : form.closest("[data-swap-root]") || form;
+    var data = new FormData(form);
+    if (submitter && submitter.name) data.append(submitter.name, submitter.value);
+    var label = submitter && submitter.textContent;
+    if (submitter) { submitter.disabled = true; submitter.textContent = "Saving…"; }
+    var answer;
+    try {
+      var init = { method: (form.method || "post").toUpperCase(), credentials: "same-origin",
+        redirect: "follow", headers: { "X-Requested-With": "fetch", Accept: "text/html", "X-CSRFToken": rcj.csrf() } };
+      var url = new URL(form.action || root.location.href, root.location.href);
+      if (init.method === "GET") url.search = new URLSearchParams(data).toString(); else init.body = data;
+      // A confirmation repeats exactly this block's submitted values, never neighbouring drafts.
+      for (var round = 0; round < 6; round++) {
+        answer = await root.fetch(url.href, init);
+        if (answer.status !== 409 || !(answer.headers.get("Content-Type") || "").includes("application/json")) break;
+        var question = await answer.json();
+        if (!question.needs_confirm) { await rcj.dialog.info({ body: question.message || question.error }); return; }
+        var accepted = await rcj.dialog.onWarn({ body: question, warnings: question.warnings || [] },
+          { title: question.title, action: question.action || "Save", danger: !!question.danger });
+        if (!accepted.ok) return;
+        data.set("confirm", JSON.stringify(confirmFrom(question)));
+        if (round === 5) { await rcj.dialog.info({ body: "That kept asking for confirmation. Nothing was changed." }); return; }
+      }
+    } catch (e) {
+      // Only transport failures fall back to a normal post; parsing/render failures never resubmit.
+      delete form.dataset.rcjPending;
+      if (submitter) { submitter.disabled = false; submitter.textContent = label; }
+      if (root.RCJScrollKeep) root.RCJScrollKeep.save();
+      if (submitter && submitter.name) {
+        var hidden = doc.createElement("input"); hidden.type = "hidden"; hidden.name = submitter.name; hidden.value = submitter.value; form.appendChild(hidden);
+      }
+      HTMLFormElement.prototype.submit.call(form);
+      return;
+    } finally {
+      delete form.dataset.rcjPending;
+      if (submitter) { submitter.disabled = false; submitter.textContent = label; }
+    }
+    var location = answer.headers.get("X-Wizard-Location");
+    if (answer.status === 204) {
+      if (location) { if (root.RCJScrollKeep) root.RCJScrollKeep.save(location); root.location.assign(location); }
+      return;
+    }
+    var destination = new URL(answer.url || root.location.href, root.location.href);
+    if (destination.pathname !== root.location.pathname) {
+      if (root.RCJScrollKeep) root.RCJScrollKeep.save(destination.href);
+      root.location.assign(destination.href); return;
+    }
+    var parsed = new DOMParser().parseFromString(await answer.text(), "text/html");
+    var replacement = selector ? parsed.querySelector(selector) : target.id ? parsed.getElementById(target.id) : null;
+    if (!replacement) { await rcj.dialog.info({ body: "The saved page could not be displayed. Reload to see it." }); return; }
+    parsed.querySelectorAll(".messages-wrap .alert").forEach(function (message) {
+      rcj.toast(message.textContent.trim(), { level: message.classList.contains("alert-danger") ? "error" : "success" });
+    });
+    target.replaceWith(replacement);
+    rcj.init(replacement);
+    doc.dispatchEvent(new CustomEvent("rcj:form-saved", { detail: { old: form, root: replacement } }));
+    var focus = focusId && doc.getElementById(focusId);
+    if (focus) focus.focus({ preventScroll: true });
+    root.scrollTo(x, y);
+  };
+  if (doc && doc.addEventListener) doc.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.matches("form[data-keep-place]") || event.defaultPrevented) return;
+    event.preventDefault(); rcj.form(form, event.submitter);
+  });
+
   // ---- remember: a widget's values, remembered per key ------------------------------------
   // get() returns the values to keep; set(values) applies them. The first load comes from the
   // json_script `rcj-remember-<key>` the server embedded; saves are debounced PUTs to opts.url
@@ -336,6 +416,213 @@
     return node;
   };
   root.rcjToast = rcj.toast; // the name every existing caller uses
+
+  // ---- dialog: the one confirmation and warning dialog (FRONTEND-ARCHITECTURE 3.1) --------
+  // Semi-modal: a scrim inside the frame (when there is one), the page behind still scrolls,
+  // the dialog sits near the top or next to the clicked button. [Cancel] [Action]; the action
+  // names the verb; danger is red and Enter does not run it. One dialog at a time.
+  // The markup is the <template id="rcj-dialog-template"> of templates/_dialog.html. Without
+  // it (or without a DOM) every question answers "no": nothing is ever done unasked.
+  var MUTE_KEY = "rcj-dialog-mute";
+  var MUTE_MS = 5 * 60 * 1000;
+  function readMutes() {
+    try { return JSON.parse(root.sessionStorage.getItem(MUTE_KEY) || "{}") || {}; } catch (e) { return {}; }
+  }
+  var dialog = { current: null };
+  // "Don't warn about this for 5 minutes": per kind of warning, per browser tab (sessionStorage).
+  dialog.isSuppressed = function (kind) {
+    var until = readMutes()[kind];
+    return !!kind && typeof until === "number" && until > Date.now();
+  };
+  dialog.mute = function (kind, ms) {
+    var all = readMutes();
+    all[kind] = Date.now() + (ms || MUTE_MS);
+    try { root.sessionStorage.setItem(MUTE_KEY, JSON.stringify(all)); } catch (e) { /* private mode: no muting */ }
+  };
+  // True when the warnings can be confirmed without asking: every one is amber, has a kind, and
+  // that kind is muted. A red kind is never auto-confirmed, and muting one kind never mutes another.
+  dialog.allSuppressed = function (warnings) {
+    return !!warnings && warnings.length > 0 && warnings.every(function (w) {
+      return w.level !== "red" && !!w.kind && dialog.isSuppressed(w.kind);
+    });
+  };
+
+  function el(tag, cls, text) {
+    var n = doc.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function closeCurrent(result) { if (dialog.current) dialog.current.finish(result); }
+
+  // opts: title, body (text or array of paragraphs), lines (bullets), tone ("amber"|"red"|"info"),
+  // action, cancel, danger, anchor, frame, ticks [{key,label,required}], select {label,options:[[v,t]]},
+  // warnings [{kind,level,text}] with suppressible, single (one button: info).
+  // -> Promise<{ok, ticks:{key:bool}, value, suppress:[kind]}>
+  dialog.ask = function (opts) {
+    opts = opts || {};
+    var none = { ok: false, ticks: {}, value: null, suppress: [] };
+    var tpl = doc && doc.getElementById("rcj-dialog-template");
+    if (!tpl || !tpl.content) return Promise.resolve(none);
+    closeCurrent(none);
+
+    var node = tpl.content.firstElementChild.cloneNode(true);
+    var $ = function (name) { return node.querySelector('[data-rcj="' + name + '"]'); };
+    var opener = doc.activeElement && doc.activeElement !== doc.body ? doc.activeElement : opts.anchor || null;
+    var warnings = opts.warnings || [];
+    var danger = !!opts.danger || warnings.some(function (w) { return w.level === "red"; });
+    var tone = opts.tone || (danger ? "red" : warnings.length ? "amber" : "");
+
+    $("title").textContent = opts.title || "";
+    $("title").hidden = !opts.title;
+    var body = $("body");
+    [].concat(opts.body || []).forEach(function (p) { body.appendChild(el("p", "rcj-dialog-p", p)); });
+    body.hidden = !(opts.body && [].concat(opts.body).length);
+    var list = $("lines");
+    (opts.lines || []).forEach(function (t) { list.appendChild(el("li", "", t)); });
+    list.hidden = !(opts.lines && opts.lines.length);
+    var box = $("box");
+    if (tone) box.classList.add("rcj-tone-" + tone);
+    box.hidden = body.hidden && list.hidden && !warnings.length;
+
+    var muteBoxes = []; // [kind, checkbox]
+    if (warnings.length) {
+      var head = el("p", "rcj-dialog-head",
+        warnings.length + (warnings.length === 1 ? " warning" : " warnings") + " (red: cannot both happen; amber: check it)");
+      box.insertBefore(head, box.firstChild);
+      var wl = $("warnings");
+      var seen = {};
+      warnings.forEach(function (w) {
+        var li = el("li", "rcj-warning rcj-warning-" + (w.level === "red" ? "red" : "amber"));
+        li.appendChild(el("span", "rcj-dot", ""));
+        li.appendChild(el("span", "rcj-warning-text", w.text));
+        // The tick sits on that kind's own line; red kinds never offer it; one tick per kind.
+        if (opts.suppressible !== false && w.kind && w.level !== "red" && !seen[w.kind]) {
+          seen[w.kind] = true;
+          var label = el("label", "rcj-mute");
+          var cb = el("input", "form-check-input");
+          cb.type = "checkbox";
+          label.appendChild(cb);
+          label.appendChild(doc.createTextNode(" Don't warn about this for 5 minutes"));
+          li.appendChild(label);
+          muteBoxes.push([w.kind, cb]);
+        }
+        wl.appendChild(li);
+      });
+      wl.hidden = false;
+    }
+
+    var tickBoxes = {};
+    var extras = $("extras");
+    (opts.ticks || []).forEach(function (t) {
+      var label = el("label", "rcj-tick");
+      var cb = el("input", "form-check-input");
+      cb.type = "checkbox";
+      label.appendChild(cb);
+      label.appendChild(doc.createTextNode(" " + t.label));
+      extras.appendChild(label);
+      tickBoxes[t.key] = { cb: cb, label: label, required: !!t.required };
+    });
+    var select = null;
+    if (opts.select) {
+      var sl = el("label", "rcj-select");
+      sl.appendChild(doc.createTextNode(opts.select.label + " "));
+      select = el("select", "form-select form-select-sm");
+      opts.select.options.forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; select.appendChild(op); });
+      sl.appendChild(select);
+      extras.appendChild(sl);
+    }
+
+    var action = $("action"), cancel = $("cancel");
+    action.textContent = opts.action || (opts.single ? "OK" : "Continue");
+    action.className = "btn " + (danger ? "btn-danger" : "btn-primary");
+    cancel.textContent = opts.cancel || "Cancel";
+    if (opts.single) cancel.hidden = true;
+    node.classList.toggle("rcj-danger", danger);
+
+    // Where it goes: next to the clicked button, else near the top. The scrim covers the frame only.
+    var frame = opts.frame || (opts.anchor && opts.anchor.closest ? opts.anchor.closest("[data-dialog-frame]") : null);
+    var scrim = null;
+    if (frame) {
+      if (root.getComputedStyle && root.getComputedStyle(frame).position === "static") frame.style.position = "relative";
+      scrim = el("div", "rcj-scrim");
+      frame.appendChild(scrim);
+    }
+    doc.body.appendChild(node);
+    if (opts.anchor && opts.anchor.getBoundingClientRect) {
+      var r = opts.anchor.getBoundingClientRect();
+      node.classList.add("rcj-anchored");
+      node.style.top = Math.round(r.bottom + (root.scrollY || 0) + 6) + "px";
+      node.style.left = Math.max(8, Math.min(Math.round(r.left + (root.scrollX || 0)), doc.documentElement.clientWidth - 440)) + "px";
+    }
+    node.show();
+
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(result) {
+        if (done) return;
+        done = true;
+        doc.removeEventListener("keydown", onKey, true);
+        if (dialog.current && dialog.current.node === node) dialog.current = null;
+        node.close();
+        node.remove();
+        if (scrim) scrim.remove();
+        if (opener && opener.isConnected && opener.focus) opener.focus({ preventScroll: true });
+        resolve(result);
+      }
+      function accept() {
+        var ticks = {};
+        var missing = null;
+        Object.keys(tickBoxes).forEach(function (k) {
+          ticks[k] = tickBoxes[k].cb.checked;
+          if (tickBoxes[k].required && !ticks[k] && !missing) missing = tickBoxes[k];
+        });
+        if (missing) { // refused without the required tick
+          missing.label.classList.add("rcj-need");
+          missing.cb.focus();
+          return;
+        }
+        var suppress = [];
+        muteBoxes.forEach(function (m) { if (m[1].checked) { suppress.push(m[0]); dialog.mute(m[0]); } });
+        finish({ ok: true, ticks: ticks, value: select ? select.value : null, suppress: suppress });
+      }
+      function onKey(e) {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(none); return; }
+        if (e.key !== "Enter" || e.defaultPrevented) return;
+        var t = e.target;
+        var tag = t && t.tagName;
+        if (danger && t === action) { e.preventDefault(); return; } // red needs a click, even when focused
+        if (tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA" || tag === "A") return; // a focused button does its own thing
+        if (danger) { e.preventDefault(); return; } // red: Enter never runs it
+        e.preventDefault();
+        accept();
+      }
+      dialog.current = { node: node, finish: finish };
+      action.addEventListener("click", accept);
+      cancel.addEventListener("click", function () { finish(none); });
+      doc.addEventListener("keydown", onKey, true);
+      (danger ? cancel : action).focus({ preventScroll: true });
+    });
+  };
+  dialog.confirm = function (opts) {
+    return dialog.ask(opts).then(function (r) { return r.ok; });
+  };
+  // One list of warnings; resolves {ok, suppress}. The action text comes from the caller.
+  dialog.warn = function (opts) {
+    opts = Object.assign({ action: "Schedule it anyway" }, opts);
+    if (!opts.title) opts.title = opts.warnings && opts.warnings.length === 1 ? "1 warning" : (opts.warnings || []).length + " warnings";
+    return dialog.ask(opts).then(function (r) { return { ok: r.ok, suppress: r.suppress, ticks: r.ticks }; });
+  };
+  // For a 400/403 message, a stale answer ("Reload") or an error: one button, never a toast.
+  dialog.info = function (opts) {
+    return dialog.ask(Object.assign({ single: true, action: "OK", tone: "info" }, opts)).then(function () {});
+  };
+  // The default asker of rcj.command: confirm at once when every kind is muted amber, else ask.
+  dialog.onWarn = function (answer, options) {
+    if (dialog.allSuppressed(answer.warnings)) return Promise.resolve({ ok: true, suppress: [] });
+    return dialog.warn(Object.assign({ warnings: answer.warnings }, options));
+  };
+  rcj.dialog = dialog;
 
   root.rcj = rcj;
   if (typeof module !== "undefined" && module.exports) module.exports = rcj;

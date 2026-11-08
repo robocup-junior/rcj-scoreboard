@@ -59,7 +59,7 @@
       window.rcjConfirm("Take " + box.dataset.roleLabel + " away from " + box.dataset.person + "?", function () {
         box.checked = false;
         save(box.form);
-      }, "Take " + box.dataset.roleLabel + " away");
+      }, "Take " + box.dataset.roleLabel + " away", { danger: true, anchor: box });
       return;
     }
     save(box.form);
