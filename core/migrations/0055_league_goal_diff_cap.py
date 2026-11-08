@@ -7,7 +7,7 @@ import django.core.validators
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0055_tournament_setup_wizard'),
+        ('core', '0056_fieldtype'),
     ]
 
     operations = [
