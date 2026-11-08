@@ -2714,6 +2714,14 @@ details.doc-card > summary > .doc-card-head { flex: 1; }
 /* Pick list as a filter-bar drop-down (core.widgets.PickList popover=...). */
 .pl-pop { position: relative; display: inline-block; }
 .pl-pop-btn { text-align: left; white-space: nowrap; }
+/* Filter bars whose fields share one size (Status page): the pick list button looks like a select. */
+.filter-even .filter-field { width: 12rem; }
+.filter-even .pl-pop, .filter-even .pl-pop-btn { display: block; width: 100%; }
+.filter-even .btn.pl-pop-btn {
+  box-sizing: border-box; height: 36.25px; padding: 0.375rem 0.75rem; font-size: 1rem; line-height: 1.5; color: var(--bs-body-color);
+  background: #fff; border: var(--bs-border-width, 1px) solid var(--bs-border-color, #dee2e6);
+  border-radius: var(--bs-border-radius, 0.375rem); overflow: hidden; text-overflow: ellipsis;
+}
 .pl-pop-panel {
   position: absolute; z-index: 40; top: calc(100% + 2px); left: 0; width: 22rem; max-width: 90vw;
   padding: 0.5rem; background: var(--bs-body-bg, #fff); border: 1px solid var(--bs-border-color, #dee2e6);
