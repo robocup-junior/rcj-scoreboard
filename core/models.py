@@ -562,7 +562,33 @@ SOCCER_POINTS_DRAW_DEFAULT = 1
 SOCCER_POINTS_LOSS_DEFAULT = 0
 
 
+#: The types a tournament starts with (``FieldType`` rows, LF-01) and the built-in catch-all.
+#: ``League.table_type`` and ``Field.table_type`` hold a type's ``code``: the seeded 1v1 and 2v2,
+#: a type the organizers added, or ``"other"`` (no row; "Other" is always there).
 TABLE_TYPE_CHOICES = [("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")]
+OTHER_TABLE_TYPE = "other"
+
+
+class FieldType(models.Model):
+    """A kind of field a tournament plays on (LF-01): seeded 1v1 and 2v2, editable under Fields.
+
+    Fields and leagues point to a type by its ``code`` (stable when the type is renamed). The
+    standard league list in ``core.league_catalog`` stays in the code and names types by code
+    (TP-10); a league has at most one type and a field has one type (TP-11)."""
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="field_types")
+    code = models.SlugField(max_length=20)
+    name = models.CharField(max_length=60)
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["tournament", "code"], name="core_fieldtype_tourn_code")
+        ]
+
+    def __str__(self):
+        return self.name
 
 
 class League(models.Model):
@@ -613,8 +639,7 @@ class League(models.Model):
     )
     day_ends_at = models.TimeField(null=True, blank=True, help_text="When play ends each day.")
     table_type = models.CharField(
-        max_length=8,
-        choices=[("", "None"), *TABLE_TYPE_CHOICES],
+        max_length=20,
         blank=True,
         help_text=(
             "The kind of table this league plays on. New tables of that type start with this "
@@ -845,11 +870,18 @@ class Field(models.Model):
         help_text="Must contain a number, e.g. 'F1'.",
     )
     table_type = models.CharField(
-        max_length=8,
-        choices=TABLE_TYPE_CHOICES,
-        default="other",
-        help_text="1v1 or 2v2 for soccer tables; Other for anything else.",
+        max_length=20,
+        default=OTHER_TABLE_TYPE,
+        help_text="The code of one of the tournament's field types; Other for anything else.",
     )
+
+    def get_table_type_display(self) -> str:
+        """The name of the field's type (a renamed or added type shows its own name). The map is
+        read once per field instance; lists call ``core.field_types.attach_labels`` first."""
+        from core.field_types import label_for
+
+        return label_for(self)
+
     leagues = models.ManyToManyField(
         League,
         blank=True,
@@ -1151,6 +1183,7 @@ audit_register(
     m2m_fields={"leagues", "teams", "staff_referees", "staff_users", "fields"},
 )
 audit_register(EventCategory, tournament="tournament")
+audit_register(FieldType, tournament="tournament")
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")

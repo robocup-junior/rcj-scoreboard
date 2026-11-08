@@ -6,7 +6,7 @@ from django import forms
 from django.conf import settings
 from django.db import transaction
 
-from core import setup_templates
+from core import field_types, setup_templates
 from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
@@ -451,6 +451,17 @@ class LeagueForm(forms.ModelForm):
             # Rescue and OnStage types clear it again on save).
             for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                 self.initial.setdefault(field_name, default)
+        # The league's field type: one of the tournament's types (LF-01), or none.
+        owner = tournament
+        if owner is None and self.instance.tournament_id:
+            owner = self.instance.tournament
+        if owner is not None:
+            self.fields["table_type"] = forms.ChoiceField(
+                label=self.fields["table_type"].label,
+                help_text=self.fields["table_type"].help_text,
+                required=False,
+                choices=[("", "None"), *field_types.choices(owner)],
+            )
         self.tournament_window = None
         self.inherited_minutes = None
         self.inherited_anchor = None

@@ -27,6 +27,7 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar_component import Slice, app_page_context
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core import field_types
 from core.field_routes import FIELD_ROUTES
 from core.field_setup import (
     DEFAULT_PREFIX,
@@ -43,7 +44,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import TABLE_TYPE_CHOICES, Field, League
+from core.models import Field, League
 from core.nav import NextUrlMixin, safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap
@@ -224,7 +225,7 @@ class _TournamentListEditor(_FieldListContent):
             "prefix": state.get("prefix") or existing_prefix(self.tournament),
             "count": state.get("count", "2"),
             "table_type": state.get("table_type", "other"),
-            "table_types": TABLE_TYPE_CHOICES,
+            "table_types": field_types.choices(self.tournament),
             "leagues": [
                 {"league": lg, "ticked": str(lg.pk) in ticked, "type": lg.table_type}
                 for lg in leagues
@@ -521,7 +522,7 @@ class TournamentFieldNamesView(
             count = 0
         if not 1 <= count <= MAX_BULK:
             return f"How many: enter a number from 1 to {MAX_BULK}."
-        if state["table_type"] not in {value for value, _label in TABLE_TYPE_CHOICES}:
+        if state["table_type"] not in {value for value, _label in field_types.choices(self.tournament)}:
             return "Choose a field type."
         return ""
 

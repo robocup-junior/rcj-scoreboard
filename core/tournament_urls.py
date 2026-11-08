@@ -12,6 +12,7 @@ from core.views import (
     calendar_api,
     catigoal_import,
     field,
+    field_types,
     join,
     league,
     outgoing_mails,
@@ -342,6 +343,12 @@ urlpatterns = [
         "calendar/links/<int:pk>/revoke/",
         ical_views.ICalLinkRevokeView.as_view(),
         name="ical_link_revoke",
+    ),
+    path("field-types/", field_types.FieldTypesView.as_view(), name="field_types"),
+    path(
+        "field-types/<int:pk>/delete/",
+        field_types.FieldTypeDeleteView.as_view(),
+        name="field_type_delete",
     ),
     path(
         "event-categories/",
