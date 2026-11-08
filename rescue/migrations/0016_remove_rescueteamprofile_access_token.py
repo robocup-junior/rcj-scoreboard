@@ -25,10 +25,15 @@ def token_to_profile(apps, schema_editor):
     Team = apps.get_model("core", "Team")
     tokens = dict(Team.objects.values_list("pk", "portal_token"))
     counts = Counter()
-    for profile in Profile.objects.select_related("team__league"):
-        counts[profile.team.league.tournament_id] += 1
-        profile.access_token = tokens.get(profile.team_id) or secrets.token_urlsafe(32)
-        profile.save(update_fields=["access_token"])
+    # Only the ids are read (the league is joined for its tournament, never selected whole): a
+    # later core migration may add League columns that this reverse step must not depend on.
+    for pk, team_id, tournament_id in list(
+        Profile.objects.values_list("pk", "team_id", "team__league__tournament_id")
+    ):
+        counts[tournament_id] += 1
+        Profile.objects.filter(pk=pk).update(
+            access_token=tokens.get(team_id) or secrets.token_urlsafe(32)
+        )
     _log_preserved_links(apps, counts, reverse=True)
 
 
