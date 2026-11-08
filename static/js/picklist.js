@@ -251,7 +251,9 @@
       var search = pop.querySelector(".pl-search");
       if (search) search.focus();
     }
-    // A pick list in a GET filter form applies on tick (debounced) and has no Apply link.
+    pop.plOpen = open; // tab_swap.js reopens a popover that was open when its form was swapped
+    // A pick list in a GET filter form applies on tick (debounced) and has no Apply link; the submit
+    // is caught by tab_swap.js, which updates the page in place.
     var gform = pop.closest("form");
     var auto = !!gform && (gform.getAttribute("method") || "get").toLowerCase() === "get" && !pop.closest("[data-pl-no-submit]");
     var timer = null;

@@ -7,11 +7,11 @@
 // instantly on every change/keystroke -- mirrors module_search.js's
 // hide/show-by-substring pattern for the module registry table.
 //
-// With JS off: the "Filter" button (hidden once this script attaches)
-// still round-trips through GET, and ?league=/?q= still pre-select the
-// controls server-side -- just with no client-side narrowing, i.e. every
-// team is always visible. Same content either way, just live vs. a
-// button click.
+// This page filters on the client because its rows are forms with edits
+// that a swapped page would lose. With JS off: the "Filter" button (in a
+// <noscript>) round-trips through GET, and ?q= still pre-selects the box
+// server-side -- just with no client-side narrowing, i.e. every team is
+// always visible.
 (function () {
   "use strict";
 
@@ -23,7 +23,6 @@
 
   var emptyRow = document.getElementById("team-filter-empty");
   var countEl = document.getElementById("team-filter-count");
-  var filterButton = document.getElementById("team-filter-submit");
   var total = rows.length;
 
   function apply() {
@@ -41,9 +40,10 @@
   }
 
   searchInput.addEventListener("input", apply);
-
-  // JS is filtering live now -- the GET/reload button is redundant.
-  if (filterButton) filterButton.hidden = true;
+  // Enter would reload the page and drop the edits in the rows; the list is already filtered.
+  searchInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") event.preventDefault();
+  });
 
   apply();
 })();

@@ -60,7 +60,7 @@
     </div>
     <div class="col-md-2">
       {# Choosing a filter submits on its own; the button is the no-JS fallback. #}
-      <button type="submit" class="btn btn-primary btn-sm" data-auto-submit-fallback>Apply</button>
+      <noscript><button type="submit" class="btn btn-primary btn-sm">Apply</button></noscript>
       <a href="{{ list_url }}{% if layout == 'grid' %}?view=grid{% endif %}" class="btn btn-outline-secondary btn-sm ms-2">Clear</a>
     </div>
   </form>

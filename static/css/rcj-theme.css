@@ -2586,11 +2586,12 @@ details.doc-card > summary > .doc-card-head { flex: 1; }
 }
 
 /* Saved filter bar (Referees, Teams) */
-.fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+.fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; }
 .fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
 .fbar-note {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px;
   background: var(--accent-soft); border-bottom: 1px solid rgba(242, 98, 35, .25); font-size: 13px;
+  border-radius: 9px 9px 0 0; /* the bar does not clip: a pick list panel opens over its edge */
 }
 .fbar-note.plain { background: var(--surface); border-bottom-color: var(--line); }
 .fbar-note .ico {
@@ -2604,7 +2605,7 @@ details.doc-card > summary > .doc-card-head { flex: 1; }
 }
 .fbar-note .clear:hover { background: var(--accent); color: #fff; }
 .fbar-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding: 10px 12px; margin: 0; }
-.fbar-row label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
+.fbar-row label, .fbar-row .form-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
 .fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
 .fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
 .fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }

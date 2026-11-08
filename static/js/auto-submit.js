@@ -1,10 +1,13 @@
-// Filter forms marked [data-auto-submit] apply themselves when a select or a checkbox
-// changes, and ~300 ms after the last keystroke in a search box, so a host does not have to
-// hunt for an Apply button. After the reload the search box gets its focus and caret back.
-// The fallback button is hidden only once this runs, so a browser without JS keeps a way
-// to submit.
+// Filter forms marked [data-auto-submit] apply themselves: a select, a checkbox, a radio or a date
+// when it changes, a search or text box ~300 ms after the last keystroke (or at once on Enter), so
+// nobody has to hunt for an Apply button. A pick list in the form applies itself on tick
+// (picklist.js). All of them end in form.requestSubmit(); tab_swap.js catches that submit and
+// updates the page in place, keeping the focus and the caret. A form without JS keeps the button
+// inside its <noscript>.
 (function () {
   "use strict";
+
+  var TYPED = 'input[type="search"], input[type="text"]';
 
   function init(root) {
     root.querySelectorAll("form[data-auto-submit]").forEach(setup);
@@ -13,31 +16,29 @@
   function setup(form) {
     if (form.dataset.autoSubmitReady) return;
     form.dataset.autoSubmitReady = "1";
+    var timer = null;
+    function submit() {
+      clearTimeout(timer);
+      form.requestSubmit();
+    }
     form.addEventListener("change", function (event) {
       if (event.target.closest("[data-pl-popover]")) return; // the pick list submits itself
-      if (event.target.matches('select, input[type="checkbox"], input[type="radio"]')) {
-        form.requestSubmit();
+      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"]')) {
+        submit();
       }
     });
-    var timer = null;
     form.addEventListener("input", function (event) {
       var box = event.target;
-      if (!box.matches('input[type="search"], input[type="text"]') || box.closest("[data-pl-popover]")) return;
+      if (!box.matches(TYPED) || box.closest("[data-pl-popover]")) return;
       clearTimeout(timer);
-      timer = setTimeout(function () {
-        if (box.id) sessionStorage.setItem("autoSubmitFocus", box.id);
-        form.requestSubmit();
-      }, 300);
+      timer = setTimeout(submit, 300);
     });
-    var focusId = sessionStorage.getItem("autoSubmitFocus");
-    var back = focusId && form.querySelector("#" + focusId);
-    if (back) {
-      back.focus();
-      back.setSelectionRange(back.value.length, back.value.length);
-      sessionStorage.removeItem("autoSubmitFocus");
-    }
-    form.querySelectorAll("[data-auto-submit-fallback]").forEach(function (button) {
-      button.hidden = true;
+    form.addEventListener("keydown", function (event) {
+      var box = event.target;
+      if (event.key === "Enter" && box.matches(TYPED) && !box.closest("[data-pl-popover]")) {
+        event.preventDefault();
+        submit();
+      }
     });
   }
 

@@ -1,7 +1,7 @@
 {% include "_filter_league_name.html" with q_placeholder="Search teams" %}
 <div>
   <label for="fbar-region">Region</label>
-  <select id="fbar-region" name="region" class="form-select form-select-sm{% if 'region' in state.values %} set{% endif %}"{% if request.GET.focus == "region" %} autofocus{% endif %}>
+  <select id="fbar-region" name="region" class="form-select form-select-sm{% if 'region' in state.values %} set{% endif %}">
     <option value="">Any region</option>
     {% for code, name in region_choices %}
       <option value="{{ code }}"{% if state.values.region == code %} selected{% endif %}>{{ name }}</option>
@@ -11,7 +11,7 @@
 {% if show_inspection %}
   <div>
     <label for="fbar-inspection">Inspection (today)</label>
-    <select id="fbar-inspection" name="inspection" class="form-select form-select-sm{% if 'inspection' in state.values %} set{% endif %}"{% if request.GET.focus == "inspection" %} autofocus{% endif %}>
+    <select id="fbar-inspection" name="inspection" class="form-select form-select-sm{% if 'inspection' in state.values %} set{% endif %}">
       <option value="">Any</option>
       {% for value, label in inspection_choices %}
         <option value="{{ value }}"{% if state.values.inspection == value %} selected{% endif %}>{{ label }}</option>

@@ -7,5 +7,5 @@
 <div>
   <label for="fbar-q">Name</label>
   <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
-         placeholder="{{ q_placeholder }}" value="{{ state.values.q|default:'' }}" autocomplete="off"{% if request.GET.focus == "q" %} autofocus{% endif %}>
+         placeholder="{{ q_placeholder }}" value="{{ state.values.q|default:'' }}" autocomplete="off">
 </div>

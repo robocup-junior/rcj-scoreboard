@@ -36,8 +36,8 @@
         <option value="">All stages</option>
         {% for stage in stages %}<option value="{{ stage.pk }}"{% if stage_filter and stage_filter.pk == stage.pk %} selected{% endif %}>{{ stage.league.abbrev }} · {{ stage.name }}</option>{% endfor %}
       </select>
-      <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>Filter</button>
-      {% if filter_state.restored or league_filter or stage_filter %}<a class="cal-clear" href="{{ filter_state.clear_url }}">Clear filters</a>{% endif %}
+      <noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Filter</button></noscript>
+      {% if filter_state.restored or league_filter or stage_filter %}<a class="cal-clear" data-filter-swap href="{{ filter_state.clear_url }}">Clear filters</a>{% endif %}
     </form>
   </div>
 

@@ -26,12 +26,12 @@
 {% endfor %}
 
 <div class="panel mb-3">
-  <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end" data-live-filter-form>
+  <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end">
     <div class="flex-grow-1">
       <label class="form-label" for="filter-q">Team name</label>
       <input id="filter-q" type="text" name="q" class="form-control" value="{{ q }}" placeholder="Search teams&hellip;" autocomplete="off">
     </div>
-    <button type="submit" class="btn btn-outline-secondary" id="team-filter-submit">Filter</button>
+    <noscript><button type="submit" class="btn btn-outline-secondary">Filter</button></noscript>
   </form>
 </div>
 
