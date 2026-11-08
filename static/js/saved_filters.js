@@ -8,47 +8,57 @@
 (function () {
   "use strict";
 
-  var form = document.querySelector("form[data-saved-filter]");
-  if (!form) return;
+  function setup(form) {
+    if (form.dataset.savedFilterReady) return;
+    form.dataset.savedFilterReady = "1";
 
-  var button = form.querySelector("[data-filter-submit]");
-  if (button) button.hidden = true;
+    var button = form.querySelector("[data-filter-submit]");
+    if (button) button.hidden = true;
 
-  var submitting = false;
-  function submit(field) {
-    if (submitting) return; // Enter can also fire "change"; submit once
-    submitting = true;
-    var focus = form.querySelector('input[name="focus"]');
-    if (!focus) {
-      focus = document.createElement("input");
-      focus.type = "hidden";
-      focus.name = "focus";
-      form.appendChild(focus);
+    var submitting = false;
+    function submit(field) {
+      if (submitting) return; // Enter can also fire "change"; submit once
+      submitting = true;
+      var focus = form.querySelector('input[name="focus"]');
+      if (!focus) {
+        focus = document.createElement("input");
+        focus.type = "hidden";
+        focus.name = "focus";
+        form.appendChild(focus);
+      }
+      focus.value = field.name;
+      form.submit();
     }
-    focus.value = field.name;
-    form.submit();
-  }
 
-  function isSearch(field) {
-    return field.tagName === "INPUT" && field.type === "search";
-  }
-
-  form.addEventListener("change", function (event) {
-    var field = event.target;
-    if (field.closest("[data-pl-popover]")) return; // a pick list applies when it closes
-    var picks = field.tagName === "INPUT" && (field.type === "checkbox" || field.type === "date");
-    if (field.tagName === "SELECT" || isSearch(field) || picks) submit(field);
-  });
-  form.addEventListener("keydown", function (event) {
-    if (event.key === "Enter" && isSearch(event.target) && !event.target.closest("[data-pl-popover]")) {
-      event.preventDefault();
-      submit(event.target);
+    function isSearch(field) {
+      return field.tagName === "INPUT" && field.type === "search";
     }
-  });
 
-  var focused = form.querySelector("[autofocus]");
-  if (focused && typeof focused.setSelectionRange === "function" && focused.value) {
-    var end = focused.value.length;
-    focused.setSelectionRange(end, end);
+    form.addEventListener("change", function (event) {
+      var field = event.target;
+      if (field.closest("[data-pl-popover]")) return; // a pick list applies when it closes
+      var picks = field.tagName === "INPUT" && (field.type === "checkbox" || field.type === "date");
+      if (field.tagName === "SELECT" || isSearch(field) || picks) submit(field);
+    });
+    form.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && isSearch(event.target) && !event.target.closest("[data-pl-popover]")) {
+        event.preventDefault();
+        submit(event.target);
+      }
+    });
+
+    var focused = form.querySelector("[autofocus]");
+    if (focused && typeof focused.setSelectionRange === "function" && focused.value) {
+      var end = focused.value.length;
+      focused.setSelectionRange(end, end);
+    }
   }
+
+  function init() {
+    var form = document.querySelector("form[data-saved-filter]");
+    if (form) setup(form);
+  }
+
+  init();
+  document.addEventListener("content:swapped", init); // a page swapped in by tab_swap.js
 })();

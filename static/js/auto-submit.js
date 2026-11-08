@@ -5,7 +5,13 @@
 (function () {
   "use strict";
 
-  document.querySelectorAll("form[data-auto-submit]").forEach(function (form) {
+  function init(root) {
+    root.querySelectorAll("form[data-auto-submit]").forEach(setup);
+  }
+
+  function setup(form) {
+    if (form.dataset.autoSubmitReady) return;
+    form.dataset.autoSubmitReady = "1";
     form.addEventListener("change", function (event) {
       if (event.target.closest("[data-pl-popover]")) return; // applies when the pick list closes
       if (event.target.matches('select, input[type="checkbox"], input[type="radio"]')) {
@@ -15,5 +21,8 @@
     form.querySelectorAll("[data-auto-submit-fallback]").forEach(function (button) {
       button.hidden = true;
     });
-  });
+  }
+
+  init(document);
+  document.addEventListener("content:swapped", function () { init(document); }); // tab_swap.js
 })();

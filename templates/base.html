@@ -29,7 +29,7 @@
           <span class="brand-sub">scoreboard</span>
         </div>
 
-        <nav class="crumbs" aria-label="Breadcrumb">
+        <nav class="crumbs" aria-label="Breadcrumb" data-swap-crumbs>
           {% block topbar_crumbs %}{% endblock %}
         </nav>
 
@@ -171,5 +171,6 @@
     <script src="{% static 'js/toasts.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
     <script src="{% static 'js/volunteer.js' %}" defer></script>
+    <script src="{% static 'js/tab_swap.js' %}" defer></script>
   </body>
 </html>

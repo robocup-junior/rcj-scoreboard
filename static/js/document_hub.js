@@ -22,7 +22,8 @@
     button.textContent = "Set on the ticked rows (" + n + ")";
     button.disabled = n === 0;
   };
-  document.addEventListener("change", function (event) {
+  // On the page's own root, so the listener goes with the page when tab_swap.js swaps it out.
+  (bar.closest("[data-swap-root]") || document).addEventListener("change", function (event) {
     var t = event.target;
     if (t.matches('input[name="items"][form="deadline-bar"]')) { refresh(); }
     if (t.matches("[data-tick-all]")) {

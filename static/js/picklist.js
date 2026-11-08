@@ -281,4 +281,6 @@
   } else {
     initPops(document);
   }
+  // A page swapped in by tab_swap.js carries new lists.
+  document.addEventListener("content:swapped", function () { window.RCJPickList.init(document); });
 })();

@@ -79,4 +79,8 @@
     setupPage();
   }
   if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", init); } else { init(); }
+  // A page swapped in by tab_swap.js: its scroll containers need their arrows too (setup is idempotent).
+  document.addEventListener("content:swapped", function () {
+    document.querySelectorAll(SELECTOR).forEach(setup);
+  });
 })();
