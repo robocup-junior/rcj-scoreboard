@@ -30,14 +30,13 @@
 {% if type_scope %}{{ block.super }}{% else %}
 <div class="page">
   <div class="main-head"><div><h1>{{ doc_type.name }} &middot; Rubric</h1></div></div>
-  <p><a class="btn btn-outline-secondary" href="{{ edit_url }}">Template settings</a></p>
+  {% include "documents/_tabs.html" with tabs=editor_tabs tabs_label="Template editor" %}
   {% include "documents/_review_builder.html" %}
 </div>
 {% endif %}
 {% endblock %}
 
-{% block tournament_actions %}<a class="btn btn-outline-secondary" href="{{ edit_url }}">Template settings</a>{% endblock %}
-
 {% block tournament_content %}
+{% include "documents/_tabs.html" with tabs=editor_tabs tabs_label="Template editor" %}
 {% include "documents/_review_builder.html" %}
 {% endblock %}

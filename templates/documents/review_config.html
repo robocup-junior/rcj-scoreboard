@@ -10,10 +10,9 @@
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% review_url 'assignments' league %}">Assignments</a>
-  <a class="btn btn-outline-secondary" href="{% review_url 'status' league %}">Review status</a>
-  <a class="btn btn-outline-secondary" href="{% review_url 'queue' league %}">Review queue</a>
 {% endblock %}
 
 {% block tournament_content %}
+{% include "documents/_tabs.html" with tabs_label="Document editor" %}
 {% include "documents/_review_builder.html" %}
 {% endblock %}

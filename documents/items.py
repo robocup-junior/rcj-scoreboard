@@ -31,6 +31,7 @@ from documents.review import review_path, sync_review_blocks
 from documents.scope import leagues_for, wide_sports
 from documents.submissions import submission_rows
 from documents.submit import CABINET_LINK_RE, builder_can_load, choice_keys, choice_labels
+from documents.tabs import document_tabs
 from documents.types import TYPE_FIELDS, link_shared, reset_to_type, type_differences
 
 
@@ -156,23 +157,14 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
         config = self.item_or_404()
         return config.league, config
 
-    def _scope_kwargs(self):
-        leagues = leagues_for(self.request.user, self.tournament, Cap.DOCS_CONFIGURE)
-        return {
-            "wide": wide_sports(self.staff),
-            "league_ids": set(leagues.values_list("pk", flat=True)),
-        }
-
     def get(self, request, *args, **kwargs):
         league, config = self._config()
-        form = DocumentForm(instance=config, tournament=self.tournament, **self._scope_kwargs())
+        form = DocumentForm(instance=config, tournament=self.tournament)
         return render(request, self.template_name, self._context(league, config, form))
 
     def _save(self, request):
         league, config = self._config()
-        form = DocumentForm(
-            request.POST, instance=config, tournament=self.tournament, **self._scope_kwargs()
-        )
+        form = DocumentForm(request.POST, instance=config, tournament=self.tournament)
         if form.is_valid():
             saved = form.save()
             sync_linked_files(saved)
@@ -216,7 +208,11 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
     def _context(self, league, config, form):
         builder_blocks, raw_blocks_json = builder_seed(config.blocks, form, "blocks_json")
         sport = league.league_type if league is not None else ""
+        tab = "blocks" if self.request.GET.get("tab") == "blocks" else "general"
         ctx = {
+            "tab": tab,
+            "tabs": document_tabs(config, self.tournament, tab),
+            "tabs_label": "Document editor",
             "tournament": self.tournament,
             "league": league,
             "config": config,
@@ -252,12 +248,7 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
                 # Review pages belong to a league's rubric; an item for several leagues has none.
                 "review_links": [
                     (label, review_path(page, self.tournament, league, item=pk))
-                    for label, page in (
-                        ("Rubric", "config"),
-                        ("Reviewers", "assignments"),
-                        ("Status", "status"),
-                        ("Review queue", "queue"),
-                    )
+                    for label, page in (("Reviewers", "assignments"),)
                 ]
                 if league is not None
                 else [],

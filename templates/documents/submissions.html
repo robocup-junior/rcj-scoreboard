@@ -6,7 +6,7 @@
   <span class="cur">Hand-ins</span>
 {% endblock %}
 
-{% block tournament_heading %}Hand-ins by team{% endblock %}
+{% block tournament_heading %}Status{% endblock %}
 
 {% block tournament_content %}
 {% include "documents/_tabs.html" %}
@@ -36,6 +36,8 @@
 </p>
 
 <form method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}">
+  {# A "missing" selection opens the reminder text, anything else the hand-in link text. #}
+  <input type="hidden" name="purpose" value="{% if status == 'missing' %}handin_reminder{% else %}handin_link{% endif %}">
   <div class="d-flex flex-wrap gap-2 mb-2">
     <button type="button" class="btn btn-sm btn-outline-secondary" data-select-all>Select all shown</button>
     <button type="submit" class="btn btn-sm btn-primary">Mail the selected teams</button>
@@ -50,7 +52,7 @@
           <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" aria-label="Mail {{ row.team.name }}"></td>
           <td>{{ row.team.name }}</td>
           <td>{{ row.team.league.abbrev }}</td>
-          <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
+          <td>{{ row.config.name }}{% if row.review_url %} <a class="muted" href="{{ row.review_url }}">Reviews</a>{% endif %}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
           <td>{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
           <td class="muted">{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>
         </tr>

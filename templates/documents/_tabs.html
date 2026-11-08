@@ -1,4 +1,4 @@
 {# The tab bar of the Documents area. Needs: tabs (documents.hub.documents_tabs). #}
-<nav class="doc-tabs mb-3" aria-label="Documents" role="tablist">
+<nav class="doc-tabs mb-3" aria-label="{{ tabs_label|default:"Documents" }}" role="tablist">
   {% for tab in tabs %}<a class="doc-tab{% if tab.active %} active{% endif %}" role="tab" href="{{ tab.url }}"{% if tab.active %} aria-current="page" aria-selected="true"{% endif %}>{{ tab.label }}</a>{% endfor %}
 </nav>

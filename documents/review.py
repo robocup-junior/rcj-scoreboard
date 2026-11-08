@@ -98,6 +98,45 @@ def review_path(page, tournament, league, *, item, **extra):
     return reverse(f"documents:review_{page}", kwargs=kwargs)
 
 
+def points_context(scoring) -> dict:
+    """The rubric page's maximum/bonus inputs, from a ``scoring`` dict."""
+    scoring = scoring or {}
+    return {"max": scoring.get("max_points", ""), "bonus": scoring.get("bonus_points", "")}
+
+
+def apply_points(post, scoring) -> tuple[dict, list[str]]:
+    """``(scoring with the posted maximum/bonus points, errors)``. A blank input removes the
+    value; the bonus points are part of the maximum."""
+    from decimal import Decimal, InvalidOperation
+
+    scoring, errors, values = dict(scoring or {}), [], {}
+    for field, key, label in (
+        ("scoring_max_points", "max_points", "Maximum points"),
+        ("scoring_bonus_points", "bonus_points", "Bonus points"),
+    ):
+        text = (post.get(field) or "").strip()
+        try:
+            values[key] = Decimal(text) if text else None
+        except InvalidOperation:
+            values[key] = None
+            errors.append(f"{label} must be a number.")
+            continue
+        if values[key] is not None and values[key] < 0:
+            errors.append(f"{label} cannot be negative.")
+    maximum, bonus = values.get("max_points"), values.get("bonus_points")
+    if maximum is not None and bonus is not None and bonus > maximum:
+        errors.append(
+            f"The bonus points ({bonus:f}) are part of the maximum ({maximum:f}) and can't "
+            "be higher than it."
+        )
+    for key, value in values.items():
+        if value is None:
+            scoring.pop(key, None)
+        else:
+            scoring[key] = float(value)
+    return scoring, errors
+
+
 def _document_blocks(config):
     """The rubric blocks of ``config``."""
     return ReviewBlock.objects.filter(document=config)
@@ -330,9 +369,19 @@ class ReviewConfigView(
         if errors:
             return self._failed_save(request, league, errors, raw, payload)
 
+        scoring, errors = apply_points(request.POST, self.config.scoring)
+        if errors:
+            return self._failed_save(request, league, errors, raw, payload)
         sync_review_blocks(league, payload, self.config)
+        self.config.scoring = scoring
+        self.config.save(update_fields=["scoring"])
         messages.success(request, "Review configuration saved.")
         return redirect(self.review_page("config"))
+
+    def config_tabs(self, active):
+        from documents.tabs import document_tabs
+
+        return document_tabs(self.config, self.tournament, active)
 
     def _failed_save(self, request, league, errors, raw, payload):
         """Re-render with what the host submitted, not the saved rows.
@@ -379,6 +428,8 @@ class ReviewConfigView(
             "seed": seed,
             "errors": errors or [],
             "raw_blocks_json": None,
+            "points": points_context(self.config.scoring),
+            "tabs": self.config_tabs("rubric"),
         }
 
 

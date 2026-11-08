@@ -16,6 +16,15 @@
       {% csrf_token %}
       {# Set on submit by review_builder.js: "json" when saved from the raw editor. #}
       <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
+      {% if points %}
+      <div class="row g-2 mb-3">
+        <div class="col-sm-3"><label class="form-label" for="id_scoring_max_points">Maximum points</label>
+          <input type="number" min="0" step="0.01" class="form-control" id="id_scoring_max_points" name="scoring_max_points" value="{{ points.max }}"></div>
+        <div class="col-sm-3"><label class="form-label" for="id_scoring_bonus_points">Of which bonus points</label>
+          <input type="number" min="0" step="0.01" class="form-control" id="id_scoring_bonus_points" name="scoring_bonus_points" value="{{ points.bonus }}"></div>
+        <div class="col-12 form-text">The most this document can give; the bonus points are part of it. Its weight in the league's document score is set on the Documents page.</div>
+      </div>
+      {% endif %}
       <div data-blocks-list></div>
       <div data-json-fallback style="display:none;">
         <label class="form-label">Blocks (raw JSON)</label>

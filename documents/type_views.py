@@ -15,8 +15,9 @@ from documents.forms import DocumentTypeForm
 from documents.hub import DocumentsTabMixin
 from documents.items import builder_seed
 from documents.models import Document, DocumentType
-from documents.review import validate_review_blocks_payload
+from documents.review import apply_points, points_context, validate_review_blocks_payload
 from documents.submit import builder_can_load
+from documents.tabs import type_tabs
 from documents.types import copy_to_tournament, default_blocks
 
 SITE_BASE = "base.html"
@@ -119,23 +120,22 @@ class _EditPage(_TypePages):
         "unscored",
         "counts_toward_ranking",
         "score_mode",
-        "scoring_max_points",
-        "scoring_bonus_points",
         "sport",
         "year",
     )
 
     def edit_page(self, request, chosen, form, status=200):
         blocks, raw = builder_seed(chosen.blocks, form, "blocks")
+        tab = "blocks" if request.GET.get("tab") == "blocks" else "general"
+        rubric_url = reverse(self.rubric_name, kwargs=self.type_route_kwargs(pk=chosen.pk))
         return self.page(
             request,
             "documents/type_form.html",
             {
                 "doc_type": chosen,
                 "form": form,
-                "rubric_url": reverse(
-                    self.rubric_name, kwargs=self.type_route_kwargs(pk=chosen.pk)
-                ),
+                "tab": tab,
+                "editor_tabs": type_tabs(self.edit_url(chosen), rubric_url, tab),
                 "form_fields": [form[name] for name in self.FIELDS],
                 "builder_blocks": blocks,
                 "raw_blocks_json": raw,
@@ -169,7 +169,7 @@ class _RubricPage(_TypePages):
 
     rubric_name = ""
 
-    def rubric_page(self, request, chosen, *, seed, errors=(), raw=None, status=200):
+    def rubric_page(self, request, chosen, *, seed, errors=(), raw=None, status=200, points=None):
         return self.page(
             request,
             "documents/type_rubric.html",
@@ -179,6 +179,12 @@ class _RubricPage(_TypePages):
                 "errors": list(errors),
                 "raw_blocks_json": raw,
                 "edit_url": self.edit_url(chosen),
+                "points": points or points_context(chosen.scoring),
+                "editor_tabs": type_tabs(
+                    self.edit_url(chosen),
+                    reverse(self.rubric_name, kwargs=self.type_route_kwargs(pk=chosen.pk)),
+                    "rubric",
+                ),
             },
             status=status,
         )
@@ -205,6 +211,8 @@ class _RubricPage(_TypePages):
             errors = validate_review_blocks_payload(payload)
         except json.JSONDecodeError as exc:
             payload, errors = None, [f"Invalid JSON: {exc}"]
+        scoring, point_errors = apply_points(request.POST, chosen.scoring)
+        errors = [*errors, *point_errors]
         if errors:
             from_builder = request.POST.get("blocks_editor") != "json" and builder_can_load(payload)
             return self.rubric_page(
@@ -215,8 +223,8 @@ class _RubricPage(_TypePages):
                 raw=None if from_builder else raw,
                 status=400,
             )
-        chosen.rubric = payload
-        chosen.save(update_fields=["rubric"])
+        chosen.rubric, chosen.scoring = payload, scoring
+        chosen.save(update_fields=["rubric", "scoring"])
         messages.success(request, "Rubric saved.")
         return redirect(reverse(self.rubric_name, kwargs=self.type_route_kwargs(pk=chosen.pk)))
 

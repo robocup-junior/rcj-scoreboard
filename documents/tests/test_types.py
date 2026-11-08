@@ -361,4 +361,8 @@ def test_the_template_rubric_page_renders_the_builder_and_saves_into_the_templat
     )
     html = client.get(edit).content.decode()
     assert url in html and 'name="rubric"' not in html and 'name="scoring"' not in html
-    assert 'name="scoring_max_points"' in html
+    assert (
+        'name="scoring_max_points"' not in html
+        and 'name="scoring_max_points"' in client.get(url).content.decode()
+    )
+    assert "Template editor" in html and ">Blocks</a>" in html and ">Rubric</a>" in html

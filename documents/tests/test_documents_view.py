@@ -40,7 +40,7 @@ def _bar(tournament, items, **extra):
 def test_the_tabs_are_the_four_the_design_names(client, tournament, league, host, hub_url):
     html = client.get(hub_url).content.decode()
     last = -1
-    for label in ("Documents", "Hand-ins by team", "Reviewers", "Templates"):
+    for label in ("Documents", "Status", "Reviewers", "Templates"):
         at = html.index(f">{label}</a>")
         assert at > last
         last = at
@@ -64,7 +64,7 @@ def test_an_empty_league_offers_the_standard_types_to_add(
         tournament_type(tournament, key)
     html = client.get(hub_url).content.decode()
     assert "From template: Team description paper" in html and "From template: Poster" in html
-    assert html.count("From template: Community award vote") == 1  # only "Everyone" offers it
+    assert "From template: Community award vote" not in html  # an Everyone template: not offered
 
 
 def test_the_cabinet_page_has_no_documents_tab_bar(client, tournament, league, host):

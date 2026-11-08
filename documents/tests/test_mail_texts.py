@@ -93,3 +93,22 @@ def test_the_template_list_marks_saved_texts(client, tournament, league, host):
     ensure_mail_texts(tournament)
     url = reverse("tournament:mail_template_list", kwargs={"slug": tournament.slug})
     assert "Saved text" in client.get(url).content.decode()
+
+
+def test_the_status_page_mails_the_selected_teams_with_the_handin_text(
+    client, tournament, league, host
+):
+    alpha = _team(league, "Alpha")
+    seed_standard(league)
+    page = reverse("documents:submissions", kwargs={"slug": tournament.slug})
+    html = client.get(page).content.decode()
+    assert 'name="purpose" value="handin_link"' in html
+    assert (
+        'name="purpose" value="handin_reminder"'
+        in client.get(page, {"status": "missing"}).content.decode()
+    )
+    compose = client.get(_compose(tournament), {"purpose": "handin_reminder", "teams": [alpha.pk]})
+    form = compose.context["form"]
+    assert form.initial["purpose"] == "handin_reminder" and "Reminder" in form.initial["subject"]
+    sections = json.loads(compose.context["rule_json"])["audience"]["sections"]
+    assert sections[0]["teams"] == [alpha.pk]

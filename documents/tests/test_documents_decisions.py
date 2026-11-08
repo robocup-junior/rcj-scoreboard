@@ -44,21 +44,36 @@ def _post_data(config, **over):
     return data
 
 
-def test_v4_6_the_maximum_is_saved_and_there_is_no_separate_points_input(client, host, league):
+def _rubric_url(league, kind):
+    return reverse(
+        "documents:review_config",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "item": item_pk(league, kind),
+        },
+    )
+
+
+def test_v4_6_the_maximum_is_set_on_the_rubric_page_not_the_settings_form(client, host, league):
     config, _ = seed_item(league, "poster")
     assert document_max_points(config) == Decimal(5)
-    data = _post_data(config, scoring_max_points="8", counts_toward_ranking="on")
-    assert client.post(_config_url(league, "poster"), data).status_code == 302
+    page = client.get(_config_url(league, "poster")).content.decode()
+    assert "scoring_max_points" not in page and "scoring_bonus_points" not in page
+    assert 'name="ranking_points"' not in page
+    rubric = client.get(_rubric_url(league, "poster")).content.decode()
+    assert 'name="scoring_max_points"' in rubric
+    blocks = json.dumps([])
+    data = {"blocks_json": blocks, "scoring_max_points": "8", "scoring_bonus_points": "1"}
+    assert client.post(_rubric_url(league, "poster"), data).status_code == 302
     config.refresh_from_db()
-    assert document_max_points(config) == Decimal(8)
-    # The old, separate input is gone from the page.
-    assert 'name="ranking_points"' not in client.get(_config_url(league, "poster")).content.decode()
+    assert document_max_points(config) == Decimal(8) and config.scoring["bonus_points"] == 1
 
 
 def test_v4_6_the_bonus_cannot_exceed_the_maximum(client, host, league):
     config, _ = seed_item(league, "poster")
-    data = _post_data(config, scoring_max_points="3", scoring_bonus_points="4")
-    response = client.post(_config_url(league, "poster"), data)
+    data = {"blocks_json": "[]", "scoring_max_points": "3", "scoring_bonus_points": "4"}
+    response = client.post(_rubric_url(league, "poster"), data)
     assert response.status_code == 400
     assert "be higher than it" in response.content.decode()
     config.refresh_from_db()
@@ -154,3 +169,19 @@ def test_n81_saving_a_material_in_the_hand_in_step_returns_to_the_materials_list
     response = client.post(url, data)
     assert response.status_code == 302
     assert response.url == reverse("documents:hub", kwargs={"slug": league.tournament.slug})
+
+
+def test_the_document_editor_has_general_blocks_rubric_tabs_and_no_status_buttons(
+    client, host, league
+):
+    seed_item(league, "poster")
+    page = client.get(_config_url(league, "poster")).content.decode()
+    for label in ("General", "Blocks", "Rubric"):
+        assert f">{label}</a>" in page
+    assert 'aria-current="page" aria-selected="true">General</a>' in page
+    assert ">Status</a>" not in page and "Review queue" not in page
+    blocks = client.get(_config_url(league, "poster") + "?tab=blocks").content.decode()
+    assert 'aria-current="page" aria-selected="true">Blocks</a>' in blocks
+    rubric = client.get(_rubric_url(league, "poster")).content.decode()
+    assert 'aria-current="page" aria-selected="true">Rubric</a>' in rubric
+    assert "Review status" not in rubric and "Review queue" not in rubric

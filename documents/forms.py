@@ -180,13 +180,6 @@ class DocumentForm(forms.ModelForm):
         label="File formats",
         help_text="Comma-separated, for file hand-in. Pre-filled with the usual ones; remove any you do not want.",
     )
-    scoring_max_points = forms.DecimalField(
-        label="Maximum points",
-        min_value=0,
-        decimal_places=2,
-        required=False,
-        help_text="The most this document can give. Its weight in the league's document score is set on the Documents page.",
-    )
     unscored = forms.BooleanField(
         required=False,
         label="Unscored submission",
@@ -194,9 +187,6 @@ class DocumentForm(forms.ModelForm):
             "Collected and reviewed, but gives no number and is left out of the ranking and "
             "its total. The page only shows whether it was reviewed."
         ),
-    )
-    scoring_bonus_points = forms.DecimalField(
-        label="Of which bonus points", min_value=0, decimal_places=2, required=False
     )
 
     class Meta:
@@ -226,21 +216,16 @@ class DocumentForm(forms.ModelForm):
         "late_penalty_percent",
         "unscored",
         "counts_toward_ranking",
-        "scoring_max_points",
-        "scoring_bonus_points",
         "max_length",
     )
 
-    def __init__(self, *args, tournament, wide, league_ids, **kwargs):
+    def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
         self._tournament = tournament
         self.fields["default_deadline"].required = False
         localize_datetime_fields(self, tournament, "default_deadline")
         if self.instance.pk and not self.is_bound:
             self.fields["blocks_json"].initial = json.dumps(self.instance.blocks, indent=2)
-        # What the caller may move a document to: a league-less scope needs its sport in ``wide``, a league
-        # needs the Documents capability there.
-        self._wide, self._league_ids = wide, league_ids
         instance = self.instance
         self.fields["name"].initial = instance.name
         self.fields["deadline_zone"].choices = zone_groups(tournament)
@@ -259,21 +244,11 @@ class DocumentForm(forms.ModelForm):
             self.fields["default_deadline"].help_text = f"Time zone: {label}."
         self.fields["description"].initial = instance.description
         self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
-        scoring = instance.scoring or {}
-        maximum = scoring.get("max_points")
-        self.fields["scoring_max_points"].initial = maximum
         self.fields["unscored"].initial = instance.is_unscored
         self.fields["counts_toward_ranking"].help_text = "Ignored while the submission is unscored."
-        self.fields["scoring_bonus_points"].initial = scoring.get("bonus_points")
         self._init_scope()
 
     # -- Who hands this in (P-M3) ---------------------------------------------------------
-    def _can_widen(self) -> bool:
-        """Only an unscored document with no rubric can be handed in by more than one league: a
-        scored or reviewed document has its own rubric, reviewers and award ranking per league."""
-        instance = self.instance
-        return bool(instance.pk and instance.is_unscored and not instance.review_blocks.exists())
-
     def _scope_value(self) -> str:
         instance = self.instance
         if instance.league_id:
@@ -281,50 +256,25 @@ class DocumentForm(forms.ModelForm):
         return "soccer" if instance.sport else "everyone"
 
     def _init_scope(self):
+        """Who hands the document in: its league, or the leagues it was created together with.
+        A document with no league (made for everyone or a sport before they were retired) keeps
+        its scope and cannot be moved."""
         instance = self.instance
         field = self.fields["scope"]
-        self._soccer_leagues = list(
-            League.objects.filter(
-                tournament=self._tournament, league_type=League.Type.SOCCER, pk__in=self._league_ids
-            ).order_by("order", "name")
-        )
-        if self._can_widen() and self._wide:
-            choices = []
-            if "" in self._wide:
-                choices.append(("everyone", "Everyone (all teams of the tournament)"))
-            choices.append(("soccer", "All soccer teams"))
-            choices += [
-                (f"league:{lg.pk}", f"One league: {lg.abbrev} {lg.name}")
-                for lg in self._soccer_leagues
-            ]
-            field.help_text = ""
-        elif instance.league_id:
+        if instance.league_id:
             choices = [(self._scope_value(), f"This league only ({instance.league.abbrev})")]
             if instance.type_id is not None:
                 choices.append(("together", "These leagues (created together)"))
             field.help_text = (
-                "Scored or reviewed documents belong to one league, or to several leagues that "
-                "were created together: each league has its own rubric, reviewers and award "
-                "ranking. An unscored document with no rubric can be handed in by everyone or by "
-                "all soccer teams."
+                "A document belongs to one league, or to several leagues that were created "
+                "together: each league has its own rubric, reviewers and award ranking."
             )
         else:
             choices = [(self._scope_value(), instance.scope_label)]
         field.choices = choices
-        shared = bool(instance.shared_key)
         field.initial = (
-            "together"
-            if shared and instance.league_id and not self._can_widen()
-            else (self._scope_value())
+            "together" if instance.shared_key and instance.league_id else self._scope_value()
         )
-
-    def clean_scope(self):
-        value = self.cleaned_data.get("scope") or self.fields["scope"].initial
-        if value in ("everyone", "soccer") and self.data.get("unscored") in (None, "", "off"):
-            raise forms.ValidationError(
-                "Only an unscored document can be handed in by everyone or by all soccer teams."
-            )
-        return value
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split()) or self.instance.name
@@ -375,13 +325,6 @@ class DocumentForm(forms.ModelForm):
                     if league
                     else f"There is already a document for everyone called {name}.",
                 )
-        maximum, bonus = cleaned.get("scoring_max_points"), cleaned.get("scoring_bonus_points")
-        if maximum is not None and bonus is not None and bonus > maximum:
-            self.add_error(
-                "scoring_bonus_points",
-                f"The bonus points ({bonus:f}) are part of the maximum ({maximum:f}) and can't "
-                "be higher than it.",
-            )
         return cleaned
 
     def clean_blocks_json(self):
@@ -398,29 +341,11 @@ class DocumentForm(forms.ModelForm):
     def clean_late_penalty_percent(self):
         return self.cleaned_data["late_penalty_percent"] or 0
 
-    def _target_league(self, scope):
-        """The league a ``league:<pk>`` scope names, else ``None`` (a league-less scope)."""
-        if scope.startswith("league:"):
-            return next((lg for lg in self._soccer_leagues if f"league:{lg.pk}" == scope), None)
-        return None
-
     def _apply_scope(self, saved, scope):
-        """Move ``saved`` to ``scope`` (not saved yet). Wider scopes drop the "created together"
-        link: the document is then one row of its own."""
+        """ "This league only" on a row that was linked to others unlinks it."""
         offered = {value for value, _label in self.fields["scope"].choices}
-        wider = ("everyone", "soccer", *(f"league:{lg.pk}" for lg in self._soccer_leagues))
-        if scope in wider and scope not in offered:
-            return  # never move a document to a scope the form did not offer
-        if scope == "everyone":
-            saved.league, saved.sport, saved.shared_key = None, "", None
-        elif scope == "soccer":
-            saved.league, saved.sport, saved.shared_key = None, League.Type.SOCCER, None
-        elif scope.startswith("league:"):
-            league = self._target_league(scope)
-            if league is not None and league.pk != saved.league_id:
-                saved.league, saved.sport, saved.shared_key = league, "", None
-            elif "together" in offered and saved.shared_key:
-                saved.shared_key = None  # "This league only" on a row that was linked
+        if scope.startswith("league:") and "together" in offered and saved.shared_key:
+            saved.shared_key = None
 
     def save(self, commit=True):
         instance = self.instance
@@ -438,13 +363,6 @@ class DocumentForm(forms.ModelForm):
             instance.deadline_zone = "" if zone == tournament_tz(self._tournament).key else zone
         instance.file_formats = self.cleaned_data["formats"]
         scoring = dict(instance.scoring or {})
-        for field, key in (
-            ("scoring_max_points", "max_points"),
-            ("scoring_bonus_points", "bonus_points"),
-        ):
-            value = self.cleaned_data.get(field)
-            if value is not None:
-                scoring[key] = float(value)
         scoring["unscored"] = bool(self.cleaned_data.get("unscored"))
         instance.scoring = scoring
         saved = super().save(commit=False)
@@ -802,8 +720,6 @@ class DocumentTypeForm(forms.ModelForm):
         choices=[("", "Any sport"), *League.Type.choices],
     )
     blocks = _JSONField(empty=[], label="Hand-in form (JSON)")
-    scoring_max_points = DocumentForm.base_fields["scoring_max_points"]
-    scoring_bonus_points = DocumentForm.base_fields["scoring_bonus_points"]
 
     class Meta:
         model = DocumentType
@@ -836,9 +752,6 @@ class DocumentTypeForm(forms.ModelForm):
             ]
         if self.instance.pk and not self.is_bound:
             self.initial["formats"] = ", ".join(self.instance.formats)
-            scoring = self.instance.scoring or {}
-            self.initial["scoring_max_points"] = scoring.get("max_points")
-            self.initial["scoring_bonus_points"] = scoring.get("bonus_points")
 
     def clean_formats(self):
         return [
@@ -852,20 +765,6 @@ class DocumentTypeForm(forms.ModelForm):
         if errors:
             raise forms.ValidationError(errors)
         return self.cleaned_data["blocks"]
-
-    def save(self, commit=True):
-        scoring = dict(self.instance.scoring or {})
-        for field, key in (
-            ("scoring_max_points", "max_points"),
-            ("scoring_bonus_points", "bonus_points"),
-        ):
-            value = self.cleaned_data.get(field)
-            if value is None:
-                scoring.pop(key, None)
-            else:
-                scoring[key] = float(value)
-        self.instance.scoring = scoring
-        return super().save(commit=commit)
 
     def clean_description(self):
         return sanitize_host_html(self.cleaned_data.get("description") or "")

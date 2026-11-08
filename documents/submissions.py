@@ -10,6 +10,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
 from core.roles import Cap
 from documents.models import Document, Submission
+from documents.review import review_path
 from documents.scope import leagues_for
 
 STATUSES = (
@@ -26,6 +27,7 @@ class SubmissionRow:
     status: str
     deadline: object
     handed_in_at: object
+    review_url: str | None = None
 
 
 def teams_of_item(config, teams_by_league, all_teams):
@@ -73,6 +75,9 @@ def submission_rows(tournament) -> list[SubmissionRow]:
                     status=status,
                     deadline=(document.deadline if document else None) or config.default_deadline,
                     handed_in_at=document.submitted_at if document else None,
+                    review_url=review_path("status", tournament, config.league, item=config.pk)
+                    if config.league_id
+                    else None,
                 )
             )
     return rows
