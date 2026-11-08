@@ -129,6 +129,8 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             return redirect("tournament:my_matches", slug=tournament.slug)
         if latest is not None and latest.status == VolunteerRequest.Status.PENDING:
             return self._render(volunteer_request=latest)
+        if not tournament.accepts_volunteer_requests:
+            return self._render(status=404, closed=True)
         if self.staff.has_role and (
             latest is None or latest.status == VolunteerRequest.Status.DENIED
         ):
@@ -136,8 +138,6 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             # (the button is hidden for them), so a typed or bookmarked URL says so too.
             messages.info(self.request, "You already have a role in this tournament.")
             return redirect("tournament:dashboard", slug=tournament.slug)
-        if not tournament.accepts_volunteer_requests:
-            return self._render(status=404, closed=True)
         return None
 
     def _render(self, *, status=200, **context):

@@ -77,9 +77,10 @@ class TestAccess:
             anon="login",
             viewer=200,
             referee=302,
-            scorer=200,
-            host=200,
-            region_admin=200,
+            # Someone who already holds a role is sent back to the Dashboard (VA-03).
+            scorer=302,
+            host=302,
+            region_admin=302,
         )
 
     def test_anonymous_callers_log_in_first_with_next(self, client, public_tournament):
@@ -169,10 +170,12 @@ class TestForm:
         assert not public_tournament.referees.exists()
         assert not public_tournament.memberships.filter(user=volunteer).exists()
 
-    def test_a_requesting_host_gets_no_toast(self, client, volunteer, public_tournament):
+    def test_a_host_makes_no_request_and_gets_no_toast(self, client, volunteer, public_tournament):
+        # VA-03: someone who already holds a role has no use for a volunteer request.
         TournamentMembershipFactory(tournament=public_tournament, user=volunteer, role="host")
-        client.post(_url(public_tournament), _payload())
-        assert VolunteerRequest.objects.filter(user=volunteer).exists()
+        response = client.post(_url(public_tournament), _payload())
+        assert response.status_code == 302
+        assert not VolunteerRequest.objects.filter(user=volunteer).exists()
         assert not PendingToast.objects.exists()
 
     def test_leagues_are_required_when_the_tournament_has_any(
