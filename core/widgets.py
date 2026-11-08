@@ -60,6 +60,8 @@ class PickList(forms.CheckboxSelectMultiple):
                      "Leagues: all" / "Leagues: SE, SL" / "Leagues: 3 selected" that opens it
                      under the button. The enclosing form is submitted when it closes (click
                      outside, Esc or Apply) if the selection changed. An empty selection means all.
+    ``auto_submit``  popover only, for GET filter forms: the form is submitted ~300 ms after the
+                     last tick and the Apply link is dropped. POST forms leave it off.
     """
 
     template_name = "widgets/picklist.html"
@@ -78,6 +80,7 @@ class PickList(forms.CheckboxSelectMultiple):
         rows=12,
         search_label="Search",
         popover="",
+        auto_submit=False,
     ):
         super().__init__(attrs, choices)
         if group not in (GROUP_ALL, GROUP_VALUE):
@@ -90,6 +93,7 @@ class PickList(forms.CheckboxSelectMultiple):
         self.rows = rows
         self.search_label = search_label
         self.popover = popover
+        self.auto_submit = auto_submit
 
     def __deepcopy__(self, memo):
         obj = super().__deepcopy__(memo)
@@ -191,6 +195,7 @@ class PickList(forms.CheckboxSelectMultiple):
         widget["rows"] = self.rows
         widget["search_label"] = self.search_label
         widget["popover"] = self.popover
+        widget["auto_submit"] = self.auto_submit
         return context
 
 

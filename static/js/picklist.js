@@ -251,15 +251,18 @@
       var search = pop.querySelector(".pl-search");
       if (search) search.focus();
     }
+    var auto = pop.hasAttribute("data-pl-auto");
+    var timer = null;
+    function submitForm() {
+      var form = pop.closest("form");
+      if (form && !pop.closest("[data-pl-no-submit]")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
+    }
     function close(submit) {
       if (panel.hidden) return;
       panel.hidden = true;
       btn.setAttribute("aria-expanded", "false");
       refreshLabel();
-      if (submit && key() !== openValues) {
-        var form = pop.closest("form");
-        if (form && !pop.closest("[data-pl-no-submit]")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
-      }
+      if (submit && !auto && key() !== openValues) submitForm();
     }
     btn.addEventListener("click", function () { if (panel.hidden) open(); else close(true); });
     if (apply) apply.addEventListener("click", function (e) { e.preventDefault(); close(true); btn.focus(); });
@@ -267,7 +270,12 @@
     pop.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && !panel.hidden) { close(true); btn.focus(); }
     });
-    list.addEventListener("picklist:change", refreshLabel);
+    list.addEventListener("picklist:change", function () {
+      refreshLabel();
+      if (!auto) return;
+      clearTimeout(timer);
+      timer = setTimeout(submitForm, 300);
+    });
     refreshLabel();
   }
 
