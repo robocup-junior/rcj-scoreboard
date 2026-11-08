@@ -527,7 +527,7 @@ class TestJoinThroughALink:
         )
         host = client_for("host")
         html = host.get(
-            reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+            reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
         ).content.decode()
         assert "via Helpers Saturday" in html
         import re
@@ -601,7 +601,11 @@ class TestAutoApproveLink:
 
     def test_the_default_is_off_and_the_form_says_so_when_on(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False
-        link = JoinLink.create_for(tournament, auto_approve=True)
+        roleless_link = JoinLink.create_for(tournament, auto_approve=True)
+        roleless_html = client.get(_join_url(roleless_link.code)).content.decode()
+        assert "Send request" in roleless_html  # no preset roles means approval is still required
+        assert "Join as referee" not in roleless_html
+        link = JoinLink.create_for(tournament, auto_approve=True, role_keys=["soccer.scorekeeper"])
         assert "Join as referee" in client.get(_join_url(link.code)).content.decode()
 
 

@@ -97,7 +97,7 @@ def pending(tournament):
 
 
 def test_approval_pre_ticks_the_defaults_on_the_page(host_client, tournament, pending):
-    page = host_client.get(_url("referee_list", tournament))
+    page = host_client.get(_url("staff_roles", tournament))
     ticks = page.context["volunteer_requests"][0].role_ticks
     assert {t.key for t in ticks if t.checked} == ALL
     html = page.content.decode()

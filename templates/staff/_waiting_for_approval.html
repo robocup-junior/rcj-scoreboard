@@ -1,0 +1,59 @@
+{% load tz %}{% if volunteer_requests %}
+  <div class="panel mb-3" id="waiting-for-approval" aria-labelledby="waiting-title">
+    <div class="panel-head">
+      <div class="panel-title" id="waiting-title">
+        Waiting for approval ({{ volunteer_requests|length }})
+      </div>
+    </div>
+    <div class="table-wrap">
+    <table class="table table-sm align-middle stack mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Email</th>
+          <th scope="col">Leagues <span class="muted">(wants, can)</span></th>
+          <th scope="col">Note</th>
+          <th scope="col">Sent</th>
+          <th scope="col" class="text-end">Decision</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in volunteer_requests %}
+          {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
+          <tr>
+            <td class="stack-title">
+              {{ req.full_name }}
+              {% if req.already_referee %}<span class="pill ok">already a referee</span>{% endif %}
+            </td>
+            <td data-label="Email">{{ req.user.email }}</td>
+            <td data-label="Preferred leagues">
+              {% for league in req.leagues.all %}<code title="wants">{{ league.abbrev }}</code> {% endfor %}{% for league in req.can_leagues.all %}<code class="text-muted" title="can, does not especially want">{{ league.abbrev }}</code> {% endfor %}{% if not req.leagues.all and not req.can_leagues.all %}<span class="text-muted">—</span>{% endif %}
+              {% if req.join_link %}<div><small class="text-muted">via {{ req.join_link.label }}</small></div>{% endif %}
+            </td>
+            <td data-label="Note">{% if req.note %}{{ req.note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td data-label="Sent" class="mono">{% timezone tournament.timezone %}{{ req.created_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
+            <td class="text-end stack-actions" data-label="">
+              <span class="row-actions">
+                <form method="post" action="{{ decide_action }}" class="d-inline">
+                  {% csrf_token %}
+                  <details class="text-start mb-1" open>
+                    <summary>Roles they get</summary>
+                    {% include "_role_ticks.html" with ticks=req.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp=req.role_idp legend="Roles they get when accepted" intro="Untick any to leave it out." %}
+                  </details>
+                  <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
+                </form>
+                <form method="post" action="{{ decide_action }}" class="d-inline"
+                      data-confirm-label="{% if req.already_referee %}Close the request{% else %}Decline the request{% endif %}" data-confirm="{% if req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Decline the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button>
+                </form>
+              </span>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+  </div>
+{% endif %}

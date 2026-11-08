@@ -28,7 +28,7 @@ from core.models import (
     validate_tiebreak_order,
 )
 from core.regions import timezone_aliases
-from core.roles import ROLES, Sport
+from core.roles import ROLES, SPORTS_ORDERED
 from core.scopes import tournaments_editable_by
 from core.widgets import PickList
 from rescue.models import RescueLeagueConfig
@@ -148,7 +148,7 @@ class TournamentSettingsForm(forms.ModelForm):
                 "Other volunteers may accept or decline volunteer requests"
             ),
             "referees_may_decide_requests": "Referees may accept or decline volunteer requests",
-            "show_join_link_to_members": "Show the referee join link to members",
+            "show_join_link_to_members": "Show the join links to members",
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
@@ -176,7 +176,7 @@ class TournamentSettingsForm(forms.ModelForm):
                 sport.value.title(),
                 [(key, role.display_label) for key, role in ROLES.items() if role.sport == sport],
             )
-            for sport in Sport
+            for sport in SPORTS_ORDERED
             if any(role.sport == sport for role in ROLES.values())
         ],
         help_text=(

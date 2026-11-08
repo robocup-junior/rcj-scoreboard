@@ -48,6 +48,19 @@ DEFAULT_CONTACTS = ("member", "mentor")
 SECTIONS = ("teams", "referees", "volunteers")
 PEOPLE = ("referees", "volunteers")
 DISCIPLINES = ("soccer", "rescue", "onstage")
+#: How the trees list the disciplines (VA-05).
+ORDER = ("rescue", "onstage", "soccer")
+
+
+def discipline_name(discipline: str) -> str:
+    """ "Rescue", "OnStage", "Soccer": the kind of league as people write it."""
+    from core.models import League
+
+    return (
+        League.Type(discipline).label
+        if discipline in League.Type.values
+        else discipline.title()
+    )
 
 
 def empty() -> dict:
@@ -139,7 +152,8 @@ def _disciplines(tournament) -> dict[str, list]:
     out: dict[str, list] = {}
     for league in tournament.leagues.order_by("order", "abbrev"):
         out.setdefault(league.league_type, []).append(league)
-    return out
+    # Rescue, OnStage, Soccer everywhere (VA-05), whatever order the leagues were made in.
+    return {d: out[d] for d in ORDER if d in out} | {d: v for d, v in out.items() if d not in ORDER}
 
 
 class Directory:
@@ -437,11 +451,15 @@ def tree(tournament) -> list[dict]:
         vols.setdefault(league_id, set()).add(volunteer_id)
     out = [{"id": "everyone", "label": "Everyone in the tournament", "children": []}]
     for discipline, leagues in by_discipline.items():
-        node = {"id": f"discipline:{discipline}", "label": discipline.title(), "children": []}
+        node = {
+            "id": f"discipline:{discipline}",
+            "label": discipline_name(discipline),
+            "children": [],
+        }
         node["children"].append(
             {
                 "id": f"teams:{discipline}",
-                "label": f"{discipline.title()} teams",
+                "label": f"{discipline_name(discipline)} teams",
                 "contacts": list(DEFAULT_CONTACTS),
                 "children": [
                     {
@@ -457,7 +475,7 @@ def tree(tournament) -> list[dict]:
             node["children"].append(
                 {
                     "id": f"referees:{discipline}",
-                    "label": f"{discipline.title()} referees",
+                    "label": f"{discipline_name(discipline)} referees",
                     "children": [
                         {
                             "id": f"referee-league:{lg.pk}",
@@ -471,7 +489,7 @@ def tree(tournament) -> list[dict]:
         node["children"].append(
             {
                 "id": f"volunteers:{discipline}",
-                "label": f"{discipline.title()} volunteers",
+                "label": f"{discipline_name(discipline)} volunteers",
                 "children": [
                     {
                         "id": f"volunteer-league:{lg.pk}",
@@ -649,7 +667,7 @@ def tree_choices(directory: Directory, *, mode: str = "full") -> list:
                 vols_of.setdefault(league_id, []).append(volunteer_id)
     choices: list = [("everyone", "Everyone in the tournament")]
     for discipline, leagues in directory.by_discipline.items():
-        title = discipline.title()
+        title = discipline_name(discipline)
         sections: list = []
         league_groups = []
         for lg in leagues:
@@ -752,7 +770,10 @@ def people_choices(directory: Directory) -> list:
         rows = [(f"u:{i}", label(users[i])) for i in sorted(ids, key=lambda i: label(users[i]))]
         if rows:
             groups.append(
-                (PickGroup(f"{discipline.title()} committee and roles · {len(rows)}"), rows)
+                (
+                    PickGroup(f"{discipline_name(discipline)} committee and roles · {len(rows)}"),
+                    rows,
+                )
             )
     refs = [
         (f"r:{pk}", row["name"])

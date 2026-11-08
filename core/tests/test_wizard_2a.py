@@ -157,7 +157,7 @@ def test_the_panel_and_the_settings_page_use_the_same_labels(host_client, starte
     panel = host_client.get(_url("staff_roles", started)).content.decode()
     settings_page = host_client.get(_url("edit", started)).content.decode()
     for label in (
-        "Show the referee join link to members",
+        "Show the join links to members",
         "Show volunteer application on tournament page",
         "Other volunteers may accept or decline volunteer requests",
         "Referees may accept or decline volunteer requests",

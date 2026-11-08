@@ -18,10 +18,10 @@ from core.models import (
     League,
     PendingToast,
     RegionAdmin,
-    Team,
     Tournament,
     TournamentMembership,
     UserPreference,
+    VolunteerRequest,
 )
 from core.nav_sections import resolve_section
 from core.roles import Cap
@@ -45,6 +45,11 @@ _EMPTY_NAV = {
     "nav_in_sport_tree": False,
     "nav_tournament_team_count": 0,
     "nav_caps": frozenset(),
+    # A staff seat here (admin, host, a role grant or a reviewer row): only they see the admin
+    # sidebar (VA-01). Applicants, team contacts and the public see their own pages only.
+    "nav_is_staff": False,
+    # Volunteer requests waiting for a decision, for the Volunteer Accounts entry (VA-02).
+    "nav_request_count": 0,
     "nav_draft_count": 0,
     "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
@@ -175,10 +180,19 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             caps_for=lambda sport: snapshot.caps(sport=sport),
             order=user.nav_sport_order,
         ),
-        "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
+        # Each fetched league already carries this count; avoid another count query.
+        "nav_tournament_team_count": sum(league.nav_team_count for league in leagues),
         # Tournament-wide caps for the shell (sidebar, topbar): ``"mail.send" in nav_caps``.
         "nav_caps": snapshot.caps(),
         "nav_is_host": snapshot.everything,
+        "nav_is_staff": snapshot.has_role,
+        "nav_request_count": (
+            VolunteerRequest.objects.filter(
+                tournament__slug=slug, status=VolunteerRequest.Status.PENDING
+            ).count()
+            if Cap.STAFF_GRANT in snapshot.caps()
+            else 0
+        ),
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
         "nav_my_matches_url": (

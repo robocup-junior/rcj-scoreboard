@@ -3,7 +3,7 @@
 
 {% block tournament_actions %}
   {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
-  <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
+  {% if nav_is_staff %}<a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>{% endif %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
@@ -78,19 +78,12 @@
   </div>
 {% endif %}
 
-{% if pending_volunteer_requests %}
-  <div class="alert alert-info" role="status">
-    <a href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests">
-      {{ pending_volunteer_requests }} volunteer request{{ pending_volunteer_requests|pluralize }} awaiting your review →
-    </a>
-  </div>
-{% endif %}
 
 {% if decidable_requests or peer_rows %}
   <div class="panel" aria-labelledby="decide-title">
-    <div class="panel-head"><div class="panel-title" id="decide-title">Wait list <span class="muted">· {{ decidable_requests|length }}</span></div><a class="btn btn-sm" href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests" title="The requests live on the Referees page; this is a shortcut">Open on Referees</a></div>
+    <div class="panel-head"><div class="panel-title" id="decide-title">Waiting for approval <span class="muted">· {{ decidable_requests|length }}</span></div></div>
     <div class="panel-body">
-      {% if not decidable_requests %}<p class="muted mb-2">Nobody is on the wait list.</p>{% endif %}
+      {% if not decidable_requests %}<p class="muted mb-2">Nobody is waiting for approval.</p>{% endif %}
       {% for req in decidable_requests %}
         {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
         <div class="d-flex flex-wrap gap-2 align-items-center mb-2">

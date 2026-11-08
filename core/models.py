@@ -531,6 +531,21 @@ class JoinLink(models.Model):
         """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
         return bool(self.auto_approve and self.role_keys)
 
+    @property
+    def enlists_referee(self) -> bool:
+        """Whether joining through this link makes a Referee row (VA-04). Referees are a Soccer
+        model, so a link for another kind of league does not: one whose roles are all Rescue or
+        OnStage roles, or a role-less default "<Rescue/OnStage> volunteers" link. The link has
+        no kind of league of its own, so that is read from its roles and its default label."""
+        from core.join_links import discipline_label
+
+        if self.role_keys:
+            return any(
+                ROLES[k].sport.value == League.Type.SOCCER for k in self.role_keys if k in ROLES
+            )
+        others = (v for v, _ in League.Type.choices if v != League.Type.SOCCER)
+        return self.label not in {discipline_label(v) for v in others}
+
     @classmethod
     def create_for(cls, tournament, **fields) -> JoinLink:
         """A new link with a fresh unused code."""
