@@ -25,8 +25,8 @@
         {% for folder_team in folder_teams %}
         <tr>
           <td class="stack-title">{{ folder_team.name }}{% if everyone %} <span class="muted">&middot; {{ folder_team.league.abbrev }}</span>{% endif %}</td>
-          <td>{% team_portal_actions folder_team part="link" %}</td>
-          <td style="text-align:right">{% team_portal_actions folder_team part="buttons" %}</td>
+          <td class="portal-link-cell">{% team_portal_actions folder_team part="link" %}</td>
+          <td class="portal-actions-cell" style="text-align:right">{% team_portal_actions folder_team part="buttons" %}</td>
         </tr>
         {% endfor %}
       </tbody>

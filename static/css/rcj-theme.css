@@ -1246,6 +1246,9 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 .progress-status-result { display: flex; align-items: center; gap: 8px; }
 .progress-result { font-weight: 600; white-space: nowrap; }
 .progress-nowrap { white-space: nowrap; }
+/* Cabinet team table: the buttons stay on one line each, a long portal link wraps anywhere. */
+.portal-actions-cell .btn { white-space: nowrap; }
+.portal-link-cell { word-break: break-all; }
 .progress-missing { color: var(--mute); font-style: italic; }
 .progress-action, .progress-action-head { text-align: right; }
 /* status-<status> variants are emitted by the progress template. */
