@@ -200,6 +200,7 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         types = field_types.choices(tournament)
         table_type = self.fields["table_type"] = forms.ChoiceField(
             label=self.fields["table_type"].label,
+            initial=self.fields["table_type"].initial,
             choices=types,
             required=False,
             widget=forms.RadioSelect,

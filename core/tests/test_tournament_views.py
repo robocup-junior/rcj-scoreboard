@@ -579,7 +579,7 @@ class TestScheduleSettingsView:
     ):
         html = host_client.get(url).content.decode()
         names = (
-            "Rest between a team&#x27;s matches",
+            "Minimum rest before match (minutes)",
             "Transition between a team&#x27;s other items",
         )
         warnings_at = html.index(">Warnings<")
