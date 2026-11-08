@@ -177,11 +177,12 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
         link (``kind``, ``name``, ``when``, ``instances``). The form validates every value."""
         get = self.request.GET
         initial = {}
-        for param in ("kind", "name"):
-            if get.get(param):
-                initial[param] = get[param]
+        if get.get("name"):
+            initial["name"] = get["name"]
+        if get.get("kind"):
+            initial["categories"] = [get["kind"]]
         if get.get("categories"):  # the first category is the primary one
-            initial["kind"] = get["categories"].split(",")[0].strip()
+            initial["categories"] = [c.strip() for c in get["categories"].split(",") if c.strip()]
         if get.get("length", "").isdigit() and 1 <= int(get["length"]) <= 480:
             initial["length"] = int(get["length"])
         if get.get("table", "").isdigit():
@@ -278,7 +279,7 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             )
         messages.success(
             request,
-            f"Added {len(created)} draft event{'s' if len(created) != 1 else ''}. "
+            f"Added {len(created)} draft calendar item{'s' if len(created) != 1 else ''}. "
             "Publish them when they are final.",
         )
         return redirect(safe_next_url(request) or self.url("tournament:calendar"))
@@ -298,7 +299,7 @@ class _EventObjectMixin:
 
     def permission_denied_message(self) -> str:
         if self.event.is_competition_wide:
-            return role_denied_message("hosts", self.tournament)
+            return role_denied_message("organizers", self.tournament)
         return super().permission_denied_message()
 
 
@@ -313,7 +314,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
 
     @property
     def form_title(self):
-        return f"Edit event: {self.event.name}"
+        return f"Edit calendar item: {self.event.name}"
 
     def get_form(self):
         offered = list(self.tournament.leagues.order_by("order", "abbrev"))
@@ -341,7 +342,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
         }
         return {
             "name": event.name,
-            "kind": event.kind,
+            "categories": list(event.categories or [event.kind]),
             "place": event.place,
             "tables": list(event.fields.all()),
             "audience": audience_module.effective(event),
@@ -562,27 +563,27 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
 
 
 class TeamEventCancelView(_EventConfirmView):
-    heading = "Cancel this event"
+    heading = "Cancel this calendar item"
     warning = (
-        "A cancelled event stays on the list and on the team's schedule as cancelled, and it "
-        "stops blocking the teams' time and its table. You can reinstate it by editing it."
+        "A cancelled calendar item stays on the list and on the team's schedule as cancelled, and it "
+        "stops blocking the teams' time and its field. You can reinstate it by editing it."
     )
-    submit_label = "Cancel the event"
+    submit_label = "Cancel the calendar item"
 
     def apply(self):
         set_cancelled(self.tournament, self.event, cancelled=True)
 
 
 class TeamEventDeleteView(_EventConfirmView):
-    heading = "Delete this event"
+    heading = "Delete this calendar item"
     warning = (
-        "The event disappears for good (the change stays in the Activity log). If it was "
+        "The calendar item disappears for good (the change stays in the Activity log). If it was "
         "published to teams or the public, the people who were told about it and have schedule "
         'change notices on get a "No longer on your schedule" notice (drafts, lunch and '
-        "blocked periods tell nobody). If they have seen it, cancel it instead: it then stays "
+        "Avoid calendar items tell nobody). If they have seen it, cancel it instead: it then stays "
         "on the schedule as cancelled."
     )
-    submit_label = "Delete the event"
+    submit_label = "Delete the calendar item"
     danger = True
 
     def apply(self):
@@ -720,7 +721,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
             return self.render_to_response(
                 self.get_context_data(error=str(exc), new=post), status=400
             )
-        messages.success(request, "Saved the event categories.")
+        messages.success(request, "Saved the calendar item categories.")
         return redirect(self.url("tournament:event_categories"))
 
 
@@ -766,7 +767,7 @@ class EventCategoryDeleteView(_EventAccessMixin, TemplateView):
             request,
             f"Deleted {self.category.label}"
             + (
-                f"; moved {moved} event{'s' if moved != 1 else ''} to {move_to.label}."
+                f"; moved {moved} calendar item{'s' if moved != 1 else ''} to {move_to.label}."
                 if moved
                 else "."
             ),

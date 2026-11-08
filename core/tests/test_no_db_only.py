@@ -1,0 +1,329 @@
+"""No feature lives only in the database (W3-R3, DW7-L58 a/b, DW7-L46).
+
+The 2026-11-07 sweep (``DBONLY.md``) found models and fields that only Django admin, a migration or
+a test could reach: inspection points, checklists, who confirmed a condition, region admins. The
+user's rule: a feature that exists must have a screen. This test pins it.
+
+(a) Every project model (the enumeration of ``test_audit_scope.py``) needs a way for a
+    non-admin user to write it, one of:
+
+    * a ``ModelForm`` with ``Meta.model`` in project code (found by importing every module);
+    * ``WRITERS``: model -> the URL name of the view that creates or edits it (the model is
+      written by that view's POST or by a helper it calls);
+    * ``ADMIN_ONLY``: model -> why no screen is wanted (DBONLY.md (a), "intended or bookkeeping");
+    * ``PENDING``: model -> the open task that removes the gap. Reported as an expected failure
+      (xfail) until that task lands; the test fails as soon as the model gains a path, so the
+      entry must then be deleted.
+
+(b) Every field in ``SHOWN_FIELDS`` is shown in at least one template. A field that is not shown
+    yet sits in ``SHOWN_PENDING`` with the task that shows it (expected failure, strict).
+
+The registries live here, not in ``core/db_only.py``, so that this task changes test files only.
+Growing ``ADMIN_ONLY`` needs the user's OK (plan section 0).
+
+DW7-L46 ("hidden or lost"): the answer, written down by the sweep, is that the mechanism for
+putting a condition on a robot at inspection exists on the robot inspection page; only the
+who/where record was hidden. ``SHOWN_FIELDS`` / ``SHOWN_PENDING`` keep that answer current.
+"""
+
+from __future__ import annotations
+
+import importlib
+import pkgutil
+import re
+from functools import cache
+from pathlib import Path
+
+import pytest
+from django import forms
+from django.apps import apps
+from django.conf import settings
+from django.urls import URLPattern, URLResolver, get_resolver
+
+pytestmark = pytest.mark.django_db
+
+_APPS = ("core", "soccer", "rescue")
+
+# ---------------------------------------------------------------------------
+# The registries
+# ---------------------------------------------------------------------------
+
+#: model label -> URL name of the view whose POST creates or edits it (directly or through a
+#: helper it calls). Reviewed by hand against the sweep; the test checks the name still exists.
+WRITERS: dict[str, str] = {
+    "core.User": "accounts:verify",  # first sign-in by e-mail link creates the account
+    "core.TournamentMembership": "tournament:staff_roles",
+    "core.StaffGrant": "tournament:staff_roles",
+    "core.VolunteerRequest": "tournament:volunteer_request",
+    "core.StageRound": "tournament:stage_next_round",
+    "core.TodoDismissal": "tournament:todo_dismiss",
+    "core.PlaceOverride": "soccer:place_override",
+    "core.QualifyOverride": "soccer:place_override",
+    "core.CalendarExportLink": "tournament:ical_link_create",
+    "core.ReminderRule": "tournament:calendar_reminders",
+    "core.NotificationOptIn": "core:notify_manage",
+    "core.NotificationRecipientState": "tournament:calendar_publish",  # planner baseline
+    "core.NotifiedItemState": "tournament:calendar_publish",  # what each person was told
+    "core.TeamFollow": "tournament:team_follow",
+    "core.OutboundEmail": "tournament:mail_compose",
+    "core.Mailing": "tournament:mail_compose",
+    "core.EventCategory": "tournament:event_categories",
+    "core.TeamEvent": "tournament:team_event_create",
+    "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
+    "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
+    "soccer.AwardScore": "soccer:award_scores",
+    "soccer.SoccerStageConfig": "tournament:stage_create",
+    "soccer.InspectionCustomItem": "soccer:inspection_items",
+    "soccer.Robot": "soccer:robot_inspection",
+    "soccer.Inspection": "soccer:robot_inspection",
+    "soccer.InspectionCondition": "soccer:robot_inspection",
+    "soccer.InspectionMeasurement": "soccer:robot_inspection",
+    "soccer.RefereeAvailability": "tournament:referee_edit",
+    "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
+    "soccer.MatchReferee": "soccer:match_referee_assign",
+    "soccer.ResultSubmission": "soccer_api:match_result",
+    "soccer.RefereePlanDraft": "soccer:referee_plan",
+    "soccer.FieldAvailability": "tournament:calendar_paint",
+    "soccer.FieldHoursDay": "tournament:calendar_paint",
+    "soccer.LeagueScheduleOverrides": "tournament:league_edit",
+    "rescue.RescueTeamProfile": "rescue:team_portal_create",
+    "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
+    "rescue.CabinetFile": "rescue:cabinet_league",
+    "rescue.MaterialsSeeded": "materials:hub",  # marks that the standard items were created once
+    "rescue.TeamDocumentVersion": "rescue:team_document",  # a copy of each hand-in save
+    "rescue.DocumentFile": "rescue:team_document",
+    "rescue.DocumentAnswerImage": "rescue:team_document_upload_image",
+    "rescue.DocumentReviewer": "tournament:staff_roles",  # mirrors the reviewer grant
+    "rescue.DocumentReview": "rescue:document_review_team",
+    "rescue.ReviewBlock": "rescue:document_review_config",
+    "rescue.ReviewQuestion": "rescue:document_review_config",
+    "rescue.ReviewAssignment": "rescue:document_review_assignments",
+    "rescue.SurveyAnswer": "rescue:team_survey",
+    "rescue.SurveyFileAnswer": "rescue:team_survey",
+    "rescue.RescueReservationBooking": "rescue:team_reservation",
+    "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
+}
+
+#: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.
+#: ``core.ShortLink`` (also listed there) has a ``ModelForm``, so it needs no entry here.
+ADMIN_ONLY: dict[str, str] = {
+    "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
+    "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
+    "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
+    "core.VolunteerAssignment": "synced from the roles a volunteer holds (builtin_roles.sync); shown on the volunteer pages",
+    "core.RegionAdmin": "granted in Django admin by site admins (VA-09 a); a page is backlog NB-37",
+    "soccer.InspectionChecklistVersion": "immutable snapshot written when an inspection is recorded; needs no screen of its own",
+}
+
+#: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the wave-3 task that removes the
+#: gap). Expected failures until that task lands.
+PENDING: dict[str, tuple[str, str]] = {
+    "soccer.InspectionPoint": (
+        "IN-01, DW7-L58",
+        "W3-C1: inspection settings per league with points",
+    ),
+    "soccer.InspectionChecklist": ("IN-02, DW7-L58", "W3-C2: checklist list, editor, assign"),
+    "soccer.InspectionChecklistItem": ("IN-02, DW7-L58", "W3-C2: the checklist editor edits items"),
+}
+
+#: "Model.field" -> shown in at least one template (DBONLY.md (b)).
+SHOWN_FIELDS = (
+    "Inspection.point",
+    "Inspection.checklist_version",
+    "InspectionCondition.met_by",
+    "InspectionCondition.met_via",
+    "InspectionCondition.met_match",
+    "Inspection.cleared_by",
+)
+
+#: Fields of ``SHOWN_FIELDS`` that no template shows yet: field -> (ledger rows, task).
+SHOWN_PENDING: dict[str, tuple[str, str]] = {
+    "Inspection.point": ("IN-01, DW7-L58", "W3-C1: the desk records against points"),
+    "InspectionCondition.met_by": (
+        "IN-08, DW7-L58",
+        "W3-C4: who met / cleared a condition is shown",
+    ),
+    "InspectionCondition.met_via": (
+        "IN-08, DW7-L58",
+        "W3-C4: who met / cleared a condition is shown",
+    ),
+    "InspectionCondition.met_match": (
+        "IN-08, DW7-L58",
+        "W3-C4: who met / cleared a condition is shown",
+    ),
+    "Inspection.cleared_by": ("IN-08, DW7-L58", "W3-C4: who met / cleared a condition is shown"),
+}
+
+
+# ---------------------------------------------------------------------------
+# What the code has
+# ---------------------------------------------------------------------------
+
+
+def _project_models():
+    """The enumeration of ``test_audit_scope.py``."""
+    return [
+        model
+        for model in apps.get_models()
+        if model._meta.app_label in _APPS and not model._meta.auto_created
+    ]
+
+
+def _subclasses(cls):
+    for sub in cls.__subclasses__():
+        yield sub
+        yield from _subclasses(sub)
+
+
+@cache
+def _modelform_models() -> frozenset[str]:
+    """Labels of models with a project ``ModelForm`` (admin and test forms do not count)."""
+    for app in _APPS:
+        package = importlib.import_module(app)
+        for module in pkgutil.walk_packages(package.__path__, f"{app}."):
+            name = module.name
+            if ".tests" in name or ".migrations" in name or ".management" in name:
+                continue
+            if name.endswith(".admin") or name.endswith(".conftest"):
+                continue
+            importlib.import_module(name)
+    labels = set()
+    for form in _subclasses(forms.ModelForm):
+        model = getattr(getattr(form, "Meta", None), "model", None)
+        module = form.__module__
+        if model is None or module.split(".")[0] not in _APPS:
+            continue
+        if module.endswith(".admin") or ".tests" in module:
+            continue
+        labels.add(model._meta.label)
+    return frozenset(labels)
+
+
+@cache
+def _route_names() -> frozenset[str]:
+    names = set()
+
+    def walk(patterns, namespace=""):
+        for entry in patterns:
+            if isinstance(entry, URLResolver):
+                ns = (
+                    f"{namespace}:{entry.namespace}"
+                    if namespace and entry.namespace
+                    else (entry.namespace or namespace)
+                )
+                walk(entry.url_patterns, ns)
+            elif isinstance(entry, URLPattern) and entry.name:
+                names.add(f"{namespace}:{entry.name}" if namespace else entry.name)
+
+    walk(get_resolver().url_patterns)
+    return frozenset(names)
+
+
+def _has_path(label: str) -> bool:
+    return label in _modelform_models() or label in WRITERS or label in ADMIN_ONLY
+
+
+# ---------------------------------------------------------------------------
+# (a) models
+# ---------------------------------------------------------------------------
+
+
+def test_every_model_has_a_non_admin_write_path():
+    problems = []
+    for model in _project_models():
+        label = model._meta.label
+        if not _has_path(label) and label not in PENDING:
+            problems.append(
+                f"{label}: only Django admin, a migration or a service can write it. Give it a "
+                "ModelForm, list the view that writes it in WRITERS, explain it in ADMIN_ONLY "
+                "(needs the user's OK), or build the screen"
+            )
+    assert not problems, "\n" + "\n".join(problems)
+
+
+def test_the_registries_are_not_stale():
+    labels = {m._meta.label for m in _project_models()}
+    forms_for = _modelform_models()
+    problems = []
+    for table, name in ((WRITERS, "WRITERS"), (ADMIN_ONLY, "ADMIN_ONLY"), (PENDING, "PENDING")):
+        problems += [f"{name} names no model: {k}" for k in sorted(set(table) - labels)]
+    problems += [
+        f"WRITERS names no route for {label}: {view}"
+        for label, view in sorted(WRITERS.items())
+        if view not in _route_names()
+    ]
+    for label in sorted(set(ADMIN_ONLY) & forms_for):
+        problems.append(f"ADMIN_ONLY lists {label}, which has a ModelForm: delete the entry")
+    for label in sorted(set(WRITERS) & forms_for):
+        problems.append(f"WRITERS lists {label}, which has a ModelForm: delete the entry")
+    for label in sorted((set(WRITERS) | set(ADMIN_ONLY)) & set(PENDING)):
+        problems.append(f"{label} is in PENDING but already has a path: delete the PENDING entry")
+    for label in sorted(set(WRITERS) & set(ADMIN_ONLY)):
+        problems.append(f"{label} is in both WRITERS and ADMIN_ONLY")
+    for table, name in ((ADMIN_ONLY, "ADMIN_ONLY"),):
+        problems += [f"{name} {k} has no reason" for k, v in table.items() if not v.strip()]
+    assert not problems, "\n" + "\n".join(problems)
+
+
+@pytest.mark.parametrize("label", sorted(PENDING))
+def test_pending_models_are_expected_failures(label):
+    ledger, task = PENDING[label]
+    if label in _modelform_models() or label in WRITERS or label in ADMIN_ONLY:
+        pytest.fail(f"{label} now has a non-admin write path: delete it from PENDING ({task})")
+    pytest.xfail(f"{label} has no screen yet ({ledger}; {task})")
+
+
+# ---------------------------------------------------------------------------
+# (b) fields
+# ---------------------------------------------------------------------------
+
+
+@cache
+def _template_text() -> str:
+    roots = {Path(settings.BASE_DIR) / "templates"}
+    for app in _APPS:
+        roots.add(Path(importlib.import_module(app).__path__[0]) / "templates")
+    chunks = []
+    for root in sorted(roots):
+        if root.is_dir():
+            for path in sorted(root.rglob("*.html")):
+                chunks.append(path.read_text(encoding="utf-8"))
+    return "\n".join(chunks)
+
+
+#: Fields a template shows under another name: field -> a regex for the template text.
+SHOWN_AS = {
+    # robot_readonly.html: "Checked against {{ entry.version.checklist.name }} v{{ ... }}"
+    "Inspection.checklist_version": r"entry\.version\.checklist",
+}
+
+
+def _shown(field: str) -> bool:
+    if field in SHOWN_AS:
+        return bool(re.search(SHOWN_AS[field], _template_text()))
+    attr = field.split(".", 1)[1]
+    return bool(re.search(rf"(?:\.|['\"]){re.escape(attr)}(?![\w])", _template_text()))
+
+
+def test_shown_fields_are_real_fields():
+    problems = []
+    for entry in SHOWN_FIELDS:
+        model_name, field = entry.split(".")
+        model = next((m for m in _project_models() if m.__name__ == model_name), None)
+        if model is None or field not in {f.name for f in model._meta.get_fields()}:
+            problems.append(f"SHOWN_FIELDS names no field: {entry}")
+    problems += [
+        f"SHOWN_PENDING not in SHOWN_FIELDS: {k}" for k in set(SHOWN_PENDING) - set(SHOWN_FIELDS)
+    ]
+    assert not problems, "\n" + "\n".join(problems)
+
+
+@pytest.mark.parametrize("field", SHOWN_FIELDS)
+def test_stored_fields_are_shown_somewhere(field):
+    shown = _shown(field)
+    if field in SHOWN_PENDING:
+        ledger, task = SHOWN_PENDING[field]
+        if shown:
+            pytest.fail(f"{field} is shown now: delete it from SHOWN_PENDING ({task})")
+        pytest.xfail(f"{field} is stored and shown nowhere ({ledger}; {task})")
+    assert shown, f"{field} is stored but no template shows it"

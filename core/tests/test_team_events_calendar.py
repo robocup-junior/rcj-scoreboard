@@ -76,7 +76,7 @@ def test_week_view_shows_one_band_per_day(host_client, tournament, league):
     for hour in (9, 10, 11):
         event(tournament, leagues=[league], hour=hour)
     html = host_client.get(url(tournament, view="week")).content.decode()
-    assert "3 events" in html
+    assert "3 calendar items" in html
 
 
 def test_the_editor_link_follows_edit_rights(client_for, tournament, league):

@@ -23,7 +23,7 @@ class _PeerRolesGate(RoleRequiredMixin):
 
     def permission_denied_message(self) -> str:
         return (
-            "Only hosts, committees and (if the hosts allow it) other volunteers can change "
+            "Only organizers, committees and (if the organizers allow it) other volunteers can change "
             "volunteers' roles here."
         )
 

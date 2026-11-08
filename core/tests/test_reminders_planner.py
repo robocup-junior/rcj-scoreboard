@@ -214,10 +214,10 @@ def test_an_interview_gets_the_wildcard_thirty_minutes_and_lunch_gets_nothing():
 
 def test_back_to_the_suggested_reminders_restores_the_wildcard_and_lunch(world):  # noqa: F811
     ReminderRule.objects.filter(tournament=world.tournament, category="").update(
-        reminders=[{"before": 99}]
+        reminders=[{"before": 99}], updated_at=timezone.now()
     )
     ReminderRule.objects.filter(tournament=world.tournament, category="lunch").update(
-        reminders=[{"before": 10}]
+        reminders=[{"before": 10}], updated_at=timezone.now()
     )
     reminders.restore_suggested(world.tournament)
     rules = reminders.load_rules(world.tournament)

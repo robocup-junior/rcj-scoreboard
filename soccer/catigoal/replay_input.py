@@ -564,7 +564,7 @@ def summarise(data):
             elif s["kind"] == "final_and_third":
                 parts.append("final + third-place match (top 4, no semis)")
             else:
-                parts.append(f"round robin x{s['legs']} leg(s), {len(s['matches'])} games")
+                parts.append(f"round robin x{s['legs']} leg(s), {len(s['matches'])} matches")
         lines.append(
             f"  {league['abbrev']}: {len(league['teams'])} teams; {'; '.join(parts)}; "
             f"seeds from {league['seed_source']}"

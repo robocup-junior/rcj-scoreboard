@@ -298,7 +298,7 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
         league = self.capability_league()
         sport = league.league_type if league is not None else self.capability_sport
         names = [r.label for r in ROLES.values() if cap in r.caps and sport in (None, r.sport)]
-        holders = f"{', '.join(names)} and hosts" if names else "hosts"
+        holders = f"{', '.join(names)} and organizers" if names else "organizers"
         return role_denied_message(holders, self.tournament)
 
 

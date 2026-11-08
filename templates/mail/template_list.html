@@ -5,10 +5,11 @@
   <span class="cur">Templates</span>
 {% endblock %}
 
-{% block tournament_heading %}Mail templates{% endblock %}
+{% block page_title %}Message Templates · {% endblock %}
+{% block tournament_heading %}Message templates{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing mails</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
   <a class="btn btn-primary" href="{% url 'tournament:mail_template_create' slug=tournament.slug %}">New template</a>
 {% endblock %}
 
@@ -42,7 +43,7 @@
                 <form method="post"
                       action="{% url 'tournament:mail_template_delete' slug=tournament.slug pk=t.pk %}"
                       class="d-inline"
-                      onsubmit="return confirm('Delete this template?');">
+                      data-confirm="Delete the template {{ t.name }}? This cannot be undone." data-confirm-label="Delete the template">
                   {% csrf_token %}
                   <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                 </form>

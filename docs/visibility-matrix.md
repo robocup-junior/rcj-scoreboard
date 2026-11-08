@@ -31,11 +31,11 @@ this table and the code disagree.
 - **Team events** use the same two values (`TeamEvent.visibility`). Their old "teams" level
   became *published*.
 - **Event blocks** keep their yes/no `public` flag: *public* means published here. Only
-  information blocks depend on it; lunch and blocked periods always show on team calendars.
+  information blocks depend on it; lunch and Avoid events always show on team calendars.
 - **Standings and results are public** and never hidden by visibility (live updates come later).
 - **Stage completion is derived** from the matches (`core.stage_summary`, the award ranking).
   `Stage.status` is no longer read for Soccer. Rescue still reads it (V6), so the column stays.
-- **Staff** (hosts, committee, scorekeepers with schedule rights) see everything on their pages.
+- **Staff** (organizers, committee, scorekeepers with schedule rights) see everything on their pages.
   **Referees** see their own assignments on their pages whatever the visibility; their calendar
   *feed* is a shareable link, so like the notifications it carries published items only.
 
@@ -50,7 +50,7 @@ editing it now.
 |---|---|---|---|---|---|---|---|
 | Match, published | yes | yes | yes | yes | yes | yes | yes |
 | Match, internal | no | no | yes | no | no | no | no |
-| Match, published, with unpublished changes | published | published | working | published | published | published | published |
+| Match, published, with changes not published | published | published | working | published | published | published | published |
 | Placeholder slot, shown (published match) | named | named | named | named | named | named | named |
 | Placeholder slot, hidden (published match) | generic | generic | named | generic | generic | generic | generic |
 | Team event, published | yes | yes | yes | yes | yes | yes | yes |
@@ -63,7 +63,7 @@ Columns, and the reader each one runs:
 
 - **Public schedule:** `core.team_schedule.team_schedule(public=True)`, the public team page.
 - **Team portal:** `team_schedule(public=False)`, My teams and the team portal.
-- **Staff pages:** the schedule and publish pages and the league page's "Up next" for a host, the team-event list, the event-block
+- **Staff pages:** the schedule and publish pages and the league page's "Up next" for an organizer, the team-event list, the event-block
   list, the stage standings.
 - **Notifications:** the planner's providers (`core.notifications.items`,
   `core.team_events_notify`). Notifications only ever concern published items.

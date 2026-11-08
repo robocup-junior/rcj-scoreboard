@@ -8,6 +8,7 @@ from django import forms
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field
 from core.numbering import natural_name_key
+from core.widgets import PickList
 from soccer.grid import is_five_minute_mark
 from soccer.importance import IMPORTANT_AT, MANUAL_IMPORTANT, MANUAL_NORMAL
 from soccer.models import Referee
@@ -18,7 +19,7 @@ def table_label(field) -> str:
     """ "Table 5 · 1v1" for a typed table, the bare name for "other"."""
     parts = [] if field.table_type == "other" else [field.get_table_type_display()]
     if field.is_test:
-        parts.append("test table")
+        parts.append("test field")
     return " \u00b7 ".join([field.name, *parts])
 
 
@@ -46,7 +47,7 @@ class MatchScheduleForm(forms.Form):
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),
         required=False,
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="referees selected"),
         help_text="Optional for manual scheduling. Selected referees must be available and eligible.",
     )
 

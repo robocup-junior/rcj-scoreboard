@@ -154,17 +154,23 @@
   });
   category.addEventListener("change", load);
 
+  async function runRemDo(verb) {
+    var data = await send(verb, false);
+    if (!data) return;
+    bullets(data);
+    paint(data);
+    fillRows(data.rows, data.at);
+    toast.textContent = data.message;
+    toast.hidden = false;
+  }
   root.querySelectorAll("[data-rem-do]").forEach(function (button) {
-    button.addEventListener("click", async function () {
+    button.addEventListener("click", function () {
       var verb = button.dataset.remDo;
-      if (verb === "remove" && !window.confirm("Remove every reminder here? They fall back to nothing, not to the default.")) return;
-      var data = await send(verb, false);
-      if (!data) return;
-      bullets(data);
-      paint(data);
-      fillRows(data.rows, data.at);
-      toast.textContent = data.message;
-      toast.hidden = false;
+      if (verb === "remove") {
+        window.rcjConfirm("Remove every reminder here? They fall back to nothing, not to the default.", function () { runRemDo(verb); }, "Remove all reminders here");
+        return;
+      }
+      runRemDo(verb);
     });
   });
 

@@ -283,7 +283,9 @@ def _mark(match, start, pitch, assignments, state, occupants, duration, tz, mova
                 f"Rest below the minimum for the {' and '.join(s.lower() for s in short)} team"
             )
         soft += [f"Blocked: {_block_label(b, tz)}" for b in blocked_overlaps(placement, state)]
-    soft += [f"Soft block: {_block_label(b, tz)}" for b in soft_blocked_overlaps(placement, state)]
+    soft += [
+        f"Try to avoid: {_block_label(b, tz)}" for b in soft_blocked_overlaps(placement, state)
+    ]
     soft += [f"Overlaps {what}" for what in team_event_overlaps(placement, state, tz)]
     if hard:
         return {"level": RED, "reasons": hard + soft, "swap": None}
@@ -325,7 +327,7 @@ def removes_referees_sentence(match, count: int, tz=None) -> str:
         start = match.scheduled_start.astimezone(tz) if tz else match.scheduled_start
         parts.append(f"its time ({start:%a %H:%M})")
     if match.field_id is not None:
-        parts.append(f"its table ({match.field.name})")
+        parts.append(f"its field ({match.field.name})")
     names = "; ".join(
         f"{mr.referee.first_name} {mr.referee.last_name}"
         for mr in match.match_referees.select_related("referee").all()
@@ -334,7 +336,7 @@ def removes_referees_sentence(match, count: int, tz=None) -> str:
         f"{count} referee assignment{'' if count == 1 else 's'}" + (f" ({names})" if names else "")
     )
     return (
-        f"Unplacing {match.code} removes "
+        f"Unscheduling {match.code} removes "
         + ", ".join(parts[:-1])
         + (" and " if len(parts) > 1 else "")
         + parts[-1]

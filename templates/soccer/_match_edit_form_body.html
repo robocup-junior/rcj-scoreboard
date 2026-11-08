@@ -1,6 +1,6 @@
 {# Shared by match_edit.html and match_edit_conflict.html. Non-field errors show in #}
 {# match_edit.html's "Not saved" summary; the conflict page's form is never bound. #}
-{% if match.capped_goals %}<p class="text-muted small mb-2" id="match-counts-as">Saved: {{ match.home_goals }}–{{ match.away_goals }} (actual). Counts as {{ match.capped_goals.0 }}–{{ match.capped_goals.1 }} in the standings: the league counts at most {{ match.stage.league.goal_diff_cap }} goals of difference per game.</p>{% endif %}
+{% if match.capped_goals %}<p class="text-muted small mb-2" id="match-counts-as">Saved: {{ match.home_goals }}–{{ match.away_goals }} (actual). Counts as {{ match.capped_goals.0 }}–{{ match.capped_goals.1 }} in the standings: the league counts at most {{ match.stage.league.goal_diff_cap }} goals of difference per match.</p>{% endif %}
 <div class="row row-cols-1 row-cols-md-2 g-3">
   {% include "soccer/_match_edit_side.html" with label="Home" side="home" team_name=match.home_team.name|default:match.home_placeholder confirmed=match.home_confirmed field=form.home_goals %}
   {% include "soccer/_match_edit_side.html" with label="Away" side="away" team_name=match.away_team.name|default:match.away_placeholder confirmed=match.away_confirmed field=form.away_goals %}

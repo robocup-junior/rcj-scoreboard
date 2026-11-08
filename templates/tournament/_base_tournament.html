@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% load tz wizard_extras %}
+{% load tz wizard_extras nav_extras %}
 
 {# Tournament frame: blocks tournament_heading, tournament_actions, tournament_content. #}
 
-{% block title %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% block page_title %}{% endblock %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
   {% include "_crumbs.html" %}
   {% block topbar_crumbs_extra %}{% endblock %}
 {% endblock %}
 
-{% block content %}
+{% block content %}{# Every page of a tournament shows times in the tournament's own zone, never UTC (CON-17/18). #}{% tournament_timezone %}
   {# data-swap-root: the part tab_swap.js replaces when a Documents tab is clicked. #}
   <div data-swap-root>
   {# The first day: date and time boxes open their picker there (datetime_open_month.js). #}
@@ -43,4 +43,4 @@
     {% block tournament_content %}{% endblock %}
   </div>
   </div>
-{% endblock %}
+{% end_tournament_timezone %}{% endblock %}

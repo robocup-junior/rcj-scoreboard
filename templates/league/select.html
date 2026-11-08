@@ -18,18 +18,18 @@
 
 <h2 class="h4 mb-2">Choose leagues</h2>
 <p class="small text-muted mb-2">
-  The list below is the catalog of standard RoboCupJunior leagues. Your event runs a league under
+  The list below is the catalog of standard RoboCupJunior leagues. Your tournament runs a league under
   another name, or one that is not listed? Add it with <a href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
   and give it the name you use; it then appears under &ldquo;Your own leagues&rdquo;.
 </p>
 {% if wizard_mode %}
 <p class="text-muted">
-  Tick the leagues that take part in this tournament. {% if wizard_preticked %}The four Soccer leagues are ticked to begin with because the start template you chose{% if template_label %} (&ldquo;{{ template_label }}&rdquo;){% endif %} includes them: untick any that your event does not run, and tick the Rescue leagues if you run them. {% endif %}OnStage is coming soon. Continue opens the settings page of each ticked league in turn; saving a league's settings goes on to the next one. A league you add with + New league carries on to the next step once it is saved. The format (Swiss rounds, finals) is set later, in the Stages step.
+  Tick the leagues that take part in this tournament. {% if wizard_preticked %}The four Soccer leagues are ticked to begin with because the start template you chose{% if template_label %} (&ldquo;{{ template_label }}&rdquo;){% endif %} includes them: untick any that your tournament does not run, and tick the Rescue leagues if you run them. {% endif %}OnStage is coming soon. Continue opens the settings page of each ticked league in turn; saving a league's settings goes on to the next one. A league you add with + New league carries on to the next step once it is saved. The format (Swiss rounds, finals) is set later, in the Stages step.
 </p>
 {% else %}
 <p class="text-muted">
   Tick the leagues played at this tournament. Unticking a league removes it,
-  as long as it has no teams, stage entries, matches or results yet. If it has setup (stages, referee settings, inspection items), you are asked first and shown what goes.
+  as long as it has no teams, teams in a stage, matches or results yet. If it has setup (stages, referee settings, inspection items), you are asked first and shown what goes.
 </p>
 {% endif %}
 
@@ -95,7 +95,7 @@
     {% if removal_confirm %}
       <button type="submit" name="confirm_removal" value="1" class="btn btn-danger">Remove and save</button>
     {% else %}
-      <button type="submit" class="btn btn-primary">Save leagues</button>
+      <button type="submit" class="btn btn-primary">Save</button>
     {% endif %}
     <a class="btn btn-outline-secondary"
        href="{% url 'tournament:league_list' slug=tournament.slug %}">Cancel</a>

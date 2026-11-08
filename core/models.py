@@ -230,7 +230,9 @@ class Tournament(models.Model):
     default_roles_for_self_added = models.BooleanField(default=True)
     # Reviewer conflict-of-interest rules switched OFF for the team materials (#402), by key
     # (``documents.conflicts.RULES``); stored as exclusions so a new rule is on by default.
-    materials_conflicts_off = models.JSONField(default=list, blank=True)
+    materials_conflicts_off = models.JSONField(
+        default=list, blank=True, verbose_name="document review conflict rules switched off"
+    )
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and ``disclosed``. Empty means
     # the published RCJ defaults and not disclosed (``soccer.award_ranking.scoring_for``).
@@ -238,7 +240,7 @@ class Tournament(models.Model):
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(
-        default=False, help_text="A host dismissed the dashboard's setup checklist."
+        default=False, help_text="An organizer dismissed the dashboard's setup checklist."
     )
     # The setup template this tournament was started from, e.g. "rcj-standard@1" (#310), or
     # "copy:<slug>" for a copy of an earlier tournament. Blank: started from nothing.
@@ -260,8 +262,8 @@ class Tournament(models.Model):
         "Show the referee join link to members",
         default=True,
         help_text=(
-            "Hosts, staff and referees of this tournament see the join link and "
-            "QR code on its main page, so they can invite other referees. Hosts "
+            "Organizers, staff and referees of this tournament see the join link and "
+            "QR code on its main page, so they can invite other referees. Organizers "
             "always see it on the Referees page."
         ),
     )
@@ -270,7 +272,7 @@ class Tournament(models.Model):
         default=True,
         help_text=(
             "While the tournament is public, its main page shows everyone a link and "
-            "QR code to ask to volunteer as a referee. You approve or deny each "
+            "QR code to ask to volunteer as a referee. You approve or decline each "
             "request on the Referees page."
         ),
     )
@@ -278,7 +280,7 @@ class Tournament(models.Model):
         "Volunteers may decide volunteer requests",
         default=True,
         help_text=(
-            "Besides hosts and the committees of the requested leagues' sports, the "
+            "Besides organizers and the committees of the requested leagues' sports, the "
             "tournament's other volunteers may accept or decline a volunteer request."
         ),
     )
@@ -287,7 +289,7 @@ class Tournament(models.Model):
         default=True,
         help_text=(
             "Every referee of the tournament may accept or decline a volunteer request, so "
-            "people can be added as they show up. Like any approver who is not a host, a "
+            "people can be added as they show up. Like any approver who is not an organizer, a "
             "referee can only give the roles they hold themselves."
         ),
     )
@@ -430,7 +432,7 @@ class OrganizerRequest(models.Model):
         blank=True,
         default="",
         max_length=2000,
-        help_text="Anything the region admins should know, e.g. who you are and where the event takes place.",
+        help_text="Anything the region admins should know, e.g. who you are and where the tournament takes place.",
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     decided_by = models.ForeignKey(
@@ -484,7 +486,7 @@ class JoinLink(models.Model):
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="join_links")
     label = models.CharField(
-        max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Helpers Saturday".'
+        max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Volunteers Saturday".'
     )
     code = models.CharField(max_length=JOIN_CODE_LENGTH, unique=True, editable=False)
     role_keys = models.JSONField(
@@ -576,7 +578,7 @@ class VolunteerRequest(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         APPROVED = "approved", "Approved"
-        DENIED = "denied", "Denied"
+        DENIED = "denied", "Declined"
 
     tournament = models.ForeignKey(
         Tournament, on_delete=models.CASCADE, related_name="volunteer_requests"
@@ -716,6 +718,7 @@ class League(models.Model):
         max_length=16,
         choices=Type.choices,
         default=Type.SOCCER,
+        verbose_name="what the league plays",
         help_text="Competition family this league belongs to.",
     )
 
@@ -742,7 +745,7 @@ class League(models.Model):
         default=SOCCER_GOAL_DIFF_CAP_DEFAULT,
         validators=[MinValueValidator(1)],
         help_text=(
-            "Most goals of difference one game counts for in the standings (15:3 counts as "
+            "Most goals of difference one match counts for in the standings (15:3 counts as "
             "13:3 with 10). Results keep the actual score. Empty = no cap."
         ),
     )
@@ -759,7 +762,7 @@ class League(models.Model):
         choices=[("", "None"), *TABLE_TYPE_CHOICES],
         blank=True,
         help_text=(
-            "The kind of table this league plays on. New tables of that type start with this "
+            "The kind of field this league plays on. New fields of that type start with this "
             "league ticked."
         ),
     )
@@ -774,7 +777,7 @@ class League(models.Model):
         blank=True,
         editable=False,
         help_text=(
-            "When a host published the league's final ranking (D-V4-14); empty means internal: "
+            "When an organizer published the league's final ranking (D-V4-14); empty means internal: "
             "the public sees live standings only."
         ),
     )
@@ -1084,7 +1087,7 @@ class Field(models.Model):
         max_length=8,
         choices=TABLE_TYPE_CHOICES,
         default="other",
-        help_text="1v1 or 2v2 for soccer tables; Other for anything else.",
+        help_text="1v1 or 2v2 for soccer fields; Other for anything else.",
     )
     leagues = models.ManyToManyField(
         League,
@@ -1093,17 +1096,18 @@ class Field(models.Model):
         help_text="Leagues this field may host. Empty means any league.",
     )
     feature_table = models.BooleanField(
+        "Feature field",
         default=False,
         help_text=(
-            "The feature table: when a Swiss round is paired, its top pairing is "
-            "placed here (if it has a slot), before the other pairings."
+            "The feature field: when a Swiss round is paired, its top pairing is "
+            "scheduled here (if it has a slot), before the other pairings."
         ),
     )
     is_test = models.BooleanField(
-        "Test table",
+        "Test field",
         default=False,
         help_text=(
-            "A table for testing robots, not for matches. Auto-place never uses it; a host "
+            "A field for testing robots, not for matches. Automatic scheduling never uses it; an organizer "
             "can still put a match on it by hand, after a warning."
         ),
     )
@@ -1413,7 +1417,7 @@ audit_register_site(OrganizerRequest)
 from core.ical_models import (  # noqa: E402
     CalendarExportLink,
 )
-from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402
 from core.models_volunteer import (  # noqa: E402
     Volunteer,
     VolunteerAssignment,
@@ -1429,10 +1433,26 @@ from core.notification_models import (  # noqa: E402, F401
     ReminderRule,
     TeamFollow,
 )
-from core.shorturl import ShortLink  # noqa: E402, F401
+from core.shorturl import ShortLink  # noqa: E402
 from core.team_event_models import EventCategory, TeamEvent  # noqa: E402
 
 audit_register(NotificationSettings, tournament="tournament")
+# A short link sits above any tournament, so its entries are site-scoped (user OK 2026-11-07,
+# ML-09 b). The click counter changes on every visit and is not a change by a person.
+audit_register_site(ShortLink, exclude_fields=["click_count"])
+# Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
+# without a tournament write no entry; W3-M2-fu copies them into every tournament.
+audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
+# A visitor following a team: the address is masked, like a volunteer's personal fields; the
+# manage token is a bearer secret and ``events`` is the follow's own trail (user OK 2026-11-07,
+# ML-09 b).
+audit_register(
+    TeamFollow,
+    tournament="tournament",
+    exclude_fields=["token", "events"],
+    mask_fields=["email"],
+    mask_callable="core.audit.redact_for_audit",
+)
 audit_register(Mailing, tournament="tournament")
 # The send log is its own record: no automatic entries for every status change, but the
 # host's "Send now" / "Don't send" on Outgoing mails writes an entry by hand (``log_change``).

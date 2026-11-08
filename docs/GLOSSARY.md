@@ -1,0 +1,69 @@
+# Glossary
+
+The words of the user interface, the e-mails and the documentation. One word per thing. Before a mockup, a plan or a change introduces a new term, check this list and reuse an entry where one fits. A new term is added here, with the ruling that settled it.
+
+**The "Banned" column is checked by `core/tests/test_glossary_words.py`.** The test reads this file and fails, with file and line, when a banned word or phrase appears in user-facing text: template text and attributes (`templates/**`, not `templates/rescue/**`), strings in `core/**/*.py` and `soccer/**/*.py`, string literals in `static/js/*.js`, and `core/setup_templates/*.json`; and again on the rendered HTML of about 25 pages.
+
+How to write a Banned cell:
+- Each banned word or phrase is in backticks, separated by commas. Matching ignores case and respects word boundaries.
+- `` `phrase`@glob `` bans it only in files matching the glob (for example `` `kind`@templates/activity/** ``). The special scope `@open-templates` means the templates that the test derives from the URL resolver: every route whose view has no capability, role or region-admin gate (public, token and any-signed-in pages, plus partials they include).
+- A cell with only "-" bans nothing.
+- The test's `ALLOWED` dict is the only exemption: a pattern, the files (or rendered pages) it applies to, and its reason; each entry is a word in a sense the rulings do not cover (an audit event, the delivery events of one e-mail). Growing it needs the user's OK, as for `UNAUDITED`.
+- A word that is only banned in one meaning is described in the Meaning column; ban the phrase, not the bare word.
+
+## Words from the terminology rulings (user, 2026-11-07)
+
+| Term | Meaning | Banned | Settled by |
+|---|---|---|---|
+| organizers | The people running a tournament. Plural; phrase it by context, there is no single "person in charge". | `person in charge`, `organiser`, `organisers`, `organising`, `organisation committee` | RUL-01, T-01 |
+| staff | Everyone who works the tournament: organizers, referees, volunteers; not teams. Only on staff pages and in the documentation, never on a page a team, a mentor or the public can reach without staff rights. Those pages are derived by the test from the views' permission mixins (`@open-templates` below), not listed by hand. | `staff`@open-templates | RUL-02, T-01 |
+| calendar item | A calendar entry that is not a match; also the umbrella word for everything on the calendar. Never "event" (T-02, T-08 supersede RUL-03 here), so also "Calendar item category", not "Event category"; "event" is allowed only in code identifiers. Time kept free needs no extra word. | `event`, `events`, `blocked period`, `soft block`, `soft-block`, `blocked time` | RUL-03, T-02, T-08, WD-01 |
+| tournament | The whole tournament, never "event". Earlier ones are "past tournaments". | `past events`, `previous events`, `whole event`, `entire event` | RUL-04, T-02 |
+| match, run, performance | Match (Soccer), run (Rescue), performance (OnStage). Established terms. A volunteer slot that is a match is called a match. | `game`, `games` | RUL-05, T-10, WD-03 |
+| fixtures | A generated set of matches. | - | RUL-06, T-10 |
+| Documents | What a team hands in, and the area around it (hand-in items). Possibly "team documentation". Renaming the Cabinet is a separate change that tags the Rescue people. | `Materials` | RUL-07, T-03, DO-01 |
+| field | The playing surface. | `pitch`, `playing field` | RUL-08, T-04 |
+| league (no type term) | There is no word for the type of a league (soccer, rescue, ...); describe it ("What does this league play?"). | `league type`, `type of league`, `sport type` | RUL-09, T-05 |
+| volunteers | People helping who are not team members. | `helpers`, `helper` | RUL-10, T-06 |
+| role | What someone does on site (Maze judge, Registration desk). | `job`, `jobs` | RUL-11, T-07 |
+| permissions | What someone may change in the system (Scorekeeper, Soccer committee bundles). | `access level`, `access levels`, `access rights` | RUL-12, T-07 |
+| stage | A phase of a league's competition (group stage, knockout stage). A league plays a series of stages. | - | RUL-13, T-09 |
+| published / not published | The visibility state. No extra word. | `not yet public` | RUL-14, T-11 |
+| message | Something sent to people (future channels beyond e-mail): "Messages", "Send a message", "Outgoing messages", "Message templates". Never "mail" for a message; "e-mail" stays for the address and the channel. "Notifications" may stay as an ordinary word. The two automatic kinds are **reminder** and **schedule change e-mail**; the two settings are labelled "Reminders" and "Schedule change e-mails". | `mail`, `mails`, `sent log`, `Mail list`, `Mail kind` | RUL-15, T-12, WD-04, message ruling 2026-11-07 |
+| hours | When fields or leagues are available. Wherever hours are set, a note or tooltip says they never prevent scheduling outside them and that overriding is always possible. | `field availability`, `playing times`, `playing time`, `opening hours` | RUL-16, T-13, WD-01 |
+| Approve / Decline | The decision on a request. The person's side is Join / Request. | `Reject`, `Rejected`, `Deny`, `Denied` | RUL-17, T-14 |
+| place | Ranking: first place, second place. | - | RUL-18, T-18 |
+| Schedule automatically | Letting the scheduler put matches on the calendar ("Schedule automatically", "Automatic scheduling"). | `Auto-place`, `Auto-placed`, `Auto-placing`, `Auto place` | T-18, schedule ruling 2026-11-07 |
+| location | Where something happens. | - | RUL-19, T-17 |
+| Soccer communication module | The comms hardware: a MAC address paired with a team. | `comms module`, `comms modules` | RUL-20, T-21 |
+| Sign in / Sign out | Login. Say "sign-in e-mail" and "sign-in account". | `Log in`, `Logs in`, `Logging in`, `Log out`, `Logs out`, `Logout`, `Login page`, `Login form`, `Login button`, `Login link`, `login email`, `login emails`, `login account`, `login accounts` | RUL-21, T-22 |
+| Dashboard | The tournament's overview page, only that page. The Workspace page (choosing between tournaments) keeps its name. | - | RUL-22, T-23 |
+| Team list locked / unlocked | A stage whose team list is frozen. | `team list frozen`, `frozen team list`, `unfreeze the team list`, `freeze the team list` | RUL-23, T-24 |
+| bye, CatiGoal, admin, invariant | Kept as they are. The invariant situation is explained in its error message. | - | RUL-25, T-24 |
+| Test-mode banner | "Sending notifications & e-mails disabled", with a tooltip that names the environment variable. The "Rewrite links" button is gone. | `Rewrite links`, `nothing is delivered` | RUL-26, T-25 |
+| Page titles | Page name first, in Title Case. | - | RUL-27, T-26 |
+| US spelling | US spelling, with no blind word swaps just for spelling. Only the unambiguous British forms are banned. | `colour`, `colours`, `behaviour`, `centre`, `programme`, `favourite` | RUL-28, T-28 |
+| button words | One set (FE-12c): **Save** on every form; **Create <thing>** for a new record; **Add <thing>** for a row; **Delete** destroys data, **Remove** takes something out of a list; **Cancel** on forms, **Back to <page>** only for navigation. A submit button that reads "Save <something>" fails `test_submit_buttons_read_save`. | `Save changes`, `Save settings`, `Save reminders`, `Save leagues` | FE-12c a |
+| "Withdraw", "withdrawn" | Open (RUL-29): what withdrawing does has to be settled first. Left as is. | - | RUL-29, T-15 |
+
+## Other terms
+
+| Term | Meaning | Banned | Settled by |
+|---|---|---|---|
+| Calendar item category | What sort of calendar item it is: match, shift, lunch, ceremony, briefing, interview, and so on. Plural: Calendar item categories. Reminder defaults are set per calendar item category, and can be narrowed down the hierarchy (whole tournament, league, team) wherever that makes sense. An item without its own reminders uses its category's defaults. Replaces "kind" in the UI and in plans (code: `TeamEvent.kind`, `EventCategory`). Was "Event category" (REM-3); renamed by the user on 2026-11-07, with no exception to the "event" ban. | `kind`@templates/activity/** | REM-3, WD-01, T-02, calendar item category ruling 2026-11-07 |
+| Shift | A referee's assignment to a match, seen from the referee's seat. Not a row of its own. | - | CONCEPT-1 |
+| Outgoing messages | One section with every message, past and future together; future ones have a "queued" pill with the reason and the planned time. | `Mail list`, `sent log` | CONCEPT-6, CONCEPT2-2 |
+| Volunteer Accounts | The page (and setup step) where join links, approvals and the people-by-roles grid live. | `Users & roles` | SW3-7, SETUP-2 |
+| Hand-in item | One thing a team hands in for a league (poster, TDP, video, form). One list per league, pre-filled with the standard items. | - | MAT-5, CONCEPT-2 |
+| Join link | A link, or the QR code for it, that adds a person straight away with preset roles. | - | CONCEPT-3 |
+| Wait list | People who applied themselves, waiting for someone to approve them into roles. | `Waiting for approval` | SW3-8 |
+| Checklist / checklist version | An inspection checklist. Each recorded inspection points to the frozen version it was checked against. | - | INS-3 |
+| Publish state | Draft, Published, Published and changed since. One meaning for every calendar item. Only Publish moves saved values to what teams and the public see. | - | VIS-1 |
+| Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |
+| Scheduling (Normal, Try to avoid, Avoid) | One three-state value on every calendar item: the scheduler places matches over "Try to avoid" only with a warning and never over "Avoid"; dropping by hand asks "anyway". | - | AUD-3, E |
+| Message type | What sort of message a row in Outgoing messages is (document link, reminder, schedule change e-mail, composed ...); several per message, as tags. | `Mail kind` | C2 1.7, MISC-2 |
+
+## Naming conflicts still open
+- "Cabinet" and "Shared files": the same thing has an organizer-facing and a team-facing name (MAT-6); the rename to Documents is a separate change.
+- "Volunteer application" and "volunteer form": two labels for one checkbox (H-N6, H-N38).
+- "Withdraw" and "withdrawn": RUL-29, open.

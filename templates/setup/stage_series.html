@@ -3,6 +3,7 @@
   The wizard's Stages step (core.views.stage_series.StageSeriesView): each soccer league plays a
   series of stages. Choose the first stage's type, then "Add stage" for more.
 {% endcomment %}
+{% block page_title %}Stages · {% endblock %}
 {% block tournament_heading %}Stages{% endblock %}
 
 {% block tournament_content %}
@@ -10,13 +11,13 @@
 
 {% if placement %}
 <section class="panel mb-3" aria-labelledby="place-title">
-  <div class="panel-head"><div class="panel-title" id="place-title">Place the fixtures on the calendar</div></div>
+  <div class="panel-head"><div class="panel-title" id="place-title">Schedule the fixtures on the calendar</div></div>
   <div class="p-3">
-    <p class="text-muted">Each stage's Fixtures page has the calendar with its generated fixtures: press Auto-place on the calendar or drag the matches onto tables and times. Matches of other stages are faded and ask before they move.</p>
+    <p class="text-muted">Each stage's Fixtures page has the calendar with its generated fixtures: press Schedule automatically on the calendar or drag the matches onto fields and times. Matches of other stages are faded and ask before they move.</p>
     <ul class="list-unstyled mb-3">
       {% for block in placement %}
         {% for item in block.stages %}
-          <li class="mb-1"><strong>{{ block.league.abbrev }}</strong> {{ item.stage.name }}: {{ item.fixtures }} fixture{{ item.fixtures|pluralize }}{% if item.fixtures %}, {% if item.unplaced %}{{ item.unplaced }} not on the calendar yet{% else %}all placed{% endif %}{% endif %}
+          <li class="mb-1"><strong>{{ block.league.abbrev }}</strong> {{ item.stage.name }}: {{ item.fixtures }} fixture{{ item.fixtures|pluralize }}{% if item.fixtures %}, {% if item.unplaced %}{{ item.unplaced }} not on the calendar yet{% else %}all scheduled{% endif %}{% endif %}
             &middot; <a href="{{ item.url }}">Open the fixtures and calendar</a></li>
         {% endfor %}
       {% endfor %}

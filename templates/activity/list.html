@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load tz %}
+{% block page_title %}Activity · {% endblock %}
 {% block tournament_heading %}Activity{% endblock %}
 
 {% block tournament_actions %}
@@ -16,7 +17,7 @@
   <p class="small text-muted">Showing every line about the chosen team, referee or match, whatever its category.</p>
 {% endif %}
 {% if unindexed %}
-  <p class="small text-muted" role="note">Some older entries are not yet indexed, so the league, team, referee, field, match and category filters may miss them. A host with server access runs <code>manage.py backfill_activity_tags --apply</code>.</p>
+  <p class="small text-muted" role="note">Some older entries are not yet indexed, so the league, team, referee, field, match and category filters may miss them. An organizer with server access runs <code>manage.py backfill_activity_tags --apply</code>.</p>
 {% endif %}
 {% include "_saved_filter_bar.html" with controls="activity/_filter_controls.html" %}
 

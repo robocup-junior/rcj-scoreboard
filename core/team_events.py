@@ -820,10 +820,10 @@ def _check(tournament, data, *, event=None) -> list[str]:
     if starts is None or ends is None or timezone.is_naive(starts) or timezone.is_naive(ends):
         errors.append("Enter a start and an end time.")
     elif ends <= starts:
-        errors.append("The event must end after it starts.")
+        errors.append("The calendar item must end after it starts.")
     pitches = list(data.get("fields", ()))
     if any(p.tournament_id != tournament.pk for p in pitches):
-        errors.append("Choose a table of this tournament.")
+        errors.append("Choose a field of this tournament.")
     for name, label in (("leagues", "league"), ("teams", "team")):
         for row in data.get(name, ()):
             owner = row.tournament_id if name == "leagues" else row.league.tournament_id
@@ -837,12 +837,12 @@ def _check(tournament, data, *, event=None) -> list[str]:
     kind = data.get("kind", getattr(event, "kind", TeamEvent.Kind.OTHER))
     if kind in ("blocked", "lunch", "soft") and data.get("teams"):
         errors.append(
-            "A blocked period, lunch window or soft block applies to the whole competition, a "
-            "discipline or a league, not to single teams."
+            "An Avoid or Try to avoid calendar item applies to the whole tournament, to Soccer, Rescue "
+            "or OnStage, or to a league, not to single teams."
         )
     for name in data.get("disciplines", ()):
         if name not in TeamEvent.Discipline.values:
-            errors.append("Unknown discipline.")
+            errors.append("Unknown choice of Soccer, Rescue or OnStage.")
             break
     if kind == TeamEvent.Kind.LUNCH and starts is not None and not timezone.is_naive(starts):
         errors += _lunch_clash(tournament, data, event)
@@ -901,7 +901,9 @@ def table_warnings(data) -> list[EventWarning]:
     """Several tables: an event rarely spans tables, so say so (asks for the confirmation)."""
     count = len(list(data.get("fields", ())))
     if count > 1:
-        return [EventWarning(MANY_TABLES, f"Events rarely span tables: this one holds {count}.")]
+        return [
+            EventWarning(MANY_TABLES, f"Calendar items rarely span fields: this one holds {count}.")
+        ]
     return []
 
 
@@ -1127,7 +1129,9 @@ def save_team_events(
             if item.get("name"):
                 data["name"] = item["name"]
             elif item.get("team") is not None:
-                data["name"] = f"{form_data.get('name', 'Event')}: {item['team'].name}"[:120]
+                data["name"] = f"{form_data.get('name', 'Calendar item')}: {item['team'].name}"[
+                    :120
+                ]
             if item.get("team") is not None:
                 data["teams"] = [item["team"]]
                 data["leagues"], data["disciplines"] = [], []
@@ -1216,7 +1220,7 @@ def change_lines(event: TeamEvent, tz) -> list[str]:
     if snap.get("place") != now["place"]:
         lines.append(f"place {snap.get('place') or 'none'} -> {now['place'] or 'none'}")
     if snap.get("tables") != now["tables"]:
-        lines.append("tables changed")
+        lines.append("fields changed")
     if snap.get("status") != now["status"]:
         lines.append("cancelled" if now["status"] == TeamEvent.Status.CANCELLED else "reinstated")
     if snap.get("public") != now["public"]:
@@ -1294,7 +1298,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
         return f"{parse_datetime(raw).astimezone(tz):%a %H:%M}"
 
     def tables(ids):
-        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no table"
+        return ", ".join(table_names.get(i, str(i)) for i in ids) or "no field"
 
     def people(audience_json):
         if not audience_json:
@@ -1359,7 +1363,7 @@ def publish_events(
         if action != publish_state.UNPUBLISH:
             for row in rows:
                 if not row.is_venue and not row.place and not row.field_ids:
-                    errors.append(f"{row.name}: no place or table yet.")
+                    errors.append(f"{row.name}: no location or field yet.")
         if errors:
             raise TeamEventError(errors)
         changed = publish_state.set_published(rows, action)
@@ -1450,7 +1454,7 @@ def create_series(
             if team.league.tournament_id != tournament.pk:
                 raise TeamEventError(["A team outside this tournament cannot be added."])
         if field is not None and field.tournament_id != tournament.pk:
-            raise TeamEventError(["Choose a table of this tournament."])
+            raise TeamEventError(["Choose a field of this tournament."])
         for ref in staff_referees:
             if ref.tournament_id != tournament.pk:
                 raise TeamEventError(["A referee outside this tournament cannot be added."])

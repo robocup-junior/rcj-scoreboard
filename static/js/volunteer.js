@@ -1,7 +1,7 @@
 // Volunteer table and grid: autosave a row as soon as its league type or roles change.
 // The table's role picker shows general roles, the roles of the row's league type, and
 // anything already ticked (built-in roles carry their sport as their type); the grid shows
-// every role to everyone. Without JS both post through the "Save table" fallback button.
+// every role to everyone. Without JS both post through the "Save" fallback button.
 (function () {
   "use strict";
 

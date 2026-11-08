@@ -116,7 +116,7 @@ def test_todo_stays_open_until_every_team_was_sent_its_link(
     seed_standard(league)
     first, second = TeamFactory(league=league), TeamFactory(league=league)
     (item,) = _todo_item(league)
-    assert item.title == "Send the hand-in links to teams"
+    assert item.title == "Send the document links to teams"
     assert item.state == "open"
     assert item.required  # the tdp and poster are required
     assert item.url == hub_url

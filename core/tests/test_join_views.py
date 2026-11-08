@@ -502,7 +502,7 @@ class TestJoinThroughALink:
         assert req.join_link.label == "Helpers Saturday"
         assert [t.recipient for t in PendingToast.objects.all()] == [host]
         page = client.get(_join_url(request_code))
-        assert page.status_code == 200 and b"waiting for approval" in page.content
+        assert page.status_code == 200 and b"on the wait list" in page.content
 
     def test_a_second_request_while_pending_is_not_made(
         self, client, joiner, tournament, request_code
@@ -720,8 +720,8 @@ class TestHostPanel:
         [
             (True, True, "also see the links that are on, on its main page, even referees you"),
             (True, False, "also see the links that are on, on its main page, even referees you"),
-            (False, True, "Only hosts see the links, on this page."),
-            (False, False, "Only hosts see the links, on this page."),
+            (False, True, "Only organizers see the links, on this page."),
+            (False, False, "Only organizers see the links, on this page."),
         ],
     )
     def test_says_who_else_sees_the_link(self, client_for, tournament, members, joining, note):

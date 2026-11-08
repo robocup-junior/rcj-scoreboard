@@ -170,7 +170,7 @@ class TestModeSetting:
         assert profile.mode == "every_game"
         assert LogEntry.objects.filter(object_pk=str(profile.pk), changes__has_key="mode").exists()
         page = html(host_client.get(league_url("soccer:inspection_dashboard", league)))
-        assert "before every game" in page
+        assert "before every match" in page
 
     def test_leaving_the_mode_out_keeps_it(self, host_client, league):
         self.post_profile(host_client, league, mode="once")
@@ -253,7 +253,7 @@ class TestDashboard:
         assert "No inspection profile configured for this league." in page
         profile_link = f'<a href="{league_url("soccer:inspection_profile", league)}">'
         assert (profile_link in page) is configurer
-        assert ("Ask a tournament host" in page) is not configurer
+        assert ("Ask an organizer of the tournament" in page) is not configurer
 
     def test_marks_each_robots_result_for_the_day(self, inspector_client, profile, team):
         profile.robots_per_team = 3

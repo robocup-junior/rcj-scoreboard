@@ -10,12 +10,12 @@
   <div class="panel-body">
     {% if mail_test_mode %}
       <span class="pill danger">Test mode</span>
-      <strong>Nothing is delivered.</strong>
-      Every mail is marked &ldquo;would have been sent (test mode)&rdquo; and no email leaves the server.
+      <strong>Sending notifications &amp; e-mails disabled.</strong>
+      Every message is marked &ldquo;would have been sent (test mode)&rdquo; and no email leaves the server.
       This is set by the server (<code>RCJ_PRODUCTION</code>), not here.
     {% else %}
       <span class="pill ok">Production</span>
-      Mail is delivered. This is set by the server (<code>RCJ_PRODUCTION</code>), not here.
+      Messages are delivered. This is set by the server (<code>RCJ_PRODUCTION</code>), not here.
     {% endif %}
   </div>
 </div>
@@ -26,7 +26,7 @@
       <strong>Nothing is sending.</strong>
       Reminders and other messages wait, and go out as soon as sending works again. Nothing is lost,
       and you do not need to send anything by hand. If this stays red, tell whoever looks after
-      this scoreboard (the person who installed it for your organisation).
+      this scoreboard (the person who installed it for your organization).
       {% if notifier %}Last time the scoreboard checked for messages to send: {{ notifier_age|floatformat:0 }} seconds ago.{% else %}It has not checked for messages to send yet; this is normal on a brand-new installation.{% endif %}
     {% else %}
       <span class="pill ok">Running</span>

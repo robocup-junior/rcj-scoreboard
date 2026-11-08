@@ -16,7 +16,7 @@
     </form>
     {% if row.overridden %}
       <form method="post" action="{{ override_url }}"
-            data-confirm="Reset {{ row.team.name }} to the computed place{% if row.computed_place %} ({{ row.computed_place }}){% endif %}? The place you set ({{ row.place }}) and its reason are removed.">
+            data-confirm-label="Reset to the computed place" data-confirm="Reset {{ row.team.name }} to the computed place{% if row.computed_place %} ({{ row.computed_place }}){% endif %}? The place you set ({{ row.place }}) and its reason are removed.">
         <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
         <input type="hidden" name="team" value="{{ row.team.pk }}">
         <button type="submit" name="action" value="reset" class="btn btn-sm">Reset to computed</button>

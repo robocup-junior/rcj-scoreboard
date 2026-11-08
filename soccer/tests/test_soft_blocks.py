@@ -93,7 +93,7 @@ def test_auto_place_uses_a_soft_block_with_a_warning_when_nothing_else_fits(
     assert all(start is not None for start in starts(*matches))
     warned = [p for p in report.placed if p.warnings]
     assert len(warned) == 1
-    assert warned[0].warnings == ("placed in a soft block: Lunch meeting",)
+    assert warned[0].warnings == ("scheduled in a Try to avoid calendar item: Lunch meeting",)
     assert report.unplaced == []
     assert report.placed_count == 2
 
@@ -153,8 +153,8 @@ def test_the_report_panel_lists_matches_in_a_soft_block(tournament, league, stag
         ],
     )
     html = render_to_string("stage/autoplace_report.html", {"report": report, "caps": []})
-    assert "Placed in a Try to avoid time" in html
-    assert "placed in a soft block: Lunch meeting" in html
+    assert "Scheduled in a Try to avoid time" in html
+    assert "scheduled in a Try to avoid calendar item: Lunch meeting" in html
 
 
 # --- by hand ------------------------------------------------------------------------------
@@ -176,7 +176,7 @@ def test_manual_move_into_a_soft_block_warns_then_confirms_and_logs(stage, host)
         change_schedule([_move(match, field, 9, 30)], persist=False)
     assert error.value.needs_confirm
     assert (
-        "soft block" in error.value.errors[0]
+        "Try to avoid calendar item" in error.value.errors[0]
         and "Lunch meeting (09:00-09:45)" in error.value.errors[0]
     )
     match.refresh_from_db()

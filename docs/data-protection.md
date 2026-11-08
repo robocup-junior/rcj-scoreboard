@@ -9,7 +9,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   emails stay in the entries written before the deletion. Decided 2026-10-29: kept for now,
   to be revisited (see Open).
 - **Team contacts' Discord/WhatsApp data** ([#384](https://github.com/robocup-junior/rcj-scoreboard/issues/384)):
-  - **Who sees it:** hosts, committees, admins and scorekeepers. Never public, never in exports.
+  - **Who sees it:** organizers, committees, admins and scorekeepers. Never public, never in exports.
   - **Consent:** two flags on the contact. `consent_at` (with `consent_by` and
     `consent_source`) records consent to store the Discord handle and phone at all; a database
     constraint refuses a handle or phone without it. `keep_after_archive` is a separate
@@ -20,13 +20,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     confirm page shows how many contacts are affected.
   - **Audit log:** the values are masked (`[redacted]`); the log shows only that they were
     set, changed or cleared, and who cleared them on archive.
-- **Team contact and mentor emails stay readable in the audit log** (host-only). Decided
+- **Team contact and mentor emails stay readable in the audit log** (organizer-only). Decided
   2026-10-29: it must be possible to trace, for example, why someone was not notified.
-- **Team materials keep every version and every replaced file** (Materials, C-MAT-1). Decided
-  2026-11-04: no cap on versions or kept files. Each save of a hand-in is kept with its files,
+- **Team documents keep every version and every replaced file** (Documents, C-MAT-1). Decided
+  2026-11-04: no cap on versions or kept files. Each save of a document is kept with its files,
   so a poster re-uploaded ten times takes ten times its size in storage (movie questions allow
   500 MB each), until the tournament's data is deleted. Plan the volume for it.
-- **Open sign-up stays.** Anyone can request a login link and gets an account; permissions
+- **Open sign-up stays.** Anyone can request a sign-in link and gets an account; permissions
   are granted separately.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
   are kept at their original resolution.
@@ -41,13 +41,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   Decided 2026-10-29: reminders, change notices and welcome mails record that they were
   sent and, where the mail client allows, that they were opened (an image pixel) and that
   the schedule link was clicked. The maintainer wants to be able to show that a person was
-  informed. Each message ends with a line saying this, and the delivery log (host-only)
+  informed. Each message ends with a line saying this, and the delivery log (organizer-only)
   shows the result per message. "Opened" is approximate: some clients preload images, some
   block them, and a missing open proves nothing. No "delivered" signal exists without a
   provider callback; none is wired up. Open and click data of mails sent for an archived
   tournament keep being recorded, as for composed mail (see above).
 - **Schedule-email consent** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
-  Decided 2026-10-29: a host may opt a team contact in on their behalf, minors included. The
+  Decided 2026-10-29: an organizer may opt a team contact in on their behalf, minors included. The
   team form needs a second tick ("the contact, or their guardian for a minor, agreed"), and
   the record keeps the source, who recorded it, a note and the time. Each such address gets
   one welcome mail with a one-click opt-out when notifications are switched on. People can
@@ -56,19 +56,19 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   never written to the audit log; opt-outs through the link are logged without an actor and
   marked `via: manage_link`. Withdrawing consent works on archived tournaments; switching it
   on again there is refused.
-- **Who reads the notification log** (#184). Hosts see every delivery and the lookup for any
+- **Who reads the notification log** (#184). Organizers see every delivery and the lookup for any
   address; a sport committee sees deliveries about teams of its sport's leagues (plus referee
   deliveries with `referees.manage` in soccer). The lookup shows the address's roles, consent
   record (source, who recorded it, when) and the last 20 messages. Addresses of visitors who
-  follow a team are for hosts only.
+  follow a team are for organizers only.
 - **Following a team by email** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
-  Decided 2026-10-29: visitors may follow a team once a host switches it on (off by default).
+  Decided 2026-10-29: visitors may follow a team once an organizer switches it on (off by default).
   The address is confirmed by a link (opened with a button, so mail scanners cannot confirm),
   every mail has a stop link, and followers get public schedule data only (no draft stages, no
   results). The form answers the same whether or not the address is known or a limit was hit;
   limits are 10 per hour per client, 3 per day per address and `FOLLOW_EMAILS_PER_HOUR` site
   wide. Follow records are not audit-logged (a stranger's address, like volunteers; they carry
-  their own events trail), only hosts see follower addresses, and they are deleted when the
+  their own events trail), only organizers see follower addresses, and they are deleted when the
   tournament is archived. Follow mails are tracked like all notification mail.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
@@ -78,24 +78,24 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Export feeds* (event, league, team, referee) contain team names, times and places only:
     no referee names on a team feed, no results, no contacts, no staff text or notes, and no
     draft or cancelled matches. A referee feed has the referee's own assignments and no
-    co-referee names. The whole-event feed is a staff link (hosts create it).
+    co-referee names. The whole-tournament feed is a staff link (organizers create it).
   - *Links are bearer secrets.* Anyone with a link sees those times. The token is random,
     unique, revocable and rotatable at once, never put in a mail, never written to the audit
     log or to the application logs. The time a link was last used is stored (at most once an
-    hour). Team links are created by the team's own contacts from My teams; hosts can list
+    hour). Team links are created by the team's own contacts from My teams; organizers can list
     them to hand out, never referee links.
   - *Imported calendars* read only the title, start and end, place, category and recurrence of
     each entry. Descriptions, attendees, organisers, attachments and links are dropped on
     purpose. The feed address is a secret (a calendar's "secret address" works as a
-    password): only hosts can see its host name, it is stored as text but never shown, never
+    password): only organizers can see its host name, it is stored as text but never shown, never
     in an error message and never in the audit log (a change is logged as "replaced").
-  - *Public or not.* A team feed also lists the lunch and blocked periods of its league, and
+  - *Public or not.* A team feed also lists the lunch and Avoid events of its league, and
     info blocks only when they are public. New hand-made blocks are public by default (the
-    choice sits at the top of the block form). Imported entries are staff-only unless the host
+    choice sits at the top of the block form). Imported entries are staff-only unless an organizer
     sets the feed "public by default" or marks single entries public, because shared calendars
     often hold private entries. A per-entry choice survives later syncs.
   - *A held sync keeps the fetched entries* (title, time, place, category: never the address)
-    on its history row so that "Apply anyway" applies exactly what the host saw, for up to ten
+    on its history row so that "Apply anyway" applies exactly what an organizer saw, for up to ten
     minutes. The stored copy is cleared once a later attempt replaces it.
 
 ## Open
@@ -116,7 +116,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **GDPR deletion requests.** A `user delete` management command (remove or anonymise an
   account and its personal data on request) is deferred to this document; no command exists
   yet. It has to settle the audit log question above first.
-- **Consent when a contact row's person changes.** The host records the new person's consent
+- **Consent when a contact row's person changes.** The organizer records the new person's consent
   in the same edit; review whether a separate confirmation from the contact is needed.
 - **Notifications are on by default.** Notifications are on by default; depending on how we
   notify, some form of authorization or consent may be needed. Review before production.

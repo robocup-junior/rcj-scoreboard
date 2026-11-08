@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% block page_title %}{{ league.abbrev }} {{ league.name }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   {{ league.name }}
@@ -212,7 +213,7 @@
                   {% if "league.configure" in caps and stage.league_app != "rescue" %}
                     {% if stage.has_frozen_entries %}
                       <a class="btn btn-sm btn-outline-warning"
-                         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
+                         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
                     {% endif %}
                     <a class="btn btn-sm"
                        href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>
@@ -248,7 +249,7 @@
       <div class="panel-title">
         Suggested formats
         <span class="muted">· {{ format_inputs.n_teams }} teams · {{ format_slot }} per match
-          {% if format_capacity %}· {{ format_capacity }} of pitch time on {{ format_inputs.n_fields }} field{{ format_inputs.n_fields|pluralize }}{% else %}· add field Hours to check the fit{% endif %}</span>
+          {% if format_capacity %}· {{ format_capacity }} of field time on {{ format_inputs.n_fields }} field{{ format_inputs.n_fields|pluralize }}{% else %}· add field Hours to check the fit{% endif %}</span>
       </div>
     </div>
     <div class="table-wrap">
@@ -259,7 +260,7 @@
           <th>Stages</th>
           <th style="text-align:right">Matches</th>
           <th style="text-align:right" title="Matches every team is guaranteed, before any knockout">Per team</th>
-          <th style="text-align:right">Pitch time</th>
+          <th style="text-align:right">Field time</th>
           <th>Fit</th>
           <th style="text-align:right">Actions</th>
         </tr>
@@ -273,14 +274,14 @@
             </td>
             <td class="mono" data-label="Matches" style="text-align:right">{{ suggestion.match_count }}</td>
             <td class="mono" data-label="Per team" style="text-align:right">≥ {{ suggestion.matches_per_team }}</td>
-            <td class="mono" data-label="Pitch time" style="text-align:right;white-space:nowrap">{{ suggestion.pitch_time }}</td>
+            <td class="mono" data-label="Field time" style="text-align:right;white-space:nowrap">{{ suggestion.pitch_time }}</td>
             <td data-label="Fit">
               {% if suggestion.fits %}
                 <span class="pill ok">fits</span>
               {% elif suggestion.fits is None %}
                 <span class="pill mute" title="No Hours for this league yet">unknown</span>
               {% else %}
-                <span class="pill warn" title="Needs more pitch time than the fields have">too long</span>
+                <span class="pill warn" title="Needs more field time than the fields have">too long</span>
               {% endif %}
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">

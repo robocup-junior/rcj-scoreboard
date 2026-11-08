@@ -279,7 +279,7 @@ def _expand(mailing: Mailing, now) -> int | None:
         # The conditional update is the claim: of two passes (or a pass and "Don't send")
         # exactly one changes the status, the other sees 0 rows and does nothing.
         if not Mailing.objects.filter(pk=mailing.pk, status=Mailing.Status.SCHEDULED).update(
-            status=Mailing.Status.SENDING
+            status=Mailing.Status.SENDING, updated_at=timezone.now()
         ):
             return None
         recipients = _recipients_of(mailing, now)

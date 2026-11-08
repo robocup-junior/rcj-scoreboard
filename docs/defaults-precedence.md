@@ -2,7 +2,7 @@
 
 This page says which setting wins when the same scheduling value is set in more than
 one place. It describes the code as it is today (2026-11). It is for developers and
-for hosts who want to know why a match has the length it has.
+for organizers who want to know why a match has the length it has.
 
 ## The four places, from general to specific
 
@@ -13,7 +13,7 @@ the tournament's stored schedule template once, when the tournament is created. 
 template is not read again after that.
 
 **2. Wizard choice.** The setup wizard's leagues step (`LeaguesStepForm` in
-`core/forms/setup_wizard.py`, saved by `core/views/setup_wizard.py`) lets the host type a
+`core/forms/setup_wizard.py`, saved by `core/views/setup_wizard.py`) lets an organizer type a
 soccer slot length and a grid start for all leagues. Those values are written into the
 tournament's stored schedule template, replacing what the template set. Ticking a league
 in the "own slot or grid start" box makes the wizard delete that league's own values
@@ -62,14 +62,14 @@ Tournament "Spring Event", league X, match M in league X.
 1. **Template only.** The tournament is created from `rcj-standard`. The stored tournament
    slot is 40 minutes. League X has no override and `Match.duration` is null. The
    resolver returns **40 minutes**.
-2. **Wizard choice.** The host types 35 minutes in the wizard for all leagues. The stored
+2. **Wizard choice.** The organizer types 35 minutes in the wizard for all leagues. The stored
    tournament slot is now 35 minutes. League X still has no override. The resolver
    returns **35 minutes**.
-3. **League level.** The host sets League X to 30 minutes on the league form. This writes
+3. **League level.** The organizer sets League X to 30 minutes on the league form. This writes
    `LeagueScheduleOverrides.match_duration = 30` for League X only. Every match in League
    X now resolves to **30 minutes**. Other leagues still get 35. The grid step for League X
    is also 30.
-4. **Per-match.** The host sets M to 25 minutes. This writes `Match.duration = 25` for M
+4. **Per-match.** The organizer sets M to 25 minutes. This writes `Match.duration = 25` for M
    only. M resolves to **25 minutes**. The other matches in League X stay at 30, and the
    grid step stays at 30.
 5. **Wizard again, with League X ticked as "own values".** The wizard deletes League X's

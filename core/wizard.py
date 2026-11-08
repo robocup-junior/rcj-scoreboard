@@ -51,7 +51,7 @@ STEPS: tuple[Step, ...] = (
     Step(
         "basics",
         "Basics",
-        "Name, dates and the daily time window for matches.",
+        "Name, dates and the hours for matches.",
         pages=("edit",),
         side="Edit",
     ),
@@ -65,7 +65,7 @@ STEPS: tuple[Step, ...] = (
     Step(
         "lset",
         "League settings",
-        "Points, tiebreaks, goal-difference cap and daily hours of each ticked league, one after "
+        "Points, tiebreaks, goal-difference cap and hours of each ticked league, one after "
         "another. The format (Swiss rounds, finals) is set later, in the Stages step.",
         pages=("league_edit",),
         needs=("leagues",),
@@ -73,7 +73,7 @@ STEPS: tuple[Step, ...] = (
     ),
     Step(
         "tables",
-        "Fields and tables",
+        "Fields",
         "The playing places.",
         pages=(
             "field_list_all",
@@ -152,11 +152,11 @@ STEPS: tuple[Step, ...] = (
         "Reminders",
         "What the app reminds people of on its own, and the least a team may be sent.",
         pages=("notification_settings",),
-        side="Mail",
+        side="Messages",
     ),
     Step(
         "modules",
-        "Comms modules",
+        "Soccer communication modules",
         "Which communication module (by MAC address) belongs to which robot and team.",
         pages=("setup_modules",),
         needs=("leagues",),

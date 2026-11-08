@@ -82,7 +82,7 @@ SPORTS: tuple[Sport, ...] = (
             Tool(
                 "Rounds",
                 "📌",
-                "Competition rounds shared by every rescue league.",
+                "Rounds shared by every Rescue league.",
                 "rescue:rounds",
                 ("rescue:round",),
                 Cap.LEAGUE_CONFIGURE,
@@ -98,7 +98,7 @@ SPORTS: tuple[Sport, ...] = (
             Tool(
                 "Documents",
                 "📄",
-                "Document submissions, reviewers and review status per league.",
+                "Documents, reviewers and review status per league.",
                 "documents:hub",
                 ("documents:",),
                 Cap.DOCS_CONFIGURE,

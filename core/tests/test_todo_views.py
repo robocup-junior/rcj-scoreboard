@@ -47,7 +47,7 @@ def test_league_page_lists_what_is_left_with_text_labels(host_client, soccer):
     assert "Add the teams" in body
     # Needed vs optional and the state are words, not only colours.
     assert ">Needed<" in body and ">Optional<" in body and ">To do<" in body
-    assert "Before the event" in body
+    assert "Before the tournament" in body
 
 
 @pytest.mark.parametrize("role", ["anon", "viewer"])
@@ -59,7 +59,7 @@ def test_league_page_hides_the_list_from_non_staff(client_for, soccer, role):
 def test_a_scorekeeper_sees_only_their_items(client_for, soccer):
     body = client_for("scorer").get(_league_url(soccer)).content.decode()
     assert "Add the teams" not in body
-    assert "Ask a host" not in body
+    assert "Ask an organizer" not in body
 
 
 def test_a_committee_sees_the_rest_muted_with_ask_a_host(client_for, soccer):

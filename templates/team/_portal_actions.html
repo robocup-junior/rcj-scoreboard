@@ -12,7 +12,7 @@
   {% else %}
   <span class="portal-link-field d-inline-flex gap-1 align-items-center">
     <input type="text" readonly class="form-control form-control-sm mono" style="width:16rem" value="{{ private_portal_url }}" aria-label="Team portal link" data-portal-link onfocus="this.select()">
-    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ private_portal_url|escapejs }}')">Copy portal link</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ private_portal_url }}">Copy portal link</button>
   </span>
   {% endif %}
   {% if can_regenerate %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'portal:regenerate' slug=tournament.slug team_pk=team.pk %}">Regenerate link</a>{% endif %}

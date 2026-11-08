@@ -172,7 +172,7 @@ def _event_rows(team, *, public):
             TeamAppointment(
                 when=event.starts_at,
                 title=event.name,
-                venue=event.place_label or "Place to be confirmed",
+                venue=event.place_label or "Location to be confirmed",
                 stage=event.get_kind_display(),
                 round="",
                 status="Cancelled" if cancelled else "",

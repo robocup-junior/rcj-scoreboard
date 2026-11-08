@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Short links · RCJ Scoreboard{% endblock %}
+{% block title %}Short Links · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
   <a href="{% url 'core:home' %}">Home</a>
@@ -52,7 +52,7 @@
                   <form method="post"
                         action="{% url 'core:shortlink_delete' pk=link.pk %}"
                         class="d-inline"
-                        onsubmit="return confirm('Delete this short link?');">
+                        data-confirm="Delete this short link? Anything printed with it stops working." data-confirm-label="Delete the short link">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                   </form>

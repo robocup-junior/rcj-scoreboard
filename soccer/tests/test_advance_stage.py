@@ -164,7 +164,7 @@ class TestConfirm:
         assert not calls
         assert not Match.objects.filter(stage=target, scheduled_start__isnull=False).exists()
         assert not Match.objects.filter(stage=target, field__isnull=False).exists()
-        assert "2 matches placed" not in report
+        assert "2 matches scheduled" not in report
 
     def test_report_lists_every_match_with_readable_placeholders(self, host_client, advanceable):
         target = advanceable()

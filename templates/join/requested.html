@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Request sent · {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}Request Sent · {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
   <a href="/">Home</a><span class="sep">/</span><span class="cur">Join {{ join_tournament.name }}</span>
@@ -16,7 +16,7 @@
 <div class="page" style="max-width:720px">
   <p>
     Your request{% if link.label %} through the link <strong>{{ link.label }}</strong>{% endif %}
-    is waiting for approval. You get an email as soon as it is decided.
+    is on the wait list. You get an email as soon as it is decided.
   </p>
   <a href="/" class="btn btn-outline-secondary">Back to the start page</a>
 </div>

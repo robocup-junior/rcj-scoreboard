@@ -372,7 +372,7 @@ class TournamentUpdateView(
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
     template_name = "tournament/edit.html"
-    submit_label = "Save changes"
+    submit_label = "Save"
     integrity_error_field = "slug"
     integrity_error_message = "A tournament with this slug already exists. Try a different slug."
 
@@ -398,7 +398,7 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = ScheduleTemplateForm
     template_name = "tournament/schedule_settings.html"
-    submit_label = "Save changes"
+    submit_label = "Save"
 
     def get_object(self, queryset=None):
         return self.tournament.schedule_template
@@ -426,7 +426,7 @@ class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, C
     submit_label = "Confirm delete"
     success_url = "/"
     protected_message = (
-        "This tournament cannot be deleted because it contains stage entries that "
+        "This tournament cannot be deleted because it contains teams in stages that "
         "reference teams with protected relationships. Withdraw or remove stage "
         "entries first, or archive the tournament instead."
     )

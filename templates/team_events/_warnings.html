@@ -5,7 +5,7 @@
 {% if foreign_leagues %}
   <div class="alert alert-warning" role="alert" tabindex="-1" data-schedule-errors>
     <h2 class="h6 alert-heading mb-1">This touches leagues you do not schedule</h2>
-    <p class="mb-1">Nothing has been saved. The event reaches {% for league in foreign_leagues %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}. Save it anyway if that is meant.</p>
+    <p class="mb-1">Nothing has been saved. The calendar item reaches {% for league in foreign_leagues %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}. Save it anyway if that is meant.</p>
   </div>
 {% endif %}
 {% if service_errors %}

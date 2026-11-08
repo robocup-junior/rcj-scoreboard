@@ -220,7 +220,7 @@ def _block(raw, source: str) -> BlockSpec:
     grid_after = b.get("grid_after", "")
     if grid_after not in GRID_AFTER or (grid_after and kind != "blocked"):
         raise TemplateError(
-            f"{where} {b.get('name')!r}: grid_after is only for blocked periods "
+            f"{where} {b.get('name')!r}: grid_after is only for Avoid calendar items "
             f"and is one of {GRID_AFTER[:2]}"
         )
     start = _block_time(b.get("start"), source, "start")

@@ -60,7 +60,7 @@ def _decision_toast_text(tournament, status) -> str:
 
 class VolunteerRequestForm(JoinForm):
     note = forms.CharField(
-        label="Note to the hosts",
+        label="Note to the organizers",
         required=False,
         max_length=1000,
         widget=forms.Textarea(attrs={"rows": 3}),
@@ -213,7 +213,7 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             return redirect("tournament:volunteer_request", slug=tournament.slug)
         messages.success(
             self.request,
-            "Request sent. The hosts will review it, and you will get an email once they decide.",
+            "Request sent. The organizers will review it, and you will get an email once they decide.",
         )
         return redirect("tournament:volunteer_request", slug=tournament.slug)
 
@@ -304,8 +304,8 @@ class _VolunteerRequestDeciderMixin(RoleRequiredMixin):
 
     def permission_denied_message(self) -> str:
         return (
-            "Only the tournament's hosts, the committee of the requested league's sport and "
-            "(if the hosts allow it) its other volunteers can decide a volunteer request."
+            "Only the tournament's organizers, the committee of the requested league's sport and "
+            "(if the organizers allow it) its other volunteers can decide a volunteer request."
         )
 
 
@@ -369,7 +369,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
             )
         else:
             self._notify_denied(req)
-            messages.info(request, f"Denied the request from {req.full_name}.")
+            messages.info(request, f"Declined the request from {req.full_name}.")
         return self._back()
 
     def _back(self):

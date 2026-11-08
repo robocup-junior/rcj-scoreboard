@@ -70,7 +70,7 @@ class TestPregame:
     def test_nothing_is_created_by_opening_the_page(self, inspector_client, stage, team):
         first, _ = two_matches(stage, team)
         page = inspector_client.get(robot_url(team)).content.decode()
-        assert "Inspection before a game" in page and f"Match {first.code}" in page
+        assert "Inspection before a match" in page and f"Match {first.code}" in page
         inspector_client.get(robot_url(team, match=first.code))
         assert not Inspection.objects.exists()
 
@@ -145,7 +145,8 @@ class TestPregame:
         resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
         assert resp.status_code == 400 and not Inspection.objects.exists()
         assert (
-            "Inspection before a game" not in inspector_client.get(robot_url(team)).content.decode()
+            "Inspection before a match"
+            not in inspector_client.get(robot_url(team)).content.decode()
         )
 
     def test_two_inspections_one_day_only_with_different_matches(self, stage, team):
@@ -202,7 +203,7 @@ class TestReporting:
     ):
         two_matches(stage, team)
         page = self.dashboard(inspector_client, team)
-        assert "Next match" in page and "before every game" in page
+        assert "Next match" in page and "before every match" in page
         # Both matches may fall on another local day; the column still renders without a match.
         assert "Can&#x27;t play next match" in page or "Can't play next match" in page
 

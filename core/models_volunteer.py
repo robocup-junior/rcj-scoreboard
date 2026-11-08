@@ -114,6 +114,8 @@ class VolunteerEvent(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = "past tournament"
+        verbose_name_plural = "past tournaments"
         ordering = ["-year", "name", "id"]
         constraints = [
             models.UniqueConstraint(
@@ -175,7 +177,7 @@ class Volunteer(models.Model):
         VolunteerEvent,
         blank=True,
         related_name="volunteers",
-        help_text="Past events this volunteer worked at.",
+        help_text="Past tournaments this volunteer worked at.",
     )
     notes = models.TextField(
         blank=True,
@@ -200,7 +202,7 @@ class Volunteer(models.Model):
         null=True,
         blank=True,
         related_name="volunteer_records",
-        help_text="Login account, so the volunteer can be granted access to this tournament.",
+        help_text="Sign-in account, so the volunteer can be granted permissions to this tournament.",
     )
     league_type = models.CharField(
         max_length=16,
@@ -232,7 +234,7 @@ class Volunteer(models.Model):
                 condition=models.Q(user__isnull=False),
                 name="core_volunteer_one_account_per_tournament",
                 violation_error_message=(
-                    "That login account is already linked to another volunteer here."
+                    "That sign-in account is already linked to another volunteer here."
                 ),
             ),
             models.UniqueConstraint(

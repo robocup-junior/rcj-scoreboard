@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 BUILTIN_GROUP_LABEL = "Built-in roles"
 GENERAL_GROUP_LABEL = "General roles"
 BUILTIN_BY_LABEL = {role.label.lower(): role for role in ROLES.values()}
-LINKED_ELSEWHERE = "{email}'s login account is already linked to another volunteer here."
+LINKED_ELSEWHERE = "{email}'s sign-in account is already linked to another volunteer here."
 DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
 
 
@@ -247,7 +247,7 @@ def link_account(volunteer):
     if not email:
         raise ValidationError(
             f"{volunteer.full_name} needs an email address first: staff roles are given "
-            "to a login account, which is keyed on it."
+            "to a sign-in account, which is keyed on it."
         )
     user = account_for_email(email)
     if (
@@ -271,7 +271,9 @@ def grantable_keys(user, tournament) -> frozenset[str]:
 
 def refused_message(keys) -> str:
     labels = ", ".join(ROLES[key].label for key in sorted(keys))
-    return f"You cannot give or take away {labels}: Users & roles shows the roles you can grant."
+    return (
+        f"You cannot give or take away {labels}: Volunteer Accounts shows the roles you can grant."
+    )
 
 
 # -- assigning ------------------------------------------------------------------

@@ -21,8 +21,8 @@
   <div><strong>{% if schedule_checked %}No scheduling conflicts found{% else %}Check before you save{% endif %}</strong><p>{% if schedule_checked %}These changes fit the current schedule.{% else %}Time, field and referees are checked as you edit.{% endif %}</p></div>
 </div>
 <div class="soccer-editor-actions">
-  <button class="btn btn-primary" type="submit"{% if schedule_stale %} disabled{% endif %}>Save schedule</button>
-  {% if schedule_needs_confirm %}{% include "soccer/_warning_confirm.html" with part="buttons" level=schedule_level kinds=schedule_confirm_kinds verb="Place it" %}{% endif %}
+  <button class="btn btn-primary" type="submit"{% if schedule_stale %} disabled{% endif %}>Save</button>
+  {% if schedule_needs_confirm %}{% include "soccer/_warning_confirm.html" with part="buttons" level=schedule_level kinds=schedule_confirm_kinds verb="Schedule it" %}{% endif %}
   <button class="btn" type="submit" name="action" value="preview" data-preview-button>Check conflicts</button>
   {% if quick_edit %}<button class="soccer-text-button" type="button" data-close-editor>Cancel</button>{% else %}<a class="soccer-text-button" href="{{ return_url }}">Cancel</a>{% endif %}
 </div>

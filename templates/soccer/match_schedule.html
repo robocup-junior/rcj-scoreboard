@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static tz soccer_warnings %}
-{% block title %}Schedule {{ match.code }} · {{ tournament.name }}{% endblock %}
+{% block title %}Schedule {{ match.code }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{{ return_url }}">{{ match.stage.league.abbrev }} schedule</a><span class="sep">/</span><span class="cur">{{ match.code }}</span>{% endblock %}
 {% block tournament_heading %}Schedule match{% endblock %}
 {% block tournament_actions %}{% if match.is_reschedulable %}<a class="btn" href="{{ calendar_pick_url }}">Choose on the calendar</a> {% endif %}<a class="btn" href="{{ return_url }}">{% if next_url %}Back{% else %}Back to stage schedule{% endif %}</a>{% endblock %}
@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
 <div class="soccer-scheduling soccer-match-editor">
   <header class="soccer-match-identity"><div><span class="soccer-fixture-code">{{ match.code }} <span>{{ match.stage.league.name }} / {{ match.stage.name }}</span></span><h2>{{ match.home_label }} <span class="soccer-vs">vs</span> {{ match.away_label }}</h2></div><span class="soccer-status" data-status="{{ match.status }}">{{ match.status_label }}</span></header>
-  {% include "soccer/_warning_confirm.html" with part="banner" errors=schedule_errors stale=schedule_stale needs_confirm=schedule_needs_confirm level=schedule_level verb_phrase="place it" change_phrase="Change the time" stale_title="This match has changed" refused_title="The schedule could not be updated" stale_help="Your edits are kept below. Review the current schedule, then reload before applying changes." refused_help="Change the time, field or referees to remove the conflicts, then try again." kept="Your edits are kept below." %}
+  {% include "soccer/_warning_confirm.html" with part="banner" errors=schedule_errors stale=schedule_stale needs_confirm=schedule_needs_confirm level=schedule_level verb_phrase="schedule it" change_phrase="Change the time" stale_title="This match has changed" refused_title="The schedule could not be updated" stale_help="Your edits are kept below. Review the current schedule, then reload before applying changes." refused_help="Change the time, field or referees to remove the conflicts, then try again." kept="Your edits are kept below." %}
   {% if match.is_reschedulable %}
   {% if match.is_played %}<div class="soccer-error-summary" role="note" data-played-note data-level="red"><h2>Match already played</h2><p>{% warning_sentence "played_match" %} Saving a change to its time, field or referees asks for a stronger confirmation.</p></div>{% endif %}
   <div class="soccer-edit-layout">
@@ -21,7 +21,7 @@
       </form>
       {% include "soccer/_table_hours.html" %}
     </section>
-    <aside class="soccer-edit-aside" aria-label="Current schedule and automatic placement">
+    <aside class="soccer-edit-aside" aria-label="Current schedule and automatic scheduling">
       <section class="soccer-current"><h2>Currently saved</h2><dl><div><dt>Time</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></section>
       {% if can_manage_referees and not match.is_played %}<section class="soccer-auto-place"><h2>Find a slot for me</h2><p>Automatically choose a time, field and referees for this match. Other matches keep their slots.</p><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ match.version }}"><button class="btn" type="submit" name="action" value="resolve"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button></form></section>{% endif %}
     </aside>

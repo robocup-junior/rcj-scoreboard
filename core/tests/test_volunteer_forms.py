@@ -49,7 +49,7 @@ def _granted(tournament, user):
 def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament, vocabulary):
     foreign = VolunteerRoleFactory(league=None, name="Foreign")
     choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
-    tokens = [token for token, _ in choices]
+    tokens = [token for _, group in choices for token, _ in group]
     assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first"
     assert tokens[len(ROLES) :] == [str(vocabulary["maze"].pk), str(vocabulary["timekeeper"].pk)]
 
@@ -273,7 +273,7 @@ def test_two_disciplines_save_and_warn(tournament):
     volunteer = _save(form)
     assert volunteer.discipline_list == ["soccer", "rescue"]
     assert volunteer.league_type == "soccer"
-    assert "more than one discipline" in form.discipline_warning()
+    assert "more than one of Soccer, Rescue and OnStage" in form.discipline_warning()
 
 
 def test_one_discipline_has_no_warning_and_no_list(tournament):

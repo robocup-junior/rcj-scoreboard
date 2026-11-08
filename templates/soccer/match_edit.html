@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Edit {{ match.label }} — {{ tournament.name }}{% endblock %}
+{% block title %}Edit {{ match.label }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
   {% include "_crumbs.html" with current="Match "|add:match.label %}
@@ -26,7 +26,7 @@
     <div class="panel mb-3" id="inspection-notices">
       <div class="panel-head"><div class="panel-title">Inspection notices</div></div>
       <div class="panel-body">
-        <p class="muted mb-2">Added by the hosts for this league.</p>
+        <p class="muted mb-2">Added by the organizers for this league.</p>
         <ul class="mb-0">{% for notice in inspection_notices %}<li>{{ notice }}</li>{% endfor %}</ul>
       </div>
     </div>
@@ -54,7 +54,7 @@
     <input type="hidden" name="device_submitted_at" value="" data-device-time>
     {% include "soccer/_match_edit_form_body.html" %}
     <div class="mt-3 d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Save result</button>
+      <button type="submit" class="btn btn-primary">Save</button>
       <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
     </div>
   </form>

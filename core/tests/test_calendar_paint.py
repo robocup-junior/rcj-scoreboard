@@ -119,7 +119,7 @@ def test_painting_away_a_match_slot_warns_but_allows(host_client, tournament, st
         follow=True,
     )
     messages = [str(m) for m in response.context["messages"]]
-    assert any("sit outside the Hours of their table" in m for m in messages)
+    assert any("sit outside the Hours of their field" in m for m in messages)
 
 
 def test_only_someone_who_may_change_fields_can_paint(client_for, tournament, table):

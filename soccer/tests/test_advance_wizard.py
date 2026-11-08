@@ -661,7 +661,7 @@ class TestPlacementHandOff:
         assert all(before.values())
         html = host_client.get(_url(target, "soccer:advance_placement")).content.decode()
         assert 'id="placement-kept"' in html and "3 of them already have a time" in html
-        assert "Nothing is left to place." in html
+        assert "Nothing is left to schedule." in html
         assert 'id="placement-tools"' not in html
         assert {m.code: m.scheduled_start for m in target.matches.all()} == before
 

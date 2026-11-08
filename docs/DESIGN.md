@@ -30,7 +30,7 @@ inventing anything.
 | `--emphasis`       | `#4d0b18`      | **RoboCup burgundy** — danger, strong emphasis |
 | `--emphasis-soft`  | `#f5e8e8`      | Emphasis tint                                  |
 | `--ok / --ok-soft` | `#15803d / #e7f4ea` | Success / active state                    |
-| `--warn / --warn-soft` | `#8a5a00 / #fbefd2` | Warning / frozen state                |
+| `--warn / --warn-soft` | `#8a5a00 / #fbefd2` | Warning / team list locked state                |
 | `--danger / --danger-soft` | `#4d0b18 / #f5e8e8` | Error / withdrawn / destroy      |
 
 **Typography.** `Inter` for UI, `Geist Mono` for identifiers, numbers,
@@ -164,7 +164,7 @@ Small status tag. Variants: `.ok .accent .mute .warn .danger`.
 | active, public, complete, ok | `<span class="pill ok">…</span>` |
 | open, current | `<span class="pill accent">…</span>` |
 | draft, neutral, private, archived, disabled | `<span class="pill mute">…</span>` |
-| frozen, warning | `<span class="pill warn">❄ frozen</span>` |
+| team list locked, warning | `<span class="pill warn">team list locked</span>` |
 | withdrawn, danger, error | `<span class="pill danger">…</span>` |
 
 **Never invent a new color for a status — map to one of these.**
@@ -213,7 +213,7 @@ sport-wide page is one `Tool(...)` line, not template edits:
   row per league with its stage pills.
 
 A sport's Volunteers page is the volunteer list fixed to that league type
-(`VolunteerListView(sport=…)`), open to hosts and to holders of
+(`VolunteerListView(sport=…)`), open to organizers and to holders of
 `volunteers.manage` in that sport (its committee). It shows and saves only that
 sport's and the general roles; the volunteer keeps the rest.
 
@@ -239,7 +239,7 @@ work.
 | `.btn`                                  | Default neutral action                |
 | `.btn.btn-primary`                      | The page's main affirmative action (only one per view) |
 | `.btn.btn-outline-secondary` / `.btn`   | Secondary actions                     |
-| `.btn.btn-outline-warning`              | Cautionary (Unfreeze, Withdraw)       |
+| `.btn.btn-outline-warning`              | Cautionary (Unlock the team list, Withdraw)       |
 | `.btn.btn-outline-danger`               | Destructive (Delete, Remove)          |
 | `.btn.btn-outline-success`              | Restorative (Re-activate)             |
 | `.btn.btn-sm`                           | Inside tables and btn-groups          |
@@ -297,10 +297,10 @@ Use Bootstrap `.alert` + variant classes; the theme retints them.
 |------------------|-------------------------------------------------|
 | `.alert-info`    | Empty states, neutral notice                    |
 | `.alert-success` | Ok confirmation                                 |
-| `.alert-warning` | Frozen, about-to-destroy, operator caution      |
+| `.alert-warning` | Team list locked, about-to-destroy, administrator caution      |
 | `.alert-danger`  | Error, CSV import has errors, permission denied |
 
-Use `<strong>` for the headline verb ("Stage is frozen."), `<em>` to
+Use `<strong>` for the headline verb ("The team list is locked."), `<em>` to
 highlight a field name or magic word ("Use <em>Withdraw</em>…").
 
 ---
@@ -342,7 +342,7 @@ No icon library is loaded. Use unicode characters for semantic icons:
 | `◇`  | Matches                       |
 | `◉`  | Person / account              |
 | `⋮⋮` | Drag handle                   |
-| `❄`  | Frozen                        |
+| `❄`  | Team list locked                     |
 | `＋`  | Add                           |
 | `●`  | Active dot                    |
 | `○`  | Inactive dot                  |
@@ -352,11 +352,11 @@ No icon library is loaded. Use unicode characters for semantic icons:
 ## 9. Writing style
 
 - Sentence case for everything: headings, buttons, labels.
-- Imperative verbs on buttons (`Add team`, `Unfreeze…`, `Populate from
+- Imperative verbs on buttons (`Add team`, `Unlock the team list…`, `Populate from
   Seeding standings`) — these are the **exact strings** the real
   templates use; don't paraphrase.
 - Ellipsis (`…`) on actions that open a confirmation or secondary
-  dialog (`Unfreeze…`).
+  dialog (`Unlock the team list…`).
 - Geist Mono for any identifier (slug, code, timezone, ISO date,
   ordering, kbd).
 

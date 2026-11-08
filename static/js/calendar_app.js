@@ -148,8 +148,9 @@
       };
       $('[data-confirm-no]').onclick = () => done(false);
       dlg.oncancel = (e) => { e.preventDefault(); done(false); };
-      dlg.classList.toggle('cal2-semi', !!o.semi);
-      if (o.semi) dlg.show(); else dlg.showModal();
+      // Every calendar question is semi-modal (the calendar stays visible and scrollable behind it).
+      dlg.classList.add('cal2-semi');
+      dlg.show();
       yes.focus();
     });
   }
@@ -177,8 +178,8 @@
           const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
             strong: j.strong, neutral, silence: neutral,
-            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Place it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unplace anyway (red)' : 'Place it anyway (red)') : j.referees ? 'Unplace and remove referees' : 'Place it anyway',
+            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?',
+            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway (red)' : 'Schedule it anyway (red)') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway',
           });
           ok = res.ok;
           if (res.silence) S.silentUntil = Date.now() + 300000;
@@ -279,7 +280,7 @@
 
   /* ---- scope text ---- */
   function scopeText(sc) {
-    if (sc.kind === 'competition') return 'Whole competition';
+    if (sc.kind === 'competition') return 'Whole tournament';
     const parts = sc.disciplines.map((d) => (D.disciplines.find((x) => x.key === d) || { label: d }).label)
       .concat(sc.leagues.filter((i) => LG[i]).map((i) => LG[i].name))
       .concat(sc.teams.length === 1 ? [(TEAM[sc.teams[0]] || { name: 'a team' }).name] : sc.teams.length ? [sc.teams.length + ' teams'] : []);
@@ -392,11 +393,11 @@
     g.append(h('div', { class: 'cal2-dhead' },
       h('div', { class: 'cal2-dtitle' }, day.full),
       h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + LW + 'px ' + cols.map((c) => c.w + 'px').join(' ') },
-        LW ? h('div', { class: 'cal2-lh lane' }, 'Events') : null,
+        LW ? h('div', { class: 'cal2-lh lane' }, 'Calendar items') : null,
         cols.map((c) => {
           const t = TBL[c.id];
           return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''),
-            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test table)' : '') },
+            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
           c.col ? '' : t.short || t.name, c.col ? null : h('small', {}, test(c) ? 'test' : t.badge));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
@@ -547,7 +548,7 @@
   }
 
   /* The publish state in words (V8-16): the colour or pattern alone is not enough. */
-  const PUB_WORDS = { internal: 'internal, not published', changed: 'published, with unpublished changes' };
+  const PUB_WORDS = { internal: 'internal, not published', changed: 'published, with changes not published' };
   function pubNote(m, sep) { return PUB_WORDS[m.pub] ? sep + PUB_WORDS[m.pub] : ''; }
 
   /* ---- selection ---- */
@@ -698,7 +699,7 @@
     const okShift = ms.length > 0 && ms.every((s) => s.kind === 'match' && s.item.edit) && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0]);
     const sb = $('[data-shift-btn]');
     sb.disabled = !okShift;
-    sb.title = okShift ? 'Move the selected matches earlier or later, with a preview of what it collides with (events in the selection stay where they are)'
+    sb.title = okShift ? 'Move the selected matches earlier or later, with a preview of what it collides with (calendar items in the selection stay where they are)'
       : 'Select matches of one stage that you may move to shift them';
     for (const b of bulk) {
       const btn = $('[data-bulk="' + b.id + '"]');
@@ -971,7 +972,7 @@
       const s = Math.min(a0, a1), z = Math.min(Math.max(a0, a1), 1435), cs = span();
       if (z - s < step) { toast('Drag over the hours you want to change.', 'bad'); return; }
       const tables = cs.map((c) => TBL[c.id]), mine = tables.filter((t) => t.paintable);
-      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these tables.' : tables[0].name + '.'), 'bad'); return; }
+      if (!mine.length) { toast('You may not change the Hours of ' + (tables.length > 1 ? 'these fields.' : tables[0].name + '.'), 'bad'); return; }
       paintHours(mine, day.date, s, z, tables.filter((t) => !t.paintable));
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
@@ -1028,7 +1029,7 @@
       const others = D.tables.filter((t) => t.id !== +id).map((t) => [t.id, t.name]);
       if (!others.length) continue;
       const a = await ask([info.count + ' match' + (info.count === 1 ? '' : 'es') + ' on ' + src.name + ' no longer fit its hours, from ' + info.since.slice(11) + ' on.', 'Leave them and they show a warning.'],
-        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the table below', strong: false, select: { label: 'Table', options: others } });
+        { title: 'Move the ' + info.count + ' match' + (info.count === 1 ? '' : 'es') + '?', button: 'Move them to the field below', strong: false, select: { label: 'Field', options: others } });
       if (a.ok && a.value) await moveMatches({ source: +id, target: +a.value, since: info.since }, { source: +id, since: info.since });
     }
   }
@@ -1041,7 +1042,7 @@
     const j = await sendHours(fd);
     if (!j) return;
     let msg = j.message;
-    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their table; they stay where they are';
+    if (j.stranded) msg += ' · ' + j.stranded + ' match' + (j.stranded === 1 ? '' : 'es') + ' now sit outside the Hours of their field; they stay where they are';
     if (skipped.length) msg += ' · not changed (not yours): ' + skipped.map((t) => t.name).join(', ');
     toast(msg, 'ok', () => undoHours(j.undo));
     if (j.stranded_from && Object.keys(j.stranded_from).length) await offerMove(j.stranded_from);
@@ -1156,14 +1157,14 @@
   function openShift() {
     const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
     const dlg = $('#cal2-shift');
-    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Events in the selection are not shifted.';
+    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Calendar items in the selection are not shifted.';
     $('[data-shift-go]').onclick = () => {
       const minutes = parseInt($('[data-shift-minutes]').value, 10);
       if (!minutes || minutes % 5) { toast('Enter a shift in steps of 5 minutes.', 'bad'); return; }
       dlg.close(); shiftPost(ms, minutes);
     };
     $('[data-shift-no]').onclick = () => dlg.close();
-    dlg.showModal();
+    dlg.classList.add('cal2-semi'); dlg.show();
   }
 
   /* ---- the unplaced tray ---- */
@@ -1220,7 +1221,7 @@
   function counts() {
     const ms = D.matches.filter((m) => matchState(m) !== 'hide').length;
     const es = D.events.filter((e) => eventState(e) !== 'hide').length;
-    $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' event' + (es === 1 ? '' : 's') + ' shown';
+    $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' calendar item' + (es === 1 ? '' : 's') + ' shown';
   }
   function setLevel(level) { S.level = level; renderAll(); }
   function renderAll() {
@@ -1345,7 +1346,7 @@
     const warning = () => {
       const sel = picked(), changed = sel.filter((s) => s.item.pub === 'changed'), live = sel.filter((s) => s.item.pub !== 'internal' && s.item.pub !== 'draft');
       if (verb.value === 'publish' && changed.length) {
-        return `Publishing replaces what teams and the public see for ${changed.length} match${changed.length === 1 ? '' : 'es'} (${names(changed)}) with their current times, tables and teams. Teams and followers are told about the changes.`;
+        return `Publishing replaces what teams and the public see for ${changed.length} match${changed.length === 1 ? '' : 'es'} (${names(changed)}) with their current times, fields and teams. Teams and followers are told about the changes.`;
       }
       if (verb.value === 'unpublish' && live.length) {
         return `${live.length} published match${live.length === 1 ? '' : 'es'} (${names(live)}) become internal: teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
@@ -1399,8 +1400,8 @@
       const hotIds = new Set(ms.map((m) => m.id));
       const span = Math.max(to - from, 60);
       for (const t of tables) {
-        const row = h('div', { class: 'cal2-pubrow' }, h('span', { class: 'cal2-pubname' }, (TBL[t] && TBL[t].name) || 'Table'));
-        const track = h('div', { class: 'cal2-pubtrack', role: 'img', 'aria-label': 'Matches on this table from ' + hhmm(from) + ' to ' + hhmm(to) });
+        const row = h('div', { class: 'cal2-pubrow' }, h('span', { class: 'cal2-pubname' }, (TBL[t] && TBL[t].name) || 'Field'));
+        const track = h('div', { class: 'cal2-pubtrack', role: 'img', 'aria-label': 'Matches on this field from ' + hhmm(from) + ' to ' + hhmm(to) });
         for (const m of Object.values(MATCH)) {
           if (m.table !== t || m.day !== day || m.start + m.dur <= from || m.start >= to) continue;
           track.append(h('div', { class: 'cal2-pubm' + (hotIds.has(m.id) ? ' hot' : ''), title: m.code + ' ' + hhmm(m.start),

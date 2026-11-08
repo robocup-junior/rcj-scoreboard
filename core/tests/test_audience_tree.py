@@ -431,6 +431,28 @@ def test_an_old_event_with_no_scope_still_reaches_only_the_teams(tournament, wor
     assert world["anna"].pk in ticked.referees and ticked.volunteers
 
 
+def test_no_swap_markers_are_left_for_the_tree():
+    import subprocess
+
+    out = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-n",
+            "SWAP (P-V5a / P-C20)",
+            "--",
+            "core",
+            "templates",
+            "static",
+            ":!core/tests/test_audience_tree.py",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.stdout.strip() == ""
+
+
 def test_legacy_payloads_become_tree_posts():
     got = legacy_audience({"leagues": [4], "teams": [9], "disciplines": ["rescue"]})
     assert got["audience"] == ["d:rescue", "l:teams:4", "t:9"]

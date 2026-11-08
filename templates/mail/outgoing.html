@@ -1,7 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load picklist_tags %}
 
-{% block tournament_heading %}Outgoing mails{% endblock %}
+{% block page_title %}Outgoing messages · {% endblock %}
+{% block tournament_heading %}Outgoing messages{% endblock %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_lookup' slug=tournament.slug %}">Why wasn't I notified?</a>
@@ -12,10 +13,10 @@
 
 {% block tournament_content %}
 {% if mail_test_mode %}
-  <div class="alert alert-warning" id="test-mode-banner">Test mode: nothing is delivered. Rows below that say &ldquo;would have been sent (test mode)&rdquo; were only recorded.</div>
+  <div class="alert alert-warning" id="test-mode-banner">Test mode: sending notifications &amp; e-mails disabled. Rows below that say &ldquo;would have been sent (test mode)&rdquo; were only recorded.</div>
 {% endif %}
 {% if notifications_off %}
-  <div class="alert alert-info">Notifications are switched off, so reminders and change notices are not listed as coming. Composed mail is.</div>
+  <div class="alert alert-info">Notifications are switched off, so reminders and change notices are not listed as coming. Composed messages are.</div>
 {% endif %}
 
 <div class="panel mb-3">
@@ -24,10 +25,10 @@
       {% picklist "team" pick.teams selected=selected.team popover="Teams" noun="teams selected" id="f-team" %}</div>
     <div><label class="form-label">League</label>
       {% picklist "league" pick.leagues selected=selected.league popover="Leagues" noun="leagues selected" id="f-league" %}</div>
-    <div><label class="form-label">Event category</label>
-      {% picklist "category" pick.categories selected=selected.category popover="Event categories" noun="categories selected" id="f-category" %}</div>
-    <div><label class="form-label">Mail type</label>
-      {% picklist "type" pick.types selected=selected.type popover="Mail types" noun="types selected" id="f-type" %}</div>
+    <div><label class="form-label">Calendar item category</label>
+      {% picklist "category" pick.categories selected=selected.category popover="Calendar item categories" noun="categories selected" id="f-category" %}</div>
+    <div><label class="form-label">Message type</label>
+      {% picklist "type" pick.types selected=selected.type popover="Message types" noun="types selected" id="f-type" %}</div>
     <div><label class="form-label">Status</label>
       {% picklist "status" pick.statuses selected=selected.status popover="Statuses" noun="statuses selected" id="f-status" %}</div>
     <div><label class="form-label" for="f-day">Day</label>
@@ -41,18 +42,18 @@
 
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Outgoing mails
+    <div class="panel-title">Outgoing messages
       <span class="muted">&middot; {{ future|length }} to come &middot; {{ past|length }} gone{% if truncated %} (latest {{ limit }}, narrow the filter){% endif %} &middot; times in {{ tz_name }}</span></div>
   </div>
   {% if future or past %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Outgoing mails">
+    <table class="table table-sm table-borderless stack" aria-label="Outgoing messages">
       <thead><tr>
         <th>Time</th><th>To</th><th>Team</th><th>About</th><th>Subject</th><th>Status</th><th style="text-align:right">Actions</th>
       </tr></thead>
       <tbody>
       {% for r in future %}{% include "mail/_outgoing_row.html" %}{% endfor %}
-      <tr class="now-divider" id="now-divider"><td colspan="7"><strong>Now</strong> &middot; {{ now|date:"D d M H:i" }} UTC</td></tr>
+      <tr class="now-divider" id="now-divider"><td colspan="7"><strong>Now</strong> &middot; {{ now|date:"D d M H:i" }} ({{ tournament.timezone }})</td></tr>
       {% for r in past %}{% include "mail/_outgoing_row.html" %}{% endfor %}
       </tbody>
     </table>
@@ -62,15 +63,15 @@
   {% endif %}
   <div class="panel-body">
     {% if f.show_all %}
-      <a href="?{{ request.GET.urlencode }}">Coming mail is limited to the next 7 days by default</a>
+      <a href="?{{ request.GET.urlencode }}">Coming messages are limited to the next 7 days by default</a>
     {% else %}
       <a id="show-all" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}horizon=all">Show all coming reminders</a>
     {% endif %}
     &middot;
     {% if f.earlier or f.days %}
-      Showing mail gone before today as well.
+      Showing messages gone before today as well.
     {% else %}
-      <a id="show-earlier" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}earlier=1">Show mail from before today</a>
+      <a id="show-earlier" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}earlier=1">Show messages from before today</a>
     {% endif %}
   </div>
 </div>

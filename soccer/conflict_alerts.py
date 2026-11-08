@@ -42,7 +42,7 @@ class OpenConflict:
 
 
 NOTICE = (
-    "A conflict was detected for match {code}. Please contact the organizing committee "
+    "A conflict was detected for match {code}. Please contact the organizers "
     "or swap with someone who has no conflict."
 )
 

@@ -248,7 +248,7 @@ def test_the_reset_button_names_the_saved_reminders_and_the_suggested_ones(host_
     assert "Team match: 30 minutes, 20 minutes before" in html
     assert "Referee briefing: none before" in html
     assert "least a team may be sent: Team match 5 minutes" in html
-    assert "1 fixed time for one-off events" in html
+    assert "1 fixed time for one-off calendar items" in html
     # With: the suggestions (the seed).
     assert "Team match: 15 minutes, 10 minutes, 5 minutes before" in html
     assert "Referee briefing: 1 day, 6 hours, 15 minutes before" in html
@@ -349,7 +349,7 @@ def test_saving_keeps_one_off_times_of_events_the_editor_did_not_list(host_clien
     events = [
         TeamEvent.objects.create(
             tournament=tournament,
-            name=f"Event {i}",
+            name=f"Calendar item {i}",
             kind="ceremony",
             starts_at=dt.datetime(2030, 3, 15, 10, i, tzinfo=dt.UTC),
             ends_at=dt.datetime(2030, 3, 15, 11, i, tzinfo=dt.UTC),
@@ -401,7 +401,7 @@ def test_the_wildcard_source_says_it_covers_every_event_category(host_client, to
     _set_top(tournament, "", [30])
     page = _team_page(host_client, tournament, team)
     assert page.context["reminder_source"] == (
-        "These come from the tournament's reminders for every event category."
+        "These come from the tournament's reminders for every calendar item category."
     )
 
 

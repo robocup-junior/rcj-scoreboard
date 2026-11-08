@@ -116,13 +116,13 @@ class OutboundEmail(models.Model):
         DROPPED = "dropped", "Dropped"
 
     class Kind(models.TextChoices):
-        COMPOSE = "compose", "Composed by a host"
+        COMPOSE = "compose", "Composed by an organizer"
         WELCOME = "welcome", "Welcome"
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
-        HANDIN_LINK = "handin_link", "Hand-in link"
-        HANDIN_REMINDER = "handin_reminder", "Hand-in reminder"
+        HANDIN_LINK = "handin_link", "Document link"
+        HANDIN_REMINDER = "handin_reminder", "Document reminder"
 
     #: Kinds the notifier queues and sends (everything but composed mail).
     NOTIFICATION_KINDS = (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE, Kind.FOLLOW_CONFIRM)
@@ -324,7 +324,7 @@ class Mailing(models.Model):
         with transaction.atomic():
             # The conditional update is the lock: an expansion that claimed it first wins.
             if not Mailing.objects.filter(pk=self.pk, status=self.Status.SCHEDULED).update(
-                status=self.Status.DRAFT
+                status=self.Status.DRAFT, updated_at=timezone.now()
             ):
                 self.refresh_from_db(fields=["status"])
                 return False
@@ -362,8 +362,8 @@ class MailTemplate(models.Model):
     is_system = models.BooleanField(default=False)
 
     class Purpose(models.TextChoices):
-        HANDIN_LINK = "handin_link", "Hand-in link"
-        HANDIN_REMINDER = "handin_reminder", "Hand-in reminder"
+        HANDIN_LINK = "handin_link", "Document link"
+        HANDIN_REMINDER = "handin_reminder", "Document reminder"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.
@@ -374,6 +374,8 @@ class MailTemplate(models.Model):
     )
 
     class Meta:
+        verbose_name = "message template"
+        verbose_name_plural = "message templates"
         ordering = ["-is_system", "name", "id"]
         constraints = [
             models.UniqueConstraint(

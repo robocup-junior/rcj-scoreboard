@@ -115,7 +115,7 @@ def test_event_feed_lists_matches_and_blocks(world):
     assert response["Cache-Control"] == "private, max-age=300"
     assert response["Content-Disposition"].startswith("inline")
     cal = parse(response)
-    assert cal["X-WR-CALNAME"] == f"{t.name} - Whole event"
+    assert cal["X-WR-CALNAME"] == f"{t.name} - Whole tournament"
     assert cal["X-WR-TIMEZONE"] == "Europe/London"
     assert cal["X-PUBLISHED-TTL"] == "PT1H"
     assert b"REFRESH-INTERVAL;VALUE=DURATION:PT1H" in response.content
@@ -406,7 +406,7 @@ def url(name, tournament, **kwargs):
 def test_host_creates_rotates_and_revokes_event_and_league_links(world, host_client):
     t = world["tournament"]
     page = host_client.get(url("ical_links", t))
-    assert page.status_code == 200 and "Whole event" in page.content.decode()
+    assert page.status_code == 200 and "Whole tournament" in page.content.decode()
     assert host_client.post(url("ical_link_create", t), {"scope": "event"}).status_code == 302
     assert (
         host_client.post(
@@ -442,7 +442,7 @@ def test_committee_cannot_create_the_event_link_and_sees_only_its_league(world, 
     committee = client_for("soccer.committee")
     page = committee.get(url("ical_links", t))
     assert page.status_code == 200
-    assert "Whole event" not in page.content.decode()
+    assert "Whole tournament" not in page.content.decode()
     assert committee.post(url("ical_link_create", t), {"scope": "event"}).status_code == 403
     assert not CalendarExportLink.objects.exists()
     assert (
@@ -472,7 +472,7 @@ def test_d_v3_8_only_hosts_rotate_or_revoke_public_links(world, client_for, host
         who_client = client_for(who)
         page = who_client.get(url("ical_links", t)).content
         assert token in page.decode() and b"Rotate" not in page and b"Revoke" not in page
-        assert b"Only tournament hosts" in page
+        assert b"Only tournament organizers" in page
         assert who_client.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 403
         assert who_client.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 403
     link.refresh_from_db()

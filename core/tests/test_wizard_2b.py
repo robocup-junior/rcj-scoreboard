@@ -176,11 +176,11 @@ def test_the_stage_page_lists_each_stage_with_its_fixtures_page(host_client, sta
     _at(started, "stages")
     response = host_client.get(_url("stage_series", started))
     html = response.content.decode()
-    assert "Place the fixtures on the calendar" in html
+    assert "Schedule the fixtures on the calendar" in html
     fixtures = _url("entry_list", started, abbrev="SV", pk=stage.pk)
     assert fixtures in html
     assert "Step 9 of 12: Stage plans" not in html  # the label is the step's own
-    assert "Auto-place" in html
+    assert "Schedule automatically" in html
 
 
 def test_the_fixtures_page_keeps_the_wizard_bar_on_the_stages_step(host_client, started):
@@ -368,7 +368,7 @@ def test_a_refused_rename_shows_the_editor_again_with_save_first(host_client, st
     html = response.content.decode()
     assert "data-field-names" in html and "must contain a number" in html
     assert 'value="Pitch"' in html  # what was typed stays
-    assert html.index("Save names") < html.index("data-add-fields")
+    assert html.index(">Save<") < html.index("data-add-fields")
 
 
 def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started):
@@ -459,7 +459,7 @@ def test_the_lines_have_editable_lengths(host_client, started):
     _at(started, "breaks")
     html = host_client.get(_url("calendar", started)).content.decode()
     assert 'name="minutes__closing"' in html
-    assert "Add Custom Event" in html and "Add an event with the form" not in html
+    assert "Add Custom Calendar Item" in html and "Add a calendar item with the form" not in html
 
 
 def test_a_bad_length_adds_nothing(host_client, started):

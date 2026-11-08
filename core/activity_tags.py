@@ -192,6 +192,8 @@ TAGS: dict[str, Tags] = {
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
     "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
     "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
+    "core.MailTemplate": _none(SETUP, "a message text is kept for the tournament, not one league"),
+    "core.TeamFollow": Tags(SETUP, teams=("team_id",)),
     "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
     # Planning rows (#435). Their links are set after the insert, so a new event names its
     # leagues, teams and staff through the link entries, as a field does.
@@ -213,7 +215,7 @@ TAGS: dict[str, Tags] = {
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.EventCategory": _none(SETUP, "a category of calendar items is tournament-wide"),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
-    "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
+    "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
     "core.VolunteerRole": Tags(
         SETUP, leagues=("league_id",)

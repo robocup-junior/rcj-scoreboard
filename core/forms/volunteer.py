@@ -52,7 +52,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         required=False,
         help_text=(
             "If this custom role means one of the built-in roles, replace it: everyone who "
-            "holds it gets the staff role instead, with its access. This custom role is "
+            "holds it gets the staff role instead, with its permissions. This custom role is "
             "then removed."
         ),
     )
@@ -106,7 +106,7 @@ class VolunteerRoleCreateForm(forms.Form):
     )
     leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="leagues selected"),
         required=False,
         help_text=(
             "One role is created per ticked league. Tick none for a general role "
@@ -170,31 +170,31 @@ class VolunteerEventForm(_TournamentPinnedForm):
 class VolunteerForm(_TournamentPinnedForm):
     disciplines = forms.MultipleChoiceField(
         required=False,
-        label="Disciplines",
+        label="Which of Soccer, Rescue and OnStage do they help with?",
         widget=PickList(rows=4),
         help_text=(
-            "The sports they help with; the volunteer list sorts and filters by them. Most "
+            "Soccer, Rescue and OnStage: the volunteer list sorts and filters by them. Most "
             "volunteers help with one."
         ),
     )
     experience = forms.ModelMultipleChoiceField(
         queryset=VolunteerEvent.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="past tournaments selected"),
         required=False,
         label="RoboCup experience",
-        help_text="Tick every past event this volunteer worked at.",
+        help_text="Tick every past tournament this volunteer worked at.",
     )
     assigned_roles = forms.MultipleChoiceField(
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="roles selected"),
         required=False,
         help_text=(
             "The roles this volunteer actually got, regardless of what they asked for. "
-            "Built-in roles take effect: a staff role gives their login account access."
+            "Built-in roles take effect: a staff role gives their sign-in account its permissions."
         ),
     )
     link_account = forms.BooleanField(
         required=False,
-        label="Give this person a login account",
+        label="Give this person a sign-in account",
         help_text=(
             "Links (or creates) the account for the email above, so they can sign in "
             "to this tournament. Once linked, the account stays with this person even "
@@ -224,10 +224,14 @@ class VolunteerForm(_TournamentPinnedForm):
     def __init__(self, *args, tournament, actor=None, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.leagues = list(tournament.leagues.all())
-        # Evaluated once: assigned_role_groups pairs these with the field's subwidgets.
+        # Evaluated once: the form reads each option's role by its token.
         self.options = role_options(tournament)
         self.fields["experience"].queryset = tournament.volunteer_events.all()
-        self.fields["assigned_roles"].choices = [(o.token, o.label) for o in self.options]
+        # One searchable pick list, grouped: built-in roles, general roles, then each league's.
+        self.fields["assigned_roles"].choices = [
+            (group.label, [(o.token, o.label) for o in group.options])
+            for group in group_options(self.options, self.leagues)
+        ]
         self.fields["disciplines"].choices = list(League.Type.ordered_choices())
         self.fields["disciplines"].initial = self.instance.discipline_list
         self._shown = set()
@@ -267,7 +271,7 @@ class VolunteerForm(_TournamentPinnedForm):
         """Said after saving when more than one discipline is ticked (it still saves)."""
         if len(self.cleaned_data.get("disciplines") or []) > 1:
             return (
-                "Saved with more than one discipline. A volunteer rarely helps with more than "
+                "Saved with more than one of Soccer, Rescue and OnStage. A volunteer rarely helps with more than "
                 "one: check that this is right."
             )
         return ""
@@ -278,17 +282,6 @@ class VolunteerForm(_TournamentPinnedForm):
         ``preferences`` and ``disciplines`` sit under their own heading instead.
         """
         return [self[name] for name in self._meta.fields if name != "preferences"]
-
-    def assigned_role_groups(self):
-        """Role checkboxes grouped: built-in roles, general roles, then each league's."""
-        boxes = {
-            option.token: box
-            for option, box in zip(self.options, self["assigned_roles"].subwidgets, strict=True)
-        }
-        return [
-            {"label": group.label, "boxes": [boxes[o.token] for o in group.options]}
-            for group in group_options(self.options, self.leagues)
-        ]
 
     def _taken(self, **lookup) -> bool:
         """Another volunteer in this tournament already holds ``lookup``."""
@@ -327,7 +320,7 @@ class VolunteerForm(_TournamentPinnedForm):
                 "link_account",
                 f"{', '.join(staff)} "
                 f"{'is a staff role' if len(staff) == 1 else 'are staff roles'}, given to a "
-                "login account: keep this ticked, or untick the staff roles.",
+                "sign-in account: keep this ticked, or untick the staff roles.",
             )
         if not cleaned.get("link_account"):
             return

@@ -1,6 +1,7 @@
 """StageEntry list / CRUD / withdraw / reset to source / unfreeze views."""
 
 import datetime
+import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -226,17 +227,17 @@ def _bulk_body(entries, edits=None, orig=None):
 
 def test_list_shows_inline_group_and_seed_inputs_to_hosts_only(client_for, entry):
     host_body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
-    assert "Save groups and seeds" in host_body
+    assert 'form="bulk-form" class="btn">Save<' in host_body
     assert 'name="form-0-group"' in host_body
     assert _url("entry_bulk_update", entry.stage) in host_body
     scorer_body = client_for("scorer").get(_url("entry_list", entry.stage)).content.decode()
-    assert "Save groups and seeds" not in scorer_body
+    assert 'form="bulk-form" class="btn">Save<' not in scorer_body
     assert 'name="form-0-group"' not in scorer_body
 
 
 def test_list_has_no_inline_inputs_once_frozen(host_client, frozen_entry):
     body = host_client.get(_url("entry_list", frozen_entry.stage)).content.decode()
-    assert "Save groups and seeds" not in body
+    assert 'form="bulk-form" class="btn">Save<' not in body
     assert 'name="form-0-group"' not in body
 
 
@@ -335,7 +336,7 @@ def test_bulk_update_refuses_a_frozen_stage(host_client, frozen_entry):
     entry = frozen_entry
     body = _bulk_body([entry], {entry: (4, 4)})
     response = host_client.post(_url("entry_bulk_update", entry.stage), body, follow=True)
-    assert any("frozen" in m for m in _messages(response))
+    assert any("locked" in m for m in _messages(response))
     entry.refresh_from_db()
     assert (entry.group, entry.seed) == (None, None)
 
@@ -531,7 +532,7 @@ def test_unfreeze_get_confirms_without_mutating(host_client, stage):
     generate_round_robin(stage)
     response = host_client.get(_url("stage_unfreeze", stage))
     assert b"destructive" in response.content
-    assert b"Yes, unfreeze" in response.content
+    assert b"Yes, unlock the team list" in response.content
     assert b"6 match" in response.content
     assert stage.entries.filter(frozen_at__isnull=False).count() == 4
 
@@ -568,7 +569,7 @@ def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage, with_entry):
     if with_entry:
         StageEntryFactory(stage=stage)
     response = host_client.post(_url("stage_unfreeze", stage), follow=True)
-    assert any("Nothing to unfreeze" in m for m in _messages(response))
+    assert any("Nothing to unlock on this stage." in m for m in _messages(response))
 
 
 # --- list buttons ----------------------------------------------------------
@@ -719,15 +720,15 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
 ):
     field = FieldFactory(tournament=public_tournament, name="Pitch A")
     kickoff = datetime.datetime(2099, 4, 20, 9, 30, tzinfo=datetime.UTC)
-    with unlogged_writes("test data: place the fixtures"):
+    with unlogged_writes("test data: schedule the fixtures"):
         Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
     assert "is-unplaced" not in body
     assert "Generating fixtures only pairs the teams" not in body
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
-    assert "Auto-place schedule" not in body
-    assert "Re-run auto-place" in body
+    assert not re.search(r">\s*Schedule automatically\s*</a>", body)
+    assert "Schedule automatically again" in body
 
 
 def test_list_without_matches_has_no_fixtures_panel(client_for, entry):

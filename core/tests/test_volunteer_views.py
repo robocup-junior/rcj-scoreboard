@@ -906,7 +906,10 @@ def test_inline_save_refuses_an_unknown_league_type(host_client, tour, vocabular
         headers={"x-requested-with": "fetch"},
     )
     assert response.status_code == 400
-    assert response.json()["message"] == "Unknown league type for Ada Lovelace."
+    assert (
+        response.json()["message"]
+        == "Unknown choice of Soccer, Rescue or OnStage for Ada Lovelace."
+    )
     volunteer.refresh_from_db()
     assert volunteer.league_type == "soccer"
 
@@ -1059,7 +1062,7 @@ def test_a_committee_cannot_move_its_volunteer_to_another_sport(client, tour, vo
             headers={"x-requested-with": "fetch"},
         )
         assert response.status_code == 400
-        assert "Only a host can move" in response.json()["message"]
+        assert "Only organizers can move" in response.json()["message"]
         volunteer.refresh_from_db()
         assert volunteer.league_type == "rescue"
 

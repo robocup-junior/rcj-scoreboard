@@ -151,7 +151,17 @@
       quill.insertEmbed(range.index, "image", data.url, "user");
       quill.setSelection(range.index + 1, 0, "user");
     }).catch(function (err) {
-      window.alert(err.message || "Image upload failed.");
+      // A red box on the page, not a browser pop-up.
+      var host = quill.container.parentNode;
+      var box = host.querySelector("[data-upload-error]");
+      if (!box) {
+        box = document.createElement("div");
+        box.setAttribute("data-upload-error", "");
+        box.setAttribute("role", "alert");
+        box.className = "alert alert-danger py-1 px-2 mt-1 mb-1 small";
+        host.insertBefore(box, quill.container.nextSibling);
+      }
+      box.textContent = err.message || "Image upload failed.";
     });
   }
 

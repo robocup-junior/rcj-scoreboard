@@ -389,13 +389,15 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         for volunteer in volunteers:
             if types[volunteer.pk] not in valid_types:
                 return self.respond(
-                    request, f"Unknown league type for {volunteer.full_name}.", ok=False
+                    request,
+                    f"Unknown choice of Soccer, Rescue or OnStage for {volunteer.full_name}.",
+                    ok=False,
                 )
             if not self.is_host and types[volunteer.pk] != self.sport:
                 # A committee assigns within its own sport; moving a volunteer out is the host's call.
                 return self.respond(
                     request,
-                    f"Only a host can move {volunteer.full_name} out of {self.sport}.",
+                    f"Only organizers can move {volunteer.full_name} out of {self.sport}.",
                     ok=False,
                 )
 
@@ -521,7 +523,7 @@ class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
     def get_confirm_warning(self):
         return (
             "Their preferences, assignments and ticked experience go with them. Staff "
-            "roles stay with their login account: remove those under Users & roles."
+            "roles stay with their sign-in account: remove those under Volunteer Accounts."
         )
 
 
@@ -683,7 +685,9 @@ def volunteer_replace_text(rows, tournament) -> dict:
             if str(old) != str(new):
                 changes.append(f"{label} {str(old) or 'empty'} to {new}")
         if data.get("experience_pks"):
-            changes.append(f"past events replaced by the {len(data['experience_pks'])} in the file")
+            changes.append(
+                f"past tournaments replaced by the {len(data['experience_pks'])} in the file"
+            )
         if changes:
             notes.append(f"{volunteer.full_name} ({'; '.join(changes)})")
         else:
@@ -1026,7 +1030,7 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
             "by": (
                 f"the built-in role {built_in}: "
                 + (
-                    "each of those volunteers gets it, with its access"
+                    "each of those volunteers gets it, with its permissions"
                     if holders
                     else "nobody gets it, because nobody holds the custom role"
                 )
@@ -1048,19 +1052,19 @@ class VolunteerRoleDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
 class VolunteerEventCreateView(_SetupFormMixin, CreateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
-    noun = "past event"
+    noun = "past tournament"
     submit_label = "Create"
 
 
 class VolunteerEventUpdateView(_SetupFormMixin, UpdateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
-    noun = "past event"
+    noun = "past tournament"
 
 
 class VolunteerEventDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
     model = VolunteerEvent
-    noun = "past event"
+    noun = "past tournament"
 
     def get_confirm_warning(self):
-        return f"{self.object.volunteers.count()} volunteer(s) have this event ticked."
+        return f"{self.object.volunteers.count()} volunteer(s) have this past tournament ticked."

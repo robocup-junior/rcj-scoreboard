@@ -138,7 +138,7 @@ def transfer_availability(source, target, since, mode, tz) -> list[str]:
             f"{day:%a %d %b}: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in sorted(pieces))
         )
     verb = "moved to" if mode == AVAILABILITY_MOVE else "copied to"
-    return [f"Playing times {verb} {target.name}: " + "; ".join(notes)] if notes else []
+    return [f"Hours {verb} {target.name}: " + "; ".join(notes)] if notes else []
 
 
 def _move_one(match, target, actor, confirm: bool):
@@ -176,11 +176,11 @@ def run_swap(
     matches from ``since`` on to ``target``. ``confirm_pks`` are the matches whose soft
     warnings the host accepted; ``allowed(match)`` limits what this caller may change."""
     if source.pk == target.pk:
-        raise TableSwapError("Choose two different tables.")
+        raise TableSwapError("Choose two different fields.")
     if source.tournament_id != tournament.pk or target.tournament_id != tournament.pk:
-        raise TableSwapError("Both tables must belong to this tournament.")
+        raise TableSwapError("Both fields must belong to this tournament.")
     if mode not in AVAILABILITY_MODES:
-        raise TableSwapError("Unknown way to treat the playing times.")
+        raise TableSwapError("Unknown way to treat the hours.")
     if since.tzinfo is None:
         raise TableSwapError("The time needs a time zone.")
     if not may_change_availability:
@@ -214,7 +214,7 @@ def run_swap(
                             "",
                             f"{len(plan.moved)} match(es) moved to {target.name} from "
                             f"{since.astimezone(tz):%Y-%m-%d %H:%M}"
-                            + (f"; playing times {mode}" if mode != AVAILABILITY_NONE else ""),
+                            + (f"; hours {mode}" if mode != AVAILABILITY_NONE else ""),
                         ]
                     },
                 )
@@ -240,7 +240,7 @@ def run_move(
     is a normal single-match schedule change, judged after the ones before it, like ``run_swap``
     (whose rows and statuses this returns; no playing times change)."""
     if target.tournament_id != tournament.pk:
-        raise TableSwapError("The table must belong to this tournament.")
+        raise TableSwapError("The field must belong to this tournament.")
     ids = [m.pk for m in matches]
     confirm_pks = set(confirm_pks)
     first = matches[0] if matches else None
