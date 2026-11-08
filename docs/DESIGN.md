@@ -266,6 +266,27 @@ Dense by default. 13 px body text. Headers in Geist Mono uppercase 10.5 px.
   header row per group.
 - Strikethrough withdrawn rows: add `class="is-withdrawn"` to the `<tr>`.
 
+### Filters and tables
+Every filtered list and every table behaves the same way:
+- **Saved filter bar.** A filter is the saved-filter bar (`templates/_saved_filter_bar.html`,
+  `core/saved_filters.py`): saved per user as soon as it is used, restored on the next visit
+  with a "Showing your saved filter" note, removable chips and a "Clear filters" link. A list
+  that exists per sport (`?sport=`) keeps one saved filter per sport (`sport_key`), and a
+  list gets a sidebar dot through `filter_keys` in `core/sports.py`.
+- **No Filter or Apply buttons.** Controls apply on change: selects, checkboxes and dates at
+  once, text 300 ms after typing (Enter at once), a pick list on tick. A `<noscript>` button is
+  the only fallback.
+- **In place, no page reload.** `static/js/tab_swap.js` catches every filter form submit and
+  every `data-filter-swap` link (chips, Clear filters), swaps the page region in and replaces
+  the URL. Focus, caret and an open pick list stay. Filter JS ends in `form.requestSubmit()`,
+  never `form.submit()`.
+- **Multi-select** is `_league_filter.html` (leagues) or the pick list with `auto_submit`.
+- **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");
+  no separate count under the table.
+- **Bulk selection** uses a checkbox in the table header (`data-select-rows="<name>"`,
+  `static/js/select_rows.js`) that ticks or unticks the visible rows and shows indeterminate
+  when only some are ticked; no "Select all" button.
+
 ---
 
 ## 6. Alerts
