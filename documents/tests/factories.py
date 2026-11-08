@@ -184,6 +184,10 @@ def ensure_site_library():
     from django.apps import apps
 
     import_module("documents.migrations.0008_seed_document_types").seed_site_types(apps)
+    # 0013 made the one Everyone template league-scoped.
+    apps.get_model("documents", "DocumentType").objects.filter(scope="everyone").update(
+        scope="league"
+    )
 
 
 def tournament_type(tournament, key):
@@ -220,11 +224,34 @@ def seed_item(league, key, tournament=None, deadline=None):
     return add_document(league, tournament_type(tournament, key), deadline=deadline), True
 
 
+def add_wide_document(tournament, type=None, name=None, sport=""):
+    """A league-less document for everyone (``sport`` blank) or for one sport: no rubric, never
+    scored. The hub no longer creates them; they only exist from before."""
+    from django.db import transaction
+
+    from documents.models import Document
+    from documents.types import _blank_fields, _fields_of
+
+    with transaction.atomic():
+        fields = (
+            _blank_fields(name) if type is None else {**_fields_of(type), "name": name or type.name}
+        )
+        fields["scoring"] = {**fields["scoring"], "unscored": True}
+        fields["counts_toward_ranking"] = False
+        return Document.objects.create(
+            league=None,
+            sport=sport,
+            tournament=tournament,
+            order=1000
+            + Document.objects.filter(tournament=tournament, league__isnull=True).count(),
+            **fields,
+        )
+
+
 def seed_wide_item(tournament, key, name=None, sport=""):
     """``(document, created)``: the league-less document made from the type ``key``, for everyone
     or for ``sport``."""
     from documents.models import Document
-    from documents.types import add_wide_document
 
     existing = Document.objects.filter(
         tournament=tournament, league__isnull=True, sport=sport, type__name=SITE_TYPE_NAMES[key]

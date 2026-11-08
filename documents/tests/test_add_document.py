@@ -63,8 +63,11 @@ def test_add_document_offers_the_tournament_types_not_the_site_library(tournamen
 
     assert not types_for_league(tournament, league).exists()
     tournament_type(tournament, "tdp")
-    tournament_type(tournament, "community_award")  # scope Everyone: not for a league
-    assert [t.name for t in types_for_league(tournament, league)] == ["Team description paper"]
+    tournament_type(tournament, "community_award")
+    assert [t.name for t in types_for_league(tournament, league)] == [
+        "Community award vote",
+        "Team description paper",
+    ]
 
 
 def test_add_item_from_a_template_and_blank_and_duplicate_names(

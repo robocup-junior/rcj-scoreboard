@@ -97,7 +97,7 @@
               </td>
               <td data-label="Template">
                 {% if cell.custom %}<span class="muted">custom</span>
-                {% elif cell.changed %}<span class="pill warn">changed from template</span>{% if not tournament.is_archived and not cell.wide %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to type</a>{% endif %}
+                {% elif cell.changed %}<span class="pill warn">changed from template</span>{% if not tournament.is_archived and not cell.wide %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to template</a>{% endif %}
                 {% else %}<span class="pill mute">from template</span>{% endif %}
                 {% if cell.shared_with %}<div class="muted">shared with {{ cell.shared_with|join:", " }}</div>{% endif %}
               </td>

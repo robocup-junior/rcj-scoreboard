@@ -178,10 +178,26 @@ def test_the_document_editor_has_general_blocks_rubric_tabs_and_no_status_button
     page = client.get(_config_url(league, "poster")).content.decode()
     for label in ("General", "Blocks", "Rubric"):
         assert f">{label}</a>" in page
-    assert 'aria-current="page" aria-selected="true">General</a>' in page
+    assert 'aria-current="page">General</a>' in page
     assert ">Status</a>" not in page and "Review queue" not in page
     blocks = client.get(_config_url(league, "poster") + "?tab=blocks").content.decode()
-    assert 'aria-current="page" aria-selected="true">Blocks</a>' in blocks
+    assert 'aria-current="page">Blocks</a>' in blocks
     rubric = client.get(_rubric_url(league, "poster")).content.decode()
-    assert 'aria-current="page" aria-selected="true">Rubric</a>' in rubric
+    assert 'aria-current="page">Rubric</a>' in rubric
     assert "Review status" not in rubric and "Review queue" not in rubric
+
+
+def test_the_status_view_marks_a_hand_in_with_a_submitted_review_as_reviewed(league):
+    from documents.submissions import STATUSES, submission_rows
+
+    journal, _ = seed_item(league, "journal")
+    team = TeamFactory(league=league)
+    document = Submission.objects.create(
+        portal=team.portal, document=journal, submitted_at=timezone.now()
+    )
+    assert [r.status for r in submission_rows(league.tournament)] == ["submitted"]
+    Review.objects.create(
+        submission=document, reviewer=UserFactory(), scores={}, submitted_at=timezone.now()
+    )
+    assert [r.status for r in submission_rows(league.tournament)] == ["reviewed"]
+    assert "reviewed" in dict(STATUSES)

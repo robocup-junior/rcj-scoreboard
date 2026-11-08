@@ -10,8 +10,7 @@ from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document, Submission, items_for_team
 from documents.submissions import missing_items_by_team, submission_rows
-from documents.tests.factories import seed_item
-from documents.types import add_wide_document
+from documents.tests.factories import add_wide_document, seed_item
 
 pytestmark = pytest.mark.django_db
 
@@ -298,3 +297,12 @@ def test_the_still_has_to_hand_in_filter_covers_rescue_documents(tournament, res
     team = TeamFactory(league=rescue_league)
     assert handin_item_names(tournament) == ["Rescue document"]
     assert missing_items_by_team(tournament) == {team.pk: ["Rescue document"]}
+
+
+def test_a_league_with_only_a_shared_document_is_not_empty_and_has_no_deadline_prompt(
+    client, tournament, se, host
+):
+    add_wide_document(tournament, None, "Code of conduct")
+    html = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug})).content.decode()
+    card = html[html.index(f'id="league-{se.pk}"') :].split("</details>")[0]
+    assert "No documents yet" not in card and "have no deadline" not in card

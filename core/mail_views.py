@@ -415,16 +415,16 @@ class MailComposeView(_MailScopeMixin, View):
         """``?purpose=handin_link&league=<pk>[&teams=<pk>...]``: the tournament's saved text of
         that purpose, to the league's teams (or only the listed ones); a reminder starts on
         "still has to hand in"."""
-        text = ensure_mail_texts(self.tournament)[purpose]
+        text = MailTemplate.objects.filter(tournament=self.tournament, purpose=purpose).first()
         league = self.tournament.leagues.filter(pk=request.GET.get("league") or 0).first()
         wanted = {int(v) for v in request.GET.getlist("teams") if v.isdigit()}
-        return {
-            "subject": text.subject,
-            "html_body": text.html_body,
-            "purpose": purpose,
+        initial = {
             "audience": self._team_audience(sorted(wanted), league),
             "handin": "missing" if purpose == MailTemplate.Purpose.HANDIN_REMINDER else "any",
         }
+        if text is None:  # a tournament without the texts: the plain compose, teams still ticked
+            return initial
+        return {**initial, "subject": text.subject, "html_body": text.html_body, "purpose": purpose}
 
     def _initial(self, request):
         draft = self._draft(request)
@@ -464,8 +464,6 @@ class MailComposeView(_MailScopeMixin, View):
         from core.mail_recipients import handin_item_names
 
         initial = initial if initial is not None else {}
-        if not self.tournament.is_archived:
-            ensure_mail_texts(self.tournament)  # the saved texts are always in the picker
         groups = template_groups(self.tournament)
         rule = {
             "audience": initial.get("audience") or {},

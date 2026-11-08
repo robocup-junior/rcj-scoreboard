@@ -348,14 +348,18 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             cells = [cell_of(c, league, weights) for c in [*configs, *reached]]
             on = [c for c in [*configs, *reached] if c.is_on]
             mail = handin_mail_status(league) if on else None
-            no_deadline = sum(1 for cell in cells if cell["no_deadline"])
-            no_rubric = [cell["config"].name for cell in cells if cell["rubric_missing"]]
+            # The deadline and rubric prompts are about the league's own documents; a shared one
+            # is set up where it is edited.
+            own = [cell for cell in cells if not cell["wide"]]
+            on_own = [c for c in configs if c.is_on]
+            no_deadline = sum(1 for cell in own if cell["no_deadline"])
+            no_rubric = [cell["config"].name for cell in own if cell["rubric_missing"]]
             prompts = []
-            if not configs:
+            if not cells:
                 prompts.append("No documents yet")
             else:
                 if no_deadline:
-                    prompts.append(f"{no_deadline} of {len(on)} documents have no deadline")
+                    prompts.append(f"{no_deadline} of {len(on_own)} documents have no deadline")
                 if no_rubric:
                     prompts.append(
                         f"{', '.join(no_rubric)} has no rubric"

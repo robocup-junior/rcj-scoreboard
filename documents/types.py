@@ -109,36 +109,12 @@ def add_document(league, type=None, name=None, *, deadline=None) -> Document:
     return document
 
 
-@transaction.atomic
-def add_wide_document(tournament, type=None, name=None, sport="") -> Document:
-    """A document for everyone (``sport`` blank) or for one sport, from ``type`` or empty. It
-    has no league, so no rubric, and is never scored."""
-    fields = (
-        _blank_fields(name) if type is None else {**_fields_of(type), "name": name or type.name}
-    )
-    fields["scoring"] = {**fields["scoring"], "unscored": True}
-    fields["counts_toward_ranking"] = False
-    return Document.objects.create(
-        league=None,
-        sport=sport,
-        tournament=tournament,
-        order=1000 + Document.objects.filter(tournament=tournament, league__isnull=True).count(),
-        **fields,
-    )
-
-
 def types_for_league(tournament, league):
     """The tournament types "Add document" offers a league: league-scoped, for its sport or any."""
     return DocumentType.objects.filter(
         tournament=tournament,
         scope=DocumentType.Scope.LEAGUE,
         sport__in=["", league.league_type],
-    ).order_by("name")
-
-
-def types_for_everyone(tournament):
-    return DocumentType.objects.filter(
-        tournament=tournament, scope=DocumentType.Scope.EVERYONE
     ).order_by("name")
 
 

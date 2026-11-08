@@ -314,17 +314,6 @@ class DocumentForm(forms.ModelForm):
             and not cleaned["formats"]
         ):
             self.add_error("formats", "Name at least one file format for a file hand-in.")
-        target = cleaned.get("scope")
-        name = cleaned.get("name")
-        if target and name and target != self._scope_value() and target != "together":
-            league = self._target_league(target)
-            if name_taken(league, name, exclude_pk=self.instance.pk, tournament=self._tournament):
-                self.add_error(
-                    "scope",
-                    f"{name} is already a document of {league.abbrev}."
-                    if league
-                    else f"There is already a document for everyone called {name}.",
-                )
         return cleaned
 
     def clean_blocks_json(self):

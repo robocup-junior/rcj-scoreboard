@@ -49,7 +49,7 @@ def test_site_library_seeded_with_five_soccer_types():
         "Presentation",
     ]
     assert _site("Engineering journal").unscored
-    assert _site("Community award vote").scope == "everyone"
+    assert _site("Community award vote").scope == "league"
 
 
 def test_only_superuser_edits_site_library(client, tournament):
@@ -302,7 +302,13 @@ def test_a_disabled_document_stays_off_when_enabled_is_dropped():
         assert Document.objects.get(pk=off.pk).requirement == "off"
         assert Document.objects.get(pk=on.pk).requirement == "required"
         LogEntry = leaf.get_model("auditlog", "LogEntry")
-        assert LogEntry.objects.filter(object_pk=str(tournament.pk)).count() == 1
+        assert (
+            LogEntry.objects.filter(
+                object_pk=str(tournament.pk),
+                additional_data__migration="documents.0010_keep_disabled_documents_off",
+            ).count()
+            == 1
+        )
 
         back = migrate_documents([("documents", "0009_drop_template_key")])
         assert back.get_model("documents", "Document").objects.get(pk=off.pk).enabled is False

@@ -82,12 +82,17 @@ def test_the_template_seeds_an_unscored_optional_vote_for_everyone(tournament):
     assert why["type"] == "input" and not why["required"]
 
 
-def test_the_template_is_no_longer_added_from_the_hub(client, tournament, host, world):
+def test_the_template_is_added_to_a_league_and_its_results_open(client, tournament, host, world):
     hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
-    assert f'value="{_type_pk(tournament)}"' not in client.get(hub).content.decode()
-    for target in ("everyone", world["se"].pk):
-        client.post(hub, {"action": "add_item", "league": target, "type": _type_pk(tournament)})
-    assert not Document.objects.filter(type__name=SITE_TYPE_NAMES["community_award"]).exists()
+    assert f'value="{_type_pk(tournament)}"' in client.get(hub).content.decode()
+    response = client.post(
+        hub, {"action": "add_item", "league": world["se"].pk, "type": _type_pk(tournament)}
+    )
+    assert response.status_code == 302
+    config = Document.objects.get(type__name=SITE_TYPE_NAMES["community_award"])
+    assert config.league_id == world["se"].pk and config.is_unscored
+    results = reverse("documents:results", kwargs={"slug": tournament.slug, "pk": config.pk})
+    assert client.get(results).status_code == 200
 
 
 def test_the_same_template_is_refused_for_all_soccer_teams(client, tournament, host, world):
@@ -256,7 +261,7 @@ def test_the_results_are_for_hosts_only(client, tournament, world):
 
 
 def test_an_item_without_a_choice_question_has_no_results(client, tournament, host, world):
-    from documents.types import add_wide_document
+    from documents.tests.factories import add_wide_document
 
     item = add_wide_document(tournament, None, "Plain note")
     url = reverse("documents:results", kwargs={"slug": tournament.slug, "pk": item.pk})

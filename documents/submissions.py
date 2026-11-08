@@ -9,7 +9,7 @@ from django.views.generic import TemplateView
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
 from core.roles import Cap
-from documents.models import Document, Submission
+from documents.models import Document, Review, Submission
 from documents.review import review_path
 from documents.scope import leagues_for
 
@@ -17,6 +17,7 @@ STATUSES = (
     ("missing", "Missing"),
     ("submitted", "Handed in"),
     ("late", "Handed in late"),
+    ("reviewed", "Reviewed"),
 )
 
 
@@ -60,12 +61,24 @@ def submission_rows(tournament) -> list[SubmissionRow]:
         (d.document_id, d.portal.team_id): d
         for d in Submission.objects.filter(document__in=configs).select_related("portal")
     }
+    # "Reviewed": at least one reviewer has submitted their review of the hand-in.
+    reviewed = set(
+        Review.objects.filter(submission__document__in=configs, submitted_at__isnull=False)
+        .values_list("submission_id", flat=True)
+        .distinct()
+    )
     rows = []
     for config in configs:
         for team in teams_of_item(config, teams, all_teams):
             document = documents.get((config.pk, team.pk))
             if document is not None and document.submitted_at:
-                status = "late" if document.late else "submitted"
+                status = (
+                    "reviewed"
+                    if document.pk in reviewed
+                    else "late"
+                    if document.late
+                    else "submitted"
+                )
             else:
                 status = "missing"
             rows.append(

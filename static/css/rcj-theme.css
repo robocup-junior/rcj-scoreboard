@@ -1868,13 +1868,13 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 }
 .row-disclosure > summary::-webkit-details-marker { display: none; }
 .row-disclosure > summary::after {
-  content: "▸";
+  content: "▾";
   color: var(--mute);
   font-size: 10px;
   transition: transform .12s;
 }
 .row-disclosure[open] > summary { color: var(--ink); border-color: var(--ink-2); }
-.row-disclosure[open] > summary::after { transform: rotate(90deg); }
+.row-disclosure[open] > summary::after { transform: rotate(180deg); }
 .row-disclosure > summary:hover { background: var(--surface-2); color: var(--ink); }
 .row-disclosure-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
 .row-disclosure-body form { display: block; margin: 0; }

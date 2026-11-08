@@ -44,7 +44,7 @@ def test_the_tabs_are_the_four_the_design_names(client, tournament, league, host
         at = html.index(f">{label}</a>")
         assert at > last
         last = at
-    assert 'role="tablist"' in html and "Mail texts" not in html and "Shared files" not in html
+    assert 'class="doc-tabs' in html and "Mail texts" not in html and "Shared files" not in html
     for name in ("reviewers", "submissions"):
         assert (
             client.get(reverse(f"documents:{name}", kwargs={"slug": tournament.slug})).status_code
@@ -64,7 +64,7 @@ def test_an_empty_league_offers_the_standard_types_to_add(
         tournament_type(tournament, key)
     html = client.get(hub_url).content.decode()
     assert "From template: Team description paper" in html and "From template: Poster" in html
-    assert "From template: Community award vote" not in html  # an Everyone template: not offered
+    assert html.count("From template: Community award vote") == 1
 
 
 def test_the_cabinet_page_has_no_documents_tab_bar(client, tournament, league, host):
