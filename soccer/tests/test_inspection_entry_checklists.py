@@ -8,11 +8,10 @@ import datetime
 from decimal import Decimal
 
 import pytest
-from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from core.models import League, StaffGrant
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import TeamFactory, UserFactory
 from soccer.inspection_criteria import (
     BATTERY,
     BOOL,
@@ -24,7 +23,7 @@ from soccer.inspection_criteria import (
     resolve_battery,
     template_for,
 )
-from soccer.inspection_forms import LeagueInspectionProfileForm, build_inspection_form_class
+from soccer.inspection_forms import build_inspection_form_class
 from soccer.models import Inspection, InspectionMeasurement, LeagueInspectionProfile
 from soccer.tests.factories import LeagueInspectionProfileFactory
 from tests.audit_guard import unlogged_writes
@@ -398,30 +397,15 @@ class TestProfileModel:
     def test_database_accepts_entry_categories(self, category):
         LeagueInspectionProfileFactory(category=category, robots_per_team=1)
 
-    def test_database_still_rejects_unknown_categories(self):
-        with pytest.raises(IntegrityError), transaction.atomic():
-            LeagueInspectionProfileFactory(category="lightweight")
+    @pytest.mark.parametrize("category", ENTRY)
+    def test_the_category_is_read_from_the_points_checklist(self, category):
+        profile = LeagueInspectionProfileFactory(category=category, robots_per_team=1)
+        assert profile.category == category
 
     def test_entry_is_one_robot_per_team(self):
         for category in ENTRY:
             assert LeagueInspectionProfile.default_robots_per_team_for_category(category) == 1
         assert LeagueInspectionProfile.default_robots_per_team_for_category("vision") is None
-
-    @pytest.mark.parametrize("category, robots", [("entry_sk", 1), ("entry_ir", 1)])
-    def test_profile_form_defaults_entry_to_one_robot_when_left_out(self, category, robots):
-        league = LeagueFactory()
-        form = LeagueInspectionProfileForm({"category": category}, league=league)
-        assert form.is_valid(), form.errors
-        assert form.cleaned_data["robots_per_team"] == robots
-
-    def test_profile_form_requires_robots_for_the_2v2_categories(self):
-        form = LeagueInspectionProfileForm({"category": "vision"}, league=LeagueFactory())
-        assert not form.is_valid()
-        assert "robots_per_team" in form.errors
-
-    def test_profile_form_offers_the_entry_categories(self):
-        form = LeagueInspectionProfileForm(league=LeagueFactory())
-        assert {"entry_sk", "entry_ir"} <= {v for v, _label in form.fields["category"].choices}
 
 
 @pytest.mark.django_db
@@ -431,14 +415,13 @@ class TestPages:
             name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, **extra}
         )
 
-    def test_saving_the_profile_returns_to_the_league_page(self, host_client, league):
-        resp = host_client.post(
-            self.url("soccer:inspection_profile", league),
-            {"category": "entry_ir", "robots_per_team": 1},
-        )
+    def test_the_old_profile_address_goes_to_the_inspection_page(self, host_client, league):
+        resp = host_client.get(self.url("soccer:inspection_profile", league))
         assert resp.status_code == 302
-        assert resp.url == self.url("tournament:league_detail", league)
-        assert LeagueInspectionProfile.objects.get(league=league).category == "entry_ir"
+        assert resp.url == (
+            reverse("tournament:setup_inspection", kwargs={"slug": league.tournament.slug})
+            + f"#insp-{league.abbrev}"
+        )
 
     def test_record_and_review_an_entry_robot(self, inspector_client, league):
         LeagueInspectionProfileFactory(league=league, category="entry_sk", robots_per_team=1)

@@ -378,6 +378,8 @@ def test_a_late_change_sends_at_the_end_of_the_batching_window(world):
 
 
 def test_an_urgent_change_goes_out_before_the_batching_window_ends(world):
+    # The one "Minimum rest before match" setting is also the urgent window (an hour here).
+    set_short_notice(world, 60)
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 35))
     plan(world, at(20))
     raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(23, 40))
@@ -388,8 +390,8 @@ def test_an_urgent_change_goes_out_before_the_batching_window_ends(world):
 def set_short_notice(world, minutes):
     """The one tournament-wide short-notice number (Scheduling settings)."""
     template = world.tournament.schedule_template
-    template.short_notice_minutes = minutes
-    template.save(update_fields=["short_notice_minutes"])
+    template.rest_threshold_minutes = minutes  # the one "Minimum rest before match" setting
+    template.save(update_fields=["rest_threshold_minutes"])
 
 
 def test_is_urgent_is_true_for_an_item_starting_within_the_window(world):

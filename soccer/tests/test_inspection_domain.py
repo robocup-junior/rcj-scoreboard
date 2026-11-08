@@ -9,7 +9,6 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 
-from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.inspection import (
     league_inspection_robots,
@@ -19,7 +18,6 @@ from soccer.inspection import (
 )
 from soccer.inspection_criteria import NUMBER, Criterion
 from soccer.inspection_forms import (
-    LeagueInspectionProfileForm,
     ModuleForm,
     build_inspection_form_class,
 )
@@ -119,10 +117,10 @@ class TestRobotsAndStatus:
 class TestModels:
     def test_profile_defaults_and_bounds(self):
         league = LeagueFactory()
-        profile = LeagueInspectionProfile.objects.create(league=league, category="infrared")
+        profile = LeagueInspectionProfile.objects.create(league=league)
         assert profile.robots_per_team == 2
         with pytest.raises(IntegrityError), transaction.atomic():
-            LeagueInspectionProfile.objects.create(league=league, category="vision")
+            LeagueInspectionProfile.objects.create(league=league)
         with pytest.raises(ValidationError) as exc:
             LeagueInspectionProfileFactory.build(robots_per_team=5000).full_clean(
                 exclude=["league"]
@@ -194,18 +192,6 @@ class TestModels:
 
 @pytest.mark.django_db
 class TestForms:
-    @pytest.mark.parametrize("robots, valid", [(2, True)])
-    def test_profile_form_robots_per_team(self, robots, valid):
-        form = LeagueInspectionProfileForm(data={"category": "vision", "robots_per_team": robots})
-        assert form.is_valid() is valid
-
-    @pytest.mark.parametrize("league_type", [League.Type.RESCUE])
-    def test_non_soccer_profile_form_uses_fixed_profile(self, league_type):
-        form = LeagueInspectionProfileForm(data={}, league=LeagueFactory(league_type=league_type))
-        assert form.is_valid(), form.errors
-        profile = form.save(commit=False)
-        assert (profile.category, profile.robots_per_team) == (league_type, 1)
-
     def test_module_form_accepts_unseparated_mac(self):
         form = ModuleForm(data={"mac_address": "a1b2c3d4e5f6"})
         assert form.is_valid(), form.errors

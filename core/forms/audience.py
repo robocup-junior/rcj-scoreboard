@@ -13,6 +13,13 @@ from core import audience as aud
 from core.widgets import PickList
 
 
+def _sub_tick_label(key: str, name: str) -> str:
+    """The sub-tick under a teams heading: Members and Mentors as ever (until a host renames
+    them), any other kind by its name."""
+    plural = {"member": ("Member", "Members"), "mentor": ("Mentor", "Mentors")}.get(key)
+    return plural[1] if plural and name == plural[0] else name
+
+
 class AudienceTree(forms.Widget):
     """The widget behind :class:`AudienceField`. ``tournament`` and ``preview_url`` are set by the
     form that owns the field (``AudienceField.bind``)."""
@@ -64,13 +71,13 @@ class AudienceTree(forms.Widget):
             kinds = []
             for discipline in d.by_discipline:
                 asked = any(v.startswith(f"c:{discipline}:") for v in have)
-                for kind in aud.DEFAULT_CONTACTS:
+                for kind in d.contact_kinds:
                     kinds.append(
                         {
                             "value": f"c:{discipline}:{kind}",
                             "discipline": discipline,
                             "kind": kind,
-                            "label": "Members" if kind == "member" else "Mentors",
+                            "label": _sub_tick_label(kind, d.contact_names.get(kind, kind)),
                             "on": f"c:{discipline}:{kind}" in have or not asked,
                         }
                     )

@@ -274,8 +274,8 @@ class LeagueScheduleOverridesAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
 @admin.register(LeagueInspectionProfile)
 class LeagueInspectionProfileAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
     frozen_field = "league"
-    list_display = ("league", "category", "robots_per_team", "created_at")
-    list_filter = ("category", "league__tournament")
+    list_display = ("league", "robots_per_team", "created_at")
+    list_filter = ("league__tournament",)
     list_select_related = ("league__tournament",)
 
 

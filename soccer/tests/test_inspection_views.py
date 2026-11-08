@@ -13,13 +13,13 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
-from core.models import League, StaffGrant
+from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from soccer.inspection import tournament_today
 from soccer.models import (
     Inspection,
     InspectionMeasurement,
-    LeagueInspectionProfile,
+    InspectionPoint,
     Match,
     Module,
 )
@@ -96,115 +96,6 @@ def html(response):
     return response.content.decode()
 
 
-class TestProfile:
-    def test_access_is_host_only(self, client_for, public_tournament, league):
-        url = league_url("soccer:inspection_profile", league)
-        assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
-
-    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
-    def test_non_soccer_profile_is_derived_from_league_type(
-        self, host_client, tournament, league_type
-    ):
-        league = LeagueFactory(tournament=tournament, abbrev="NS", league_type=league_type)
-        url = league_url("soccer:inspection_profile", league)
-        tampered = host_client.post(url, {"category": "vision", "robots_per_team": 4})
-        assert tampered.status_code == 400
-        assert "category" in tampered.context["form"].errors
-        assert host_client.post(url, {}).status_code == 302
-        profile = LeagueInspectionProfile.objects.get(league=league)
-        assert (profile.category, profile.robots_per_team) == (league_type, 1)
-
-    def test_soccer_profile_requires_category(self, host_client, league):
-        resp = host_client.post(
-            league_url("soccer:inspection_profile", league), {"robots_per_team": 2}
-        )
-        assert resp.status_code == 400
-        assert "category" in resp.context["form"].errors
-        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
-
-    def test_derived_category_change_blocked_once_inspected(self, host_client, league):
-        profile = LeagueInspectionProfileFactory(league=league, category="infrared")
-        InspectionFactory(robot=RobotFactory(team=TeamFactory(league=league)))
-        league.league_type = League.Type.RESCUE
-        league.save(update_fields=["league_type"])
-        resp = host_client.post(league_url("soccer:inspection_profile", league), {})
-        assert resp.status_code == 400
-        assert "category" in resp.context["form"].errors
-        profile.refresh_from_db()
-        assert profile.category == "infrared"
-
-    @pytest.mark.parametrize(
-        "inspected, data, saved",
-        [
-            (True, {"category": "vision", "robots_per_team": 2}, False),
-            (False, {"category": "vision", "robots_per_team": 2}, True),
-            (True, {"category": "infrared", "robots_per_team": 3}, True),
-        ],
-    )
-    def test_category_locked_once_inspected(self, host_client, league, inspected, data, saved):
-        profile = LeagueInspectionProfileFactory(league=league, robots_per_team=2)
-        if inspected:
-            InspectionFactory(robot=RobotFactory(team=TeamFactory(league=league)))
-        resp = host_client.post(league_url("soccer:inspection_profile", league), data)
-        profile.refresh_from_db()
-        if saved:
-            assert resp.status_code == 302
-            assert (profile.category, profile.robots_per_team) == tuple(data.values())
-        else:
-            assert resp.status_code == 400
-            assert "cannot be changed" in html(resp)
-            assert profile.category == LeagueInspectionProfile.Category.INFRARED
-
-
-class TestModeSetting:
-    def post_profile(self, host_client, league, **extra):
-        return host_client.post(
-            league_url("soccer:inspection_profile", league),
-            {"category": "infrared", "robots_per_team": 2, **extra},
-        )
-
-    def test_mode_is_saved_logged_and_shown_on_the_dashboard(self, host_client, league):
-        resp = self.post_profile(host_client, league, mode="every_game")
-        assert resp.status_code == 302
-        profile = LeagueInspectionProfile.objects.get(league=league)
-        assert profile.mode == "every_game"
-        assert LogEntry.objects.filter(object_pk=str(profile.pk), changes__has_key="mode").exists()
-        page = html(host_client.get(league_url("soccer:inspection_dashboard", league)))
-        assert "before every match" in page
-
-    def test_leaving_the_mode_out_keeps_it(self, host_client, league):
-        self.post_profile(host_client, league, mode="once")
-        self.post_profile(host_client, league)
-        assert LeagueInspectionProfile.objects.get(league=league).mode == "once"
-
-    def test_default_is_every_game_and_the_form_offers_three_radios(self, host_client, league):
-        page = html(host_client.get(league_url("soccer:inspection_profile", league)))
-        for value in ("once", "daily", "every_game"):
-            assert f'value="{value}"' in page
-        assert re.search(r'value="every_game"[^>]*checked', page)
-        self.post_profile(host_client, league)
-        assert LeagueInspectionProfile.objects.get(league=league).mode == "every_game"
-
-    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
-    def test_non_soccer_leagues_default_to_daily(self, host_client, tournament, league_type):
-        league = LeagueFactory(tournament=tournament, abbrev="ND", league_type=league_type)
-        url = league_url("soccer:inspection_profile", league)
-        assert re.search(r'value="daily"[^>]*checked', html(host_client.get(url)))
-        assert host_client.post(url, {}).status_code == 302
-        assert LeagueInspectionProfile.objects.get(league=league).mode == "daily"
-
-    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
-    def test_non_soccer_leagues_are_not_offered_every_game(
-        self, host_client, tournament, league_type
-    ):
-        league = LeagueFactory(tournament=tournament, abbrev="NS", league_type=league_type)
-        url = league_url("soccer:inspection_profile", league)
-        assert 'value="every_game"' not in html(host_client.get(url))
-        resp = host_client.post(url, {"mode": "every_game"})
-        assert resp.status_code == 400
-        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
-
-
 class TestDashboard:
     def test_access(self, client_for, inspector_client, public_tournament, profile):
         url = league_url("soccer:inspection_dashboard", profile.league)
@@ -222,7 +113,11 @@ class TestDashboard:
         assert team.robots.count() == 2
         assert f'"{robot_url(team)}"' in host_page
         assert modules_url(profile.league.tournament) in host_page
-        assert league_url("soccer:inspection_profile", profile.league) in host_page
+        assert (
+            reverse("tournament:setup_inspection", kwargs={"slug": profile.league.tournament.slug})
+            + f"#insp-{profile.league.abbrev}"
+            in host_page
+        )
         junk = html(inspector_client.get(url, {"date": "junk"}))
         assert "Read-only history" not in junk
 
@@ -250,9 +145,13 @@ class TestDashboard:
     ):
         client = client_for("host") if configurer else inspector_client
         page = html(client.get(league_url("soccer:inspection_dashboard", league)))
-        assert "No inspection profile configured for this league." in page
-        profile_link = f'<a href="{league_url("soccer:inspection_profile", league)}">'
-        assert (profile_link in page) is configurer
+        assert "No inspection points for this league." in page
+        settings_url = reverse(
+            "tournament:setup_inspection", kwargs={"slug": league.tournament.slug}
+        )
+        assert (
+            f'<a href="{settings_url}#insp-{league.abbrev}">Add an inspection point' in page
+        ) is (configurer)
         assert ("Ask an organizer of the tournament" in page) is not configurer
 
     def test_marks_each_robots_result_for_the_day(self, inspector_client, profile, team):
@@ -887,7 +786,7 @@ class TestNavigation:
 
     def test_profile_setup_link_is_host_only(self, client_for, league):
         detail = league_url("tournament:league_detail", league)
-        setup = league_url("soccer:inspection_profile", league)
+        setup = reverse("tournament:setup_inspection", kwargs={"slug": league.tournament.slug})
         assert setup in html(client_for("host").get(detail))
         assert setup not in html(client_for("scorer").get(detail))
 
@@ -925,9 +824,7 @@ class TestChecklistVersionOnRecords:
 
     @pytest.fixture
     def checklist(self, league, profile):
-        from soccer.inspection_checklists import seed_league_checklist
-
-        return seed_league_checklist(league, "infrared")
+        return InspectionPoint.objects.get(league=league).checklist
 
     def _record(self, client, team, **extra):
         return client.post(robot_url(team), {**FULL_PASS, **extra})
@@ -938,9 +835,17 @@ class TestChecklistVersionOnRecords:
         assert inspection.checklist_version == checklist.current_version()
         assert inspection.checklist_version.number == 1
 
-    def test_without_a_checklist_nothing_is_pinned(self, inspector_client, profile, team):
+    def test_a_point_without_a_checklist_pins_nothing(self, inspector_client, profile, team):
+        point = InspectionPoint.objects.get(league=profile.league)
+        point.checklist = None
+        point.save()
         assert self._record(inspector_client, team).status_code == 302
         assert Inspection.objects.get(robot__team=team).checklist_version is None
+
+    def test_the_inspection_is_recorded_at_the_leagues_point(self, inspector_client, team, profile):
+        assert self._record(inspector_client, team).status_code == 302
+        point = InspectionPoint.objects.get(league=profile.league)
+        assert Inspection.objects.get(robot__team=team).point == point
 
     def test_history_is_frozen(self, inspector_client, team, checklist, profile):
         today = tournament_today(profile.league.tournament)

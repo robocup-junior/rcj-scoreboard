@@ -21,19 +21,7 @@ class Migration(migrations.Migration):
                 "verbose_name_plural": "field hours",
             },
         ),
-        migrations.AlterField(
-            model_name="leagueinspectionprofile",
-            name="mode",
-            field=models.CharField(
-                choices=[
-                    ("once", "Once per tournament"),
-                    ("daily", "Once a day"),
-                    ("every_game", "Before every match"),
-                ],
-                default="every_game",
-                max_length=12,
-            ),
-        ),
+        # Inspection points replaced the profile mode at step 6.
         migrations.AlterField(
             model_name="referee",
             name="experience_level",

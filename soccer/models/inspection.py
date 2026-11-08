@@ -15,10 +15,12 @@ from soccer.inspection import MAC_PATTERN, normalize_mac
 
 
 class LeagueInspectionProfile(models.Model):
-    """Per-league inspection config; the category set is derived from ``league_type``.
+    """Per-league inspection config: how many robots a team has. A league has a profile exactly
+    while it has an active ``InspectionPoint``; the points say when robots are inspected and
+    against which checklist (``mode`` and ``category`` are read from them).
 
-    Soccer keeps its Vision/Infrared split, Rescue and OnStage get one fixed
-    single-robot profile each. League types without a category are not inspectable.
+    Soccer keeps its Vision/Infrared split, Rescue and OnStage get one fixed single-robot
+    profile each. League types without a category are not inspectable.
     """
 
     class Category(models.TextChoices):
@@ -47,85 +49,95 @@ class LeagueInspectionProfile(models.Model):
     ROBOTS_PER_TEAM_BY_CATEGORY = {Category.ENTRY_STANDARD_KIT: 1, Category.ENTRY_INFRARED: 1}
 
     class Mode(models.TextChoices):
+        """What the league's points add up to for the rules; derived, never stored."""
+
         ONCE = "once", "Once per tournament"
         DAILY = "daily", "Once a day"
         EVERY_GAME = "every_game", "Before every match"
 
-    #: Rescue and OnStage have no matches to inspect before, so they get Once and Daily only.
-    MODES_BY_LEAGUE_TYPE = {
-        League.Type.SOCCER: (Mode.ONCE, Mode.DAILY, Mode.EVERY_GAME),
-        League.Type.RESCUE: (Mode.ONCE, Mode.DAILY),
-        League.Type.ONSTAGE: (Mode.ONCE, Mode.DAILY),
-    }
-
     league = models.OneToOneField(
         League, on_delete=models.CASCADE, related_name="inspection_profile"
     )
-    # New profiles check every game. Profiles that existed before #403 stay on once a day.
-    mode = models.CharField(max_length=12, choices=Mode.choices, default=Mode.EVERY_GAME)
-    # False only on profiles that predate every-game mode, until the host dismisses the offer.
-    every_game_offer_dismissed = models.BooleanField(default=True)
     # mint_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
     MAX_ROBOTS_PER_TEAM = 10
 
-    category = models.CharField(max_length=16, choices=Category.choices)
     robots_per_team = models.PositiveSmallIntegerField(
         default=2,
         validators=[MinValueValidator(1), MaxValueValidator(MAX_ROBOTS_PER_TEAM)],
         help_text="Robots auto-created per team. Lowering never deletes.",
     )
-    # Standard (rulebook) checklist keys a host switched off for this league (#379). They stay
-    # listed as "switched off", so inspectors know they are not checked. Edit under a row lock.
-    switched_off_keys = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(
-                    category__in=[
-                        "vision",
-                        "infrared",
-                        "entry_sk",
-                        "entry_ir",
-                        "rescue",
-                        "onstage",
-                    ]
-                ),
-                name="soccer_inspectionprofile_category_valid",
-            ),
-            models.CheckConstraint(
                 condition=models.Q(robots_per_team__gte=1, robots_per_team__lte=10),
                 name="soccer_inspectionprofile_robots_per_team_range",
-            ),
-            models.CheckConstraint(
-                condition=models.Q(mode__in=["once", "daily", "every_game"]),
-                name="soccer_inspectionprofile_mode_valid",
             ),
         ]
 
     def __str__(self):
         return f"Inspection profile for {self.league.name}"
 
-    def clean(self):
-        if self.league_id is None:  # a form validates before the view sets the league
-            return
-        allowed = self.MODES_BY_LEAGUE_TYPE.get(self.league.league_type, ())
-        if self.mode not in allowed:
-            raise ValidationError(
-                {"mode": "This inspection mode is not available for this league."}
+    _UNSET = object()
+    _mode_override = _UNSET
+
+    @property
+    def mode(self):
+        """How the league's inspection points add up for the rules: ``every_game`` when a
+        point is "before each match", else ``daily`` when one is "every tournament day", else
+        ``once``; ``None`` when no point is active (the league is not inspected).
+
+        Reads the points on every access; ``match_clearances`` reads it once per call.
+        """
+        if self._mode_override is not self._UNSET:
+            return self._mode_override
+        moments = set(
+            InspectionPoint.objects.filter(league_id=self.league_id, active=True).values_list(
+                "moment", flat=True
             )
+        )
+        return self.mode_of_moments(moments)
+
+    @mode.setter
+    def mode(self, value):
+        self._mode_override = value
+
+    def get_mode_display(self):
+        mode = self.mode
+        return self.Mode(mode).label if mode else ""
 
     @classmethod
-    def default_mode_for_league_type(cls, league_type):
-        """Before every game wherever it is offered (soccer), else once a day (#403)."""
-        modes = cls.MODES_BY_LEAGUE_TYPE.get(league_type, ())
-        return cls.Mode.EVERY_GAME if cls.Mode.EVERY_GAME in modes else cls.Mode.DAILY
+    def mode_of_moments(cls, moments):
+        if InspectionPoint.Moment.BEFORE_EACH_MATCH in moments:
+            return cls.Mode.EVERY_GAME
+        if InspectionPoint.Moment.EACH_MORNING in moments:
+            return cls.Mode.DAILY
+        if moments:
+            return cls.Mode.ONCE
+        return None
 
-    @classmethod
-    def mode_choices_for_league_type(cls, league_type):
-        modes = cls.MODES_BY_LEAGUE_TYPE.get(league_type, ())
-        return [(mode.value, mode.label) for mode in modes]
+    @property
+    def category(self):
+        """The rulebook category of the league's checklist: the first active point's checklist
+        template, else the league catalog's, else the league type's only one; ``""`` if none."""
+        template = (
+            InspectionPoint.objects.filter(
+                league_id=self.league_id, active=True, checklist__isnull=False
+            )
+            .exclude(checklist__template_key="")
+            .order_by("order", "pk")
+            .values_list("checklist__template_key", flat=True)
+            .first()
+        )
+        if template:
+            return template
+        from core.league_catalog import catalog_entry_for
+
+        entry = catalog_entry_for(self.league)
+        if entry is not None and entry.inspection_category:
+            return entry.inspection_category
+        return self.default_category_for_league_type(self.league.league_type) or ""
 
     @classmethod
     def category_choices_for_league_type(cls, league_type):
@@ -228,13 +240,17 @@ class InspectionChecklist(models.Model):
     template_key = models.CharField(
         max_length=16, blank=True, choices=LeagueInspectionProfile.Category.choices
     )
+    #: Deleted from the lists; kept for the versions the records point at.
+    archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["league_type", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tournament", "name"], name="soccer_inspectionchecklist_name_uniq"
+                fields=["tournament", "name"],
+                condition=models.Q(archived=False),
+                name="soccer_inspectionchecklist_name_uniq",
             ),
         ]
 
@@ -382,8 +398,10 @@ class InspectionChecklistVersion(models.Model):
             raise ValueError("A checklist version is immutable; write a new one instead.")
         super().save(*args, **kwargs)
 
-    def criteria(self):
-        """The version's checks as ``Criterion`` objects, in order (notices left out)."""
+    def criteria(self, include=()):
+        """The version's checks as ``Criterion`` objects, in order (notices left out). Items
+        switched off in this version are left out unless their key is in ``include`` (a recorded
+        answer still shows what was asked)."""
         from soccer.inspection_criteria import Criterion
 
         return [
@@ -400,27 +418,21 @@ class InspectionChecklistVersion(models.Model):
                 passing=frozenset(row["passing"]),
             )
             for row in self.items
-            if row["active"] and row["kind"] in ("number", "bool", "battery", "choice")
+            if (row["active"] or row["key"] in include)
+            and row["kind"] in ("number", "bool", "battery", "choice")
         ]
 
 
 class InspectionPoint(models.Model):
     """A moment at which a league's robots are inspected, and the checklist used then
-    (INS-A a, INS-B a). A league with no stored point derives one from its profile's ``mode``
-    (``soccer.inspection_checklists.points_for``); ``mode`` stays until the desk reads points."""
+    (INS-A a, INS-B a). The league's ``LeagueInspectionProfile.mode`` is read from its active
+    points. Removing a point that has records switches it off (``active=False``) instead of
+    deleting it, so the records keep their point."""
 
     class Moment(models.TextChoices):
-        CHECK_IN = "check_in", "At check-in"
-        EACH_MORNING = "each_morning", "Each morning"
-        BEFORE_EACH_MATCH = "before_each_match", "Before each match"
-        CUSTOM = "custom", "Other"
-
-    #: What each profile mode becomes: ``mode -> (moment, name)``.
-    FROM_MODE = {
-        "once": ("check_in", "Check-in"),
-        "daily": ("each_morning", "Each morning"),
-        "every_game": ("before_each_match", "Before each match"),
-    }
+        CHECK_IN = "check_in", "once"
+        EACH_MORNING = "each_morning", "every tournament day"
+        BEFORE_EACH_MATCH = "before_each_match", "before each match"
 
     league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="inspection_points")
     name = models.CharField(max_length=100)
@@ -433,15 +445,19 @@ class InspectionPoint(models.Model):
         related_name="points",
     )
     order = models.PositiveSmallIntegerField(default=0)
+    active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["league", "order", "pk"]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(
-                    moment__in=["check_in", "each_morning", "before_each_match", "custom"]
-                ),
+                condition=models.Q(moment__in=["check_in", "each_morning", "before_each_match"]),
                 name="soccer_inspectionpoint_moment_valid",
+            ),
+            models.UniqueConstraint(
+                fields=["league", "name"],
+                condition=models.Q(active=True),
+                name="soccer_inspectionpoint_name_uniq",
             ),
         ]
 

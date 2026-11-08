@@ -9,6 +9,7 @@ import re
 
 from django.core.exceptions import ValidationError
 
+from core import field_types
 from core.models import Field
 
 
@@ -37,6 +38,7 @@ def create_table_batch(
     """
     leagues = list(leagues)
     tables = []
+    field_types.ensure_code(tournament, table_type)
     for number in next_numbers(tournament, prefix, count):
         table = Field.objects.create(
             tournament=tournament,
@@ -162,6 +164,7 @@ def add_fields(tournament, *, prefix: str, count: int, table_type: str, leagues)
     for a name that is not valid. The caller holds the tournament lock in its transaction."""
     leagues = list(leagues)
     made = []
+    field_types.ensure_code(tournament, table_type)
     for name in numbered_names(tournament, prefix, count):
         _check(name, derive_short_name(name))
         field = Field.objects.create(

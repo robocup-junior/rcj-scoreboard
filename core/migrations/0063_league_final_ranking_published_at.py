@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
     dependencies = [
         ('core', '0060_publishing_team_event_visibility'),
         # Step 7's last migration: this one also joins the two lines (step 8 owns it).
-        ('core', '0063_volunteer_disciplines'),
+        ('core', '0065_contactkind'),
     ]
 
     operations = [

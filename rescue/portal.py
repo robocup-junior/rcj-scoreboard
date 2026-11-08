@@ -6,19 +6,18 @@ It never returns a team's reusable private token to a contact's account.
 
 import secrets
 
+from auditlog.models import LogEntry
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
 from core.archive import lock_tournament
-from core.audit import audit_context
+from core.audit import REDACTED, audit_context, log_change
 from core.mixins import CapabilityRequiredMixin, archive_lock, refusing_late_archive
-from core.models import League, Team, Tournament
+from core.models import League, Team, Tournament, new_portal_token
 from core.roles import Cap, Sport
 from core.scopes import can
 from core.team_contacts import linked_teams
@@ -77,10 +76,9 @@ def portal_home_path(team, token):
 
 
 def team_portal_url(request, team):
-    """Absolute portal-home URL for ``team``. Creates the profile on first use, so only
-    call it from a write (a POST); GET pages read tokens themselves."""
-    profile = get_or_create_team_profile(team)
-    return request.build_absolute_uri(portal_home_path(team, profile.access_token))
+    """Absolute portal-home URL for ``team``: its link exists with the team, so this writes
+    nothing and is safe on a GET."""
+    return request.build_absolute_uri(portal_home_path(team, team.portal_token))
 
 
 class TeamPortalMixin:
@@ -110,14 +108,9 @@ class TeamPortalMixin:
             )
             if not (contact_access or staff_access):
                 raise Http404
-            self.profile = self._account_profile()
-        else:
-            try:
-                self.profile = RescueTeamProfile.objects.get(
-                    team=self.team, access_token=self.portal_token
-                )
-            except RescueTeamProfile.DoesNotExist:
-                raise Http404 from None
+        elif not secrets.compare_digest(self.portal_token, self.team.portal_token):
+            raise Http404
+        self.profile = self._portal_profile()
         # The credential (private link or account) is the role check here, so the archive
         # lock comes right after it, for both.
         home = portal_home_path(self.team, self.portal_token)
@@ -138,7 +131,7 @@ class TeamPortalMixin:
     #: through an account does not write on a GET (see ``TeamPortalHomeView``).
     read_only_profile = False
 
-    def _account_profile(self):
+    def _portal_profile(self):
         """The team's profile, created on first use while the tournament is live.
 
         Archived, nothing may be written, not even on a GET: a team that never had a
@@ -226,55 +219,6 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
         return redirect(portal_home_path(self.team, self.portal_token))
 
 
-class TeamPortalCreateView(TeamServicesRequiredMixin, View):
-    """POST for hosts and the rescue committee that makes a team's portal profile (and
-    private link) on demand. The committee is limited to the leagues it holds team
-    services in.
-
-    Pages that list teams only read, so this is the one place a link gets minted for a
-    team that has none. The archive lock answers 423 for an archived tournament.
-    """
-
-    http_method_names = ["post", "options"]
-    league_type = League.Type.RESCUE
-
-    def post(self, request, *args, **kwargs):
-        team = get_object_or_404(
-            Team,
-            pk=self.kwargs["team_pk"],
-            league__tournament=self.tournament,
-            league__league_type=self.league_type,
-        )
-        if not self.can_use_league(team.league):
-            raise PermissionDenied(
-                f"You do not manage team portals for {team.league.name} in {self.tournament.name}."
-            )
-        _profile, created = RescueTeamProfile.objects.get_or_create(team=team)
-        if created:
-            messages.success(request, f"Portal link created for {team.name}.")
-        else:
-            messages.info(request, f"{team.name} already has a portal link.")
-        back = request.META.get("HTTP_REFERER", "")
-        if back and url_has_allowed_host_and_scheme(
-            back, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-        ):
-            return redirect(back)
-        return redirect(
-            "tournament:team_edit", slug=self.tournament.slug, abbrev=team.league.abbrev, pk=team.pk
-        )
-
-
-class SoccerTeamPortalCreateView(TeamPortalCreateView):
-    """The same for soccer teams: hosts and anyone who sets up the materials."""
-
-    required_caps = Cap.DOCS_CONFIGURE
-    capability_sport = Sport.SOCCER
-    league_type = League.Type.SOCCER
-
-    def can_use_league(self, league):
-        return Cap.DOCS_CONFIGURE in self.staff.caps(league)
-
-
 class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
     """Only hosts can revoke private links. Rotation leaves account access intact."""
 
@@ -301,10 +245,17 @@ class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
         team = self._team()
         with transaction.atomic():
             lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
-            profile = get_or_create_team_profile(team)
-            profile = RescueTeamProfile.objects.select_for_update().get(pk=profile.pk)
-            profile.access_token = secrets.token_urlsafe(32)
-            profile.save(update_fields=["access_token"])
+            team = Team.objects.select_for_update().get(pk=team.pk)
+            team.portal_token = new_portal_token()
+            team.save(update_fields=["portal_token"])
+            # The field is not audited (a bearer secret), so the regeneration is logged here:
+            # that it happened and who did it, never the old or the new value.
+            log_change(
+                team,
+                action=LogEntry.Action.UPDATE,
+                actor=request.user,
+                changes={"portal_token": [REDACTED, REDACTED]},
+            )
         messages.success(request, "Private link regenerated. Previous links no longer work.")
         return redirect(
             "tournament:team_edit", slug=self.tournament.slug, abbrev=team.league.abbrev, pk=team.pk

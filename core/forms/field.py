@@ -1,5 +1,6 @@
 from django import forms
 
+from core import field_types
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Field, League, tournament_tz
 from core.widgets import PickGroup, PickList, league_label
@@ -209,12 +210,22 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         if tournament is None:
             tournament = league.tournament
         self.tournament = tournament
-        table_type = self.fields["table_type"]
-        # A POST without it keeps the stored type (a new field starts as Other).
-        table_type.required = False
-        table_type.help_text = (
-            "Choosing 1v1 or 2v2 on a new field ticks the leagues set to that type."
+        # The choices are the tournament's field types (LF-01), then Other. A POST without a
+        # type keeps the stored one (a new field starts as Other).
+        types = field_types.choices(tournament)
+        table_type = self.fields["table_type"] = forms.ChoiceField(
+            label=self.fields["table_type"].label,
+            choices=types,
+            required=False,
+            widget=forms.RadioSelect,
         )
+        table_type.help_text = (
+            "Choosing a type on a new field ticks the leagues set to that type. "
+            "Types are edited under Field types."
+        )
+        # An old code with no row stays a choice, so an edit never drops it silently.
+        if self.instance.pk and self.instance.table_type not in dict(types):
+            table_type.choices = [*types, (self.instance.table_type, self.instance.table_type)]
         leagues = list(League.objects.filter(tournament_id=tournament.pk).order_by("order", "name"))
         if self.instance.pk is None:
             self.instance.tournament = tournament

@@ -11,7 +11,9 @@ from core.views import (
     calendar,
     calendar_api,
     catigoal_import,
+    contact_kinds,
     field,
+    field_types,
     join,
     league,
     outgoing_mails,
@@ -20,7 +22,6 @@ from core.views import (
     referee_calendar,
     referee_import,
     setup_breaks,
-    setup_inspection,
     setup_modules,
     setup_reminders,
     setup_wizard,
@@ -38,7 +39,7 @@ from core.views import (
     volunteer_peers,
     volunteer_request,
 )
-from soccer.views import autoplace, fixtures, swiss
+from soccer.views import autoplace, fixtures, inspection_settings, swiss
 
 app_name = "tournament"
 
@@ -268,7 +269,9 @@ urlpatterns = [
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
     path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
     path(
-        "setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"
+        "setup/inspection/",
+        inspection_settings.InspectionSettingsView.as_view(),
+        name="setup_inspection",
     ),
     path("setup/modules/", setup_modules.SetupModulesView.as_view(), name="setup_modules"),
     path("setup/reminders/", setup_reminders.SetupRemindersView.as_view(), name="setup_reminders"),
@@ -359,6 +362,12 @@ urlpatterns = [
         ical_views.ICalLinkRevokeView.as_view(),
         name="ical_link_revoke",
     ),
+    path("field-types/", field_types.FieldTypesView.as_view(), name="field_types"),
+    path(
+        "field-types/<int:pk>/delete/",
+        field_types.FieldTypeDeleteView.as_view(),
+        name="field_type_delete",
+    ),
     path(
         "event-categories/",
         team_event.EventCategoriesView.as_view(),
@@ -368,6 +377,16 @@ urlpatterns = [
         "event-categories/<int:pk>/delete/",
         team_event.EventCategoryDeleteView.as_view(),
         name="event_category_delete",
+    ),
+    path(
+        "contact-kinds/",
+        contact_kinds.ContactKindsView.as_view(),
+        name="contact_kinds",
+    ),
+    path(
+        "contact-kinds/<int:pk>/delete/",
+        contact_kinds.ContactKindDeleteView.as_view(),
+        name="contact_kind_delete",
     ),
     path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),

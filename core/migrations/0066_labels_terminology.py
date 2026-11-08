@@ -47,10 +47,9 @@ class Migration(migrations.Migration):
             model_name="field",
             name="table_type",
             field=models.CharField(
-                choices=[("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")],
                 default="other",
-                help_text="1v1 or 2v2 for soccer fields; Other for anything else.",
-                max_length=8,
+                help_text="The code of one of the tournament's field types; Other for anything else.",
+                max_length=20,
             ),
         ),
         migrations.AlterField(
@@ -68,9 +67,8 @@ class Migration(migrations.Migration):
             name="table_type",
             field=models.CharField(
                 blank=True,
-                choices=[("", "None"), ("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")],
                 help_text="The kind of field this league plays on. New fields of that type start with this league ticked.",
-                max_length=8,
+                max_length=20,
             ),
         ),
         migrations.AlterField(

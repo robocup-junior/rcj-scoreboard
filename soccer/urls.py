@@ -10,6 +10,7 @@ from soccer.views import (
     award_ranking,
     display,
     inspection,
+    inspection_checklists,
     match_edit,
     overall_results,
     progress,
@@ -115,23 +116,13 @@ league_patterns = [
     ),
     path(
         "inspection/profile/",
-        inspection.LeagueInspectionProfileView.as_view(),
+        inspection._InspectionSettingsRedirect.as_view(),
         name="inspection_profile",
     ),
     path(
         "inspection/items/",
-        inspection.InspectionItemsView.as_view(),
+        inspection._InspectionSettingsRedirect.as_view(),
         name="inspection_items",
-    ),
-    path(
-        "inspection/items/standard/",
-        inspection.InspectionStandardItemView.as_view(),
-        name="inspection_standard_item",
-    ),
-    path(
-        "inspection/items/<int:pk>/",
-        inspection.InspectionItemUpdateView.as_view(),
-        name="inspection_item_update",
     ),
     path(
         "inspection/surplus-robots/",
@@ -273,6 +264,31 @@ urlpatterns = [
     ),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("inspection/modules/", inspection.ModuleRegistryView.as_view(), name="inspection_modules"),
+    path(
+        "inspection/checklists/",
+        inspection_checklists.ChecklistListView.as_view(),
+        name="inspection_checklists",
+    ),
+    path(
+        "inspection/checklists/new/<str:kind>/",
+        inspection_checklists.ChecklistCreateView.as_view(),
+        name="inspection_checklist_new",
+    ),
+    path(
+        "inspection/checklists/<int:pk>/",
+        inspection_checklists.ChecklistEditView.as_view(),
+        name="inspection_checklist_edit",
+    ),
+    path(
+        "inspection/checklists/<int:pk>/copy/",
+        inspection_checklists.ChecklistCopyView.as_view(),
+        name="inspection_checklist_copy",
+    ),
+    path(
+        "inspection/checklists/<int:pk>/delete/",
+        inspection_checklists.ChecklistDeleteView.as_view(),
+        name="inspection_checklist_delete",
+    ),
     path(
         "inspection/modules/<int:pk>/edit/",
         inspection.ModuleEditView.as_view(),

@@ -1,0 +1,26 @@
+{% extends "tournament/_base_confirm.html" %}
+
+{% block page_title %}Field types · {% endblock %}
+{% block tournament_heading %}Field types{% endblock %}
+{% block confirm_heading %}Delete the field type {{ type.name }}{% endblock %}
+{% block confirm_lead %}
+  {% if use %}
+    <p><strong>{{ use.sentence }}</strong> use this type. Choose where {% if use.total == 1 %}it goes{% else %}they go{% endif %}: they are changed to that type, nothing else about them changes.</p>
+  {% else %}
+    <p>No field or league uses this type.</p>
+  {% endif %}
+{% endblock %}
+{% block confirm_warning %}The type goes for good. Fields and leagues that used it move to the type you choose{% if use %} (they are listed in the activity log){% endif %}.{% endblock %}
+{% block confirm_error %}{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}{% endblock %}
+{% block confirm_form_extra %}
+  {% if use %}
+    <div class="mb-3">
+      <label class="form-label" for="move_to">Move them to</label>
+      <select class="form-select" name="move_to" id="move_to" required>
+        {% for code, name in others %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+  {% endif %}
+{% endblock %}
+{% block confirm_submit %}<button type="submit" class="btn btn-danger">{% if use %}Move and delete{% else %}Delete{% endif %}</button>{% endblock %}
+{% block confirm_cancel_url %}{% url 'tournament:field_types' slug=tournament.slug %}{% endblock %}
