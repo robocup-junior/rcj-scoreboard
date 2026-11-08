@@ -15,7 +15,7 @@ from documents.forms import DocumentTypeForm
 from documents.hub import DocumentsTabMixin
 from documents.items import builder_seed
 from documents.models import Document, DocumentType
-from documents.review import apply_points, points_context, validate_review_blocks_payload
+from documents.review import payload_max_points, points_line, validate_review_blocks_payload
 from documents.submit import builder_can_load
 from documents.tabs import type_tabs
 from documents.types import copy_to_tournament, default_blocks
@@ -169,7 +169,7 @@ class _RubricPage(_TypePages):
 
     rubric_name = ""
 
-    def rubric_page(self, request, chosen, *, seed, errors=(), raw=None, status=200, points=None):
+    def rubric_page(self, request, chosen, *, seed, errors=(), raw=None, status=200):
         return self.page(
             request,
             "documents/type_rubric.html",
@@ -179,7 +179,7 @@ class _RubricPage(_TypePages):
                 "errors": list(errors),
                 "raw_blocks_json": raw,
                 "edit_url": self.edit_url(chosen),
-                "points": points or points_context(chosen.scoring),
+                "points": points_line(payload_max_points(chosen.rubric)),
                 "editor_tabs": type_tabs(
                     self.edit_url(chosen),
                     reverse(self.rubric_name, kwargs=self.type_route_kwargs(pk=chosen.pk)),
@@ -211,8 +211,6 @@ class _RubricPage(_TypePages):
             errors = validate_review_blocks_payload(payload)
         except json.JSONDecodeError as exc:
             payload, errors = None, [f"Invalid JSON: {exc}"]
-        scoring, point_errors = apply_points(request.POST, chosen.scoring)
-        errors = [*errors, *point_errors]
         if errors:
             from_builder = request.POST.get("blocks_editor") != "json" and builder_can_load(payload)
             return self.rubric_page(
@@ -223,8 +221,8 @@ class _RubricPage(_TypePages):
                 raw=None if from_builder else raw,
                 status=400,
             )
-        chosen.rubric, chosen.scoring = payload, scoring
-        chosen.save(update_fields=["rubric", "scoring"])
+        chosen.rubric = payload
+        chosen.save(update_fields=["rubric"])
         messages.success(request, "Rubric saved.")
         return redirect(reverse(self.rubric_name, kwargs=self.type_route_kwargs(pk=chosen.pk)))
 

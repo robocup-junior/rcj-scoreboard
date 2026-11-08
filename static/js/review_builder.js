@@ -10,7 +10,7 @@
  *
  * POST contract: a single `name="blocks_json"` field carrying a JSON
  * array of blocks, each `{client_key, title, weight, questions: [
- * {client_key, title, description, scale_least, scale_most, required, levels, bonus}
+ * {client_key, title, description, scale_least, scale_most, required, levels}
  * ]}`. `client_key` is minted once per block/question by this file
  * (`uid()`) and never regenerated -- it is the stable identity
  * `documents.review.sync_review_blocks` diffs the posted tree against on
@@ -38,7 +38,7 @@
   function newQuestion() {
     return {
       client_key: uid(), title: "", description: "", scale_least: 1, scale_most: 6,
-      required: true, levels: null, bonus: false,
+      required: true, levels: null,
     };
   }
 
@@ -60,7 +60,6 @@
             scale_most: q.scale_most === undefined || q.scale_most === null ? 6 : q.scale_most,
             required: q.required === undefined ? true : !!q.required,
             levels: Array.isArray(q.levels) ? q.levels.map((l) => Object.assign({}, l)) : null,
-            bonus: !!q.bonus,
           }))
         : [],
     }));
@@ -99,33 +98,11 @@
     render();
   }
 
-  // Level points and the "Bonus point" checkbox (rubric leagues only). A bonus item is a
-  // No (0) / Yes (1) pair, so ticking the box sets exactly that and hides the level rows;
-  // other levels keep their own extra keys (such as `description`) when edited here.
+  // Level points (rubric leagues only); levels keep their own extra keys (such as
+  // `description`) when edited here.
   function renderLevels(node, question) {
     node.querySelector("[data-rubric-levels-box]").hidden = false;
-    const bonusInput = node.querySelector("[data-question-bonus]");
-    const editor = node.querySelector("[data-levels-editor]");
     const list = node.querySelector("[data-levels-list]");
-    const sync = () => { editor.hidden = !!question.bonus; };
-    bonusInput.checked = !!question.bonus;
-    // The levels a ticked Bonus replaces, so unticking brings them back (V4-20).
-    let stashedLevels = null;
-    bonusInput.addEventListener("change", () => {
-      question.bonus = bonusInput.checked;
-      if (!question.bonus && stashedLevels) {
-        question.levels = stashedLevels;
-        stashedLevels = null;
-      } else if (question.bonus) {
-        const keep = (question.levels || []);
-        if (keep.length) stashedLevels = keep.map((l) => Object.assign({}, l));
-        const no = keep.find((l) => Number(l.points) === 0) || { label: "No", points: 0 };
-        const yes = keep.find((l) => Number(l.points) === 1) || { label: "Yes", points: 1 };
-        question.levels = [no, yes];
-      }
-      sync();
-      drawRows();
-    });
     function drawRows() {
       list.innerHTML = "";
       (question.levels || []).forEach((level, li) => {
@@ -169,7 +146,6 @@
       question.levels.push({ label: "", points: top + 1 });
       drawRows();
     });
-    sync();
     drawRows();
   }
 
@@ -277,7 +253,6 @@
         scale_most: q.scale_most,
         required: !!q.required,
         levels: q.levels && q.levels.length ? q.levels : null,
-        bonus: !!q.bonus,
       })),
     }));
   }

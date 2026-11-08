@@ -63,17 +63,17 @@ def test_table_1_points():
 
 def test_absolute_scores_follow_the_published_maxima(league):
     team = TeamFactory(league=league)
-    # TDP: four items at the top level (5) and both bonus items (1 each): 5 + 2 = 7.
+    # TDP: four items at the top level (5) and two items worth 1: the maximum is the sum, 22.
     _review(league, team, "tdp", [5, 5, 5, 5, 1, 1])
-    assert _score(league, team, "tdp") == Decimal("7.00")
-    # Half marks: items at level 3 of 5 give 3/5 of the 5 core points; one bonus gives 1.
+    assert _score(league, team, "tdp") == Decimal("22.00")
+    # Half marks: the points are the sum of the levels picked.
     other = TeamFactory(league=league)
     _review(league, other, "tdp", [3, 3, 3, 3, 1, 0])
-    assert _score(league, other, "tdp") == Decimal("4.00")
-    # Poster: six items at the top level give 5; video: one yes gives 1.
+    assert _score(league, other, "tdp") == Decimal("13.00")
+    # Poster: six items at the top level give 30; video: one yes gives 1.
     _review(league, team, "poster", [5] * 6)
     _review(league, team, "video", [1])
-    assert _score(league, team, "poster") == Decimal("5.00")
+    assert _score(league, team, "poster") == Decimal("30.00")
     assert _score(league, team, "video") == Decimal("1.00")
 
 
@@ -83,28 +83,28 @@ def test_drafts_and_strangers_do_not_count_and_scores_average(league):
     assert _score(league, team, "poster") == 0
     _review(league, team, "poster", [5] * 6)
     _review(league, team, "poster", [1] * 6)
-    assert _score(league, team, "poster") == Decimal("3.00")  # the average level is 3 of 5
+    assert _score(league, team, "poster") == Decimal("18.00")  # the average level is 3 of 5
     document = Submission.objects.get(
         portal__team=team, document__type__name=SITE_TYPE_NAMES["poster"]
     )
     document.penalty_percent = 20
     document.save()
-    assert _score(league, team, "poster") == Decimal("2.40")
+    assert _score(league, team, "poster") == Decimal("14.40")
 
 
 def test_the_total_is_a_plain_sum_and_review_only_is_not_added(league, monkeypatch):
     team = TeamFactory(league=league, name="A")
     rival = TeamFactory(league=league, name="B")
     monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 19, rival.pk: 1})
-    _review(league, team, "tdp", [5, 5, 5, 5, 1, 1])  # 7
-    _review(league, team, "poster", [5] * 6)  # 5
+    _review(league, team, "tdp", [5, 5, 5, 5, 1, 1])  # 22
+    _review(league, team, "poster", [5] * 6)  # 30
     _review(league, team, "video", [1])  # 1
     _review(league, team, "journal", [5, 5, 5])  # review only: not added
     for criterion, points in (("interview", 3), ("sportsmanship", 2), ("community", 5)):
         AwardScore.objects.create(team=team, criterion=criterion, points=points)
     ranking = ar.award_ranking(league)
     by_name = {row.team.name: row for row in ranking.rows}
-    # 9 (place 19) + 7 + 1 + 5 + 3 + 2 + 5, the example row of the rubric.
+    # 9 (place 19) + 13 for documents at 100% + 3 + 2 + 5: the weights, not the raw points, count.
     assert by_name["A"].total == 32
     assert by_name["A"].unscored == {_pk(league, "journal"): True}  # reviewed, no number (V4-16)
     assert _pk(league, "journal") not in by_name["A"].materials and not by_name["A"].review_only

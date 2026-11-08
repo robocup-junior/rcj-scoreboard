@@ -53,7 +53,7 @@ def normalized_percent(config: Document, entry: dict) -> Decimal:
     """One team's score of ``config`` on a 0-100 scale. Normalized documents score 0-1 against
     the league's best (1 is 100%); absolute ones are a share of their maximum points."""
     if config.score_mode == Document.ScoreMode.ABSOLUTE:
-        maximum = document_max_points(config)
+        maximum = entry["max_points"] if "max_points" in entry else document_max_points(config)
         return entry["score"] / maximum * 100 if maximum else Decimal(0)
     return entry["score"] * 100
 

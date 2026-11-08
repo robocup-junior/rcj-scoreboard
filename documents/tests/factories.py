@@ -184,10 +184,11 @@ def ensure_site_library():
     from django.apps import apps
 
     import_module("documents.migrations.0008_seed_document_types").seed_site_types(apps)
-    # 0013 made the one Everyone template league-scoped.
+    # 0013 made the one Everyone template league-scoped; 0014 dropped its bonus points.
     apps.get_model("documents", "DocumentType").objects.filter(scope="everyone").update(
         scope="league"
     )
+    import_module("documents.migrations.0014_drop_bonus_points_data").strip_points(apps)
 
 
 def tournament_type(tournament, key):

@@ -114,7 +114,6 @@
                   {% endif %}
                 </fieldset>
                 {% if row.errors %}<div class="text-danger">{{ row.errors|join:", " }}</div>{% endif %}
-                {% if row.question.bonus %}<div class="muted">Bonus item</div>{% endif %}
               </div>
               {% else %}
               <div class="col-md-2">

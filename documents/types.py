@@ -152,7 +152,6 @@ def rubric_signature(payload) -> list:
                     int(q["scale_least"]),
                     int(q["scale_most"]),
                     json.dumps(q.get("levels") or None, sort_keys=True),
-                    bool(q.get("bonus")),
                 )
                 for q in b.get("questions", [])
             ],
@@ -184,7 +183,6 @@ def _document_values(document: Document) -> dict:
                     "scale_least": q.scale_least,
                     "scale_most": q.scale_most,
                     "levels": q.levels,
-                    "bonus": q.bonus,
                 }
                 for q in sorted(block.questions.all(), key=by_order)
             ],

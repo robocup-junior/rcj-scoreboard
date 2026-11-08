@@ -336,7 +336,7 @@ def test_an_optional_leveled_question_can_be_cleared(client, host, league):
 
     config, _ = seed_item(league, "tdp")
     team = TeamFactory(league=league)
-    question = ReviewQuestion.objects.filter(review_block__document=config, bonus=False).first()
+    question = ReviewQuestion.objects.filter(review_block__document=config).first()
     question.required = False
     question.save()
     url = _review_url(league, "team", "tdp", team_pk=team.pk)

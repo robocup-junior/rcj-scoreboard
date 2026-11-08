@@ -707,8 +707,8 @@ class Document(models.Model):
     score_mode = models.CharField(
         max_length=10, choices=ScoreMode.choices, default=ScoreMode.NORMALIZED
     )
-    #: Per-tournament scoring settings for ``absolute`` mode (maximum points, rubric level
-    #: values, bonus points). Empty means the template's defaults.
+    #: Per-tournament scoring settings (the unscored flag, rubric level values). The maximum
+    #: points are the rubric's sum, never stored.
     scoring = models.JSONField(default=dict, blank=True)
     order = models.PositiveIntegerField(default=0)
     max_length = models.PositiveIntegerField(null=True, blank=True)
@@ -802,7 +802,7 @@ class DocumentType(models.Model):
     scope = models.CharField(max_length=10, choices=Scope.choices, default=Scope.LEAGUE)
     #: The review builder's payload (``sync_review_blocks``); empty for no rubric.
     rubric = models.JSONField(default=list, blank=True)
-    #: Maximum points, level values and bonus of ``absolute`` scoring.
+    #: The unscored flag and level values of ``absolute`` scoring; the maximum is the rubric sum.
     scoring = models.JSONField(default=dict, blank=True)
     score_mode = models.CharField(
         max_length=10, choices=Document.ScoreMode.choices, default=Document.ScoreMode.ABSOLUTE
@@ -1264,8 +1264,6 @@ class ReviewQuestion(models.Model):
     #: Rubric levels for the soccer 0/1/3/5 picker: ``[{"label": ..., "points": ...}]``.
     #: ``None`` keeps the integer scale (Rescue).
     levels = models.JSONField(null=True, blank=True)
-    #: A bonus item (extra points on top of the rubric, for example open-sourcing files).
-    bonus = models.BooleanField(default=False)
     order = models.PositiveIntegerField(default=0)
 
     class Meta:

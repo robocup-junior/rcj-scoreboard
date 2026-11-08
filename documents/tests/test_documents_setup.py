@@ -81,7 +81,12 @@ def test_site_types_carry_the_published_2026_rubric_items():
     ]
     assert titles("Short-form video") == ["Short Form Video TDP"]
     for name in ("Team description paper", "Poster", "Short-form video"):
-        questions = [q for b in types[name].rubric for q in b["questions"] if not q["bonus"]]
+        questions = [
+            q
+            for b in types[name].rubric
+            for q in b["questions"]
+            if q["client_key"] not in ("bonus-hardware", "bonus-software")
+        ]
         assert all(level["description"] for q in questions for level in q["levels"])
 
 
@@ -104,9 +109,9 @@ def test_defaults_follow_the_decisions(league):
         assert config.late_policy == "accept_late" and config.score_mode == "absolute"
     tdp = configs["tdp"]
     questions = [q for b in tdp.review_blocks.all() for q in b.questions.all()]
-    assert len(questions) == 6 and sum(q.bonus for q in questions) == 2
+    assert len(questions) == 6
     assert all(q.levels for q in questions)
-    assert tdp.scoring == {"max_points": 7, "bonus_points": 2, "levels": [0, 1, 3, 5]}
+    assert tdp.scoring == {"levels": [0, 1, 3, 5]}
 
 
 def test_the_hub_lists_a_leagues_documents(client, host, tournament, league, hub_url):

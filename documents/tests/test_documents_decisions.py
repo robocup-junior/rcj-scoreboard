@@ -55,29 +55,40 @@ def _rubric_url(league, kind):
     )
 
 
-def test_v4_6_the_maximum_is_set_on_the_rubric_page_not_the_settings_form(client, host, league):
+def _payload():
+    def question(key, points):
+        return {
+            "client_key": key,
+            "title": key,
+            "description": "",
+            "scale_least": 1,
+            "scale_most": 6,
+            "required": True,
+            "levels": [{"label": "low", "points": 0}, {"label": "top", "points": points}],
+        }
+
+    return [
+        {
+            "client_key": "b1",
+            "title": "Block",
+            "weight": 1,
+            "questions": [question("q1", 6), question("q2", 1)],
+        }
+    ]
+
+
+def test_v4_6_the_maximum_is_the_rubric_sum_and_there_are_no_points_inputs(client, host, league):
     config, _ = seed_item(league, "poster")
-    assert document_max_points(config) == Decimal(5)
     page = client.get(_config_url(league, "poster")).content.decode()
-    assert "scoring_max_points" not in page and "scoring_bonus_points" not in page
-    assert 'name="ranking_points"' not in page
+    assert "scoring_max_points" not in page and "bonus" not in page.lower()
     rubric = client.get(_rubric_url(league, "poster")).content.decode()
-    assert 'name="scoring_max_points"' in rubric
-    blocks = json.dumps([])
-    data = {"blocks_json": blocks, "scoring_max_points": "8", "scoring_bonus_points": "1"}
+    assert "scoring_max_points" not in rubric and "bonus" not in rubric.lower()
+    assert "Max 30 points" in rubric  # six questions with a top level of 5
+    data = {"blocks_json": json.dumps(_payload())}
     assert client.post(_rubric_url(league, "poster"), data).status_code == 302
-    config.refresh_from_db()
-    assert document_max_points(config) == Decimal(8) and config.scoring["bonus_points"] == 1
-
-
-def test_v4_6_the_bonus_cannot_exceed_the_maximum(client, host, league):
-    config, _ = seed_item(league, "poster")
-    data = {"blocks_json": "[]", "scoring_max_points": "3", "scoring_bonus_points": "4"}
-    response = client.post(_rubric_url(league, "poster"), data)
-    assert response.status_code == 400
-    assert "be higher than it" in response.content.decode()
-    config.refresh_from_db()
-    assert config.scoring["max_points"] == 5
+    config = Document.objects.get(pk=config.pk)
+    assert document_max_points(config) == Decimal(7) and "max_points" not in config.scoring
+    assert "Max 7 points" in client.get(_rubric_url(league, "poster")).content.decode()
 
 
 def test_v4_16_the_journal_defaults_to_unscored_and_shows_no_number(league):
@@ -151,7 +162,7 @@ def test_v4_15_a_review_by_a_later_conflicted_reviewer_still_counts_but_is_flagg
     page = client.get(status).content.decode()
     assert "Reviews with a conflict of interest" in page
     assert "rev@example.org" in page and "Alpha" in page
-    assert compute_document_scores(config)[team.pk]["score"] == Decimal("5.00")
+    assert compute_document_scores(config)[team.pk]["score"] == Decimal("30.00")
 
 
 def test_n81_saving_a_material_in_the_hand_in_step_returns_to_the_materials_list(

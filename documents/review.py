@@ -98,43 +98,9 @@ def review_path(page, tournament, league, *, item, **extra):
     return reverse(f"documents:review_{page}", kwargs=kwargs)
 
 
-def points_context(scoring) -> dict:
-    """The rubric page's maximum/bonus inputs, from a ``scoring`` dict."""
-    scoring = scoring or {}
-    return {"max": scoring.get("max_points", ""), "bonus": scoring.get("bonus_points", "")}
-
-
-def apply_points(post, scoring) -> tuple[dict, list[str]]:
-    """``(scoring with the posted maximum/bonus points, errors)``. A blank input removes the
-    value; the bonus points are part of the maximum."""
-    from decimal import Decimal, InvalidOperation
-
-    scoring, errors, values = dict(scoring or {}), [], {}
-    for field, key, label in (
-        ("scoring_max_points", "max_points", "Maximum points"),
-        ("scoring_bonus_points", "bonus_points", "Bonus points"),
-    ):
-        text = (post.get(field) or "").strip()
-        try:
-            values[key] = Decimal(text) if text else None
-        except InvalidOperation:
-            values[key] = None
-            errors.append(f"{label} must be a number.")
-            continue
-        if values[key] is not None and values[key] < 0:
-            errors.append(f"{label} cannot be negative.")
-    maximum, bonus = values.get("max_points"), values.get("bonus_points")
-    if maximum is not None and bonus is not None and bonus > maximum:
-        errors.append(
-            f"The bonus points ({bonus:f}) are part of the maximum ({maximum:f}) and can't "
-            "be higher than it."
-        )
-    for key, value in values.items():
-        if value is None:
-            scoring.pop(key, None)
-        else:
-            scoring[key] = float(value)
-    return scoring, errors
+def points_line(maximum) -> str:
+    """The rubric tab's read-only line."""
+    return f"Max {Decimal(str(maximum)).normalize():f} points"
 
 
 def _document_blocks(config):
@@ -250,8 +216,6 @@ def validate_review_blocks_payload(blocks):
                     errors.append(f"{qprefix}: the points of a level must be whole numbers.")
                 elif len({level["points"] for level in levels}) != len(levels):
                     errors.append(f"{qprefix}: two levels give the same points.")
-            if "bonus" in question and not isinstance(question["bonus"], bool):
-                errors.append(f"{qprefix}: 'bonus' must be true or false.")
 
     return errors
 
@@ -303,11 +267,9 @@ def sync_review_blocks(league, payload, config=None):
                 "required": bool(question.get("required", True)),
                 "order": qorder,
             }
-            # The Rescue builder posts neither: leave a rubric's levels and bonus flags alone.
+            # The Rescue builder posts no levels: leave a rubric's levels alone.
             if "levels" in question:
                 fields["levels"] = question["levels"] or None
-            if "bonus" in question:
-                fields["bonus"] = bool(question["bonus"])
             qrow = existing_questions.get(qkey)
             if qrow is None:
                 ReviewQuestion.objects.create(review_block=row, client_key=qkey, **fields)
@@ -369,12 +331,7 @@ class ReviewConfigView(
         if errors:
             return self._failed_save(request, league, errors, raw, payload)
 
-        scoring, errors = apply_points(request.POST, self.config.scoring)
-        if errors:
-            return self._failed_save(request, league, errors, raw, payload)
         sync_review_blocks(league, payload, self.config)
-        self.config.scoring = scoring
-        self.config.save(update_fields=["scoring"])
         messages.success(request, "Review configuration saved.")
         return redirect(self.review_page("config"))
 
@@ -415,7 +372,6 @@ class ReviewConfigView(
                         "scale_most": question.scale_most,
                         "required": question.required,
                         "levels": question.levels,
-                        "bonus": question.bonus,
                     }
                     for question in block.questions.all()
                 ],
@@ -428,7 +384,7 @@ class ReviewConfigView(
             "seed": seed,
             "errors": errors or [],
             "raw_blocks_json": None,
-            "points": points_context(self.config.scoring),
+            "points": points_line(document_max_points(self.config)),
             "tabs": self.config_tabs("rubric"),
         }
 
@@ -1384,28 +1340,44 @@ def _question_average(ratings):
     return Decimal(0)
 
 
+def question_top(question) -> Decimal:
+    """The most a rubric question can give: its highest level, else the end of its scale. Works
+    on a ``ReviewQuestion`` and on a payload dict."""
+    get = question.get if isinstance(question, dict) else lambda k: getattr(question, k)
+    points = [Decimal(str(level["points"])) for level in get("levels") or []]
+    return max(points) if points else Decimal(str(get("scale_most") or 0))
+
+
+def payload_max_points(payload) -> Decimal:
+    """The maximum of a rubric tree (the payload of ``sync_review_blocks``): every question's top."""
+    return sum(
+        (question_top(q) for block in payload or [] for q in block.get("questions") or []),
+        Decimal(0),
+    )
+
+
 def document_max_points(config) -> Decimal:
-    """The most the document can give: its "Maximum points" setting (0 when it has none)."""
-    maximum = (config.scoring or {}).get("max_points")
-    return Decimal(str(maximum)) if maximum is not None else Decimal(0)
+    """The most the document can give: the sum of its rubric questions' tops (0 with no rubric).
+    Derived on every read, never stored."""
+    return sum(
+        (question_top(q) for block in config.review_blocks.all() for q in block.questions.all()),
+        Decimal(0),
+    )
 
 
 def _compute_absolute_scores(config):
     """Absolute points (the soccer materials), with no comparison between teams.
 
     Per question the reviewers' level points are averaged (trimmed from five reviewers on).
-    The rubric items count as the mean of each item's share of its top level, scaled to the
-    material's points less the bonus points; bonus items add their average points on top. The
-    total is capped at the material's points and reduced by the team's penalty percent (a late
-    hand-in's, or the host's). Drafts and reviews by people without a reviewer row do not count.
+    The points are the sum of each question's average level points, out of the sum of the questions'
+    highest levels; the total is reduced by the team's penalty percent (a late hand-in's, or the
+    host's). Drafts and reviews by people without a reviewer row do not count.
 
-    TDP (7 points, 2 of them bonus): four items at the top level give 5, two bonus items 2,
-    7 in all. Returns ``{team_id: {"score": Decimal, "reviewed": bool, "max_points": Decimal,
+    Returns ``{team_id: {"score": Decimal, "reviewed": bool, "max_points": Decimal,
     "block_titles": []}}`` with an entry for every team of the league.
     """
     league = config.league
     max_points = document_max_points(config)
-    bonus_total = Decimal(str((config.scoring or {}).get("bonus_points", 0)))
     questions = [q for block in config.review_blocks.all() for q in block.questions.all()]
     authorized = set(Reviewer.objects.filter(league=league).values_list("user_id", flat=True))
     documents = {d.portal.team_id: d for d in config.submissions.select_related("portal")}
@@ -1417,27 +1389,18 @@ def _compute_absolute_scores(config):
             if review.reviewer_id in authorized:
                 reviews_by_document[review.submission_id].append(review)
 
-    def top(question):
-        points = [Decimal(str(level["points"])) for level in question.levels or []]
-        return max(points) if points else Decimal(question.scale_most)
-
     result = {}
     for team in league.teams.all():
         document = documents.get(team.id)
         reviews = reviews_by_document.get(document.id, []) if document else []
-        shares, bonus = [], Decimal(0)
+        earned = Decimal(0)
         for question in questions:
             qid = str(question.id)
             ratings = [
                 Decimal(str(r.scores[qid])) for r in reviews if r.scores.get(qid) not in (None, "")
             ]
-            average = _question_average(ratings)
-            if question.bonus:
-                bonus += min(average, top(question))
-            elif top(question):
-                shares.append(average / top(question))
-        core = (sum(shares) / Decimal(len(shares))) if shares else Decimal(0)
-        score = min(core * (max_points - bonus_total) + bonus, max_points)
+            earned += min(_question_average(ratings), question_top(question))
+        score = min(earned, max_points)
         penalty = Decimal(document.penalty_percent) if document else Decimal(0)
         score = score * (Decimal(100) - penalty) / Decimal(100)
         result[team.id] = {

@@ -332,7 +332,7 @@ def test_soccer_award_totals_unchanged_after_weight_migration(at_before):
         Decimal("53.85"),
     ]
     assert _problems(league) == []
-    # Ratings 3 of 6 for the TDP and 6 of 6 for the others: 3.5 + 5 + 1 under the old sum.
+    # Ratings 3 of 6 for the TDP and 6 of 6 for the others: the points are the sum, 15.
     team = TeamFactory(league=league)
     reviewer = ReviewerFactory(league=league)
     for config, rating in zip(configs, (6, 6, 3), strict=True):
@@ -345,14 +345,15 @@ def test_soccer_award_totals_unchanged_after_weight_migration(at_before):
             submitted_at=timezone.now(),
         )
     old_total = sum(compute_document_scores(c)[team.pk]["score"] for c in configs)
-    assert old_total == Decimal("9.50")
+    assert old_total == Decimal("15.00")
     (row,) = award_ranking(league).rows
-    assert row.documents == old_total
-    assert row.total == old_total
+    # The award ranking weighs the share of each maximum, so its total is what it always was.
+    assert row.documents == Decimal("9.50")
+    assert row.total == Decimal("9.50")
 
 
 @pytest.mark.django_db(transaction=True)
-def test_migration_backfills_the_maximum_from_the_points(at_before):
+def test_migration_drops_the_stored_maximum(at_before):
     apps = at_before
     Document = apps.get_model("documents", "Document")
     tournament, _rescue, _other, soccer = _old_rows(apps)
@@ -368,7 +369,7 @@ def test_migration_backfills_the_maximum_from_the_points(at_before):
     )
     migrate_documents()
     from documents.models import Document as Real
-    from documents.review import document_max_points
 
-    assert document_max_points(Real.objects.get(pk=bare.pk)) == Decimal(7)
-    assert document_max_points(Real.objects.get(pk=set_.pk)) == Decimal(9)
+    # The stored maximum is gone (0014): the maximum is the rubric's sum, derived on every read.
+    for pk in (bare.pk, set_.pk):
+        assert "max_points" not in Real.objects.get(pk=pk).scoring

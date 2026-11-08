@@ -35,6 +35,7 @@ from documents.models import (
     Reviewer,
     Submission,
 )
+from documents.review import document_max_points
 from documents.scope import leagues_for, wide_sports
 from documents.scoring import (
     TOLERANCE,
@@ -326,7 +327,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "deadline_date": _deadline_date(config, self.tournament),
                 "no_deadline": config.is_on and not config.default_deadline,
                 "rubric_missing": scored_no_rubric,
-                "max_points": (config.scoring or {}).get("max_points"),
+                "max_points": document_max_points(config) or None,
                 "weight": (weights or {}).get(config.pk),
                 "weight_input": bool(weights) and len(weights) > 1,
                 "shared_with": sorted(

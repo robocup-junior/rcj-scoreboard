@@ -59,7 +59,6 @@ def _valid_payload():
                     "scale_most": 6,
                     "required": True,
                     "levels": None,
-                    "bonus": False,
                 }
             ],
         }
@@ -104,7 +103,6 @@ def test_review_config_get_seeds_context_from_existing_blocks_and_questions(clie
                     "scale_most": 6,
                     "required": True,
                     "levels": None,
-                    "bonus": False,
                 }
             ],
         }

@@ -83,7 +83,10 @@ def test_a_soccer_reviewer_scores_with_the_level_picker(client, world):
     assert ok.status_code == 302
     review = Review.objects.get(submission=world["document"])
     assert review.submitted_at is not None
-    assert sorted(set(review.scores.values())) == [1, 3]  # bonus items 0/1, the rest 0/1/3/5
+    assert sorted(set(review.scores.values())) == [
+        1,
+        3,
+    ]  # the two former bonus items 0/1, the rest 0/1/3/5
 
 
 def test_a_contact_of_the_team_cannot_review_it(client, world):
@@ -263,8 +266,6 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
     payload[0]["title"] = "Our own title"
     payload[0]["questions"][0]["title"] = "Our own question"
     sync_review_blocks(first, payload, config=edited)
-    edited.scoring = {**edited.scoring, "max_points": 99}
-    edited.save()
 
     assert edited.review_blocks.first().title == "Our own title"
     for config in others:
@@ -273,17 +274,16 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
         assert not ReviewQuestion.objects.filter(
             review_block__document=config, title="Our own question"
         ).exists()
-        assert config.scoring["max_points"] != 99
     # The levels stay with the edited rows too (the builder does not post them).
     assert ReviewQuestion.objects.get(title="Our own question").levels
     # And the type itself is untouched.
     assert tournament_type(first.tournament, "tdp").rubric[0]["title"] != "Our own title"
 
 
-# --- C-MAT-2: levels and bonus in the visual rubric builder ---------------------------------
+# --- C-MAT-2: levels in the visual rubric builder -------------------------------------------
 
 
-def test_the_rubric_builder_is_seeded_with_levels_and_bonus(client, world):
+def test_the_rubric_builder_is_seeded_with_levels_and_has_no_bonus(client, world):
     import json
     import re
 
@@ -291,14 +291,14 @@ def test_the_rubric_builder_is_seeded_with_levels_and_bonus(client, world):
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
     page = client.get(_url(world, "config")).content.decode()
-    assert "data-rubric-levels" in page and "data-question-bonus" in page
+    assert "data-rubric-levels" in page and "data-question-bonus" not in page
     seed = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
     questions = [q for b in seed for q in b["questions"]]
-    assert any(q["bonus"] for q in questions)
-    assert all(q["levels"] for q in questions)
+    assert all(q["levels"] and "bonus" not in q for q in questions)
+    assert "Max 22 points" in page  # the sum of every question's highest level
 
 
-def test_saving_the_builder_payload_edits_level_points_and_bonus(client, world):
+def test_saving_the_builder_payload_edits_level_points(client, world):
     import json
 
     host = UserFactory()
@@ -308,13 +308,8 @@ def test_saving_the_builder_payload_edits_level_points_and_bonus(client, world):
     import re
 
     payload = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
-    plain, bonus = payload[0]["questions"][0], payload[-1]["questions"][-1]
-    assert bonus["bonus"] and not plain["bonus"]
+    plain = payload[0]["questions"][0]
     plain["levels"][-1]["points"] = 4  # 0/1/3/5 -> 0/1/3/4
-    plain["bonus"] = True  # becomes a bonus point
-    plain["levels"] = [{"label": "No", "points": 0}, {"label": "Yes", "points": 1}]
-    bonus["bonus"] = False
-    bonus["levels"] = [{"label": "Low", "points": 0}, {"label": "High", "points": 2}]
     response = client.post(
         _url(world, "config"), {"blocks_json": json.dumps(payload), "blocks_editor": "visual"}
     )
@@ -322,9 +317,8 @@ def test_saving_the_builder_payload_edits_level_points_and_bonus(client, world):
     from documents.models import ReviewQuestion
 
     saved = ReviewQuestion.objects.get(client_key=plain["client_key"])
-    assert saved.bonus and [lv["points"] for lv in saved.levels] == [0, 1]
-    other = ReviewQuestion.objects.get(client_key=bonus["client_key"])
-    assert not other.bonus and [lv["points"] for lv in other.levels] == [0, 2]
+    assert [lv["points"] for lv in saved.levels] == [0, 1, 3, 4]
+    assert "Max 21 points" in client.get(_url(world, "config")).content.decode()
 
 
 def test_bad_levels_are_refused():
@@ -342,9 +336,8 @@ def test_bad_levels_are_refused():
         ]
 
     assert validate_review_blocks_payload(block(levels=[{"label": "A", "points": 1}])) == []
-    assert validate_review_blocks_payload(block(levels=None, bonus=False)) == []
+    assert validate_review_blocks_payload(block(levels=None)) == []
     assert validate_review_blocks_payload(block(levels="x"))
     assert validate_review_blocks_payload(block(levels=[{"label": "A"}]))
     dup = [{"label": "A", "points": 1}, {"label": "B", "points": 1}]
     assert validate_review_blocks_payload(block(levels=dup))
-    assert validate_review_blocks_payload(block(bonus="yes"))

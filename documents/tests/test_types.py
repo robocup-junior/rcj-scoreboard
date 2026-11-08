@@ -8,6 +8,7 @@ from django.urls import reverse
 from core.models import League, TournamentMembership
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
+from documents.review import document_max_points
 from documents.tests.factories import ensure_site_library, migrate_documents
 from documents.types import add_document, copy_to_tournament, reset_to_type
 
@@ -121,7 +122,7 @@ def test_add_document_from_type_copies_settings_and_rubric(tournament, league):
     assert document.name == "Poster" and document.hand_in == "file"
     assert document.file_formats == ["pdf", "png", "jpg"] and document.max_file_mb == 20
     assert document.requirement == "required"
-    assert document.counts_toward_ranking and document.scoring["max_points"] == 5
+    assert document.counts_toward_ranking and document_max_points(document) == 30
     questions = [q for b in document.review_blocks.all() for q in b.questions.all()]
     assert questions and all(q.levels for q in questions)
     blank = add_document(league, name="Safety form")
@@ -352,7 +353,6 @@ def test_the_template_rubric_page_renders_the_builder_and_saves_into_the_templat
                     "scale_most": 6,
                     "required": True,
                     "levels": [],
-                    "bonus": False,
                 }
             ],
         }
@@ -367,8 +367,7 @@ def test_the_template_rubric_page_renders_the_builder_and_saves_into_the_templat
     )
     html = client.get(edit).content.decode()
     assert url in html and 'name="rubric"' not in html and 'name="scoring"' not in html
-    assert (
-        'name="scoring_max_points"' not in html
-        and 'name="scoring_max_points"' in client.get(url).content.decode()
-    )
+    assert "scoring_max_points" not in html
+    assert "scoring_max_points" not in client.get(url).content.decode()
+    assert "Max 6 points" in client.get(url).content.decode()  # derived from the rubric
     assert "Template editor" in html and ">Blocks</a>" in html and ">Rubric</a>" in html
