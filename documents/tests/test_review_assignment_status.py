@@ -356,8 +356,46 @@ def test_status_rows_count_reviewers_and_tell_each_ones_progress(client):
     assert (untouched.state, untouched.answered) == ("not_started", 0)
     assert halfway.sections == [b.title for b in blocks]
     page = client.get(reverse("documents:submissions", kwargs={"slug": tournament.slug}))
-    assert "1 of 3 reviewers done" in page.content.decode()
-    assert "answered 1 of 4" in page.content.decode()
+    html = page.content.decode()
+    assert "1 of 3 done" in html and "1 of 4 answered" in html
+    assert "Not started" in html and "Done " in html
+
+
+def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(client):
+    tournament = TournamentFactory(is_public=False)
+    league, document, blocks, _reviewer, teams = _soccer_rubric(tournament, sections=1)
+    question = ReviewQuestionFactory(review_block=blocks[0])
+    submissions = [
+        Submission.objects.create(
+            portal=team.portal, document=document, answers={}, submitted_at=timezone.now()
+        )
+        for team in teams[:2]  # the third team has not handed in
+    ]
+    everyone = ReviewerFactory(league=league, user=UserFactory(email="a@x.test"))
+    one_team = ReviewerFactory(league=league, user=UserFactory(email="b@x.test"))
+    ReviewAssignmentFactory(review_block=blocks[0], reviewer=everyone)
+    ReviewAssignmentFactory(review_block=blocks[0], reviewer=one_team, team=teams[0])
+    ReviewFactory(
+        submission=submissions[0],
+        reviewer=everyone.user,
+        scores={str(question.pk): 3},
+        submitted_at=timezone.now(),
+    )
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    url = reverse("documents:submissions", kwargs={"slug": tournament.slug})
+
+    table = client.get(url).context["reviewer_table"]
+
+    first, second = table
+    assert first["reviewer"] == everyone.user
+    assert [line["row"].team for line in first["lines"]] == teams[:2]
+    assert (first["done"], first["total"], first["left"]) == (1, 2, 1)
+    assert second["reviewer"] == one_team.user
+    assert [line["progress"].state for line in second["lines"]] == ["not_started"]
+    assert (second["done"], second["total"], second["left"]) == (0, 1, 1)
+    # The team filter narrows this table as it does the main one.
+    narrowed = client.get(url, {"q": teams[1].name}).context["reviewer_table"]
+    assert [(e["reviewer"], e["total"]) for e in narrowed] == [(everyone.user, 1)]
 
 
 def test_status_row_without_an_assigned_reviewer_says_so(client):

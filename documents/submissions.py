@@ -19,7 +19,6 @@ from documents.models import (
     ReviewBlock,
     Submission,
 )
-from documents.review import review_path
 from documents.scope import leagues_for
 
 STATUSES = (
@@ -62,7 +61,6 @@ class SubmissionRow:
     status: str
     deadline: object
     handed_in_at: object
-    review_url: str | None = None
     reviewers: list[ReviewerProgress] = field(default_factory=list)
 
     @property
@@ -223,9 +221,6 @@ def submission_rows(tournament, *, with_reviewers=False) -> list[SubmissionRow]:
                     status=status,
                     deadline=(document.deadline if document else None) or config.default_deadline,
                     handed_in_at=document.submitted_at if document else None,
-                    review_url=review_path("status", tournament, config.league, item=config.pk)
-                    if config.league_id
-                    else None,
                     reviewers=index.progress(config, team, document)
                     if index and config.league_id
                     else [],
@@ -287,6 +282,30 @@ def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", s
     return out, ([r for r in out if r.status == status] if status else out)
 
 
+def reviewer_table(rows) -> list[dict]:
+    """The per-reviewer view of ``rows`` (already filtered): for each reviewer, the handed-in
+    documents of those rows they are to review, with their progress, and how many are done.
+    A team that has not handed in has nothing to review yet and is left out, as is one the
+    reviewer is left out of by a conflict."""
+    by_reviewer: dict[int, dict] = {}
+    for row in rows:
+        if row.status == "missing":
+            continue
+        for progress in row.reviewers:
+            if not progress.expected:
+                continue
+            entry = by_reviewer.setdefault(
+                progress.reviewer.pk, {"reviewer": progress.reviewer, "lines": [], "done": 0}
+            )
+            entry["lines"].append({"row": row, "progress": progress})
+            entry["done"] += progress.state == "submitted"
+    out = sorted(by_reviewer.values(), key=lambda e: e["reviewer"].email)
+    for entry in out:
+        entry["total"] = len(entry["lines"])
+        entry["left"] = entry["total"] - entry["done"]
+    return out
+
+
 class SubmissionsView(CapabilityRequiredMixin, TemplateView):
     required_caps = Cap.DOCS_CONFIGURE
     template_name = "documents/submissions.html"
@@ -328,6 +347,7 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
                 "tournament": self.tournament,
                 "tabs": documents_tabs(self.tournament, "submissions", sport),
                 "rows": shown,
+                "reviewer_table": reviewer_table(shown),
                 "chips": [
                     {
                         "key": key,

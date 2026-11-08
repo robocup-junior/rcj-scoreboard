@@ -45,28 +45,20 @@
           <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" aria-label="Mail {{ row.team.name }}"></td>
           <td>{{ row.team.name }}</td>
           <td>{{ row.team.league.abbrev }}</td>
-          <td>{{ row.config.name }}{% if row.review_url %} <a class="muted" href="{{ row.review_url }}">Reviews</a>{% endif %}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
+          <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
           <td>{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "reviewed" %}<span class="pill ok">Reviewed</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
           <td>
             {% if row.status == "missing" %}<span class="muted">&mdash;</span>
-            {% elif not row.reviewers %}{% if row.review_url %}<span class="muted">No reviewer assigned</span>{% else %}<span class="muted">&mdash;</span>{% endif %}
+            {% elif not row.reviewers %}{% if row.config.league_id %}<span class="muted">No reviewer assigned</span>{% else %}<span class="muted">&mdash;</span>{% endif %}
             {% else %}
-            <details class="row-disclosure">
-              <summary>{% if row.reviewers_missing %}<span class="pill warn">{% else %}<span class="pill ok">{% endif %}{{ row.reviewers_done }} of {{ row.reviewers_expected }} reviewer{{ row.reviewers_expected|pluralize }} done</span></summary>
-              <ul class="row-disclosure-body list-unstyled mb-0">
-                {% for p in row.reviewers %}
-                <li{% if p.missing %} class="fw-semibold"{% endif %}>
-                  {{ p.reviewer.get_full_name|default:p.reviewer.email }}
-                  {% if p.state == "submitted" %}<span class="pill ok">Submitted{% if p.submitted_at %} {% timezone tournament.timezone %}{{ p.submitted_at|date:"j M H:i" }}{% endtimezone %}{% endif %}</span>
-                  {% elif p.state == "in_progress" %}<span class="pill warn">In progress &middot; answered {{ p.answered }} of {{ p.total }}</span>
-                  {% elif p.state == "skipped" %}<span class="pill mute">Conflict &middot; left out</span>
-                  {% else %}<span class="pill warn">Not started</span>{% endif %}
-                  <span class="muted">{{ p.sections|join:", " }}</span>
-                  {% if p.conflict %}<span class="muted">&middot; conflict: {{ p.conflict }}{% if p.conflict_confirmed %} (confirmed by a host){% endif %}</span>{% endif %}
-                </li>
-                {% endfor %}
-              </ul>
-            </details>
+            <div class="small">
+              {% if row.reviewers_missing %}<span class="pill warn">{% else %}<span class="pill ok">{% endif %}{{ row.reviewers_done }} of {{ row.reviewers_expected }} done</span>
+            </div>
+            <ul class="list-unstyled mb-0">
+              {% for p in row.reviewers %}
+              <li{% if p.missing %} class="fw-semibold"{% endif %}>{{ p.reviewer.get_full_name|default:p.reviewer.email }} &middot; {% include "documents/_review_line.html" %} <span class="muted">{{ p.sections|join:", " }}</span>{% if p.conflict %} <span class="muted">&middot; conflict: {{ p.conflict }}{% if p.conflict_confirmed %} (confirmed by a host){% endif %}</span>{% endif %}</li>
+              {% endfor %}
+            </ul>
             {% endif %}
           </td>
           <td class="muted">{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>
@@ -79,6 +71,35 @@
   {% else %}
     <p class="muted">No rows match these filters.</p>
   {% endif %}
+
+{% if reviewer_table %}
+<section class="panel mt-3" aria-labelledby="by-reviewer-title">
+  <div class="panel-head"><div class="panel-title" id="by-reviewer-title">Reviewers</div></div>
+  <div class="panel-body">
+    <p class="muted">What each reviewer is to review, from the handed-in rows above. An assignment for all teams covers every team of the league that has handed in.</p>
+    {% for entry in reviewer_table %}
+    <div class="table-responsive mb-3">
+      <table class="table table-sm" aria-label="{{ entry.reviewer.email }}">
+        <thead><tr>
+          <th scope="col" colspan="4">{{ entry.reviewer.get_full_name|default:entry.reviewer.email }}
+            <span class="pill {% if entry.left %}warn{% else %}ok{% endif %}">{{ entry.done }} of {{ entry.total }} done{% if entry.left %} &middot; {{ entry.left }} left{% endif %}</span></th>
+        </tr></thead>
+        <tbody>
+          {% for line in entry.lines %}
+          <tr{% if line.progress.missing %} class="fw-semibold"{% endif %}>
+            <td>{{ line.row.team.name }}</td>
+            <td>{{ line.row.team.league.abbrev }}</td>
+            <td>{{ line.row.config.name }} <span class="muted">{{ line.progress.sections|join:", " }}</span></td>
+            <td>{% with p=line.progress %}{% include "documents/_review_line.html" %}{% endwith %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 </form>
 <script>
   document.querySelector("[data-select-all]").addEventListener("click", function () {
