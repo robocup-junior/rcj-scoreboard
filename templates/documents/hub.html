@@ -20,6 +20,7 @@
   <div><label class="form-label" for="bar-zone">Zone</label>
     <select class="form-select" id="bar-zone" name="zone">
       {% for value, label in zones %}<option value="{{ value }}"{% if value == zone_default %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for region, options in zone_groups %}<optgroup label="{{ region }}">{% for value, label in options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</optgroup>{% endfor %}
     </select></div>
   <div class="deadline-shortcuts" role="group" aria-label="Deadline shortcuts">
     {% for shortcut in shortcuts %}<button type="button" class="btn btn-sm btn-outline-secondary" data-shortcut="{{ shortcut.key }}" data-value="{{ shortcut.value }}" data-zone="{{ shortcut.zone }}">{{ shortcut.label }}</button>{% endfor %}
@@ -55,7 +56,7 @@
         <table class="table">
           <thead><tr>
             <th scope="col">{% if not tournament.is_archived %}<input type="checkbox" data-tick-all="{{ row.league.pk }}" aria-label="Tick every document of {{ row.league.abbrev }}">{% endif %}</th>
-            <th scope="col">Document</th><th scope="col">Requirement</th><th scope="col">Hand-in</th><th scope="col">Deadline</th><th scope="col">Points</th><th scope="col">Weight</th><th scope="col">Type</th><th scope="col">Handed in</th><th scope="col"></th></tr></thead>
+            <th scope="col">Document</th><th scope="col">Requirement</th><th scope="col">Hand-in</th><th scope="col">Deadline</th><th scope="col">Points</th><th scope="col">Weight</th><th scope="col">Template</th><th scope="col">Handed in</th><th scope="col"></th></tr></thead>
           <tbody>
           {% for cell in row.cells %}
             <tr>
@@ -96,10 +97,10 @@
                 {% elif cell.weight_input and not tournament.is_archived %}<input class="form-control form-control-sm doc-weight" type="number" step="0.01" min="0" max="100" name="weight_{{ cell.config.pk }}" value="{{ cell.weight|floatformat:'-2' }}" form="weights-{{ row.league.pk }}" aria-label="Weight of {{ cell.config.name }} in percent"> %
                 {% else %}{{ cell.weight|floatformat:"-2" }}%{% endif %}
               </td>
-              <td data-label="Type">
+              <td data-label="Template">
                 {% if cell.custom %}<span class="muted">custom</span>
-                {% elif cell.changed %}<span class="pill warn">changed from type</span>{% if not tournament.is_archived and not row.wide %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to type</a>{% endif %}
-                {% else %}<span class="pill mute">from type</span>{% endif %}
+                {% elif cell.changed %}<span class="pill warn">changed from template</span>{% if not tournament.is_archived and not row.wide %} <a href="{% url 'documents:reset' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to type</a>{% endif %}
+                {% else %}<span class="pill mute">from template</span>{% endif %}
                 {% if cell.shared_with %}<div class="muted">shared with {{ cell.shared_with|join:", " }}</div>{% endif %}
               </td>
               <td data-label="Handed in" class="muted">{{ cell.handed_in }}{% if cell.late %} &middot; {{ cell.late }} late{% if cell.on_time_kept %} &middot; {{ cell.on_time_kept }} with an on-time version (as of the deadline) kept{% endif %}{% endif %}</td>
@@ -141,7 +142,7 @@
         <div><label class="form-label" for="add-type-{{ row.league.pk }}">Add document</label>
           <select class="form-select" id="add-type-{{ row.league.pk }}" name="type">
             <option value="">An empty document</option>
-            {% for t in row.types %}<option value="{{ t.pk }}">From type: {{ t.name }}</option>{% endfor %}
+            {% for t in row.types %}<option value="{{ t.pk }}">From template: {{ t.name }}</option>{% endfor %}
           </select></div>
         <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
           <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty document"></div>

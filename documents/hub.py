@@ -20,10 +20,16 @@ from django.views.generic import TemplateView
 from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team, tournament_tz
-from core.richtext import sanitize_host_html
 from core.roles import Cap
 from documents.conflicts import RULES
-from documents.deadlines import AOE_VALUE, deadline_shortcuts, deadline_text, zone_choices, zone_tz
+from documents.deadlines import (
+    AOE_VALUE,
+    deadline_shortcuts,
+    deadline_text,
+    zone_choices,
+    zone_groups,
+    zone_tz,
+)
 from documents.forms import TeamDocumentForm, name_taken
 from documents.models import (
     Document,
@@ -174,16 +180,14 @@ WIDE_SPORTS = {key: sport for key, sport, _title, _sub in WIDE_GROUPS}
 
 
 def documents_tabs(tournament, active, sport=""):
-    """The tab bar of the Documents area: Documents, Hand-ins by team, Mail texts, Reviewers,
-    Shared files. ``sport`` keeps the sidebar on that sport's entry."""
+    """The tab bar of the Documents area: Documents, Hand-ins by team, Reviewers, Templates.
+    ``sport`` keeps the sidebar on that sport's entry."""
     slug = tournament.slug
     tabs = [
         ("items", "Documents", "documents:hub"),
         ("submissions", "Hand-ins by team", "documents:submissions"),
-        ("mail_texts", "Mail texts", "documents:mail_texts"),
         ("reviewers", "Reviewers", "documents:reviewers"),
-        ("types", "Types", "documents:tournament_types"),
-        ("files", "Shared files", "cabinet:browse"),
+        ("types", "Templates", "documents:tournament_types"),
     ]
     query = f"?sport={sport}" if sport else ""
     return [
@@ -446,7 +450,8 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             {
                 "rows": rows,
                 "shortcuts": shortcuts,
-                "zones": zone_choices(self.tournament),
+                "zones": zone_choices(self.tournament)[:2],
+                "zone_groups": zone_groups(self.tournament)[2:],
                 "zone_default": AOE_VALUE,
                 "tournament_zone": tournament_tz(self.tournament).key,
                 "requirements": Document.Requirement.choices,
@@ -694,47 +699,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         return redirect(
             "documents:settings", slug=self.tournament.slug, abbrev=league.abbrev, pk=config.pk
         )
-
-
-class MailTextsView(DocumentsTabMixin, TemplateView):
-    """The Mail texts tab: the two saved texts with a preview as the sample team gets them."""
-
-    template_name = "documents/mail_texts.html"
-    active_tab = "mail_texts"
-
-    def get_context_data(self, **kwargs):
-        from core.mail_texts import ensure_mail_texts, render_preview
-
-        ctx = super().get_context_data(**kwargs)
-        texts = ensure_mail_texts(self.tournament) if not self.tournament.is_archived else {}
-        ctx["mail_texts"] = [
-            {
-                "purpose": purpose,
-                "text": text,
-                "preview": render_preview(self.tournament, text.subject, text.html_body),
-            }
-            for purpose, text in texts.items()
-        ]
-        return ctx
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        from core.mail_texts import ensure_mail_texts
-
-        text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
-        back = redirect("documents:mail_texts", slug=self.tournament.slug)
-        if text is None:
-            messages.error(request, "Pick one of the mail texts to save.")
-            return back
-        subject = (request.POST.get("subject") or "").strip()
-        if not subject:
-            messages.error(request, "The subject cannot be empty; nothing was saved.")
-            return back
-        text.subject = subject
-        text.html_body = sanitize_host_html(request.POST.get("html_body") or "")
-        text.save(update_fields=["subject", "html_body"])
-        messages.success(request, f"Saved the {text.name.lower()} text.")
-        return back
 
 
 class ReviewersView(DocumentsTabMixin, TemplateView):

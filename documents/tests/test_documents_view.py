@@ -37,15 +37,15 @@ def _bar(tournament, items, **extra):
     return data | extra
 
 
-def test_the_tabs_are_the_five_the_design_names(client, tournament, league, host, hub_url):
+def test_the_tabs_are_the_four_the_design_names(client, tournament, league, host, hub_url):
     html = client.get(hub_url).content.decode()
     last = -1
-    for label in ("Documents", "Hand-ins by team", "Mail texts", "Reviewers", "Shared files"):
+    for label in ("Documents", "Hand-ins by team", "Reviewers", "Templates"):
         at = html.index(f">{label}</a>")
         assert at > last
         last = at
-    assert "Mail texts</div>" not in html  # the texts moved off the hub
-    for name in ("mail_texts", "reviewers", "submissions"):
+    assert 'role="tablist"' in html and "Mail texts" not in html and "Shared files" not in html
+    for name in ("reviewers", "submissions"):
         assert (
             client.get(reverse(f"documents:{name}", kwargs={"slug": tournament.slug})).status_code
             == 200
@@ -59,29 +59,19 @@ def test_an_empty_league_offers_the_standard_types_to_add(
     assert "Use the standard items" not in html
     assert 'aria-label="Add a document to SE"' in html
     # Only the tournament's own types are offered; nothing is copied into it by itself.
-    assert "From type:" not in html
+    assert "From template:" not in html
     for key in ("tdp", "poster", "community_award"):
         tournament_type(tournament, key)
     html = client.get(hub_url).content.decode()
-    assert "From type: Team description paper" in html and "From type: Poster" in html
-    assert html.count("From type: Community award vote") == 1  # only "Everyone" offers it
+    assert "From template: Team description paper" in html and "From template: Poster" in html
+    assert html.count("From template: Community award vote") == 1  # only "Everyone" offers it
 
 
-def test_the_shared_files_page_carries_the_materials_tab_bar(client, tournament, league, host):
-    url = reverse("cabinet:browse", kwargs={"slug": tournament.slug}) + "?sport=soccer"
-    html = client.get(url).content.decode()
-    assert 'aria-label="Documents"' in html
-    for label in ("Documents", "Hand-ins by team", "Mail texts", "Reviewers", "Shared files"):
-        assert label in html
-    # The tab of the page itself is the active one.
-    assert 'aria-current="page">Shared files</a>' in html
-
-
-def test_every_sports_shared_files_page_carries_the_tab_bar(client, tournament, league, host):
+def test_the_cabinet_page_has_no_documents_tab_bar(client, tournament, league, host):
     url = reverse("cabinet:browse", kwargs={"slug": tournament.slug})
-    for query in ("", "?sport=rescue"):
+    for query in ("", "?sport=soccer", "?sport=rescue"):
         html = client.get(url + query).content.decode()
-        assert 'aria-label="Documents"' in html
+        assert 'aria-label="Documents"' not in html and "Mail texts" not in html
 
 
 def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(

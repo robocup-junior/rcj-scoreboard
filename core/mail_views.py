@@ -937,6 +937,8 @@ class MailTemplateListView(_MailTemplatesMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        if not self.tournament.is_archived:
+            ensure_mail_texts(self.tournament)  # the hand-in link and reminder texts live here
         ctx["groups"] = template_groups(self.tournament)
         ctx["templates"] = [t for g in ctx["groups"] for t in g["templates"]]
         return ctx

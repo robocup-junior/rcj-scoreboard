@@ -27,10 +27,6 @@ def _team(league, name):
     return team
 
 
-def _texts(tournament):
-    return reverse("documents:mail_texts", kwargs={"slug": tournament.slug})
-
-
 def _compose(tournament):
     return reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
 
@@ -42,27 +38,19 @@ def test_ensure_mail_texts_creates_one_row_per_purpose_once(tournament):
     assert MailTemplate.objects.filter(tournament=tournament).exclude(purpose="").count() == 2
 
 
-def test_the_first_mail_texts_visit_creates_the_texts_and_shows_a_preview(
-    client, tournament, league, host
-):
+def test_the_mail_texts_page_is_gone(client, tournament, league, host):
+    assert client.get(f"/{tournament.slug}/documents/mail-texts/").status_code == 404
+
+
+def test_the_texts_are_listed_and_editable_in_mail_templates(client, tournament, league, host):
     _team(league, "Alpha")
-    html = client.get(_texts(tournament)).content.decode()
-    assert MailTemplate.objects.filter(tournament=tournament).exclude(purpose="").count() == 2
-    assert "Mail texts" in html and "Hand-in link" in html and "Hi Alpha" in html
-
-
-def test_a_saved_text_is_edited_and_sanitized(client, tournament, league, host):
-    client.get(_texts(tournament))
-    client.post(
-        _texts(tournament),
-        {
-            "purpose": "handin_link",
-            "subject": "Links for ${tournament_name}",
-            "html_body": "<p>Go <script>x()</script>${portal_url}</p>",
-        },
-    )
-    text = MailTemplate.objects.get(tournament=tournament, purpose="handin_link")
-    assert text.subject == "Links for ${tournament_name}" and "<script>" not in text.html_body
+    listing = reverse("tournament:mail_template_list", kwargs={"slug": tournament.slug})
+    html = client.get(listing).content.decode()
+    texts = MailTemplate.objects.filter(tournament=tournament).exclude(purpose="")
+    assert texts.count() == 2 and "Saved text" in html and "Hand-in link" in html
+    text = texts.get(purpose="handin_link")
+    edit = reverse("tournament:mail_template_edit", kwargs={"slug": tournament.slug, "pk": text.pk})
+    assert client.get(edit).status_code == 200
 
 
 def test_a_send_by_purpose_records_one_typed_row_per_team_and_the_hub_derives_sent(

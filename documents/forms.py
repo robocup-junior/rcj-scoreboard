@@ -9,7 +9,7 @@ from django.utils import timezone
 from core.models import League, Team, tournament_tz
 from core.richtext import sanitize_host_html
 from core.widgets import PickList, team_league_group
-from documents.deadlines import AOE_VALUE, zone_choices, zone_tz
+from documents.deadlines import AOE_VALUE, zone_groups, zone_regions, zone_tz
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
     Document,
@@ -243,7 +243,7 @@ class DocumentForm(forms.ModelForm):
         self._wide, self._league_ids = wide, league_ids
         instance = self.instance
         self.fields["name"].initial = instance.name
-        self.fields["deadline_zone"].choices = zone_choices(tournament)
+        self.fields["deadline_zone"].choices = zone_groups(tournament)
         # A document with no deadline yet starts on AoE; one saved in the tournament zone (blank)
         # keeps it; any other keeps the zone it was set in.
         stored = instance.deadline_zone or tournament_tz(tournament).key
@@ -780,6 +780,22 @@ class DocumentTypeForm(forms.ModelForm):
         label="File formats",
         help_text="Comma separated, e.g. pdf, png. Only for file hand-ins.",
     )
+    description = forms.CharField(
+        required=False,
+        label="Description",
+        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1"}),
+        help_text="What teams read above the upload box.",
+    )
+    deadline_zone = forms.ChoiceField(
+        required=False,
+        label="Deadline zone",
+        choices=[
+            ("", "Not set (the tournament's zone)"),
+            (AOE_VALUE, "Anywhere on Earth (UTC-12)"),
+            *zone_regions(),
+        ],
+        help_text="The zone a document made from this template reads its deadline in.",
+    )
     sport = forms.ChoiceField(
         required=False,
         label="Sport",
@@ -800,7 +816,6 @@ class DocumentTypeForm(forms.ModelForm):
             "requirement",
             "counts_toward_ranking",
             "unscored",
-            "scope",
             "score_mode",
             "late_policy",
             "late_penalty_percent",
@@ -844,3 +859,6 @@ class DocumentTypeForm(forms.ModelForm):
         if errors:
             raise forms.ValidationError(errors)
         return self.cleaned_data["rubric"]
+
+    def clean_description(self):
+        return sanitize_host_html(self.cleaned_data.get("description") or "")

@@ -50,6 +50,24 @@ def zone_choices(tournament) -> list[tuple[str, str]]:
     ]
 
 
+def zone_regions(skip="") -> list[tuple[str, list[tuple[str, str]]]]:
+    """Every IANA zone under its region (Europe, America, ...) as Django grouped choices, so the
+    long list renders as ``<optgroup>``s."""
+    regions: dict[str, list[tuple[str, str]]] = {}
+    for name in sorted(available_timezones()):
+        if name != skip:
+            regions.setdefault(name.split("/")[0] if "/" in name else "Other", []).append(
+                (name, name)
+            )
+    return list(regions.items())
+
+
+def zone_groups(tournament) -> list:
+    """``zone_choices`` grouped by region: the two leading choices stay plain."""
+    own = tournament_tz(tournament).key
+    return [*zone_choices(tournament)[:2], *zone_regions(skip=own)]
+
+
 def deadline_text(deadline, zone, tournament) -> str:
     """``Fri 7 Nov 23:59 AoE`` (or ``... Europe/Berlin``): the deadline in the zone it was set in."""
     local = dj_timezone.localtime(deadline, zone_tz(zone, tournament))

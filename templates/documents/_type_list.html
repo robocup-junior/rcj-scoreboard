@@ -1,9 +1,9 @@
-{# The types of one library (site or tournament). Needs: types [(type, edit_url)], type_scope; library on the tournament page. #}
+{# The templates of one library (site or tournament). Needs: types [(type, edit_url)], type_scope; library on the tournament page. #}
 <div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">{% if type_scope %}Types of this tournament{% else %}Site library{% endif %} <span class="muted">&middot; {{ types|length }}</span></div></div>
+  <div class="panel-head"><div class="panel-title">{% if type_scope %}Templates of this tournament{% else %}Site library{% endif %} <span class="muted">&middot; {{ types|length }}</span></div></div>
   {% if types %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Document types">
+    <table class="table table-sm table-borderless" aria-label="Document templates">
       <thead><tr><th>Name</th><th>Year</th><th>Sport</th><th>Hand-in</th><th>Requirement</th><th>For</th><th></th></tr></thead>
       <tbody>
         {% for t, url in types %}
@@ -20,14 +20,14 @@
       </tbody>
     </table>
   </div>
-  {% else %}<div class="panel-empty">No types yet.</div>{% endif %}
+  {% else %}<div class="panel-empty">No templates yet.</div>{% endif %}
 </div>
 
 {% if not archived %}
-<form method="post" class="d-flex flex-wrap gap-2 align-items-end mb-3" aria-label="New type">{% csrf_token %}
-  <div><label class="form-label" for="new-type-name">New type</label>
+<form method="post" class="d-flex flex-wrap gap-2 align-items-end mb-3" aria-label="New template">{% csrf_token %}
+  <div><label class="form-label" for="new-type-name">New template</label>
     <input type="text" class="form-control" id="new-type-name" name="name" maxlength="120" placeholder="Name"></div>
-  <button type="submit" class="btn btn-outline-secondary">Add type</button>
+  <button type="submit" class="btn btn-outline-secondary">Add template</button>
 </form>
 
 {% if type_scope %}
@@ -39,7 +39,7 @@
       <div class="form-check"><input class="form-check-input" type="checkbox" name="types" value="{{ t.pk }}" id="copy-{{ t.pk }}">
         <label class="form-check-label" for="copy-{{ t.pk }}">{{ t.name }}{% if t.year %} ({{ t.year }}){% endif %}{% if copied %} <span class="muted">already copied</span>{% endif %}</label></div>
     {% empty %}<p class="muted">The site library is empty.</p>{% endfor %}
-    {% if library %}<button type="submit" class="btn btn-primary mt-2">Copy the ticked types</button>{% endif %}
+    {% if library %}<button type="submit" class="btn btn-primary mt-2">Copy the ticked templates</button>{% endif %}
   </div>
 </form>
 {% endif %}

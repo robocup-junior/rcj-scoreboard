@@ -22,7 +22,6 @@ documents_urls = [
     path("documents/submissions/", submissions.SubmissionsView.as_view(), name="submissions"),
     path("documents/my-reviews/", review.MyReviewsView.as_view(), name="my_reviews"),
     path("documents/import-teams/", items.ImportTeamsView.as_view(), name="import_teams"),
-    path("documents/mail-texts/", hub.MailTextsView.as_view(), name="mail_texts"),
     path("documents/reviewers/", hub.ReviewersView.as_view(), name="reviewers"),
     path(
         "documents/types/",

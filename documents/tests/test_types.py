@@ -307,3 +307,14 @@ def test_a_disabled_document_stays_off_when_enabled_is_dropped():
         assert back.get_model("documents", "Document").objects.get(pk=on.pk).enabled is True
     finally:
         migrate_documents()
+
+
+def test_the_template_edit_page_is_the_document_settings_form(client, tournament):
+    _login(client, tournament)
+    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    url = reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
+    html = client.get(url).content.decode()
+    assert 'id="document-config-form"' in html and "data-block-builder" in html
+    assert 'data-rich-text="1"' in html and 'name="hand_in"' in html and 'name="rubric"' in html
+    assert 'name="scope"' not in html and "default_deadline" not in html
+    assert "<optgroup" in html  # the long zone list is grouped by region

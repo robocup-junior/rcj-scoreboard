@@ -11,6 +11,7 @@ from core.archive import locks_tournament
 from core.shorturl import SiteAdminRequiredMixin
 from documents.forms import DocumentTypeForm
 from documents.hub import DocumentsTabMixin
+from documents.items import builder_seed
 from documents.models import Document, DocumentType
 from documents.types import copy_to_tournament, default_blocks
 
@@ -82,7 +83,7 @@ class _ListPage(_TypePages):
     def create(self, request):
         name = (request.POST.get("name") or "").strip()
         if not name:
-            messages.error(request, "Give the new type a name.")
+            messages.error(request, "Give the new template a name.")
             return redirect(self.list_url())
         created = DocumentType.objects.create(
             tournament=self.scope_tournament(),
@@ -90,7 +91,7 @@ class _ListPage(_TypePages):
             hand_in=Document.HandIn.FORM,
             blocks=default_blocks(Document.HandIn.FORM, name),
         )
-        messages.success(request, f"Added the type {created.name}.")
+        messages.success(request, f"Added the template {created.name}.")
         return redirect(self.edit_url(created))
 
     def list_url(self):
@@ -98,31 +99,60 @@ class _ListPage(_TypePages):
 
 
 class _EditPage(_TypePages):
-    def get(self, request, *args, **kwargs):
-        chosen = self.get_type()
+    #: The settings page's fields, in its order; the deadline date and the league scope make no
+    #: sense for a template and are left out. The block builder follows them.
+    FIELDS = (
+        "name",
+        "description",
+        "hand_in",
+        "formats",
+        "max_file_mb",
+        "requirement",
+        "deadline_zone",
+        "late_policy",
+        "late_penalty_percent",
+        "unscored",
+        "counts_toward_ranking",
+        "score_mode",
+        "scoring",
+        "rubric",
+        "sport",
+        "year",
+    )
+
+    def edit_page(self, request, chosen, form, status=200):
+        blocks, raw = builder_seed(chosen.blocks, form, "blocks")
         return self.page(
             request,
             "documents/type_form.html",
             {
                 "doc_type": chosen,
-                "form": DocumentTypeForm(instance=chosen, sports=self.form_sports()),
+                "form": form,
+                "form_fields": [form[name] for name in self.FIELDS],
+                "builder_blocks": blocks,
+                "raw_blocks_json": raw,
             },
+            status=status,
+        )
+
+    def get(self, request, *args, **kwargs):
+        chosen = self.get_type()
+        return self.edit_page(
+            request, chosen, DocumentTypeForm(instance=chosen, sports=self.form_sports())
         )
 
     def save(self, request):
         chosen = self.get_type()
         if request.POST.get("action") == "delete":
             chosen.delete()  # documents made from it keep their settings (SET_NULL)
-            messages.success(request, f"Deleted the type {chosen.name}.")
+            messages.success(request, f"Deleted the template {chosen.name}.")
             return redirect(reverse(self.list_name, kwargs=self.type_route_kwargs()))
         form = DocumentTypeForm(request.POST, instance=chosen, sports=self.form_sports())
         if form.is_valid():
             form.save()
-            messages.success(request, "Type saved.")
+            messages.success(request, "Template saved.")
             return redirect(reverse(self.list_name, kwargs=self.type_route_kwargs()))
-        return self.page(
-            request, "documents/type_form.html", {"doc_type": chosen, "form": form}, status=400
-        )
+        return self.edit_page(request, chosen, form, status=400)
 
 
 class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
@@ -190,10 +220,10 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         wanted = [pk for pk in request.POST.getlist("types") if pk.isdigit()]
         site_types = list(self.library().filter(pk__in=wanted))
         if not site_types:
-            messages.error(request, "Tick at least one type to copy.")
+            messages.error(request, "Tick at least one template to copy.")
         else:
             copies = copy_to_tournament(site_types, self.tournament)
-            messages.success(request, f"Copied {len(copies)} type(s) from the library.")
+            messages.success(request, f"Copied {len(copies)} template(s) from the library.")
         return redirect(self.list_url())
 
 

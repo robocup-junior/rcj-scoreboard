@@ -53,6 +53,38 @@ def sync_linked_files(config):
     config.linked_files.set(scope_files(config).filter(pk__in=wanted))
 
 
+def builder_seed(saved, form, field):
+    """``(builder_blocks, raw_blocks_json)`` for the block builder of a settings page.
+
+    Seed the builder from the submitted blocks on an invalid POST so a failed save does not
+    discard the host's unsaved edits. JSON the builder cannot load falls back to the saved
+    blocks: the builder would start empty, and saving that empty builder writes `[]`. The
+    submitted text then reopens in the raw JSON editor so the host can fix it instead of
+    retyping it. A save made from the raw editor (``blocks_editor=json``, set by the builder's
+    submit handler) also reopens there even when the builder could load it: the builder keeps
+    only the keys it models, so loading would silently drop any extra keys the host typed on
+    the next save. ``field`` is the name of the posted JSON field."""
+    builder_blocks = saved
+    raw_blocks_json = None
+    if not form.is_bound and not builder_can_load(saved):
+        # Saved blocks the builder cannot read open in the raw editor, not as a blank builder
+        # whose next save would write ``[]`` (V4-23).
+        raw_blocks_json = json.dumps(saved, indent=2)
+    if form.is_bound:
+        raw = form.data.get(field) or ""
+        try:
+            # Parse like ``clean_blocks_json``: blank means no blocks.
+            submitted = json.loads(raw.strip() or "[]")
+        except json.JSONDecodeError:
+            submitted = None
+        from_raw_editor = form.data.get("blocks_editor") == "json"
+        if not from_raw_editor and builder_can_load(submitted):
+            builder_blocks = submitted
+        else:
+            raw_blocks_json = raw
+    return builder_blocks, raw_blocks_json
+
+
 class ItemScopeMixin:
     """Lets an item view serve the league URL (``leagues/<abbrev>/documents/<pk>/...``) and the
     league-less one (``documents/<pk>/...``) of an item for everyone or for all soccer
@@ -162,7 +194,7 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
                 kept = ReviewAssignment.objects.filter(review_block__document=config).count()
             messages.success(
                 request,
-                "The rubric of the type was loaded. Your scoring settings stay."
+                "The rubric of the template was loaded. Your scoring settings stay."
                 + (
                     f" {dropped - kept} reviewer assignment(s) of blocks that are gone were removed."
                     if dropped > kept
@@ -182,32 +214,7 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
         return redirect(self.item_url("settings", config))
 
     def _context(self, league, config, form):
-        # Seed the builder from the submitted blocks on an invalid POST so a failed save does
-        # not discard the host's unsaved edits. JSON the builder cannot load falls back to the
-        # saved blocks: the builder would start empty, and saving that empty builder writes
-        # `[]`. The submitted text then reopens in the raw JSON editor so the host can fix it
-        # instead of retyping it. A save made from the raw editor (``blocks_editor=json``, set
-        # by the builder's submit handler) also reopens there even when the builder could load
-        # it: the builder keeps only the keys it models, so loading would silently drop any
-        # extra keys the host typed on the next save.
-        builder_blocks = config.blocks
-        raw_blocks_json = None
-        if not form.is_bound and not builder_can_load(config.blocks):
-            # Saved blocks the builder cannot read open in the raw editor, not as a blank
-            # builder whose next save would write ``[]`` (V4-23).
-            raw_blocks_json = json.dumps(config.blocks, indent=2)
-        if form.is_bound:
-            raw = form.data.get("blocks_json") or ""
-            try:
-                # Parse like ``clean_blocks_json``: blank means no blocks.
-                submitted = json.loads(raw.strip() or "[]")
-            except json.JSONDecodeError:
-                submitted = None
-            from_raw_editor = form.data.get("blocks_editor") == "json"
-            if not from_raw_editor and builder_can_load(submitted):
-                builder_blocks = submitted
-            else:
-                raw_blocks_json = raw
+        builder_blocks, raw_blocks_json = builder_seed(config.blocks, form, "blocks_json")
         sport = league.league_type if league is not None else ""
         ctx = {
             "tournament": self.tournament,
@@ -567,5 +574,5 @@ class ItemResetView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
                 request, f"{config.name} is back to its type: {', '.join(changed).lower()}."
             )
         else:
-            messages.info(request, f"{config.name} already matches its type.")
+            messages.info(request, f"{config.name} already matches its template.")
         return redirect("documents:hub", slug=self.tournament.slug)

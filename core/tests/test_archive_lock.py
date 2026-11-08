@@ -287,7 +287,6 @@ LOCKED = frozenset(
         "rescue:stage_technical_challenge",
         "rescue:stage_ranking",
         "documents:hub",
-        "documents:mail_texts",
         "documents:reviewers",
         "documents:tournament_types",
         "documents:tournament_type_edit",
