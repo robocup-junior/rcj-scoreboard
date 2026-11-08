@@ -1,10 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load team_tags %}
+{% load static %}
 
 {% block tournament_heading %}Cabinet{% if sport_label %} &middot; {{ sport_label }}{% endif %}{% endblock %}
 
 {% block tournament_content %}
-{% if tabs %}{% include "documents/_tabs.html" %}{% endif %}
 {% if everyone_folder or sport_folder %}
 <div class="rescue-section-label">&#127760; Wider folders</div>
 <div class="rescue-card-grid">
@@ -40,20 +39,34 @@
 {% endif %}
 
 <div class="rescue-section-label">&#128101; Team folders</div>
+{% if teams or q %}
+  <div class="panel mb-3">
+    <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end" data-live-filter-form>
+      {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
+      <div class="flex-grow-1">
+        <label class="form-label" for="filter-q">Team name</label>
+        <input id="filter-q" type="text" name="q" class="form-control" value="{{ q }}" placeholder="Search teams&hellip;" autocomplete="off">
+      </div>
+      <button type="submit" class="btn btn-outline-secondary" id="team-filter-submit">Filter</button>
+      <span class="muted align-self-center"><span id="team-filter-count">{{ teams|length }}</span> teams</span>
+    </form>
+  </div>
+{% endif %}
 {% if teams %}
   <div class="rescue-card-grid">
     {% for team in teams %}
-      <div class="rescue-common-card">
+      <div class="rescue-common-card" data-team-row data-search="{{ team.name|lower }}">
         <a href="{% url 'cabinet:team' slug=tournament.slug team_pk=team.pk %}">
         <div class="rescue-common-card-icon">&#128193;</div>
         <div class="rescue-common-card-title">{{ team.name }}</div>
         <div class="rescue-common-card-desc">{{ team.league.abbrev }} &middot; {{ team.cabinet_file_count }} file{{ team.cabinet_file_count|pluralize }}</div>
         </a>
-        {% team_portal_actions team %}
       </div>
     {% endfor %}
   </div>
+  <div class="panel" id="team-filter-empty" hidden><div class="panel-empty">No team matches.</div></div>
 {% else %}
-  <div class="panel"><div class="panel-empty">No teams yet.</div></div>
+  <div class="panel"><div class="panel-empty">{% if q %}No team matches.{% else %}No teams yet.{% endif %}</div></div>
 {% endif %}
+<script src="{% static 'js/team_access_filter.js' %}" defer></script>
 {% endblock %}

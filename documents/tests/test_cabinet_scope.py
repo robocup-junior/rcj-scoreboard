@@ -78,3 +78,33 @@ def test_a_team_downloads_everyone_and_its_sport_folder_but_not_another_sports(c
             # Reading the file closes it inside the test client; an explicit close() would
             # fire request_finished outside it and drop the PostgreSQL connection.
             b"".join(response.streaming_content)
+
+
+def test_a_sport_cabinet_has_no_everyone_folder_and_the_tournament_one_does(client, world):
+    tournament, _rescue, _soccer = world
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    url = _url("cabinet:browse", tournament)
+    assert _url("cabinet:everyone", tournament) in client.get(url).content.decode()
+    html = client.get(url + "?sport=soccer").content.decode()
+    assert _url("cabinet:everyone", tournament) not in html
+    assert _url("cabinet:sport", tournament, sport="soccer") in html and "SOC" in html
+
+
+def test_the_team_folders_filter_by_name_and_carry_no_portal_link(client, world):
+    tournament, _rescue, soccer = world
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    TeamFactory(league=soccer, name="Alpha")
+    TeamFactory(league=soccer, name="Beta")
+    html = client.get(_url("cabinet:browse", tournament), {"q": "alp"}).content.decode()
+    assert "Alpha" in html and "Beta" not in html and 'id="filter-q"' in html
+    assert "data-portal-link" not in html and "Regenerate link" not in html
+
+
+def test_a_team_folder_shows_the_portal_link_as_text_with_copy_and_regenerate(client, world):
+    tournament, _rescue, soccer = world
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    team = TeamFactory(league=soccer)
+    token = team.portal.access_token
+    html = client.get(_url("cabinet:team", tournament, team_pk=team.pk)).content.decode()
+    assert f"/{token}" in html and "data-portal-link" not in html
+    assert "Copy link" in html and "Regenerate link" in html

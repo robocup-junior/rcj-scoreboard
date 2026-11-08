@@ -14,7 +14,7 @@
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
-{% if team %}<p>{% team_portal_actions team %}</p>{% endif %}
+{% if team %}<p>{% team_portal_actions team link_text=True %}</p>{% endif %}
 {% if folder_teams %}
 <div class="panel"><div class="panel-head"><div class="panel-title">Teams in this league</div></div>
 <div class="panel-body">{% for folder_team in folder_teams %}<p>{{ folder_team.name }} {% team_portal_actions folder_team %}</p>{% endfor %}</div></div>

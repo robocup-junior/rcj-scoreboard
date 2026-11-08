@@ -146,7 +146,7 @@ def test_host_browses_every_cabinet_folder(client, world):
     assert "RescueTeam" in rescue
     assert "SoccerTeam" not in rescue  # each sport's page lists its own teams (N125)
     assert "SoccerTeam" in soccer and "RescueTeam" not in soccer
-    assert all("Everyone" in page for page in (rescue, soccer))
+    assert "Everyone" in everything and not any("Everyone" in page for page in (rescue, soccer))
 
 
 def test_committee_uses_its_sports_folders(client, world, side, settings, tmp_path):

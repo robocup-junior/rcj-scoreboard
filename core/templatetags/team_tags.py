@@ -38,7 +38,7 @@ def _tokens(request, tournament):
 
 
 @register.inclusion_tag("team/_portal_actions.html", takes_context=True)
-def team_portal_actions(context, team):
+def team_portal_actions(context, team, link_text=False):
     request = context["request"]
     league = team.league
     tournament = league.tournament
@@ -71,6 +71,7 @@ def team_portal_actions(context, team):
         + urlencode({"back": request.get_full_path()}),
         "can_regenerate": is_host,
         "csrf_token": context.get("csrf_token"),
+        "link_text": link_text,
     }
 
 

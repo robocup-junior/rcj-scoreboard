@@ -82,19 +82,15 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
             .annotate(cabinet_file_count=Count("cabinet_files"))
         )
         allowed = {league.pk for league in leagues}
+        q = (self.request.GET.get("q") or "").strip()
         teams = list(
-            Team.objects.filter(league__in=allowed)
+            Team.objects.filter(league__in=allowed, name__icontains=q)
             .select_related("league")
             .annotate(cabinet_file_count=Count("cabinet_files"))
             .order_by("league__order", "league__name", "name")
         )
         sport = self.page_sport or ""
         files = CabinetFile.objects.filter(tournament=self.tournament, league=None, team=None)
-        if Cap.DOCS_CONFIGURE in self.staff.caps(None, sport or None):
-            from documents.hub import documents_tabs
-
-            # Documents managers see the page as the "Shared files" tab of the documents area.
-            ctx["tabs"] = documents_tabs(self.tournament, "files", sport)
         ctx.update(
             {
                 "tournament": self.tournament,
@@ -102,7 +98,9 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
                 "teams": teams,
                 "sport": sport,
                 "sport_label": League.Type(sport).label if sport else "",
-                "everyone_folder": self.can_use_everyone(),
+                "q": q,
+                # A sport's page lists that sport's folders only; Everyone stays on the tournament page.
+                "everyone_folder": self.can_use_everyone() and not sport,
                 "everyone_count": files.filter(sport="").count(),
                 "sport_folder": bool(sport) and self.can_use_sport(sport),
                 "sport_count": files.filter(sport=sport).count() if sport else 0,
