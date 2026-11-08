@@ -1,8 +1,8 @@
-"""Private portal controls only render for authorized staff in Rescue leagues.
+"""Private portal controls only render for authorized staff.
 
-These tags run on GET pages, so they only read: a team without a portal profile gets a
-"Create portal link" form (a host-only POST) instead of one minted while rendering.
-Permissions and the set of existing profiles are worked out once per request, not per row.
+A team's private portal link exists with the team (TM-01), so these tags only read: nothing is
+created while rendering. Permissions and the set of existing profiles are worked out once per
+request, not per row.
 """
 
 from django import template
@@ -24,17 +24,32 @@ def _cached(request, key, compute):
     return cache[key]
 
 
-def _tokens(request, tournament):
-    """``{team_id: access_token}`` for every team of ``tournament`` that has a profile."""
+def _profiled(request, tournament):
+    """Ids of the teams of ``tournament`` that already have a portal profile row."""
     return _cached(
         request,
-        ("tokens", tournament.pk),
-        lambda: dict(
+        ("profiled", tournament.pk),
+        lambda: set(
             RescueTeamProfile.objects.filter(team__league__tournament=tournament).values_list(
-                "team_id", "access_token"
+                "team_id", flat=True
             )
         ),
     )
+
+
+def _services_cap(league):
+    """The right that opens a team's portal tools: the sport's own, else the Cabinet's."""
+    if league.league_type == League.Type.RESCUE:
+        return Cap.RESCUE_TEAM_SERVICES
+    if league.league_type == League.Type.SOCCER:
+        return Cap.DOCS_CONFIGURE
+    return Cap.TEAM_RESOURCES
+
+
+@register.filter
+def account_portal_path(team):
+    """The portal of ``team`` as a signed-in member of the team opens it (any kind of league)."""
+    return portal_home_path(team, "account")
 
 
 @register.inclusion_tag("team/_portal_actions.html", takes_context=True)
@@ -42,24 +57,17 @@ def team_portal_actions(context, team):
     request = context["request"]
     league = team.league
     tournament = league.tournament
-    rescue = league.league_type == League.Type.RESCUE
-    if league.league_type not in (League.Type.RESCUE, League.Type.SOCCER):
-        return {}
-    cap = Cap.RESCUE_TEAM_SERVICES if rescue else Cap.DOCS_CONFIGURE
+    cap = _services_cap(league)
     if not _cached(
         request,
         ("services", league.pk),
         lambda: can(request.user, tournament, cap, league=league),
     ):
         return {}
-    token = _tokens(request, tournament).get(team.pk)
-    if tournament.is_archived and token is None:
-        # Archived: no portal to open, and nothing may be created.
+    if tournament.is_archived and team.pk not in _profiled(request, tournament):
+        # Archived: a team that never opened its portal has none to open, and nothing may be
+        # created.
         return {}
-    slug = tournament.slug
-    private_portal_url = None
-    if token is not None:
-        private_portal_url = request.build_absolute_uri(portal_home_path(team, token))
     is_host = _cached(
         request,
         ("settings", tournament.pk),
@@ -68,13 +76,12 @@ def team_portal_actions(context, team):
     return {
         "team": team,
         "tournament": tournament,
-        "private_portal_url": private_portal_url,
+        "private_portal_url": request.build_absolute_uri(portal_home_path(team, team.portal_token)),
         "account_portal_url": portal_home_path(team, "account"),
-        "create_url": reverse(
-            "rescue:team_portal_create" if rescue else "materials:team_portal_create",
-            kwargs={"slug": slug, "team_pk": team.pk},
+        "can_regenerate": is_host and not tournament.is_archived,
+        "regenerate_url": reverse(
+            "rescue:team_portal_regenerate",
+            kwargs={"slug": tournament.slug, "team_pk": team.pk},
         ),
-        "can_regenerate": is_host,
-        "can_create": not tournament.is_archived,
         "csrf_token": context.get("csrf_token"),
     }

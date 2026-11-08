@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
 from django_countries import Countries
 
+from core import contact_kinds
 from core.affiliation import (
     parse_regions,
     split_organizations,
@@ -230,7 +231,7 @@ def _optional_non_negative_int(value: str, field_name: str, errors: dict, data: 
         data[field_name] = parsed
 
 
-def _parse_row(raw: dict, row_number: int) -> ParsedRow:
+def _parse_row(raw: dict, row_number: int, kinds=None) -> ParsedRow:
     """Shape checks shared by create and update rows; create-only requirements come later."""
     errors: dict[str, str] = {}
 
@@ -287,7 +288,7 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
     _check_length(data["members"], "members", 4000, errors)
     if cell("contacts"):
         try:
-            data["contacts"] = parse_contact_lines(cell("contacts"))
+            data["contacts"] = parse_contact_lines(cell("contacts"), kinds)
         except ValidationError as exc:
             errors["contacts"] = "; ".join(exc.messages)
 
@@ -336,10 +337,10 @@ def _is_blank(value) -> bool:
     return not (value or "").strip()
 
 
-def _add_line_contact(row: ParsedRow, entered: dict, team_contacts: list[dict]) -> None:
+def _add_line_contact(row: ParsedRow, entered: dict, team_contacts: list[dict], kinds=None) -> None:
     """Add the contact on ``row`` to its team's list, or record why it can't be added."""
     try:
-        contact = clean_contact(**entered)
+        contact = clean_contact(**entered, kinds=kinds)
     except ValidationError as exc:
         row.contacts.append(entered)
         row.errors["contact"] = exc.messages[0]
@@ -353,7 +354,7 @@ def _add_line_contact(row: ParsedRow, entered: dict, team_contacts: list[dict]) 
         row.action = "error"
 
 
-def _parse_lines(data_rows) -> list[ParsedRow]:
+def _parse_lines(data_rows, kinds=None) -> list[ParsedRow]:
     """A line with blank team columns adds its contact to the nearest team row above it.
 
     A team's contact lines replace its contacts, like a filled ``contacts`` cell.
@@ -365,7 +366,7 @@ def _parse_lines(data_rows) -> list[ParsedRow]:
             key.removeprefix("contact_"): (raw.get(key) or "").strip() for key in CONTACT_COLUMNS
         }
         if not all(_is_blank(value) for key, value in raw.items() if key not in CONTACT_COLUMNS):
-            row = _parse_row(raw, row_number)
+            row = _parse_row(raw, row_number, kinds)
             teams.append((row, []))
         elif not any(entered.values()):
             row = ParsedRow(row_number, "error", {"name": ""})
@@ -378,7 +379,7 @@ def _parse_lines(data_rows) -> list[ParsedRow]:
             row = ParsedRow(row_number, "contact", {"team": teams[-1][0].data["name"]})
         rows.append(row)
         if any(entered.values()) and teams:
-            _add_line_contact(row, entered, teams[-1][1])
+            _add_line_contact(row, entered, teams[-1][1], kinds)
 
     for team, contacts in teams:
         if not contacts:
@@ -396,7 +397,7 @@ def _parse_lines(data_rows) -> list[ParsedRow]:
 
 def _validate_and_classify(data_rows, league):
     """Order matters: classify before create-only checks so blank cells mean "leave alone"."""
-    rows = _parse_lines(data_rows)
+    rows = _parse_lines(data_rows, contact_kinds.keys_of(league.tournament))
 
     # Rows with non-name shape errors still get classified (and keep the pk).
     classifiable = [r for r in rows if r.data.get("name") and "name" not in r.errors]

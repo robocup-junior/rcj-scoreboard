@@ -137,7 +137,6 @@ EXPECTED_GATES = {
         "materials:use_standard",
         "materials:import_teams",
         "materials:submissions",
-        "materials:team_portal_create",
         "materials:config",
         "materials:config_wide",
         "materials:delete",
@@ -169,7 +168,6 @@ EXPECTED_GATES = {
         "rescue:reservation_list",
         "rescue:reservation_slot_delete",
         "rescue:reservation_slots",
-        "rescue:team_portal_create",
     },
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
         "materials:cabinet_browse",
@@ -352,6 +350,8 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:contact_kinds",
+        "tournament:contact_kind_delete",
         "materials:results",
         "rescue:team_portal_regenerate",
         "tournament:archive",

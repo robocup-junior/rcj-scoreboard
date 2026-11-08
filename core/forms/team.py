@@ -1,6 +1,7 @@
 from django import forms
 from django.utils.timezone import now
 
+from core import contact_kinds
 from core.affiliation import (
     ORGANIZATIONS_HELP,
     OrganizationsField,
@@ -8,7 +9,7 @@ from core.affiliation import (
     clean_regions_fields,
 )
 from core.csv_import import MAX_ROWS
-from core.models import Team, TeamContact, normalize_discord, normalize_phone
+from core.models import ContactKind, Team, TeamContact, normalize_discord, normalize_phone
 from core.notifications import optin
 
 
@@ -77,6 +78,11 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
         self.affiliation_retry = bool(self.data.get("unassign_step"))
 
 
+#: Name of the button that confirms a person change that clears the old person's contact
+#: details (TM-02); the form prefix goes in front.
+CONFIRM_CLEAR_OLD = "confirm_clear_old"
+
+
 class TeamContactForm(forms.ModelForm):
     """One contact row. Discord/phone need ``consent``, recorded once by ``user`` (#384).
 
@@ -109,9 +115,13 @@ class TeamContactForm(forms.ModelForm):
             "discord_handle": forms.TextInput(attrs={"autocomplete": "off", "spellcheck": "false"}),
         }
 
-    def __init__(self, *args, user=None, recorded_by=None, **kwargs):
+    def __init__(self, *args, user=None, recorded_by=None, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
+        self.fields["kind"] = forms.ChoiceField(
+            label="Role", choices=self._kind_choices(tournament), initial=TeamContact.Kind.MEMBER
+        )
+        self.needs_clear_confirmation = False
         self.fields["consent"].initial = bool(self.instance.consent_at)
         self.recorded_by = recorded_by
         self._had_optin = False
@@ -125,6 +135,18 @@ class TeamContactForm(forms.ModelForm):
             )
             if "notify" in self.fields:
                 self.initial["notify"] = self._had_optin
+
+    def _kind_choices(self, tournament):
+        """The kinds of the team's tournament (TP-12 b). Without one (a new team in the admin)
+        every kind any tournament has, the two built-in ones first."""
+        if tournament is None and self.instance.team_id:
+            tournament = self.instance.team.league.tournament
+        if tournament is not None:
+            return [(k.key, k.name) for k in contact_kinds.kinds_of(tournament)]
+        seen = {s.key: s.name for s in contact_kinds.SEED}
+        for key, name in ContactKind.objects.order_by("order", "id").values_list("key", "name"):
+            seen.setdefault(key, name)
+        return list(seen.items())
 
     def save(self, commit=True):
         contact = super().save(commit=commit)
@@ -188,6 +210,22 @@ class TeamContactForm(forms.ModelForm):
             )
         consent = cleaned.get("consent")
         has_values = bool(cleaned.get("discord_handle") or cleaned.get("phone"))
+        if self._person_changed(cleaned) and has_values and not consent:
+            # TM-02: a new person on a row that still carries a Discord handle or phone. A red
+            # confirmation first; its button posts ``<prefix>-confirm_clear_old``, and the save
+            # then goes through with the consent cleared and the old person's handle and phone
+            # gone with it (stored contact details always need consent, so they cannot stay).
+            if self.data.get(self.add_prefix(CONFIRM_CLEAR_OLD)):
+                cleaned["discord_handle"] = ""
+                cleaned["phone"] = ""
+                has_values = False
+            else:
+                self.needs_clear_confirmation = True
+                self.add_error(
+                    "consent",
+                    "This row has a new person. Saving clears the consent given for the old "
+                    "person, and their Discord handle and phone with it.",
+                )
         if consent and not instance.consent_at:
             instance.consent_at = now()
             instance.consent_by = self.user

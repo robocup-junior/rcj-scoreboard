@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
-from core import reminders
+from core import contact_kinds, reminders
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
@@ -51,6 +51,10 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
+        names = contact_kinds.name_map(self.league.tournament)
+        for team in ctx["teams"]:
+            for contact in team.contacts.all():
+                contact._kind_names = names
         return ctx
 
 
@@ -149,6 +153,10 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         if "q" in values:
             teams = teams.filter(name__icontains=values["q"])
         teams = list(teams)
+        names = contact_kinds.name_map(self.tournament)
+        for team in teams:
+            for contact in team.contacts.all():
+                contact._kind_names = names
         if "region" in values:
             teams = [
                 t
@@ -179,6 +187,18 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         groups: dict = {}
         for team in teams:
             groups.setdefault(team.league, []).append(team)
+        # An empty league sits next to the filled ones with its own New team button (TM-03),
+        # unless a filter other than the league one is narrowing the list.
+        addable = [
+            league
+            for league in self.tournament.leagues.order_by("order", "abbrev")
+            if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+        ]
+        if not (set(values) - {"league"}):
+            for league in addable:
+                if league not in groups and ("league" not in values or league in values["league"]):
+                    groups[league] = []
+            groups = dict(sorted(groups.items(), key=lambda kv: (kv[0].order, kv[0].abbrev)))
 
         total = all_teams.count()
         region_names = {slug: REGIONS[slug].name for slug in self.region_slugs}
@@ -203,16 +223,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             region_choices=list(region_names.items()),
             inspection_choices=list(INSPECTION_LABELS.items()),
             show_inspection=show_inspection,
-            # Empty roster: the leagues this user can add a team to (none: create one).
-            addable_leagues=(
-                []
-                if total
-                else [
-                    league
-                    for league in self.tournament.leagues.all()
-                    if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
-                ]
-            ),
+            # The leagues this user can add a team to: the page-level New team picker.
+            addable_leagues=addable,
         )
         return ctx
 
@@ -246,7 +258,11 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
                 data=data,
                 instance=self.object,
                 prefix="contacts",
-                form_kwargs={"user": self.request.user, "recorded_by": self.request.user},
+                form_kwargs={
+                    "user": self.request.user,
+                    "recorded_by": self.request.user,
+                    "tournament": self.tournament,
+                },
             )
         return self.contact_formset
 
