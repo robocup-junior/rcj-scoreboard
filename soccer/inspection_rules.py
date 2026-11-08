@@ -1,7 +1,9 @@
 """One resolver for "may this robot play, and what is missing?" (#403).
 
 Everything that shows or enforces inspection asks here: the dashboard, the team list, Enter
-results, the match page and the referee API. The rules depend on the league profile's mode:
+results, the match page and the referee API. The rules depend on the league profile's mode,
+which the league's active inspection points decide (``LeagueInspectionProfile.mode``: the
+strictest one wins, "before each match" over "every tournament day" over "once"):
 
 - ``once``: the robot's latest inspection counts for the rest of the event.
 - ``daily``: each match day needs its own inspection.
@@ -15,12 +17,13 @@ Forfeits and withdrawals are never blocked: this only describes who may take the
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 from dataclasses import dataclass
 from enum import StrEnum
 
 from core.models import tournament_tz
-from soccer.inspection import day_bounds, tournament_today
+from soccer.inspection import day_bounds, robots_per_team, tournament_today
 
 
 class Need(StrEnum):
@@ -134,13 +137,34 @@ class _Request:
     date: datetime.date
     side: str = ""
     match: object | None = None
+    mode: str | None = None  # the profile's mode, read once per resolve
+
+
+def _with_modes(requests) -> list:
+    """``requests`` with each profile's mode filled in (read once per profile). A profile
+    whose league has no active point inspects nothing: it counts as no profile."""
+    modes = {}
+    out = []
+    for r in requests:
+        if r.profile is None:
+            out.append(r)
+            continue
+        key = id(r.profile)
+        if key not in modes:
+            modes[key] = r.profile.mode
+        out.append(
+            dataclasses.replace(r, mode=modes[key])
+            if modes[key] is not None
+            else dataclasses.replace(r, profile=None)
+        )
+    return out
 
 
 def _resolve(requests) -> dict:
     """``{request.key: TeamClearance}`` for ``requests`` in a constant number of queries."""
     from soccer.models import Inspection, InspectionCondition, Match, Robot
 
-    requests = list(requests)
+    requests = _with_modes(list(requests))
     profiled = [r for r in requests if r.profile is not None]
     team_ids = {r.team.pk for r in profiled}
     robots = {}
@@ -173,11 +197,7 @@ def _resolve(requests) -> dict:
             "inspection_id", "position", "id"
         ):
             conditions.setdefault(condition.inspection_id, []).append(condition)
-    match_ids = {
-        r.match.pk
-        for r in profiled
-        if r.match is not None and r.profile.mode == r.profile.Mode.EVERY_GAME
-    }
+    match_ids = {r.match.pk for r in profiled if r.match is not None and r.mode == "every_game"}
     pregame = {}
     if match_ids:
         for inspection in Inspection.objects.filter(for_match_id__in=match_ids):
@@ -190,13 +210,13 @@ def _resolve(requests) -> dict:
             continue
         out[req.key] = TeamClearance(
             req.team,
-            req.profile.mode,
+            req.mode,
             req.date,
             tuple(
                 _robot_clearance(
                     req, number, robots.get(req.team.pk, {}), by_robot, conditions, pregame
                 )
-                for number in range(1, req.profile.robots_per_team + 1)
+                for number in range(1, robots_per_team(req.profile) + 1)
             ),
             req.side,
             req.match,
@@ -219,10 +239,10 @@ def _counts_for(inspection, match) -> bool:
 
 
 def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> RobotClearance:
-    from soccer.models import Inspection
+    from soccer.models import Inspection, LeagueInspectionProfile
 
-    mode = req.profile.mode
-    Mode = req.profile.Mode
+    mode = req.mode
+    Mode = LeagueInspectionProfile.Mode
     robot = robots.get(number)
     history = by_robot.get(robot.pk, []) if robot else []
     latest = next(
@@ -398,7 +418,7 @@ def pregame_match_error(robot, profile, match, *, correcting=False) -> str | Non
         return f"Match {match.code} is not an upcoming game."
     if robot.team_id not in (match.home_team_id, match.away_team_id):
         return f"Match {match.code} is not a game of this team."
-    if match.stage.league_id != robot.team.league_id or robot.number > profile.robots_per_team:
+    if match.stage.league_id != robot.team.league_id or robot.number > robots_per_team(profile):
         return "This robot does not play that match."
     return None
 

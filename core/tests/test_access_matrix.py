@@ -37,6 +37,7 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
 from core.event_categories import add_category
+from core.field_types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import JoinLink, League, Mailing, TeamEvent
@@ -86,7 +87,6 @@ from rescue.tests.factories import (
 from soccer.models import RefereePlanDraft
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
-    InspectionCustomItemFactory,
     LeagueInspectionProfileFactory,
     MatchFactory,
     MatchRefereeFactory,
@@ -287,7 +287,7 @@ CAPABILITIES = {
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_move": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_breaks_add": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:setup_inspection": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:setup_inspection": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -331,6 +331,8 @@ CAPABILITIES = {
     "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_types": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_type_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_names_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -398,11 +400,14 @@ CAPABILITIES = {
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
+    "soccer:inspection_checklists": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "soccer:inspection_checklist_new": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "soccer:inspection_checklist_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "soccer:inspection_checklist_copy": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "soccer:inspection_checklist_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_items": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "soccer:inspection_item_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "soccer:inspection_standard_item": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection_clear": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
@@ -881,7 +886,6 @@ class World:
     field_availability: object
     robot: object
     module: object
-    custom_item: object
     photo: object
     email: object
     draft: object
@@ -905,7 +909,9 @@ class World:
     volunteer_request: object
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
+    inspection_checklist: object
     event_category: object  # a custom (deletable) event category
+    field_type: object  # a custom (deletable) field type
 
 
 def _team_event(tournament, league, team):
@@ -977,6 +983,8 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     survey = SurveyFactory(tournament=tournament, leagues=[rl])
     reservation = RescueReservationFactory(tournament=tournament, teams=[rl_team])
 
+    from soccer.tests.factories import InspectionChecklistFactory
+
     return World(
         tournament=tournament,
         league={SOCCER: so, RESCUE: rl},
@@ -1008,7 +1016,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         field_availability=FieldAvailabilityFactory(field=field),
         robot=robot,
         module=ModuleFactory(tournament=tournament, robot=robot),
-        custom_item=InspectionCustomItemFactory(tournament=tournament, league=so),
         photo=RobotPhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
         draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
@@ -1042,12 +1049,15 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: _team_event(tournament, so, so_team),
             RESCUE: _team_event(tournament, rl, rl_team),
         },
+        inspection_checklist=InspectionChecklistFactory(tournament=tournament),
         event_category=add_category(tournament, "Jury walk"),
+        field_type=add_field_type(tournament, "Jury arena"),
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/materials/items/<int:pk>/", "wide_item"),
     ("/materials/<int:pk>/", "item"),
     ("/calendar/links/<int:pk>/", "export_link"),
@@ -1055,6 +1065,7 @@ _PK_KINDS = [
     ("/referees/requests/<int:pk>/", "volunteer_request"),
     ("/referees/join-links/<int:pk>/", "join_link"),
     ("/event-categories/<int:pk>/", "event_category"),
+    ("/field-types/<int:pk>/", "field_type"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -1068,7 +1079,6 @@ _PK_KINDS = [
     ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
     ("/modules/<int:pk>/", "module"),
-    ("/inspection/items/<int:pk>/", "custom_item"),
     ("/surveys/<int:pk>/", "survey"),
     ("/reservations/<int:pk>/", "reservation"),
 ]
@@ -1108,7 +1118,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "draft": world.draft,
             "template": world.template,
             "module": world.module,
-            "custom_item": world.custom_item,
             "survey": world.survey,
             "reservation": world.reservation,
             "volunteer": world.volunteer,
@@ -1121,6 +1130,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "item": world.material_file.document.config,
             "wide_item": world.wide_item,
             "event_category": world.event_category,
+            "field_type": world.field_type,
+            "inspection_checklist": world.inspection_checklist,
         }[kind].pk
 
     def file_pk():
@@ -1133,6 +1144,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         return world.cabinet_file.pk
 
     values = {
+        "kind": "blank",
         "slug": world.tournament.slug,
         "sport": sport,
         "item": _team_item_pk(world, sport, path),
@@ -1450,9 +1462,8 @@ _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:league_next_matches": {"GET": 200},  # an empty public display
     "soccer:league_standings": {"GET": 200},  # an empty public league page
     "soccer:inspection_dashboard": {"GET": 200},  # inspection supports rescue too
-    "soccer:inspection_profile": {"GET": 200, "POST": 302},
-    "soccer:inspection_item_update": {"POST": 404},  # the item is not in the other league
-    "soccer:inspection_standard_item": {"GET": 405, "POST": 400},  # POST-only; no key is a 400
+    "soccer:inspection_profile": {"GET": 302},  # to the Inspection settings page
+    "soccer:inspection_items": {"GET": 302},
     "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
     # Invalid forms redirect before resolving the robot; valid bodies are tested below.
     "soccer:robot_module_register": {"POST": 302},
@@ -1668,6 +1679,7 @@ def test_a_survey_for_every_team_is_host_only(kind, settings, tmp_path):
 
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
+        "kind": "blank",
         "pk": world.shortlink.pk,
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern

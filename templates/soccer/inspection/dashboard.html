@@ -16,9 +16,8 @@
   <a class="btn" href="{% url 'soccer:inspection_modules' slug=tournament.slug %}">Module registry</a>
   {% if "league.configure" in caps %}
     <a class="btn"
-       href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Edit profile</a>
-    <a class="btn"
-       href="{% url 'soccer:inspection_items' slug=tournament.slug abbrev=league.abbrev %}">Checklist items</a>
+       href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Inspection settings</a>
+    <a class="btn" href="{% url 'soccer:inspection_checklists' slug=tournament.slug %}">Checklists</a>
   {% endif %}
 {% endblock %}
 
@@ -67,9 +66,9 @@
 
     {% if not has_profile %}
       <div class="panel-empty">
-        No inspection profile configured for this league.
+        No inspection points for this league.
         {% if "league.configure" in caps %}
-          <a href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up the inspection profile</a>
+          <a href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Add an inspection point</a>
         {% else %}
           Ask an organizer of the tournament to set one up.
         {% endif %}

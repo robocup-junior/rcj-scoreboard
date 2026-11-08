@@ -289,9 +289,10 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         key=f"league:{league.pk}:inspection",
         stage=None,
         phase=PHASE_SETUP + 3,
-        title="Inspection profile",
-        hint="Only if robots are inspected before matches.",
-        url=reverse("soccer:inspection_profile", kwargs=league_kw),
+        title="Inspection points",
+        hint="Only if robots are inspected.",
+        url=reverse("tournament:setup_inspection", kwargs={"slug": slug})
+        + f"#insp-{league.abbrev}",
         cap=Cap.LEAGUE_CONFIGURE,
         required=False,
         due=ctx.event_start,

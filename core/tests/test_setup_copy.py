@@ -25,7 +25,6 @@ from soccer.models import (
     LeagueScheduleOverrides,
 )
 from soccer.tests.factories import (
-    InspectionCustomItemFactory,
     LeagueInspectionProfileFactory,
     MatchFactory,
     RefereeFactory,
@@ -103,9 +102,8 @@ def source():
         leagues=[sir],
     )
     LeagueInspectionProfileFactory(
-        league=sir, category="infrared", robots_per_team=2, switched_off_keys=["weight"]
+        league=sir, category="infrared", robots_per_team=2, mode="every_game"
     )
-    InspectionCustomItemFactory(tournament=t, league=sir, label="Bring a spare battery")
     RescueRoundFactory(tournament=t, name="R1")
     RescueFieldFactory(tournament=t, name="Arena 1")
     # People and results, which must never be copied.
@@ -178,9 +176,18 @@ def test_the_setup_is_copied_and_remapped(source):
         "infrared",
         2,
     )
-    item = target.inspection_custom_items.get()
-    assert (item.label, item.league) == ("Bring a spare battery", sir)
-    assert sir.inspection_profile.switched_off_keys == ["weight"]
+    point = sir.inspection_points.get()
+    assert (point.name, point.moment, point.active) == (
+        "Before each match",
+        "before_each_match",
+        True,
+    )
+    # The point's checklist is the target's own copy, with its items; the source's is untouched.
+    assert point.checklist.tournament == target
+    assert point.checklist.template_key == "infrared" and point.checklist.items.exists()
+    source_point = source.leagues.get(abbrev="SIR").inspection_points.get()
+    assert source_point.checklist != point.checklist
+    assert report.counts["inspection points"] == 1 and report.counts["checklists"] == 1
     assert list(RescueRound.objects.filter(tournament=target).values_list("name", flat=True)) == [
         "R1"
     ]
