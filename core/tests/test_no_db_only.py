@@ -73,7 +73,10 @@ WRITERS: dict[str, str] = {
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
     "soccer.AwardScore": "soccer:award_scores",
     "soccer.SoccerStageConfig": "tournament:stage_create",
-    "soccer.InspectionCustomItem": "soccer:inspection_items",
+    "soccer.LeagueInspectionProfile": "tournament:setup_inspection",  # robots per team
+    "soccer.InspectionPoint": "tournament:setup_inspection",
+    "soccer.InspectionChecklist": "soccer:inspection_checklist_new",
+    "soccer.InspectionChecklistItem": "soccer:inspection_checklist_edit",
     "soccer.Robot": "soccer:robot_inspection",
     "soccer.Inspection": "soccer:robot_inspection",
     "soccer.InspectionCondition": "soccer:robot_inspection",
@@ -107,6 +110,7 @@ WRITERS: dict[str, str] = {
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.
 #: ``core.ShortLink`` (also listed there) has a ``ModelForm``, so it needs no entry here.
 ADMIN_ONLY: dict[str, str] = {
+    "soccer.InspectionCustomItem": "legacy rows retained for recorded custom criterion keys; migrated into editable checklist items by soccer.0063",
     "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",
@@ -117,14 +121,7 @@ ADMIN_ONLY: dict[str, str] = {
 
 #: DBONLY.md (a) "Should have a screen": model -> (ledger rows, the wave-3 task that removes the
 #: gap). Expected failures until that task lands.
-PENDING: dict[str, tuple[str, str]] = {
-    "soccer.InspectionPoint": (
-        "IN-01, DW7-L58",
-        "W3-C1: inspection settings per league with points",
-    ),
-    "soccer.InspectionChecklist": ("IN-02, DW7-L58", "W3-C2: checklist list, editor, assign"),
-    "soccer.InspectionChecklistItem": ("IN-02, DW7-L58", "W3-C2: the checklist editor edits items"),
-}
+PENDING: dict[str, tuple[str, str]] = {}
 
 #: "Model.field" -> shown in at least one template (DBONLY.md (b)).
 SHOWN_FIELDS = (
@@ -137,22 +134,7 @@ SHOWN_FIELDS = (
 )
 
 #: Fields of ``SHOWN_FIELDS`` that no template shows yet: field -> (ledger rows, task).
-SHOWN_PENDING: dict[str, tuple[str, str]] = {
-    "Inspection.point": ("IN-01, DW7-L58", "W3-C1: the desk records against points"),
-    "InspectionCondition.met_by": (
-        "IN-08, DW7-L58",
-        "W3-C4: who met / cleared a condition is shown",
-    ),
-    "InspectionCondition.met_via": (
-        "IN-08, DW7-L58",
-        "W3-C4: who met / cleared a condition is shown",
-    ),
-    "InspectionCondition.met_match": (
-        "IN-08, DW7-L58",
-        "W3-C4: who met / cleared a condition is shown",
-    ),
-    "Inspection.cleared_by": ("IN-08, DW7-L58", "W3-C4: who met / cleared a condition is shown"),
-}
+SHOWN_PENDING: dict[str, tuple[str, str]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -293,6 +275,9 @@ def _template_text() -> str:
 
 #: Fields a template shows under another name: field -> a regex for the template text.
 SHOWN_AS = {
+    "InspectionCondition.met_by": r"condition\.met_text",
+    "InspectionCondition.met_via": r"condition\.met_text",
+    "InspectionCondition.met_match": r"condition\.met_text",
     # robot_readonly.html: "Checked against {{ entry.version.checklist.name }} v{{ ... }}"
     "Inspection.checklist_version": r"entry\.version\.checklist",
 }

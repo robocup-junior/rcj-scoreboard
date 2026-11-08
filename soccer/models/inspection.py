@@ -686,6 +686,18 @@ class InspectionCondition(models.Model):
         return self.text
 
     @property
+    def met_text(self) -> str:
+        """ "met by <name> via <web|app> at match <label>" (parts left out when not stored)."""
+        text = "met"
+        if self.met_by_id:
+            text += f" by {self.met_by.get_full_name() or self.met_by.email}"
+        if self.met_via:
+            text += f" via {self.met_via}"
+        if self.met_match_id:
+            text += f" at match {self.met_match.label}"
+        return text
+
+    @property
     def is_met(self) -> bool:
         return self.met_at is not None
 

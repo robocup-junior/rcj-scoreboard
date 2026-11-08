@@ -251,3 +251,6 @@ House style matches `rcj-slot-manager`.
   Subscribing a tournament to outside calendars (import) is not built; it is on the backlog.
 
 - **Licences of the iCal libraries.** `icalendar` is BSD.
+
+## Camera
+Camera features (robot photos, the module QR scanner) use the browser's HTML5 camera access, which browsers allow only on HTTPS pages (or localhost). Without HTTPS the pages fall back to the file field and say why.
