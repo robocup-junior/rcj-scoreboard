@@ -574,29 +574,31 @@ class TestScheduleSettingsView:
             False,
         )
 
-    def test_the_three_warning_numbers_are_grouped_under_warnings_with_the_hours_note(
+    def test_the_warning_numbers_are_grouped_without_a_separate_short_notice_setting(
         self, host_client, url
     ):
         html = host_client.get(url).content.decode()
         names = (
             "Rest between a team&#x27;s matches",
             "Transition between a team&#x27;s other items",
-            "Short-notice warning",
         )
         warnings_at = html.index(">Warnings<")
         positions = [html.index(f">{name}<") for name in names]
-        assert warnings_at < positions[0] < positions[1] < positions[2]
+        assert warnings_at < positions[0] < positions[1]
+        assert 'name="short_notice_minutes"' not in html
+        assert "Short-notice warning" not in html
         assert (
             warnings_at < html.index("you can always override")
             and html.count("you can always override") == 1
         )
-        assert positions[2] < html.index("you can always override")
-        # The group is last and holds only the three numbers (EVT-4).
+        assert positions[1] < html.index("you can always override")
         form = host_client.get(url).context["form"]
         after = html[warnings_at:]
         assert [n for n in form.fields if f'name="{n}"' in after] == list(form.WARNING_LABELS)
 
-    def test_the_three_warning_numbers_save(self, host_client, tournament, url):
+    def test_the_warning_numbers_save_and_short_notice_uses_the_same_rest_threshold(
+        self, host_client, tournament, url
+    ):
         payload = _schedule_payload(
             rest_threshold_minutes=25, transition_minutes=12, short_notice_minutes=90
         )
@@ -606,7 +608,7 @@ class TestScheduleSettingsView:
             template.rest_threshold_minutes,
             template.transition_minutes,
             template.short_notice_minutes,
-        ) == (25, 12, 90)
+        ) == (25, 12, 25)
 
     def test_host_switches_the_conflict_rules_per_tournament(self, host_client, tournament, url):
         template = tournament.schedule_template
