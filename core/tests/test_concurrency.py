@@ -80,3 +80,47 @@ def test_stale_event_move_returns_current_state_and_preserves_database(host_clie
     assert body["stale"] and "state" in body and "Nothing was saved" in body["message"]
     item.refresh_from_db()
     assert item.starts_at == before
+
+
+def test_the_stale_sentence_says_just_now_and_one_minute_and_names_every_item(tournament):
+    """RA-S8: no "0 minutes ago" / "1 minutes ago"; a list names all refused items."""
+    from auditlog.models import LogEntry
+
+    first, second = make_item(tournament), make_item(tournament)
+    first.name = "First"
+    first.save()
+    second.name = "Second"
+    second.save()
+    assert "changed by" in str(Stale(first)) and "just now" in str(Stale(first))
+    assert "0 minutes" not in str(Stale(first))
+    LogEntry.objects.filter(object_pk=str(first.pk)).update(
+        timestamp=timezone.now() - datetime.timedelta(minutes=1, seconds=5)
+    )
+    assert "1 minute ago" in str(Stale(first)) and "1 minutes" not in str(Stale(first))
+    LogEntry.objects.filter(object_pk=str(first.pk)).update(
+        timestamp=timezone.now() - datetime.timedelta(minutes=7, seconds=5)
+    )
+    assert "7 minutes ago" in str(Stale(first))
+    both = str(Stale(first, second))
+    assert "First" in both and "Second" in both and both.count("Nothing was saved.") == 1
+
+
+def test_a_list_command_names_every_stale_item_and_writes_nothing(host_client, tournament):
+    import json
+
+    from tests.calendar_tokens import with_tokens
+
+    one, two = make_item(tournament), make_item(tournament)
+    url = reverse("tournament:calendar_publish", kwargs={"slug": tournament.slug})
+    sent = with_tokens(
+        {"verb": "publish", "items": [{"kind": "event", "id": e.pk} for e in (one, two)]},
+        host_client,
+        url,
+    )
+    for item in (one, two):
+        item.place = "Elsewhere"
+        item.save()
+    r = host_client.post(url, json.dumps(sent), content_type="application/json")
+    assert r.status_code == 409
+    message = r.json()["message"]
+    assert message.count("Poster") == 2 and message.count("Nothing was saved.") == 1

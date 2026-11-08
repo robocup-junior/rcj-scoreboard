@@ -111,10 +111,15 @@ class _Api(CapabilityRequiredMixin, View):
         tokens = body.get("tokens") or {}
         if not isinstance(tokens, dict):
             raise _BadRequest("Send each selected item's token.")
-        for match in matches:
-            check_token(match, tokens.get(f"match:{match.pk}"))
-        for event in events:
-            check_token(event, tokens.get(f"event:{event.pk}"))
+        stale = []
+        for kind, rows in (("match", matches), ("event", events)):
+            for row in rows:
+                try:
+                    check_token(row, tokens.get(f"{kind}:{row.pk}"))
+                except Stale as exc:
+                    stale.extend(exc.objs)
+        if stale:
+            raise Stale(*stale)  # every refused item is named, nothing is written
 
     def dispatch(self, request, *args, **kwargs):
         try:

@@ -19,28 +19,39 @@ def token_for(obj):
     return value.isoformat() if value else None
 
 
-class Stale(Exception):
-    def __init__(self, obj):
-        from auditlog.models import LogEntry
+def _when(timestamp):
+    minutes = max(0, int((timezone.now() - timestamp).total_seconds() // 60))
+    if minutes == 0:
+        return "just now"
+    return "1 minute ago" if minutes == 1 else f"{minutes} minutes ago"
 
-        self.obj = obj
-        entry = (
-            LogEntry.objects.filter(
-                content_type=ContentType.objects.get_for_model(obj, for_concrete_model=False),
-                object_pk=str(obj.pk),
-            )
-            .select_related("actor")
-            .order_by("-timestamp", "-pk")
-            .first()
+
+def _sentence(obj):
+    from auditlog.models import LogEntry
+
+    entry = (
+        LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(obj, for_concrete_model=False),
+            object_pk=str(obj.pk),
         )
-        label = getattr(obj, "name", None) or getattr(obj, "code", None) or str(obj)
-        if entry:
-            author = entry.actor.get_full_name() or str(entry.actor) if entry.actor else "someone"
-            minutes = max(0, int((timezone.now() - entry.timestamp).total_seconds() // 60))
-            message = f"{label} was changed by {author} {minutes} minutes ago. Nothing was saved."
-        else:
-            message = f"{label} changed since you loaded the page. Nothing was saved."
-        super().__init__(message)
+        .select_related("actor")
+        .order_by("-timestamp", "-pk")
+        .first()
+    )
+    label = getattr(obj, "name", None) or getattr(obj, "code", None) or str(obj)
+    if entry:
+        author = entry.actor.get_full_name() or str(entry.actor) if entry.actor else "someone"
+        return f"{label} was changed by {author} {_when(entry.timestamp)}."
+    return f"{label} changed since you loaded the page."
+
+
+class Stale(Exception):
+    """One or more items changed since the page was loaded; the message names every one."""
+
+    def __init__(self, obj, *more):
+        self.obj = obj
+        self.objs = (obj, *more)
+        super().__init__(" ".join([*map(_sentence, self.objs), "Nothing was saved."]))
 
 
 def check_token(obj, token):
