@@ -178,17 +178,21 @@
         return function () { subscribers = subscribers.filter(function (f) { return f !== fn; }); };
       },
       notify: function (why) { subscribers.slice().forEach(function (fn) { fn(store, why); }); },
-      // A whole new dataset replaces `data`; {items, removed} merges a slice by id. ui and draft are never touched.
+      // A state replaces `data` as a whole dataset (stale keys and deleted items go with it). A slice is
+      // explicit: {slice: true, items: [...changed], removed: ["kind:id" | {kind, id}]} merges by kind and
+      // id (ids repeat across kinds in one items[]); every other key of a slice is ignored. ui and draft
+      // are never touched.
       applyState: function (state) {
         if (!state || typeof state !== "object") return;
-        var slice = (Array.isArray(state.items) || Array.isArray(state.removed)) && !state.replace;
-        if (!slice) {
+        if (state.slice !== true) {
           store.data = state;
         } else {
-          var items = (store.data.items || []).slice();
+          var keyOf = function (kind, id) { return (kind == null ? "" : kind) + ":" + id; };
           var gone = {};
-          (state.removed || []).forEach(function (id) { gone[id] = true; });
-          items = items.filter(function (it) { return !gone[it.id]; });
+          (state.removed || []).forEach(function (r) {
+            gone[r && typeof r === "object" ? keyOf(r.kind, r.id) : typeof r === "string" && r.indexOf(":") >= 0 ? r : keyOf(null, r)] = true;
+          });
+          var items = (store.data.items || []).filter(function (it) { return !gone[keyOf(it.kind, it.id)]; });
           (state.items || []).forEach(function (it) {
             var at = -1;
             items.forEach(function (old, i) { if (old.id === it.id && old.kind === it.kind) at = i; });

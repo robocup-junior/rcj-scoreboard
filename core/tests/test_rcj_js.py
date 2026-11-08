@@ -140,9 +140,9 @@ def test_store_replaces_data_merges_slices_and_leaves_ui_and_draft_alone():
     out = run_js(
         """const s = rcj.store({data: {items: [{id: 1, kind: 'm', v: 1}, {id: 2, kind: 'm', v: 1}]}, ui: {day: 'sat'}, draft: {subject: 'hi'}});
         let renders = 0; s.subscribe(() => renders++);
-        s.applyState({items: [{id: 2, kind: 'm', v: 2}, {id: 3, kind: 'm', v: 1}], removed: [1]});
+        s.applyState({slice: true, items: [{id: 2, kind: 'm', v: 2}, {id: 3, kind: 'm', v: 1}], removed: ['m:1']});
         const merged = s.data.items.map(i => i.id + ':' + i.v);
-        s.applyState({items: [], tz: 'UTC', replace: true});
+        s.applyState({items: [], tz: 'UTC'});
         s.set('ui.filters.league', ['SE']);
         let refused = false; try { s.set('data.items', []); } catch (e) { refused = true; }
         return {merged, tz: s.data.tz, n: s.data.items.length, ui: s.ui, draft: s.draft, renders, refused};"""
@@ -152,6 +152,29 @@ def test_store_replaces_data_merges_slices_and_leaves_ui_and_draft_alone():
     assert out["ui"] == {"day": "sat", "filters": {"league": ["SE"]}}
     assert out["draft"] == {"subject": "hi"}
     assert out["renders"] == 3 and out["refused"] is True
+
+
+def test_a_whole_dataset_with_items_replaces_instead_of_merging():
+    """RA-B2: items[] is the normal shape of a whole dataset; deleted items and old keys must go."""
+    out = run_js(
+        """const s = rcj.store({data: {items: [{id: 1, kind: 'match'}, {id: 2, kind: 'match'}], tz: 'X', old: true}});
+        s.applyState({items: [{id: 2, kind: 'match'}], tz: 'UTC'});
+        return s.data;"""
+    )
+    assert out == {"items": [{"id": 2, "kind": "match"}], "tz": "UTC"}
+
+
+def test_a_slice_removes_by_kind_and_id_not_by_id_alone():
+    out = run_js(
+        """const base = () => rcj.store({data: {tz: 'UTC', items: [{id: 1, kind: 'match'}, {id: 1, kind: 'event'}, {id: 2, kind: 'match'}]}});
+        const a = base(); a.applyState({slice: true, removed: ['match:1']});
+        const b = base(); b.applyState({slice: true, removed: [{kind: 'event', id: 1}], items: [{id: 1, kind: 'match', v: 9}]});
+        const key = (s) => s.data.items.map(i => i.kind + i.id + (i.v ? '=' + i.v : ''));
+        return {a: key(a), b: key(b), tz: b.data.tz, noSlice: 'slice' in b.data};"""
+    )
+    assert out["a"] == ["event1", "match2"]
+    assert out["b"] == ["match1=9", "match2"]
+    assert out["tz"] == "UTC" and out["noSlice"] is False
 
 
 def test_remember_without_an_endpoint_is_a_no_op_and_with_one_puts_the_value():
