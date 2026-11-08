@@ -75,7 +75,7 @@
               <td>{{ file.uploaded_by|default:"—" }}</td>
               <td>{{ file.created_at|date:"Y-m-d H:i" }}</td>
               <td class="stack-actions" style="text-align:right">
-                <form method="post" onsubmit="return confirm('Delete {{ file.original_name }}?');">
+                <form method="post" data-confirm="Delete {{ file.original_name }}? This cannot be undone." data-confirm-label="Delete the file">
                   {% csrf_token %}
                   <input type="hidden" name="delete" value="{{ file.pk }}">
                   <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>

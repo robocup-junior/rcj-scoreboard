@@ -149,7 +149,7 @@
       <div class="d-flex gap-2">
         <button type="submit" name="action" value="draft" class="btn btn-outline-secondary"{% if review.submitted_at %}
                 data-confirm="You already submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Saving a draft replaces the submitted scores, and they still count. Continue?"
-                onclick="return confirm(this.dataset.confirm)"{% endif %}>Save draft</button>
+                onclick="return confirm(this.dataset.confirm)"{% endif %}>Save</button>
         <button type="submit" name="action" value="submit" class="btn btn-primary"{% if review.submitted_at %}
                 data-confirm="You already submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Overwrite your scores?"
                 onclick="return confirm(this.dataset.confirm)"{% endif %}>Submit review</button>

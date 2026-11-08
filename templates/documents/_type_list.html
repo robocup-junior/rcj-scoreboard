@@ -52,7 +52,7 @@
           <td>{{ t.get_hand_in_display }}</td>
           <td>{{ t.get_requirement_display }}{% if t.unscored %}, not scored{% elif t.counts_toward_ranking %}, counts{% endif %}</td>
           <td>{{ t.get_scope_display }}</td>
-          <td><a class="btn btn-sm btn-outline-secondary" href="{{ url }}">Edit</a></td>
+          <td class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-secondary" href="{{ url }}">Edit</a>{% if type_scope and t.source_id and not archived %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:tournament_type_update' slug=tournament.slug pk=t.pk %}">Update from library</a>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

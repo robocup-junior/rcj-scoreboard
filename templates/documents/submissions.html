@@ -10,7 +10,7 @@
 
 {% block tournament_content %}
 {% include "documents/_tabs.html" %}
-<p class="muted">One row per team and document, including the ones not handed in yet. Tick teams and mail them; nothing is sent from this page.</p>
+<p class="muted">One row per team and document, including the ones not handed in yet. Tick teams and message them; nothing is sent from this page.</p>
 
 {% include "_saved_filter_bar.html" with controls="documents/_status_controls.html" other_raw=other_raw %}
 
@@ -18,7 +18,7 @@
   {# A "missing" selection opens the reminder text, anything else the hand-in link text. #}
   <input type="hidden" name="purpose" value="{% if status == 'missing' %}handin_reminder{% else %}handin_link{% endif %}">
   <div class="d-flex flex-wrap gap-2 mb-2">
-    <button type="submit" class="btn btn-sm btn-primary">Mail the selected teams</button>
+    <button type="submit" class="btn btn-sm btn-primary">Message the selected teams</button>
   </div>
   {% if rows %}
   <div class="table-responsive">
@@ -27,7 +27,7 @@
       <tbody>
       {% for row in rows %}
         <tr>
-          <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" aria-label="Mail {{ row.team.name }}"></td>
+          <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" aria-label="Message {{ row.team.name }}"></td>
           <td>{{ row.team.name }}</td>
           <td>{{ row.team.league.abbrev }}</td>
           <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>

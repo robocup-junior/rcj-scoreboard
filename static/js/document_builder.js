@@ -681,7 +681,7 @@
       try {
         parsed = JSON.parse(jsonTextarea.value || "[]");
       } catch (e) {
-        alert("That JSON doesn't parse (" + e.message + "). Fix it or it will be rejected on save.");
+        alert("That JSON doesn't parse (" + e.message + "). Fix it or it will be declined on save.");
         return;
       }
       if (!Array.isArray(parsed)) {

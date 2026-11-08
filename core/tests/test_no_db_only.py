@@ -42,7 +42,7 @@ from django.urls import URLPattern, URLResolver, get_resolver
 
 pytestmark = pytest.mark.django_db
 
-_APPS = ("core", "soccer", "rescue")
+_APPS = ("core", "soccer", "rescue", "documents")
 
 # ---------------------------------------------------------------------------
 # The registries
@@ -86,21 +86,19 @@ WRITERS: dict[str, str] = {
     "soccer.FieldAvailability": "tournament:calendar_paint",
     "soccer.FieldHoursDay": "tournament:calendar_paint",
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
-    "rescue.RescueTeamProfile": "rescue:team_portal_create",
+    "documents.TeamPortal": "portal:regenerate",
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
-    "rescue.CabinetFile": "rescue:cabinet_league",
-    "rescue.MaterialsSeeded": "materials:hub",  # marks that the standard items were created once
-    "rescue.TeamDocumentVersion": "rescue:team_document",  # a copy of each hand-in save
-    "rescue.DocumentFile": "rescue:team_document",
-    "rescue.DocumentAnswerImage": "rescue:team_document_upload_image",
-    "rescue.DocumentReviewer": "tournament:staff_roles",  # mirrors the reviewer grant
-    "rescue.DocumentReview": "rescue:document_review_team",
-    "rescue.ReviewBlock": "rescue:document_review_config",
-    "rescue.ReviewQuestion": "rescue:document_review_config",
-    "rescue.ReviewAssignment": "rescue:document_review_assignments",
-    "rescue.SurveyAnswer": "rescue:team_survey",
-    "rescue.SurveyFileAnswer": "rescue:team_survey",
-    "rescue.RescueReservationBooking": "rescue:team_reservation",
+    "documents.CabinetFile": "cabinet:league",
+    "documents.SubmissionVersion": "portal:document",  # a copy of each hand-in save
+    "documents.SubmissionFile": "portal:document",
+    "documents.SubmissionImage": "portal:document_upload_image",
+    "documents.Reviewer": "tournament:staff_roles",  # mirrors the reviewer grant
+    "documents.Review": "documents:review_team",
+    "documents.ReviewBlock": "documents:review_config",
+    "documents.ReviewQuestion": "documents:review_config",
+    "documents.ReviewAssignment": "documents:review_assignments",
+    "documents.SurveyAnswer": "portal:survey",
+    "documents.SurveyFileAnswer": "portal:survey",
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
 }
 

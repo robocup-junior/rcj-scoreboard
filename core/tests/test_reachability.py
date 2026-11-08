@@ -69,22 +69,16 @@ _MAX_REQUESTS = 2500
 
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
-    "materials:team_material": (
-        "token page: opened from the team's own portal link, never from the staff navigation"
-    ),
-    "materials:team_portal_home": ("token page: the team's portal, opened from the mailed link"),
-    "rescue:team_cabinet": ("token page: the team's cabinet, opened from the portal link"),
-    "rescue:team_cabinet_file": ("token page and download: a cabinet file served to a team portal"),
-    "rescue:team_document": ("token page: the team's document form, opened from the portal link"),
-    "rescue:team_portal_home": ("token page: the team's portal, opened from the mailed link"),
-    "rescue:team_reservation": ("token page: the team's booking page, opened from the portal link"),
-    "rescue:team_survey": ("token page: the team's survey form, opened from the portal link"),
-    "rescue:document_answer_image": (
+    "portal:home": ("token page: the team's portal, opened from the mailed link"),
+    "portal:cabinet": ("token page: the team's cabinet, opened from the portal link"),
+    "portal:cabinet_file": ("token page and download: a cabinet file served to a team portal"),
+    "portal:document": ("token page: the team's document form, opened from the portal link"),
+    "portal:survey": ("token page: the team's survey form, opened from the portal link"),
+    "documents:answer_image": (
         "token download: an image inside a team's answer, loaded by the page that shows it"
     ),
-    "materials:review_file": ("download: an uploaded file served to the reviewer page"),
-    "rescue:document_review_file": ("download: an uploaded file served to the reviewer page"),
-    "rescue:survey_answer_file": ("download: an uploaded survey file served to the answers page"),
+    "documents:review_file": ("download: an uploaded file served to the reviewer page"),
+    "surveys:answer_file": ("download: an uploaded survey file served to the answers page"),
     "rescue:stage_map_export": ("export: downloads the map list"),
     "rescue:stage_ranking_print": (
         "print view: a plain print layout, opened by the browser's print button"
@@ -107,11 +101,11 @@ UNLINKED: dict[str, str] = {
         "API: JSON behind the reminder editor (DBONLY.md (d): 'Intended')"
     ),
     # Added by W3-GAPS (triage of the sweep row DW7-L58); each needs the user's OK like the rest.
-    "materials:item_files": (
+    "documents:files": (
         "data feed: the Cabinet file picker's list, fetched by the item form's script "
-        "(templates/rescue/document_config.html:57, data-cabinet-picker-url)"
+        "(data-cabinet-picker-url)"
     ),
-    "materials:item_files_wide": (
+    "documents:files_wide": (
         "data feed: the same file picker list on the whole-tournament item form"
     ),
     "tournament:stage_continue_checks": (
@@ -141,9 +135,9 @@ UNLINKED: dict[str, str] = {
         "wizard step page: the Setup wizard's Continue/Back buttons post to setup_move, which "
         "redirects here (core/wizard.py:118); later stages are added on the League page"
     ),
-    "materials:cabinet_browse": (
-        "the Soccer cabinet page, linked from the Soccer sport's Cabinet tool (core/sports.py:163); "
-        "a Rescue-only role has its own cabinet page (rescue:cabinet_browse), which is linked"
+    "documents:import_teams": (
+        "data feed: the teams as JSON for the builder's 'Import teams' dialog, fetched by "
+        "the builder script (data-import-teams-url, documents/items.py:279)"
     ),
 }
 
@@ -157,6 +151,11 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
         "the 'next stage' form builds a soccer stage plan; Rescue stages are added with "
         "'+ New Rescue stage' (templates/rescue/league.html:12)"
     ),
+    ("cabinet:sport", RESCUE): (
+        "the sport folder card sits on the Cabinet page filtered to the sport "
+        "(templates/cabinet/browse.html:17), opened by the Rescue Cabinet tool "
+        "(core/sports.py:112, ?sport=rescue); the crawl drops query strings"
+    ),
 }
 
 
@@ -167,36 +166,6 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
 # and the real gaps got a ledger row of their own, ``GAP-<url name>``
 # (2026-11-07/checks/gaps-rows.tsv). Those rows wait for the user's answer on where the link goes.
 KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
-    "materials:import_teams": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "TM-04",
-        "W3-E2",
-        "import teams: no button leads there",
-    ),
-    "materials:review_team": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "DO-15 (open)",
-        "",
-        "Soccer review route with no link; the Rescue-named twin is linked (DBONLY (d))",
-    ),
     "rescue:league": (
         (
             "anon-public",
