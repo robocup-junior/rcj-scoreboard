@@ -57,39 +57,36 @@
   {% endif %}
 </form>
 
-<section class="panel mt-4" aria-labelledby="by-reviewer-title">
-  <div class="panel-head"><div class="panel-title" id="by-reviewer-title">Reviewers <span class="muted">&middot; {{ reviewer_table|length }}</span></div></div>
-  {% include "_saved_filter_bar.html" with controls="documents/_reviewer_status_controls.html" state=r_bar.state chips=r_bar.chips count_label=r_bar.count_label other_raw=r_other_raw %}
-  <div class="panel-body muted" style="padding-bottom: 0;">
-    What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.
+<p class="muted mt-4">What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.</p>
+
+{% include "_saved_filter_bar.html" with controls="documents/_reviewer_status_controls.html" state=r_bar.state chips=r_bar.chips count_label=r_bar.count_label other_raw=r_other_raw %}
+
+{% if reviewer_table %}
+  <div class="table-responsive">
+    <table class="table table-sm" aria-label="Reviewer completion status">
+      <thead>
+        <tr><th scope="col">Reviewer</th><th scope="col">Assigned</th><th scope="col">Pending</th><th scope="col">Reviews</th></tr>
+      </thead>
+      <tbody>
+        {% for entry in reviewer_table %}
+          <tr>
+            <td>{{ entry.reviewer.get_full_name|default:entry.reviewer.email }}{% if entry.reviewer.get_full_name %}<div class="muted small">{{ entry.reviewer.email }}</div>{% endif %}</td>
+            <td><span class="pill ok">{{ entry.total }}</span></td>
+            <td>{% if entry.left == 0 %}<span class="pill ok">Done</span>{% else %}<span class="pill accent">{{ entry.left }} pending</span>{% endif %}
+              <div class="muted small">{{ entry.done }} of {{ entry.total }} done</div></td>
+            <td>
+              <ul class="mb-0" style="font-size: .85em;">
+                {% for line in entry.lines %}
+                  <li>{{ line.row.team.name }} &middot; {{ line.row.config.name }}{% if line.progress.sections %} <span class="muted">({{ line.progress.sections|join:", " }})</span>{% endif %} {% with p=line.progress %}{% include "documents/_review_line.html" %}{% endwith %}</li>
+                {% endfor %}
+              </ul>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-  {% if reviewer_table %}
-    <div class="table-wrap">
-      <table class="table table-sm" aria-label="Reviewer completion status">
-        <thead>
-          <tr><th>Reviewer</th><th>Assigned</th><th>Pending</th><th>Reviews</th></tr>
-        </thead>
-        <tbody>
-          {% for entry in reviewer_table %}
-            <tr>
-              <td>{{ entry.reviewer.get_full_name|default:entry.reviewer.email }}{% if entry.reviewer.get_full_name %}<div class="muted small">{{ entry.reviewer.email }}</div>{% endif %}</td>
-              <td><span class="pill ok">{{ entry.total }}</span></td>
-              <td>{% if entry.left == 0 %}<span class="pill ok">Done</span>{% else %}<span class="pill accent">{{ entry.left }} pending</span>{% endif %}
-                <div class="muted small">{{ entry.done }} of {{ entry.total }} done</div></td>
-              <td>
-                <ul class="mb-0" style="font-size: .85em;">
-                  {% for line in entry.lines %}
-                    <li>{{ line.row.team.name }} &middot; {{ line.row.config.name }}{% if line.progress.sections %} <span class="muted">({{ line.progress.sections|join:", " }})</span>{% endif %} {% with p=line.progress %}{% include "documents/_review_line.html" %}{% endwith %}</li>
-                  {% endfor %}
-                </ul>
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <div class="panel-empty">No reviewers match these filters.</div>
-  {% endif %}
-</section>
+{% else %}
+  <p class="muted">No reviewers match these filters.</p>
+{% endif %}
 {% endblock %}
