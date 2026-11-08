@@ -709,6 +709,10 @@ class Migration(migrations.Migration):
     """W3-C1: the league's inspection profile keeps only the robots per team; the points carry
     the rest. A point can be switched off (``active``), and names are unique among active ones."""
 
+    # PostgreSQL must finish the data transaction (including deferred FK triggers) before
+    # altering the inspection tables. Keep the fold itself atomic, not the schema sequence.
+    atomic = False
+
     dependencies = [
         ("auditlog", "0017_add_actor_email"),
         ("contenttypes", "0002_remove_content_type_name"),
@@ -716,7 +720,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunPython(fold_profile_into_points, migrations.RunPython.noop),
+        migrations.RunPython(fold_profile_into_points, migrations.RunPython.noop, atomic=True),
         migrations.AddField(
             model_name="inspectionpoint",
             name="active",
