@@ -200,7 +200,7 @@ def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missin
 
     seed_standard(league, together=True)
     html = client.get(hub_url).content.decode()
-    assert "No reviewers" in html and "Links not sent" in html and "<details" in html
+    assert "No reviewers" in html and "Links not sent" not in html and "<details" in html
     assert f'aria-labelledby="league-{league.pk}" open' in html
     ids = [str(c.pk) for c in Document.objects.filter(league=league)]
     client.post(hub_url, _bar(tournament, ids))
@@ -213,7 +213,7 @@ def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missin
     assert "No deadline" not in html.split("Deadline</th>")[1].split("</table>")[0].replace(
         "No deadline &middot;", ""
     )
-    assert "No reviewers" not in html and "Links not sent" in html  # one prompt left: the links
+    assert "No reviewers" not in html and "Hand-in links not sent yet" not in html
 
 
 def test_the_to_do_counts_the_items_without_a_deadline(league):

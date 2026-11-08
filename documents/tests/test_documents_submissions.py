@@ -78,6 +78,15 @@ def test_filters_and_chip_counts(world, client):
     assert "Missing 2" in html and "Handed in 1" in html
 
 
+def test_several_leagues_come_in_as_repeated_league_parameters(world, client):
+    tournament, se, ls = world["tournament"], world["se"], world["ls"]
+    third = LeagueFactory(tournament=tournament, abbrev="TH", league_type="soccer")
+    seed_standard(third)
+    TeamFactory(league=third, name="Delta")
+    html = client.get(_url(tournament), {"league": [se.pk, ls.pk]}).content.decode()
+    assert "Alpha" in html and "Gamma" in html and "Delta" not in html
+
+
 def test_mail_the_selected_teams_prefills_compose_and_sends_nothing(world, client):
     alpha, beta, gamma = world["teams"]
     compose = reverse("tournament:mail_compose", kwargs={"slug": world["tournament"].slug})

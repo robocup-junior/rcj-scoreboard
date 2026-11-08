@@ -39,7 +39,7 @@
         <span class="pill ok">Set up</span>
         <span class="muted">{{ row.item_count }} document{{ row.item_count|pluralize }} &middot; deadlines set &middot; {{ row.reviewer_count }} reviewer{{ row.reviewer_count|pluralize }}{% if row.mail and row.mail.sent %} &middot; links sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"D H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}{% endif %}</span>
       {% else %}
-        {% for prompt in row.prompts %}<span class="pill warn">{% if prompt == "No reviewers" %}<a href="{% url 'documents:reviewers' slug=tournament.slug %}{% if sport %}?sport={{ sport }}{% endif %}">{{ prompt }}</a>{% else %}{{ prompt }}{% endif %}</span> {% endfor %}
+        {% for prompt in row.prompts %}<span class="pill warn">{{ prompt }}</span> {% endfor %}
       {% endif %}
     </div></summary>
     <div>
@@ -48,7 +48,6 @@
         <div class="doc-stat"><div class="doc-stat-value">{{ row.handed_in }}</div><div class="doc-stat-label">Handed in</div></div>
         <div class="doc-stat"><div class="doc-stat-value">{{ row.reviewer_count }}</div><div class="doc-stat-label">Reviewers</div></div>
       </div>
-      {% if row.league.league_type == "soccer" %}<p class="mb-2"><a href="{% url 'soccer:award_ranking' slug=tournament.slug abbrev=row.league.abbrev %}">Award ranking</a></p>{% endif %}
       {% if row.cells %}
       <div class="table-responsive">
         <table class="table">
@@ -129,7 +128,7 @@
       {% endif %}
       {% if row.mail and not tournament.is_archived %}
       <p class="mb-2">
-        {% if row.mail.sent %}<span class="pill ok">Sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"j M H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}</span>{% else %}<span class="pill accent">Hand-in links not sent yet</span>{% endif %}
+        {% if row.mail.sent %}<span class="pill ok">Sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"j M H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}</span>{% endif %}
         {% if row.mail.sent and row.mail.new_teams %}<span class="muted">&middot; {{ row.mail.new_teams|length }} added since</span> <a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}{% for pk in row.mail.new_teams %}&amp;teams={{ pk }}{% endfor %}">Send to the {{ row.mail.new_teams|length }} new team{{ row.mail.new_teams|length|pluralize }}</a>{% elif not row.mail.sent %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}">Write the hand-in mail</a>{% endif %}
         {% if row.mail.sent %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_reminder&amp;league={{ row.league.pk }}">Send a reminder</a>{% endif %}
       </p>

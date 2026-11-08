@@ -13,27 +13,20 @@
 <p class="muted">One row per team and document, including the ones not handed in yet. Tick teams and mail them; nothing is sent from this page.</p>
 
 <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2" aria-label="Filter the hand-ins">
-  <div><label class="form-label" for="f-league">League</label>
-    <select class="form-select" id="f-league" name="league" multiple size="{{ leagues|length|default:1 }}">
-      {% for league in leagues %}<option value="{{ league.pk }}"{% if league.pk in selected_leagues %} selected{% endif %}>{{ league.abbrev }}</option>{% endfor %}
-    </select></div>
+  <div>{% include "_league_filter.html" with filter_id="sub-league" %}</div>
   <div><label class="form-label" for="f-item">Document</label>
     <select class="form-select" id="f-item" name="item"><option value="">All items</option>
       {% for name in item_names %}<option value="{{ name }}"{% if name == item %} selected{% endif %}>{{ name }}</option>{% endfor %}
     </select></div>
+  <div><label class="form-label" for="f-status">Status</label>
+    <select class="form-select" id="f-status" name="status"><option value="">All {{ total }}</option>
+      {% for chip in chips %}<option value="{{ chip.key }}"{% if chip.on %} selected{% endif %}>{{ chip.label }} {{ chip.count }}</option>{% endfor %}
+    </select></div>
   <div><label class="form-label" for="f-q">Team</label>
     <input class="form-control" id="f-q" type="search" name="q" value="{{ q }}" placeholder="Search by name"></div>
   <label class="d-block"><input type="checkbox" name="required" value="1"{% if required %} checked{% endif %}> Required documents only</label>
-  {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
   <button type="submit" class="btn btn-outline-secondary">Filter</button>
 </form>
-
-<p class="d-flex flex-wrap gap-2" role="group" aria-label="Status">
-  <a class="pill {% if not status %}accent{% else %}mute{% endif %}" href="?{% for l in selected_leagues %}league={{ l }}&amp;{% endfor %}{% if item %}item={{ item|urlencode }}&amp;{% endif %}{% if required %}required=1&amp;{% endif %}{% if q %}q={{ q|urlencode }}{% endif %}">All {{ total }}</a>
-  {% for chip in chips %}
-    <a class="pill {% if chip.on %}accent{% else %}mute{% endif %}" href="?status={{ chip.key }}{% for l in selected_leagues %}&amp;league={{ l }}{% endfor %}{% if item %}&amp;item={{ item|urlencode }}{% endif %}{% if required %}&amp;required=1{% endif %}{% if q %}&amp;q={{ q|urlencode }}{% endif %}">{{ chip.label }} {{ chip.count }}</a>
-  {% endfor %}
-</p>
 
 <form method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}">
   {# A "missing" selection opens the reminder text, anything else the hand-in link text. #}

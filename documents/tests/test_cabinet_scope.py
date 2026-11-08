@@ -110,6 +110,16 @@ def test_a_team_folder_shows_the_portal_link_as_text_with_copy_and_regenerate(cl
     assert "Copy link" in html and "Regenerate link" in html
 
 
+def test_a_league_folder_lists_its_teams_with_the_link_as_text_and_the_buttons_apart(client, world):
+    tournament, _rescue, soccer = world
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    team = TeamFactory(league=soccer, name="Alpha")
+    html = client.get(_url("cabinet:league", tournament, abbrev=soccer.abbrev)).content.decode()
+    assert "<th>Portal link</th>" in html and "Alpha" in html
+    assert f"/{team.portal.access_token}" in html and "data-portal-link" not in html
+    assert "Copy portal link" in html and "Regenerate link" in html
+
+
 def test_the_team_folders_filter_by_sport_heading_and_by_league(client, world):
     tournament, rescue, soccer = world
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))

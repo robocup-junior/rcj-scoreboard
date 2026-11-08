@@ -542,7 +542,7 @@ def test_league_page_links_to_the_documents_hub_for_host(client):
 # ---------------------------------------------------------------------------
 
 
-def test_host_can_view_team_document_list_with_portal_link(client):
+def test_host_sees_the_team_document_list_without_portal_links(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
@@ -552,10 +552,8 @@ def test_host_can_view_team_document_list_with_portal_link(client):
     assert resp.status_code == 200
     assert team.name.encode() in resp.content
     token = team.portal.access_token
-    assert (
-        team_document_url(tournament, team, token).encode() not in resp.content
-    )  # portal home, not doc form
-    assert portal_home_url(tournament, team, token).encode() in resp.content
+    assert portal_home_url(tournament, team, token).encode() not in resp.content
+    assert b"View as team" not in resp.content and b"Regenerate link" not in resp.content
 
 
 def test_host_can_edit_team_document_row(client):
@@ -619,7 +617,7 @@ def test_team_document_list_lists_the_leagues_teams_and_prefills_the_search(clie
     assert {row["team"] for row in resp.context["rows"]} == {team_a1, team_a2}
     assert resp.context["q"] == ""
     html = resp.content.decode()
-    assert "View as team" in html and "Copy portal link" in html and ">Open</a>" not in html
+    assert "View as team" not in html and "Portal link" not in html
 
     resp = client.get(_teams_url(tournament, league=league_a, q="alpha"))
     assert resp.status_code == 200

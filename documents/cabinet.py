@@ -17,9 +17,8 @@ from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core.models import League, Team
-from core.picklists import league_options
+from core.picklists import league_filter_groups
 from core.roles import Cap
-from core.widgets import PickGroup
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile, items_for_team
 from documents.portal import TeamPortalMixin, TeamResourcesRequiredMixin
@@ -86,12 +85,6 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
         allowed = {league.pk for league in leagues}
         q = (self.request.GET.get("q") or "").strip()
         picked = {int(v) for v in self.request.GET.getlist("league") if v.isdigit()} & allowed
-        groups = {}
-        for league in leagues:
-            groups.setdefault(League.Type(league.league_type).label, []).append(league)
-        league_groups = [
-            (PickGroup(label), league_options(members)) for label, members in groups.items()
-        ]
         teams = list(
             Team.objects.filter(league__in=picked or allowed, name__icontains=q)
             .select_related("league")
@@ -108,7 +101,7 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
                 "sport": sport,
                 "sport_label": League.Type(sport).label if sport else "",
                 "q": q,
-                "league_groups": league_groups,
+                "league_groups": league_filter_groups(leagues),
                 "selected_leagues": sorted(picked),
                 # A sport's page lists that sport's folders only; Everyone stays on the tournament page.
                 "everyone_folder": self.can_use_everyone() and not sport,
@@ -168,6 +161,18 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
             return qs.filter(team=self.team)
         return qs.filter(league=None, team=None, sport=self.sport)
 
+    def _folder_teams(self):
+        """The teams listed on a league folder (its own) and on Everyone (all of them)."""
+        if self.league:
+            teams = self.league.teams.all()
+        elif self.everyone:
+            teams = Team.objects.filter(league__tournament=self.tournament)
+        else:
+            return []
+        return teams.select_related("league__tournament").order_by(
+            "league__order", "league__name", "name"
+        )
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx.update(
@@ -182,9 +187,7 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
                 .select_related("uploaded_by")
                 .prefetch_related("linked_by_items__league"),
                 "form": kwargs.get("form") or CabinetFileUploadForm(),
-                "folder_teams": self.league.teams.select_related("league__tournament")
-                if self.league
-                else [],
+                "folder_teams": self._folder_teams(),
             }
         )
         return ctx

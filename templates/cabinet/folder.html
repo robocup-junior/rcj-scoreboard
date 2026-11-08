@@ -16,8 +16,23 @@
 {% include "_error_summary.html" %}
 {% if team %}<p>{% team_portal_actions team link_text=True %}</p>{% endif %}
 {% if folder_teams %}
-<div class="panel"><div class="panel-head"><div class="panel-title">Teams in this league</div></div>
-<div class="panel-body">{% for folder_team in folder_teams %}<p>{{ folder_team.name }} {% team_portal_actions folder_team %}</p>{% endfor %}</div></div>
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Teams{% if league %} in this league{% endif %} <span class="muted">&middot; {{ folder_teams|length }}</span></div></div>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Teams">
+      <thead><tr><th>Team</th><th>Portal link</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% for folder_team in folder_teams %}
+        <tr>
+          <td class="stack-title">{{ folder_team.name }}{% if everyone %} <span class="muted">&middot; {{ folder_team.league.abbrev }}</span>{% endif %}</td>
+          <td>{% team_portal_actions folder_team part="link" %}</td>
+          <td style="text-align:right">{% team_portal_actions folder_team part="buttons" %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 {% endif %}
 <div class="panel">
   <div class="panel-head">

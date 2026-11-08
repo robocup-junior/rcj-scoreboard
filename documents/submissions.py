@@ -8,6 +8,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
+from core.picklists import league_filter_groups
 from core.roles import Cap
 from documents.models import Document, Review, Submission
 from documents.review import review_path
@@ -174,7 +175,11 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
             query=get.get("q", ""),
             status=status,
         )
-        leagues = sorted({r.team.league for r in rows}, key=lambda lg: (lg.order, lg.name))
+        leagues = list(
+            leagues_for(
+                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, sport or None
+            ).order_by("order", "name")
+        )
         from documents.hub import documents_tabs
 
         ctx.update(
@@ -193,8 +198,8 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
                 ],
                 "total": len(base),
                 "status": status or "",
-                "leagues": leagues,
-                "selected_leagues": league_ids,
+                "league_groups": league_filter_groups(leagues),
+                "selected_leagues": sorted(league_ids & mine),
                 "item_names": sorted({r.config.name for r in rows}),
                 "item": item or "",
                 "required": bool(get.get("required")),

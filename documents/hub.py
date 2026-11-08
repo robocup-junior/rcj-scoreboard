@@ -369,8 +369,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                     )
                 if not reviewers.get(league.pk):
                     prompts.append("No reviewers")
-                if mail is not None and not mail["sent"]:
-                    prompts.append("Links not sent")
                 prompts.extend(problems)
             total = sum(weights.values(), Decimal(0))
             rows.append(

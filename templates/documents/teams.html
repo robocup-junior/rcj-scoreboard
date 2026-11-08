@@ -49,7 +49,6 @@
             <th>Public</th>
             <th>Deadline ({{ tournament.timezone }})</th>
             <th>Penalty %</th>
-            <th>Portal link</th>
             <th style="text-align:right">Save</th>
           </tr>
         </thead>
@@ -61,21 +60,20 @@
               <td>{{ row.form.public }}</td>
               <td>{{ row.form.deadline }}</td>
               <td>{{ row.form.penalty_percent }}</td>
-              <td>{% team_portal_actions row.team %}</td>
               <td style="text-align:right">
                 <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
               </td>
             </tr>
             {% if row.form.errors %}
               <tr>
-                <td colspan="7" class="text-danger">
+                <td colspan="6" class="text-danger">
                   {% for field, errs in row.form.errors.items %}{{ field }}: {{ errs|join:", " }} {% endfor %}
                 </td>
               </tr>
             {% endif %}
           {% endfor %}
           <tr id="team-filter-empty" hidden>
-            <td colspan="7" class="text-center muted">No teams match this search.</td>
+            <td colspan="6" class="text-center muted">No teams match this search.</td>
           </tr>
         </tbody>
       </table>
