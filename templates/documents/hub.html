@@ -118,12 +118,12 @@
       </div>
       {% endif %}
       {% if row.weights %}
-      <form method="post" id="weights-{{ row.league.pk }}" class="d-flex flex-wrap gap-2 align-items-center mb-2" aria-label="Weights of {{ row.league.abbrev }}">{% csrf_token %}
+      <form method="post" id="weights-{{ row.league.pk }}" class="d-flex flex-wrap gap-2 align-items-center mb-2" aria-label="Weights of {{ row.league.abbrev }}" data-weights-form>{% csrf_token %}
         <input type="hidden" name="action" value="save_weights">
         <input type="hidden" name="league" value="{{ row.league.pk }}">
-        <span class="pill {% if row.weights.ok %}ok{% else %}warn{% endif %}" data-weights-sum>{{ row.weights.text }}</span>
-        {% if row.weights.count > 1 and not tournament.is_archived %}<button type="submit" class="btn btn-sm btn-outline-secondary">Save weights</button>
-        <span class="muted">The weights of the documents that count toward the ranking add up to 100%.</span>{% endif %}
+        <span class="pill {% if row.weights.ok %}ok{% else %}warn{% endif %}" data-weights-sum role="status">{{ row.weights.text }}</span>
+        {% if row.weights.count > 1 and not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>
+        <span class="muted">The weights of the documents that count toward the ranking add up to 100%. They save as you type.</span>{% endif %}
       </form>
       {% endif %}
       {% if row.mail and not tournament.is_archived %}

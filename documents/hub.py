@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -558,9 +558,30 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         )
         return self._back()
 
+    @staticmethod
+    def _parsed_weights(documents, post):
+        """``(weights by pk, total, error)`` of the posted weight fields; an error means none is
+        to be saved."""
+        weights = {}
+        for config in documents:
+            raw = (post.get(f"weight_{config.pk}") or "").strip().replace(",", ".")
+            try:
+                value = Decimal(raw)
+            except InvalidOperation:
+                value = None
+            if value is None or not value.is_finite() or not 0 <= value <= 100:
+                return None, None, f"Give {config.name} a weight between 0 and 100%."
+            weights[config.pk] = value.quantize(Decimal("0.01"))
+        total = sum(weights.values(), Decimal(0))
+        if documents and abs(total - 100) > TOLERANCE:
+            return None, total, f"Weights add up to {total.normalize():f}%, must be 100%."
+        return weights, total, None
+
     @locks_tournament
     def _save_weights(self, request):
-        """One league's weights, all at once: refused unless they add up to 100%."""
+        """One league's weights, all at once: refused unless they add up to 100%. The hub's
+        script posts them as you type and asks for JSON (``Accept``); a plain form post
+        redirects back with a message."""
         league = next(
             (
                 lg
@@ -572,30 +593,20 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         if league is None:
             raise Http404
         documents = counting_documents(league)
-        weights = {}
-        for config in documents:
-            raw = (request.POST.get(f"weight_{config.pk}") or "").strip().replace(",", ".")
-            try:
-                value = Decimal(raw)
-            except InvalidOperation:
-                value = None
-            if value is None or not value.is_finite() or not 0 <= value <= 100:
-                messages.error(
-                    request,
-                    f"Give {config.name} a weight between 0 and 100%. Nothing was saved.",
-                )
-                return self._back()
-            weights[config.pk] = value.quantize(Decimal("0.01"))
-        total = sum(weights.values(), Decimal(0))
-        if documents and abs(total - 100) > TOLERANCE:
-            messages.error(
-                request,
-                f"Weights add up to {total.normalize():f}%, must be 100%. Nothing was saved.",
-            )
+        weights, total, error = self._parsed_weights(documents, request.POST)
+        wants_json = "application/json" in request.headers.get("Accept", "")
+        if error:
+            if wants_json:
+                return JsonResponse({"error": error}, status=400)
+            messages.error(request, f"{error} Nothing was saved.")
             return self._back()
         for config in documents:
             config.ranking_weight = weights[config.pk]
             config.save(update_fields=["ranking_weight"])
+        if wants_json:
+            return JsonResponse(
+                {"message": "Weights saved", "text": f"Weights: {total.normalize():f}% \u2713"}
+            )
         messages.success(request, f"Saved the weights of {league.abbrev}.")
         return self._back()
 

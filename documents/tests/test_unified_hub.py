@@ -202,6 +202,45 @@ def test_weights_must_add_up_to_100(client, host, tournament, rescue):
     assert a.ranking_weight == Decimal(60)
 
 
+def _post_weights_json(client, tournament, rescue, weights):
+    return client.post(
+        _hub(tournament, "rescue"),
+        {"action": "save_weights", "league": rescue.pk, **weights},
+        headers={"Accept": "application/json"},
+    )
+
+
+def test_weights_save_through_the_json_endpoint(client, host, tournament, rescue):
+    a = _scored_document(rescue, "A", Decimal("50"), {})
+    b = _scored_document(rescue, "B", Decimal("50"), {})
+
+    response = _post_weights_json(
+        client, tournament, rescue, {f"weight_{a.pk}": "70", f"weight_{b.pk}": "30"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"message": "Weights saved", "text": "Weights: 100% \u2713"}
+    a.refresh_from_db()
+    b.refresh_from_db()
+    assert (a.ranking_weight, b.ranking_weight) == (Decimal(70), Decimal(30))
+
+
+def test_weights_that_do_not_add_up_are_refused_by_the_json_endpoint(
+    client, host, tournament, rescue
+):
+    a = _scored_document(rescue, "A", Decimal("50"), {})
+    b = _scored_document(rescue, "B", Decimal("50"), {})
+
+    response = _post_weights_json(
+        client, tournament, rescue, {f"weight_{a.pk}": "60", f"weight_{b.pk}": "30"}
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "Weights add up to 90%, must be 100%."}
+    a.refresh_from_db()
+    assert a.ranking_weight == Decimal(50)
+
+
 def test_a_weight_set_that_does_not_add_up_is_reported(rescue):
     _scored_document(rescue, "A", Decimal("50"), {})
     _scored_document(rescue, "B", Decimal("37"), {})
