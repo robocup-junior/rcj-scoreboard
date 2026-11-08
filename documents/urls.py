@@ -34,6 +34,11 @@ documents_urls = [
         name="tournament_type_edit",
     ),
     path(
+        "documents/types/<int:pk>/rubric/",
+        type_views.TournamentTypeRubricView.as_view(),
+        name="tournament_type_rubric",
+    ),
+    path(
         "documents/images/<str:key>/",
         submit.AnswerImageView.as_view(),
         name="answer_image",
@@ -254,6 +259,11 @@ documents_urls += [
 site_urls = [
     path("document-types/", type_views.SiteTypesView.as_view(), name="types"),
     path("document-types/<int:pk>/", type_views.SiteTypeEditView.as_view(), name="type_edit"),
+    path(
+        "document-types/<int:pk>/rubric/",
+        type_views.SiteTypeRubricView.as_view(),
+        name="type_rubric",
+    ),
 ]
 
 #: Namespace -> patterns, mounted at the site root (``rcj_scoreboard.urls``): the tournament

@@ -1,6 +1,8 @@
 """The document type library pages: the site library (superuser) and a tournament's types
 (hosts). Editing a type never touches a document."""
 
+import json
+
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -13,6 +15,8 @@ from documents.forms import DocumentTypeForm
 from documents.hub import DocumentsTabMixin
 from documents.items import builder_seed
 from documents.models import Document, DocumentType
+from documents.review import validate_review_blocks_payload
+from documents.submit import builder_can_load
 from documents.types import copy_to_tournament, default_blocks
 
 SITE_BASE = "base.html"
@@ -99,6 +103,7 @@ class _ListPage(_TypePages):
 
 
 class _EditPage(_TypePages):
+    rubric_name = ""
     #: The settings page's fields, in its order; the deadline date and the league scope make no
     #: sense for a template and are left out. The block builder follows them.
     FIELDS = (
@@ -114,8 +119,8 @@ class _EditPage(_TypePages):
         "unscored",
         "counts_toward_ranking",
         "score_mode",
-        "scoring",
-        "rubric",
+        "scoring_max_points",
+        "scoring_bonus_points",
         "sport",
         "year",
     )
@@ -128,6 +133,9 @@ class _EditPage(_TypePages):
             {
                 "doc_type": chosen,
                 "form": form,
+                "rubric_url": reverse(
+                    self.rubric_name, kwargs=self.type_route_kwargs(pk=chosen.pk)
+                ),
                 "form_fields": [form[name] for name in self.FIELDS],
                 "builder_blocks": blocks,
                 "raw_blocks_json": raw,
@@ -155,6 +163,64 @@ class _EditPage(_TypePages):
         return self.edit_page(request, chosen, form, status=400)
 
 
+class _RubricPage(_TypePages):
+    """The template's rubric: the league document's review-config builder, stored in
+    ``DocumentType.rubric`` instead of review blocks."""
+
+    rubric_name = ""
+
+    def rubric_page(self, request, chosen, *, seed, errors=(), raw=None, status=200):
+        return self.page(
+            request,
+            "documents/type_rubric.html",
+            {
+                "doc_type": chosen,
+                "seed": seed,
+                "errors": list(errors),
+                "raw_blocks_json": raw,
+                "edit_url": self.edit_url(chosen),
+            },
+            status=status,
+        )
+
+    def get(self, request, *args, **kwargs):
+        chosen = self.get_type()
+        return self.rubric_page(request, chosen, seed=chosen.rubric)
+
+    def save_rubric(self, request):
+        chosen = self.get_type()
+        raw = request.POST.get("blocks_json") or ""
+        if not raw.strip():
+            return self.rubric_page(
+                request,
+                chosen,
+                seed=chosen.rubric,
+                errors=[
+                    "Nothing was sent for the rubric, so nothing was changed. Reload the page."
+                ],
+                status=400,
+            )
+        try:
+            payload = json.loads(raw)
+            errors = validate_review_blocks_payload(payload)
+        except json.JSONDecodeError as exc:
+            payload, errors = None, [f"Invalid JSON: {exc}"]
+        if errors:
+            from_builder = request.POST.get("blocks_editor") != "json" and builder_can_load(payload)
+            return self.rubric_page(
+                request,
+                chosen,
+                seed=payload if from_builder else chosen.rubric,
+                errors=errors,
+                raw=None if from_builder else raw,
+                status=400,
+            )
+        chosen.rubric = payload
+        chosen.save(update_fields=["rubric"])
+        messages.success(request, "Rubric saved.")
+        return redirect(reverse(self.rubric_name, kwargs=self.type_route_kwargs(pk=chosen.pk)))
+
+
 class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
     """The site library: the types every tournament can copy. Superusers only."""
 
@@ -168,9 +234,19 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
 class SiteTypeEditView(SiteAdminRequiredMixin, _EditPage, TemplateView):
     list_name = "documents:types"
     edit_name = "documents:type_edit"
+    rubric_name = "documents:type_rubric"
 
     def post(self, request, *args, **kwargs):
         return self.save(request)
+
+
+class SiteTypeRubricView(SiteAdminRequiredMixin, _RubricPage, TemplateView):
+    list_name = "documents:types"
+    edit_name = "documents:type_edit"
+    rubric_name = "documents:type_rubric"
+
+    def post(self, request, *args, **kwargs):
+        return self.save_rubric(request)
 
 
 class _TournamentPage(DocumentsTabMixin):
@@ -234,3 +310,15 @@ class TournamentTypeEditView(_TournamentPage, _EditPage, TemplateView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         return self.save(request)
+
+    rubric_name = "documents:tournament_type_rubric"
+
+
+class TournamentTypeRubricView(_TournamentPage, _RubricPage, TemplateView):
+    list_name = "documents:tournament_types"
+    edit_name = "documents:tournament_type_edit"
+    rubric_name = "documents:tournament_type_rubric"
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        return self.save_rubric(request)

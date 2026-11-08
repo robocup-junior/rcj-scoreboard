@@ -12,7 +12,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
@@ -1372,3 +1372,13 @@ for _model, _path in (
     (ReviewAssignment, "review_block__league__tournament"),
 ):
     audit_register(_model, tournament=_path)
+
+
+@receiver(post_save, sender=Document)
+def _create_handin_mail_texts(sender, instance, created, raw=False, **kwargs):
+    """A tournament's first document brings its hand-in link and reminder texts into Mail ->
+    Templates, so no page has to write them on a plain GET."""
+    if created and not raw:
+        from core.mail_texts import ensure_mail_texts
+
+        ensure_mail_texts(instance.tournament)

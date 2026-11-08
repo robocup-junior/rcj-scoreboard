@@ -772,8 +772,8 @@ class _JSONField(forms.CharField):
 
 
 class DocumentTypeForm(forms.ModelForm):
-    """Edit a type of the library (site or tournament copy). The blocks, the rubric and the
-    scoring are the same JSON the document settings page edits."""
+    """Edit a template of the library (site or tournament copy): the document settings page's
+    fields and block builder. The rubric has its own page (``TypeRubricView``)."""
 
     formats = forms.CharField(
         required=False,
@@ -802,8 +802,8 @@ class DocumentTypeForm(forms.ModelForm):
         choices=[("", "Any sport"), *League.Type.choices],
     )
     blocks = _JSONField(empty=[], label="Hand-in form (JSON)")
-    rubric = _JSONField(empty=[], label="Rubric (JSON)", help_text="Empty for no rubric.")
-    scoring = _JSONField(empty={}, label="Scoring (JSON)", help_text="Maximum and bonus points.")
+    scoring_max_points = DocumentForm.base_fields["scoring_max_points"]
+    scoring_bonus_points = DocumentForm.base_fields["scoring_bonus_points"]
 
     class Meta:
         model = DocumentType
@@ -823,8 +823,6 @@ class DocumentTypeForm(forms.ModelForm):
             "sport",
             "year",
             "blocks",
-            "rubric",
-            "scoring",
         ]
 
     def __init__(self, *args, sports=None, **kwargs):
@@ -838,6 +836,9 @@ class DocumentTypeForm(forms.ModelForm):
             ]
         if self.instance.pk and not self.is_bound:
             self.initial["formats"] = ", ".join(self.instance.formats)
+            scoring = self.instance.scoring or {}
+            self.initial["scoring_max_points"] = scoring.get("max_points")
+            self.initial["scoring_bonus_points"] = scoring.get("bonus_points")
 
     def clean_formats(self):
         return [
@@ -852,13 +853,19 @@ class DocumentTypeForm(forms.ModelForm):
             raise forms.ValidationError(errors)
         return self.cleaned_data["blocks"]
 
-    def clean_rubric(self):
-        from documents.review import validate_review_blocks_payload
-
-        errors = validate_review_blocks_payload(self.cleaned_data["rubric"])
-        if errors:
-            raise forms.ValidationError(errors)
-        return self.cleaned_data["rubric"]
+    def save(self, commit=True):
+        scoring = dict(self.instance.scoring or {})
+        for field, key in (
+            ("scoring_max_points", "max_points"),
+            ("scoring_bonus_points", "bonus_points"),
+        ):
+            value = self.cleaned_data.get(field)
+            if value is None:
+                scoring.pop(key, None)
+            else:
+                scoring[key] = float(value)
+        self.instance.scoring = scoring
+        return super().save(commit=commit)
 
     def clean_description(self):
         return sanitize_host_html(self.cleaned_data.get("description") or "")

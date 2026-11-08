@@ -437,6 +437,7 @@ CAPABILITIES = {
     "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_types": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_type_edit": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:tournament_type_rubric": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_publish": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -743,6 +744,7 @@ GLOBAL = {
     "core:shortlink_delete": G_SITE_ADMIN,
     "documents:types": G_SITE_ADMIN,  # the site type library
     "documents:type_edit": G_SITE_ADMIN,
+    "documents:type_rubric": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
@@ -1641,7 +1643,9 @@ def test_a_survey_for_every_team_is_host_only(kind, settings, tmp_path):
 
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
-        "pk": world.site_type.pk if route.name == "documents:type_edit" else world.shortlink.pk,
+        "pk": world.site_type.pk
+        if route.name in ("documents:type_edit", "documents:type_rubric")
+        else world.shortlink.pk,
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern
         else world.shortlink.code,

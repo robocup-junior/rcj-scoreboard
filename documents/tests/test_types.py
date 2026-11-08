@@ -1,5 +1,7 @@
 """The editable document type library: site types (superuser) and tournament copies (host)."""
 
+import json
+
 import pytest
 from django.urls import reverse
 
@@ -315,6 +317,48 @@ def test_the_template_edit_page_is_the_document_settings_form(client, tournament
     url = reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
     html = client.get(url).content.decode()
     assert 'id="document-config-form"' in html and "data-block-builder" in html
-    assert 'data-rich-text="1"' in html and 'name="hand_in"' in html and 'name="rubric"' in html
+    assert 'data-rich-text="1"' in html and 'name="hand_in"' in html and "Rubric</a>" in html
     assert 'name="scope"' not in html and "default_deadline" not in html
     assert "<optgroup" in html  # the long zone list is grouped by region
+
+
+def test_the_template_rubric_page_renders_the_builder_and_saves_into_the_template(
+    client, tournament
+):
+    _login(client, tournament)
+    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    url = reverse(
+        "documents:tournament_type_rubric", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    )
+    html = client.get(url).content.decode()
+    assert "data-rubric-levels" in html and 'name="blocks_json"' in html
+    payload = [
+        {
+            "client_key": "b1",
+            "title": "Clarity",
+            "weight": 1,
+            "questions": [
+                {
+                    "client_key": "q1",
+                    "title": "Is it clear?",
+                    "description": "",
+                    "scale_least": 1,
+                    "scale_most": 6,
+                    "required": True,
+                    "levels": [],
+                    "bonus": False,
+                }
+            ],
+        }
+    ]
+    response = client.post(url, {"blocks_json": json.dumps(payload)})
+    assert response.status_code == 302
+    copy.refresh_from_db()
+    assert copy.rubric[0]["title"] == "Clarity"
+    assert client.post(url, {"blocks_json": "{"}).status_code == 400
+    edit = reverse(
+        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    )
+    html = client.get(edit).content.decode()
+    assert url in html and 'name="rubric"' not in html and 'name="scoring"' not in html
+    assert 'name="scoring_max_points"' in html

@@ -42,14 +42,20 @@ def test_the_mail_texts_page_is_gone(client, tournament, league, host):
     assert client.get(f"/{tournament.slug}/documents/mail-texts/").status_code == 404
 
 
-def test_the_texts_are_listed_and_editable_in_mail_templates(client, tournament, league, host):
-    _team(league, "Alpha")
+def test_the_templates_page_writes_nothing_and_a_documents_tournament_lists_the_texts(
+    client, tournament, host
+):
     listing = reverse("tournament:mail_template_list", kwargs={"slug": tournament.slug})
-    html = client.get(listing).content.decode()
     texts = MailTemplate.objects.filter(tournament=tournament).exclude(purpose="")
+    assert client.get(listing).status_code == 200 and texts.count() == 0  # no write on GET
+    league = LeagueFactory(tournament=tournament, abbrev="SOC", league_type="soccer")
+    seed_standard(league)  # the first document creates the texts
+    html = client.get(listing).content.decode()
     assert texts.count() == 2 and "Saved text" in html and "Hand-in link" in html
-    text = texts.get(purpose="handin_link")
-    edit = reverse("tournament:mail_template_edit", kwargs={"slug": tournament.slug, "pk": text.pk})
+    edit = reverse(
+        "tournament:mail_template_edit",
+        kwargs={"slug": tournament.slug, "pk": texts.get(purpose="handin_link").pk},
+    )
     assert client.get(edit).status_code == 200
 
 

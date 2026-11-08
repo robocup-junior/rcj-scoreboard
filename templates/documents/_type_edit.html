@@ -2,6 +2,9 @@
 {% load static %}
 {{ builder_blocks|json_script:"blocks-data" }}
 <p class="muted">Editing this template never changes a document that was made from it.</p>
+<div class="panel mb-3"><div class="panel-body d-flex flex-wrap gap-2 align-items-center">
+  <a class="btn btn-outline-secondary" href="{{ rubric_url }}">Rubric</a>
+</div></div>
 <div class="panel mb-3">
   <div class="panel-head"><div class="panel-title">Settings</div></div>
   <div class="panel-body">
