@@ -18,7 +18,7 @@
             <span class="pill ok">on the calendar</span>
           {% else %}
             <label class="ms-2">starts <input type="time" name="start__{{ line.key }}" value="{{ line.start|time:'H:i' }}" class="form-control form-control-sm d-inline-block" style="width: 9rem"></label>
-            <label class="ms-2">lasts <input type="number" name="minutes__{{ line.key }}" value="{{ line.minutes }}" min="1" max="480" step="5" class="form-control form-control-sm d-inline-block" style="width: 5.5rem"> min</label>
+            <label class="ms-2">lasts <input type="number" name="minutes__{{ line.key }}" value="{{ line.minutes }}" min="1" max="480" step="1" class="form-control form-control-sm d-inline-block" style="width: 5.5rem"> min</label>
             {% if line.present %}<span class="text-muted">({{ line.present|length }} day{{ line.present|length|pluralize }} already have it)</span>{% endif %}
             <a class="ms-2 small" href="{% url 'tournament:team_event_create' slug=tournament.slug %}?kind={{ line.kind|urlencode }}&amp;name={{ line.name|urlencode }}{% if line.missing %}&amp;date={{ line.missing.0|date:'Y-m-d' }}{% endif %}&amp;start={{ line.start|time:'H:i' }}&amp;length={{ line.minutes }}&amp;next={{ return_to|urlencode }}">Open form</a>
           {% endif %}

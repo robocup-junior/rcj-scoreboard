@@ -47,7 +47,7 @@ def test_every_suggested_line_has_an_editable_start_and_length(host_client, star
 def test_the_award_ceremony_line_defaults(started):
     line = next(line for line in breaks_setup.lines(started) if line.key == "award")
     assert (line.label, line.kind, line.day) == (
-        "Award ceremony",
+        "Award / closing ceremony",
         TeamEvent.Kind.AWARD,
         "last",
     )
@@ -63,7 +63,7 @@ def test_creating_the_award_line_makes_one_event_on_the_last_day(host_client, st
     assert response.status_code == 302
     event = started.team_events.get()
     tz = zoneinfo.ZoneInfo(started.timezone)
-    assert event.kind == TeamEvent.Kind.AWARD and event.name == "Award ceremony"
+    assert event.kind == TeamEvent.Kind.AWARD and event.name == "Award / closing ceremony"
     assert event.starts_at.astimezone(tz).date() == started.end_date
     assert event.starts_at.astimezone(tz).time() == datetime.time(15, 0)
     assert event.ends_at - event.starts_at == datetime.timedelta(minutes=60)
@@ -163,6 +163,41 @@ def test_without_overlaps_the_breaks_are_written_in_one_batch_as_drafts(started)
 
 def test_each_line_has_an_open_form_link_with_its_prefill(host_client, started):
     html = host_client.get(_calendar(started)).content.decode()
-    assert html.count("Open form") >= 4
+    assert html.count("Open form") >= 3  # lunch, opening, award / closing
     assert "kind=lunch" in html and "name=Lunch" in html and "length=60" in html
     assert f"date={started.start_date:%Y-%m-%d}" in html
+
+
+def test_there_is_one_award_and_closing_line_and_no_separate_closing_line(started):
+    keys = [line.key for line in breaks_setup.lines(started)]
+    assert keys.count("award") == 1 and "closing" not in keys
+    assert [line.label for line in breaks_setup.lines(started)][:3] == [
+        "Lunch",
+        "Opening ceremony",
+        "Award / closing ceremony",
+    ]
+
+
+def test_an_award_ceremony_from_an_earlier_version_still_counts_as_there(started):
+    created, errors = breaks_setup.create(started, {"award": "15:00"})
+    assert not errors
+    event = created[0]
+    event.name = "Award ceremony"  # what an earlier version of this step called it
+    event.external_ref = {}
+    event.save()
+    line = next(line for line in breaks_setup.lines(started) if line.key == "award")
+    assert line.complete  # a re-run adds nothing
+
+
+def test_the_opening_ceremony_cuts_the_first_days_hours_to_start_at_its_end(started):
+    from core.hours import effective_windows
+    from core.tests.factories import FieldFactory
+
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    table = FieldFactory(tournament=started, name="Table 1")
+    T = datetime.time
+    first, second = started.start_date, started.start_date + datetime.timedelta(days=1)
+    created, errors = breaks_setup.create(started, {"opening": "09:30"})  # 30 min: ends 10:00
+    assert not errors and len(created) == 1
+    assert effective_windows(table, first) == [(T(10, 0), T(17, 0))]  # no match before it ends
+    assert effective_windows(table, second) == [(T(8, 30), T(17, 0))]  # other days follow

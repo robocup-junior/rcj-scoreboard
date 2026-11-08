@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
-from core import setup_checklist, setup_templates, wizard
+from core import setup_templates, wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.contact_retention import archive_tournament, contacts_to_purge
@@ -137,17 +137,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         if catigoal_slug and Cap.TOURNAMENT_CATIGOAL_REFRESH in self.staff.caps():
             ctx["catigoal_refresh_note"] = catigoal_refresh_note_for(self.tournament, catigoal_slug)
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
-            # A tournament with a setup wizard shows its banner and to-dos instead of the
-            # older getting-started checklist.
+            # The wizard's banner; its open steps are also items of the to-do list, the one
+            # list of what is left (SETUP-6: the old getting-started checklist is gone).
             ctx["wizard_enabled"] = wizard.enabled(self.tournament)
             ctx["wizard_open"] = wizard.open_count(self.tournament)
-            if not ctx["wizard_enabled"]:
-                steps = setup_checklist.checklist(self.tournament)
-                if not setup_checklist.is_complete(steps):
-                    ctx["setup_incomplete"] = True
-                    if not self.tournament.setup_checklist_hidden:
-                        ctx["setup_steps"] = steps
-                        ctx["setup_done"] = sum(step.done for step in steps)
             ctx["pending_volunteer_requests"] = self.tournament.volunteer_requests.filter(
                 status=VolunteerRequest.Status.PENDING
             ).count()
@@ -244,24 +237,6 @@ def catigoal_refresh_note_for(tournament, slug) -> str:
         f"match{'es' if played != 1 else ''} and {own} match{'es' if own != 1 else ''} added here "
         "are not touched. New CatiGoal matches are added. You see the counts of what changed afterwards."
     )
-
-
-class SetupChecklistToggleView(CapabilityRequiredMixin, View):
-    """POST ``hidden=1`` dismisses the dashboard checklist; anything else shows it again."""
-
-    required_caps = Cap.TOURNAMENT_SETTINGS
-    http_method_names = ["post"]
-
-    def post(self, request, *args, **kwargs):
-        # Under the row lock, so an archive that committed since dispatch refuses (#213).
-        try:
-            with transaction.atomic():
-                tournament = lock_tournament(self.tournament.pk)
-                tournament.setup_checklist_hidden = request.POST.get("hidden") == "1"
-                tournament.save(update_fields=["setup_checklist_hidden", "updated_at"])
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
-        return redirect("tournament:dashboard", slug=self.tournament.slug)
 
 
 class TournamentVisibilityView(CapabilityRequiredMixin, View):

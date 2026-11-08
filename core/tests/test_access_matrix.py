@@ -283,7 +283,6 @@ CAPABILITIES = {
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:setup_checklist_toggle": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:visibility": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_leagues": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),

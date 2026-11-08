@@ -284,11 +284,6 @@ urlpatterns = [
     path("setup/people/", setup_wizard.SetupPeopleRedirect.as_view(), name="setup_people"),
     path("setup/review/", setup_wizard.SetupOverviewView.as_view(), name="setup_review"),
     path("visibility/", tournament.TournamentVisibilityView.as_view(), name="visibility"),
-    path(
-        "setup-checklist/",
-        tournament.SetupChecklistToggleView.as_view(),
-        name="setup_checklist_toggle",
-    ),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
     path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(

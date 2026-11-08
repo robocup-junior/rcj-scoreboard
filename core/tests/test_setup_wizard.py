@@ -93,7 +93,7 @@ def test_the_bar_shows_on_the_step_page_with_progress_and_the_next_step(host_cli
 def test_the_bar_says_so_when_the_host_is_on_another_page(host_client, started):
     html = host_client.get(_url("team_list_all", started)).content.decode()
     assert "this page is not part of the setup wizard" in html
-    assert "Return to step 2" in html
+    assert "Go back to Setup Wizard" in html  # WZ-04 a
     assert "Continue to" not in html
 
 
@@ -448,12 +448,12 @@ def test_closing_the_bar_leaves_the_banner(host_client, started):
     assert "Setup wizard incomplete" in html
 
 
-def test_a_tournament_without_a_wizard_has_no_banner_and_keeps_its_checklist(
+def test_a_tournament_without_a_wizard_has_no_banner_and_no_checklist(
     host_client, tournament
 ):
     html = host_client.get(_url("dashboard", tournament)).content.decode()
     assert "Setup wizard incomplete" not in html
-    assert "Get set up" in html
+    assert "Get set up" not in html  # SETUP-6: the old checklist is gone
 
 
 def test_the_sidebar_badge_counts_the_open_steps_on_every_page(host_client, started):

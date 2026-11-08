@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from core import event_planner
 from core import hours as hours_module
+from core.default_hours import DEFAULT_DAY_START
 from core.models import Field, Team
 from core.team_events import (
     RED_KINDS,
@@ -22,7 +23,7 @@ from core.team_events import (
     transition_of,
 )
 
-FIRST_OPEN_HOUR = datetime.time(9)
+FIRST_OPEN_HOUR = DEFAULT_DAY_START
 MODES = ("once", "multiple", "per_team")
 
 

@@ -29,8 +29,11 @@
     ui.className = "tiebreak-js";
     var availBox = box("Available criteria");
     var chosenBox = box("Order used after points (first = most important)");
-    ui.appendChild(availBox.wrap);
+    // H-N16: "Order used after points" top left, "Available criteria" right and a little lower.
+    availBox.wrap.className = "tiebreak-available";
+    chosenBox.wrap.className = "tiebreak-chosen";
     ui.appendChild(chosenBox.wrap);
+    ui.appendChild(availBox.wrap);
     root.appendChild(ui);
     root.appendChild(hidden);
     var dragKey = null;

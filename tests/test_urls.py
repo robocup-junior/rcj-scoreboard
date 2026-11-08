@@ -373,7 +373,6 @@ EXPECTED_GATES = {
         "tournament:join_link_action",
         "tournament:join_link_create",
         "tournament:setup",
-        "tournament:setup_checklist_toggle",
         "tournament:visibility",
         "tournament:setup_days",
         "tournament:setup_leagues",
