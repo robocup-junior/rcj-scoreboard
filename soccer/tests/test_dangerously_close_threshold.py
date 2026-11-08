@@ -1,4 +1,5 @@
-"""The two scheduling warning numbers: rest between a team's matches (30) and short notice (60)."""
+"""The one scheduling warning number, "Minimum rest before match" (30, ST-03): a team's gap and a
+match placed close to now."""
 
 import datetime
 
@@ -29,19 +30,19 @@ def _setup(stage, monkeypatch, *, now_offset=-10):
 def test_defaults_for_a_new_tournament():
     field = ScheduleTemplate._meta.get_field
     assert field("rest_threshold_minutes").default == 30
-    assert field("short_notice_minutes").default == 60
+    assert "short_notice_minutes" not in {f.name for f in ScheduleTemplate._meta.get_fields()}
     assert field("transition_minutes").default == 15
 
 
 def test_a_match_moved_to_start_in_10_minutes_warns(stage, monkeypatch):
     tournament, field, match, now = _setup(stage, monkeypatch, now_offset=0)
-    assert tournament.schedule_template.short_notice_minutes == 60
+    assert tournament.schedule_template.rest_threshold_minutes == 30
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([change(match, field, now + 10 * MIN)])
     err = caught.value
     assert err.needs_confirm and err.level == registry.AMBER
     assert registry.SHORT_NOTICE in err.confirm_kinds
-    assert "less than 60 minutes from now" in err.errors[0]
+    assert "less than 30 minutes from now" in err.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start is None
     # "Place it anyway": the confirmation saves it and is logged.
@@ -57,17 +58,28 @@ def test_a_match_moved_to_start_in_two_hours_does_not_warn(stage, monkeypatch):
     assert match.scheduled_start == now + 120 * MIN
 
 
-def test_the_short_notice_limit_is_its_own_setting_not_the_rest_time(stage, monkeypatch):
+def test_one_setting_drives_both_the_team_gap_and_the_close_to_now_warning(stage, monkeypatch):
     tournament, field, match, now = _setup(stage, monkeypatch, now_offset=0)
     template = tournament.schedule_template
-    template.short_notice_minutes = 5
-    template.save(update_fields=["short_notice_minutes"])
-    change_schedule([change(match, field, now + 10 * MIN)])  # 10 min away is not short notice
-    template.short_notice_minutes = 0
-    template.rest_threshold_minutes = 120  # the rest time no longer decides it
-    template.save(update_fields=["short_notice_minutes", "rest_threshold_minutes"])
+    template.rest_threshold_minutes = 5
+    template.save(update_fields=["rest_threshold_minutes"])
+    change_schedule([change(match, field, now + 10 * MIN)])  # 10 min away: not close to now at 5
+    template.rest_threshold_minutes = 0  # 0 turns the warnings off
+    template.save(update_fields=["rest_threshold_minutes"])
     other = pending_match(stage)
-    change_schedule([change(other, field, now + 40 * MIN)])
+    second_field = open_field(tournament, start=datetime.time(8), end=datetime.time(20))
+    change_schedule([change(other, second_field, now + 3 * MIN)])
+
+
+def test_the_settings_form_has_one_field_with_the_decided_label_and_help(host_client, tournament):
+    html = host_client.get(
+        reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert 'name="rest_threshold_minutes"' in html and "short_notice_minutes" not in html
+    assert "Minimum rest before match" in html
+    assert "Short-notice warning" not in html and "Rest between a team" not in html
+    assert "Schedule automatically keeps to it" in html
+    assert "0 turns the warnings off." in html
 
 
 def test_the_rest_warning_uses_the_threshold_and_the_new_name(stage, monkeypatch):
@@ -96,8 +108,5 @@ def test_no_old_minimum_rest_wording_remains():
 def test_the_help_text_renders_on_the_schedule_settings(host_client, stage):
     url = reverse("tournament:schedule_settings", kwargs={"slug": stage.league.tournament.slug})
     html = host_client.get(url).content.decode()
-    assert "Rest between a team&#x27;s matches" in html
-    assert "less than this many minutes apart" in html
-    assert "Short-notice warning" in html
-    assert "start within this many minutes from now" in html
-    assert "minimum rest" not in html.lower()
+    assert "Minimum rest before match" in html
+    assert "Rest between a team" not in html and "Short-notice warning" not in html
