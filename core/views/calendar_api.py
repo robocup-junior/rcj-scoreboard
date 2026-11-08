@@ -874,7 +874,8 @@ class CalendarMoveColumnView(_Api):
 
     def post(self, request, *args, **kwargs):
         from core.views.calendar import may_write_field
-        from soccer.table_swap import TableSwapError, run_move, run_swap
+        from core.visibility import Visibility
+        from soccer.table_swap import TableSwapError, remaining_matches, run_move, run_swap
 
         body = self.body()
         target = self.tournament.fields.filter(pk=_int(body.get("target"))).first()
@@ -918,13 +919,16 @@ class CalendarMoveColumnView(_Api):
                 source_pk = source.pk
                 since = self.local_time(body.get("since"))
                 if apply:
-                    affected = Match.objects.filter(
-                        stage__league__tournament=self.tournament,
-                        field=source,
-                        scheduled_start__gte=since,
-                        is_bye=False,
-                    ).select_related("stage__league")
-                    self.check_items(body, [m for m in affected if allowed(m)])
+                    # Exactly what moves (the move leaves cancelled, forfeited and played
+                    # matches), and only what this caller's calendar carries a token for:
+                    # internal matches of leagues the caller cannot edit are not in the dataset.
+                    shown = []
+                    for m in remaining_matches(self.tournament, source, since):
+                        caps = staff.caps(m.stage.league)
+                        hidden = m.visibility == Visibility.INTERNAL and Cap.SCHEDULE_EDIT not in caps
+                        if allowed(m) and Cap.SCHEDULE_VIEW in caps and not hidden:
+                            shown.append(m)
+                    self.check_items(body, shown)
                 plan = run_swap(
                     self.tournament,
                     source,
