@@ -351,7 +351,7 @@ def test_added_stage_rows_count_as_unsaved_and_enter_saves(host_client, started)
     assert "data-wizard-unsaved" not in plain
     added = host_client.post(_url("stage_series", started), {"add_stage": "SV"}).content.decode()
     form = added[added.index("data-stage-series") :]
-    assert "data-wizard-unsaved" in form[:80]
+    assert "data-wizard-unsaved" in form[: form.index(">")]
     # The first submit button of the form is Save, so Enter in a name saves.
     assert _first_submit(form).group(1) == "Save"
 

@@ -127,6 +127,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             posted[add] = [*rows, series.next_row(rows) or series.Row(name="", kind="")]
             self.focus = f"s.{add}.{len(rows)}.name"
             return self._show(posted, {})
+        selected = request.POST.get("save_league")
+        if selected:
+            leagues = [lg for lg in leagues if lg.abbrev == selected]
         errors: dict[str, str] = {}
         summary = []
         try:

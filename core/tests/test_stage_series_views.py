@@ -76,3 +76,23 @@ def test_a_league_of_another_type_is_not_offered_and_not_accepted(host_client, t
     )
     assert response.status_code == 302
     assert [s.name for s in mine.stages.all()] == ["Old"]
+
+
+def test_save_league_only_writes_its_block(host_client, two_leagues):
+    mine, other = two_leagues
+    previous = list(other.stages.values_list("name", flat=True))
+    response = host_client.post(
+        _url(mine.tournament),
+        {
+            "save_league": mine.abbrev,
+            f"s.{mine.abbrev}.0.name": "New first stage",
+            f"s.{mine.abbrev}.0.kind": "swiss",
+            f"s.{mine.abbrev}.0.rounds": "3",
+            f"s.{other.abbrev}.0.name": "Must not save",
+            f"s.{other.abbrev}.0.kind": "swiss",
+            f"s.{other.abbrev}.0.rounds": "3",
+        },
+    )
+    assert response.status_code == 302
+    assert list(mine.stages.values_list("name", flat=True)) == ["New first stage"]
+    assert list(other.stages.values_list("name", flat=True)) == previous
