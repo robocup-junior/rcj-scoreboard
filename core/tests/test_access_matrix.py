@@ -991,7 +991,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         profile=profile,
         document_file=SubmissionFileFactory(submission=document),
         material_file=_material_file(so, so_team),
-        wide_item=seed_wide_item(tournament, "community_award")[0],
+        wide_item=seed_wide_item(tournament, "community_award", sport="soccer")[0],
         doc_type=_any_sport_type(tournament),
         site_type=tournament_type(tournament, "poster").source,
         answer_image=SubmissionImage.objects.create(

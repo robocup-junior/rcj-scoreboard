@@ -97,6 +97,8 @@ def _form(w, **extra):
 
 def test_the_screen_has_the_picker_the_tree_the_filter_and_the_four_buttons(world):
     MailTemplateFactory(tournament=world.t, name="Welcome desk", purpose="")
+    # A transactional test elsewhere may have flushed the migration-seeded system templates.
+    MailTemplateFactory(tournament=None, name="System one", is_system=True, purpose="")
     html = world.c.get(_url(world)).content.decode()
     for text in (
         "Template",

@@ -19,6 +19,7 @@ from documents.submit import _validate_answers
 from documents.tests.factories import (
     SITE_TYPE_NAMES,
     TeamPortalFactory,
+    ensure_site_library,
     item_pk,
     seed_item,
     seed_standard,
@@ -44,6 +45,7 @@ def _config_url(league, kind):
 
 
 def _site_types():
+    ensure_site_library()  # a transactional test elsewhere may have flushed the seeded library
     return {t.name: t for t in DocumentType.objects.filter(tournament__isnull=True)}
 
 
