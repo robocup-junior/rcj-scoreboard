@@ -34,7 +34,7 @@
         <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a> first.
       </div>
     {% elif not tournament.is_archived %}
-      <form method="post" class="row g-2 align-items-end">
+      <form method="post" class="row g-2 align-items-start">
         {% csrf_token %}
         <input type="hidden" name="action" value="add">
         <input type="hidden" name="document" value="{{ document.pk }}">

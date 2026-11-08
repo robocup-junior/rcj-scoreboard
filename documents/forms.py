@@ -59,6 +59,8 @@ class ReviewAssignmentForm(forms.Form):
             "user"
         )
         self.fields["team"].queryset = league.teams.order_by("name")
+        self.fields["review_block"].label_from_instance = lambda block: block.title
+        self.fields["reviewer"].label_from_instance = lambda reviewer: reviewer.user.email
 
 
 class ReviewAssignmentCsvImportForm(forms.Form):
