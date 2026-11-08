@@ -68,6 +68,7 @@ WRITERS: dict[str, str] = {
     "core.OutboundEmail": "tournament:mail_compose",
     "core.Mailing": "tournament:mail_compose",
     "core.EventCategory": "tournament:event_categories",
+    "core.ContactKind": "tournament:contact_kinds",
     "core.TeamEvent": "tournament:team_event_create",
     "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
@@ -78,7 +79,7 @@ WRITERS: dict[str, str] = {
     "soccer.Inspection": "soccer:robot_inspection",
     "soccer.InspectionCondition": "soccer:robot_inspection",
     "soccer.InspectionMeasurement": "soccer:robot_inspection",
-    "soccer.RefereeAvailability": "tournament:referee_edit",
+    "soccer.RefereeAvailability": "tournament:calendar_referees_paint",
     "soccer.RefereeLeagueEligibility": "tournament:referee_edit",
     "soccer.MatchReferee": "soccer:match_referee_assign",
     "soccer.ResultSubmission": "soccer_api:match_result",
@@ -86,7 +87,7 @@ WRITERS: dict[str, str] = {
     "soccer.FieldAvailability": "tournament:calendar_paint",
     "soccer.FieldHoursDay": "tournament:calendar_paint",
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
-    "rescue.RescueTeamProfile": "rescue:team_portal_create",
+    "rescue.RescueTeamProfile": "rescue:team_document",  # the document POST creates its profile via TeamPortalMixin
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
     "rescue.CabinetFile": "rescue:cabinet_league",
     "rescue.MaterialsSeeded": "materials:hub",  # marks that the standard items were created once

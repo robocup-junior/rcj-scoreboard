@@ -41,7 +41,13 @@ def test_changing_the_person_asks_in_red_then_clears_the_old_details(host_page, 
     )
     page.goto(f"/t/{smoke.tournament.slug}/leagues/{smoke.league.abbrev}/teams/{team.pk}/edit/")
     page.locator('input[name="contacts-0-email"]').fill("new@example.test")
-    page.get_by_role("button", name="Save changes").click()
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url.endswith(f"/teams/{team.pk}/edit/")
+        )
+    ) as first_save:
+        page.locator("#team-edit-form").get_by_role("button", name="Save", exact=True).click()
+    assert first_save.value.status == 400  # the required consent-reset confirmation
     confirm = page.locator("[data-clear-old-confirm]")
     expect(confirm).to_be_visible()
     expect(
@@ -52,7 +58,12 @@ def test_changing_the_person_asks_in_red_then_clears_the_old_details(host_page, 
     contact.refresh_from_db()
     assert contact.email == "new@example.test" and contact.phone == ""
     assert contact.consent_at is None
-    # the first save answers 400 by design (the form comes back with the red box)
+    # Only the deliberately exercised validation response is allowed; JS exceptions,
+    # other failed resources, and later failures still fail this test/its console fixture.
+    expected = "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    assert page.console_errors.count(expected) <= 1
+    page.console_errors[:] = [error for error in page.console_errors if error != expected]
+    assert_no_console_errors(page)
 
 
 def test_new_team_from_an_empty_league_and_the_csv_button(host_page, smoke):

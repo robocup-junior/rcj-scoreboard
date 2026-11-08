@@ -10,11 +10,13 @@ Inputs, all reused from ``test_access_matrix.py``: ``CALLERS``, ``build_world``,
 walk and ``expected_outcome``. Only tournament-mounted GET routes are compared; root-mounted
 routes (login, join, shortlinks, ...) are outside the dashboard crawl by definition.
 
-Two explicit lists, both keyed by route name, are the only ways a route escapes:
+Three explicit lists, all keyed by route name, are the only ways a route escapes:
 
 * ``UNLINKED``: the route is not a screen that a menu should offer (token pages, APIs, exports,
   data feeds, legacy redirects, pages opened only by a mail or a QR code, ...), each with its
   reason. Growing it needs the user's OK (plan section 0 and W3-R2).
+* ``UNLINKED_FOR_CALLERS``: like ``UNLINKED`` but for named callers only, for a decided "no link"
+  (GAP-league_list c).
 * ``KNOWN_GAPS``: a screen that should be reachable and is not yet. Each names the ledger row
   and the wave-3 task that links it. The test reports them as expected failures (xfail), and it
   fails as soon as a gap is closed, so the entry must be deleted then.
@@ -156,6 +158,29 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
     ("tournament:stage_create_next", RESCUE): (
         "the 'next stage' form builds a soccer stage plan; Rescue stages are added with "
         "'+ New Rescue stage' (templates/rescue/league.html:12)"
+    ),
+}
+
+
+# route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
+# route for the named callers only, so a staff gap on the same route still fails.
+UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
+    "tournament:league_list": (
+        (
+            "anon-public",
+            "inactive_host-public",
+            "inactive_superuser-public",
+            "viewer-private",
+            "viewer-public",
+            "referee-private",
+            "referee-public",
+            "foreign_admin-private",
+            "foreign_admin-public",
+            "assigned_referee-private",
+            "assigned_referee-public",
+        ),
+        "GAP-league_list c (user, 2026-11-07): for visitors and non-staff, the Dashboard's "
+        "Leagues panel is the list; no link is added",
     ),
 }
 
@@ -464,35 +489,59 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
         "",
         "Soccer's fixtures page sends Withdraw to the team page instead; the Rescue list page that links this page has no link itself (NEW-WITHDRAW)",
     ),
-    "tournament:league_list": (
-        (
-            "anon-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
-        ),
-        "GAP-league_list",
-        "",
-        "signed-out visitors of a public tournament may open the Leagues page; the sidebar that links it is shown only after signing in",
-    ),
     "tournament:referee_detail": (
         (
             "anon-public",
             "inactive_host-public",
             "inactive_superuser-public",
+            "viewer-private",
+            "viewer-public",
+            "referee-private",
+            "referee-public",
+            "foreign_admin-private",
+            "foreign_admin-public",
+            "assigned_referee-private",
+            "assigned_referee-public",
         ),
         "GAP-referee_detail",
-        "",
-        "a signed-out visitor may open a referee's page; the Referees list names are not links for them",
+        "W3-E9",
+        "a visitor or participant may open a referee's page; the Referees entry is staff only now (VA-01) and the names are not links for them; W3-E9 makes referee pages sign-in only (GAP-referee_detail b)",
     ),
     "tournament:referee_matches": (
         (
             "anon-public",
             "inactive_host-public",
             "inactive_superuser-public",
+            "viewer-private",
+            "viewer-public",
+            "referee-private",
+            "referee-public",
+            "foreign_admin-private",
+            "foreign_admin-public",
+            "assigned_referee-private",
+            "assigned_referee-public",
         ),
         "GAP-referee_detail",
-        "",
+        "W3-E9",
         "a signed-out visitor may open a referee's schedule; it is linked from the referee's page, which they cannot reach",
+    ),
+    "tournament:field_detail_all": (
+        (
+            "viewer-private",
+            "viewer-public",
+            "referee-private",
+            "referee-public",
+            "foreign_admin-private",
+            "foreign_admin-public",
+            "assigned_referee-private",
+            "assigned_referee-public",
+            "anon-public",
+            "inactive_host-public",
+            "inactive_superuser-public",
+        ),
+        "GAP-field_detail_all",
+        "",
+        "a visitor or participant may open a field's page; the Fields entry is staff only now (VA-01) and no decision says where they reach it (GAP-field_detail_all, open)",
     ),
     "tournament:setup_inspection": (
         (
@@ -576,10 +625,18 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "anon-public",
             "inactive_host-public",
             "inactive_superuser-public",
+            "viewer-private",
+            "viewer-public",
+            "referee-private",
+            "referee-public",
+            "foreign_admin-private",
+            "foreign_admin-public",
+            "assigned_referee-private",
+            "assigned_referee-public",
         ),
         "GAP-team_list_all",
-        "",
-        "signed-out visitors of a public tournament may open the Teams page; the sidebar that links it is shown only after signing in",
+        "W3-E7",
+        "visitors and non-staff may open the Teams page; the Teams entry is staff only now (VA-01); GAP-team_list_all a puts a Teams button on the Dashboard (W3-E7)",
     ),
 }
 
@@ -618,9 +675,7 @@ def reach_world(public: bool):
     # worker has run, so fixed orders (50/60/70) fell behind the world's stages and the Swiss
     # stage was not the last one on a busy worker. Count up from above every existing stage.
     base = max([s.order for s in league.stages.all()] + [0]) + 1
-    swiss = StageFactory(
-        league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS, order=base + 20
-    )
+    swiss = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS, order=base + 20)
     SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
     for _ in range(4):
         StageEntryFactory(stage=swiss)
@@ -752,6 +807,11 @@ def test_every_screen_a_role_may_open_is_linked_for_that_role(kind, public, sett
     missing = {key: label for key, label in wanted.items() if key not in linked}
     missing = {k: v for k, v in missing.items() if k[0] not in UNLINKED}
     missing = {k: v for k, v in missing.items() if k not in UNLINKED_FOR_SPORT}
+    missing = {
+        k: v
+        for k, v in missing.items()
+        if not (k[0] in UNLINKED_FOR_CALLERS and test_id in UNLINKED_FOR_CALLERS[k[0]][0])
+    }
     unexpected = {k: v for k, v in missing.items() if not known(k[0])}
     closed = sorted(
         name
