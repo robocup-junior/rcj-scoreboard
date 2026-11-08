@@ -71,13 +71,8 @@ def _type_pk(tournament):
     return tournament_type(tournament, "community_award").pk
 
 
-def test_the_template_seeds_an_unscored_optional_vote_for_everyone(client, tournament, host, world):
-    response = client.post(
-        reverse("documents:hub", kwargs={"slug": tournament.slug}),
-        {"action": "add_item", "league": "everyone", "type": _type_pk(tournament)},
-    )
-    config = Document.objects.get(type__name=SITE_TYPE_NAMES["community_award"])
-    assert response.status_code == 302
+def test_the_template_seeds_an_unscored_optional_vote_for_everyone(tournament):
+    config = _award(tournament)
     assert config.league_id is None and config.sport == ""
     assert config.requirement == "optional" and config.is_unscored
     assert not config.review_blocks.exists()
@@ -87,17 +82,12 @@ def test_the_template_seeds_an_unscored_optional_vote_for_everyone(client, tourn
     assert why["type"] == "input" and not why["required"]
 
 
-def test_the_type_is_offered_only_to_everyone_and_not_twice(client, tournament, host, world):
+def test_the_template_is_no_longer_added_from_the_hub(client, tournament, host, world):
     hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
-    pk = _type_pk(tournament)
-    assert f'value="{pk}"' in client.get(hub).content.decode()
-    # A league cannot add it.
-    client.post(hub, {"action": "add_item", "league": world["se"].pk, "type": pk})
+    assert f'value="{_type_pk(tournament)}"' not in client.get(hub).content.decode()
+    for target in ("everyone", world["se"].pk):
+        client.post(hub, {"action": "add_item", "league": target, "type": _type_pk(tournament)})
     assert not Document.objects.filter(type__name=SITE_TYPE_NAMES["community_award"]).exists()
-    client.post(hub, {"action": "add_item", "league": "everyone", "type": pk})
-    again = client.post(hub, {"action": "add_item", "league": "everyone", "type": pk})
-    assert again.status_code == 302
-    assert Document.objects.filter(type__name=SITE_TYPE_NAMES["community_award"]).count() == 1
 
 
 def test_the_same_template_is_refused_for_all_soccer_teams(client, tournament, host, world):

@@ -146,15 +146,24 @@ def test_a_team_that_handed_a_wide_item_in_is_no_longer_missing_it(tournament, s
     assert missing_items_by_team(tournament) == {team.pk: []}
 
 
-def test_the_hub_has_the_two_wide_groups_above_the_leagues(client, tournament, se, host):
-    item = add_wide_document(tournament, None, "Code of conduct")
+def test_the_hub_lists_a_wide_item_in_every_league_it_reaches(
+    client, tournament, se, sl, rescue_league, host
+):
+    everyone = add_wide_document(tournament, None, "Code of conduct")
+    soccer = add_wide_document(tournament, None, "Venue rules", "soccer")
     html = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug})).content.decode()
-    marks = ("league-everyone", "league-soccer", f"league-{se.pk}")
-    everyone, soccer, league = (html.index(f'id="{m}"') for m in marks)
-    assert everyone < soccer < league
-    assert "Code of conduct" in html
-    url = reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
-    assert url in html
+    assert 'id="league-everyone"' not in html and 'id="league-soccer"' not in html
+    cards = {
+        lg.abbrev: html[html.index(f'id="league-{lg.pk}"') :] for lg in (se, sl, rescue_league)
+    }
+    for abbrev in ("SE", "SL", "RL"):
+        assert "Code of conduct" in cards[abbrev].split("</details>")[0]
+    assert "Venue rules" in cards["SE"].split("</details>")[0]
+    assert "Venue rules" not in cards["RL"].split("</details>")[0]
+    assert "shared with all teams" in html and "shared with all soccer teams" in html
+    for item in (everyone, soccer):
+        url = reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
+        assert url in html
 
 
 def _data(config, **extra):
@@ -211,48 +220,11 @@ def test_nothing_refuses_a_scored_item_it_just_is_not_offered(client, tournament
     assert config.league_id == se.pk
 
 
-def test_an_unscored_item_moves_to_everyone_and_the_hub_lists_it_there(
-    client, tournament, se, sl, host
-):
+def test_no_document_is_offered_everyone_or_all_soccer_teams(client, tournament, se, sl, host):
     from documents.types import add_document
 
     config = add_document(se, None, "Safety declaration")
-    assert "everyone" in _scope_choices(client, se, config)
-    response = client.post(
-        reverse(
-            "documents:settings",
-            kwargs={"slug": tournament.slug, "abbrev": se.abbrev, "pk": config.pk},
-        ),
-        _data(config, scope="everyone", unscored="on"),
-    )
-    config.refresh_from_db()
-    assert config.league_id is None and config.sport == ""
-    assert response.status_code == 302
-    assert response["Location"] == reverse(
-        "documents:settings_wide", kwargs={"slug": tournament.slug, "pk": config.pk}
-    )
-    assert items_for_team(TeamFactory(league=sl)).filter(pk=config.pk).exists()
-
-
-def test_a_wide_item_goes_back_to_one_league(client, tournament, se, sl, host):
-    item = add_wide_document(tournament, None, "Safety declaration", "soccer")
-    url = reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
-    choices = [v for v, _ in client.get(url).context["form"].fields["scope"].choices]
-    assert choices == ["everyone", "soccer", f"league:{se.pk}", f"league:{sl.pk}"]
-    response = client.post(url, _data(item, scope=f"league:{sl.pk}", unscored="on"))
-    item.refresh_from_db()
-    assert item.league_id == sl.pk and item.sport == ""
-    assert response["Location"] == reverse(
-        "documents:settings",
-        kwargs={"slug": tournament.slug, "abbrev": "SL", "pk": item.pk},
-    )
-
-
-def test_moving_to_a_scope_that_has_the_name_is_refused(client, tournament, se, host):
-    from documents.types import add_document
-
-    add_wide_document(tournament, None, "Safety declaration")
-    config = add_document(se, None, "Safety declaration")
+    assert _scope_choices(client, se, config) == [f"league:{se.pk}"]
     response = client.post(
         reverse(
             "documents:settings",
@@ -263,6 +235,16 @@ def test_moving_to_a_scope_that_has_the_name_is_refused(client, tournament, se, 
     assert response.status_code == 400
     config.refresh_from_db()
     assert config.league_id == se.pk
+
+
+def test_a_wide_item_keeps_its_scope_and_cannot_move(client, tournament, se, sl, host):
+    item = add_wide_document(tournament, None, "Safety declaration", "soccer")
+    url = reverse("documents:settings_wide", kwargs={"slug": tournament.slug, "pk": item.pk})
+    choices = [v for v, _ in client.get(url).context["form"].fields["scope"].choices]
+    assert choices == ["soccer"]
+    assert client.post(url, _data(item, scope=f"league:{sl.pk}", unscored="on")).status_code == 400
+    item.refresh_from_db()
+    assert item.league_id is None and item.sport == "soccer"
 
 
 def test_the_wide_settings_page_has_no_review_links_and_deletes(client, tournament, se, host):
@@ -286,35 +268,25 @@ def test_a_wide_item_url_never_opens_a_league_row(client, tournament, se, host):
     assert response.status_code == 404
 
 
-def test_only_a_host_creates_or_edits_an_everyone_document(client, tournament, se):
+def test_only_a_host_edits_an_everyone_document(client, tournament, se):
     from core.models import StaffGrant
 
     everyone = add_wide_document(tournament, None, "Code of conduct")
     soccer = add_wide_document(tournament, None, "Venue rules", "soccer")
-    hub = reverse("documents:hub", kwargs={"slug": tournament.slug})
     settings = lambda doc: reverse(  # noqa: E731
         "documents:settings_wide", kwargs={"slug": tournament.slug, "pk": doc.pk}
     )
     committee = UserFactory()
     StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
     client.force_login(committee)
-    assert (
-        client.post(hub, {"action": "add_item", "league": "everyone", "name": "X"}).status_code
-        == 404
-    )
     assert client.get(settings(everyone)).status_code == 404
     assert client.get(settings(soccer)).status_code == 200
     html = client.get(settings(soccer)).content.decode()
     assert 'value="everyone"' not in html
-    assert Document.objects.filter(league=None, sport="", name="X").count() == 0
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
     client.force_login(host)
     assert client.get(settings(everyone)).status_code == 200
-    assert (
-        client.post(hub, {"action": "add_item", "league": "everyone", "name": "X"}).status_code
-        == 302
-    )
 
 
 def test_the_still_has_to_hand_in_filter_covers_rescue_documents(tournament, rescue_league):

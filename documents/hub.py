@@ -6,7 +6,6 @@ document (requirement, hand-in mode, deadline, late rule, rubric, ranking weight
 
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from types import SimpleNamespace
 
 from django.contrib import messages
 from django.db.models import Count, Q
@@ -33,7 +32,6 @@ from documents.deadlines import (
 from documents.forms import TeamDocumentForm, name_taken
 from documents.models import (
     Document,
-    DocumentType,
     Reviewer,
     Submission,
 )
@@ -48,9 +46,7 @@ from documents.scoring import (
 from documents.submissions import handin_mail_status
 from documents.types import (
     add_document,
-    add_wide_document,
     type_differences,
-    types_for_everyone,
     types_for_league,
 )
 
@@ -158,34 +154,13 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
         }
 
 
-#: The two groups above the leagues on the Documents tab: who they reach, their title and the
-#: line under it. ``sport`` is what ``Document.sport`` holds for their items. Soccer-only on
-#: purpose: another sport's "all teams" group also needs its own wide_sports() rule, scope
-#: choices and Cabinet folder, so add it together with the first sport that asks for one.
-WIDE_GROUPS = (
-    (
-        "everyone",
-        "",
-        "Everyone",
-        "Documents every team hands in, all sports. Unscored documents only.",
-    ),
-    (
-        "soccer",
-        League.Type.SOCCER,
-        "All soccer teams",
-        "Documents every soccer team hands in. Unscored documents only.",
-    ),
-)
-WIDE_SPORTS = {key: sport for key, sport, _title, _sub in WIDE_GROUPS}
-
-
 def documents_tabs(tournament, active, sport=""):
-    """The tab bar of the Documents area: Documents, Hand-ins by team, Reviewers, Templates.
+    """The tab bar of the Documents area: Documents, Status, Reviewers, Templates.
     ``sport`` keeps the sidebar on that sport's entry."""
     slug = tournament.slug
     tabs = [
         ("items", "Documents", "documents:hub"),
-        ("submissions", "Hand-ins by team", "documents:submissions"),
+        ("submissions", "Status", "documents:submissions"),
         ("reviewers", "Reviewers", "documents:reviewers"),
         ("types", "Templates", "documents:tournament_types"),
     ]
@@ -283,31 +258,25 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         )
         for c in with_type.filter(league__in=leagues):
             configs_by_league.setdefault(c.league_id, []).append(c)
-        # The documents with no league of their own: for everyone, or for all soccer teams.
-        wide_groups = self._wide_groups()
-        wide_by_sport = {}
-        if wide_groups:
-            for c in with_type.filter(tournament=self.tournament, league__isnull=True):
-                wide_by_sport.setdefault(c.sport, []).append(c)
-        every = [
-            c for configs in [*configs_by_league.values(), *wide_by_sport.values()] for c in configs
-        ]
-        handed_in = dict(
-            Submission.objects.filter(document__in=every, submitted_at__isnull=False)
-            .values_list("document")
-            .annotate(n=Count("pk"))
-        )
-        late = dict(
-            Submission.objects.filter(document__in=every, late=True)
-            .values_list("document")
-            .annotate(n=Count("pk"))
-        )
-        kept_on_time = dict(
-            Submission.objects.filter(document__in=every, late=True)
-            .filter(versions__late=False)
-            .values_list("document")
-            .annotate(n=Count("pk", distinct=True))
-        )
+        # The documents with no league of their own (for everyone, or for all teams of a sport)
+        # are listed in every league card they reach.
+        wide = list(with_type.filter(tournament=self.tournament, league__isnull=True))
+        every = [*(c for configs in configs_by_league.values() for c in configs), *wide]
+
+        def per_league(qs):
+            """``{(document pk, league pk): n}``: a wide document counts per league it reaches."""
+            return {
+                (doc, league): n
+                for doc, league, n in qs.values_list("document", "portal__team__league").annotate(
+                    n=Count("pk", distinct=True)
+                )
+            }
+
+        mine = Submission.objects.filter(document__in=every)
+        handed_in = per_league(mine.filter(submitted_at__isnull=False))
+        late = per_league(mine.filter(late=True))
+        kept_on_time = per_league(mine.filter(late=True, versions__late=False))
+        editable_wide = set(wide_sports(self.staff))
         teams = dict(
             League.objects.filter(pk__in=[lg.pk for lg in leagues])
             .annotate(n=Count("teams"))
@@ -331,6 +300,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         }
 
         def cell_of(config, league, weights=None):
+            key = (config.pk, league.pk)
             scored_no_rubric = (
                 config.is_on
                 and config.counts_toward_ranking
@@ -339,9 +309,17 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             )
             return {
                 "config": config,
-                "handed_in": handed_in.get(config.pk, 0),
-                "late": late.get(config.pk, 0),
-                "on_time_kept": kept_on_time.get(config.pk, 0),
+                "handed_in": handed_in.get(key, 0),
+                "late": late.get(key, 0),
+                "on_time_kept": kept_on_time.get(key, 0),
+                "wide": (
+                    "shared with all teams"
+                    if not config.sport
+                    else f"shared with all {League.Type(config.sport).label.lower()} teams"
+                )
+                if config.league_id is None
+                else "",
+                "can_edit_wide": config.league_id is None and config.sport in editable_wide,
                 "changed": bool(type_differences(config)),
                 "custom": config.type_id is None,
                 "hand_in_text": hand_in_text(config),
@@ -354,46 +332,21 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "shared_with": sorted(
                     abbrevs.get(lid, "")
                     for lid in shared.get(config.shared_key, [])
-                    if league is None or lid != league.pk
+                    if lid != league.pk
                 )
                 if config.shared_key
                 else [],
             }
 
         rows = []
-        for key, sport, title, sub in wide_groups:
-            configs = wide_by_sport.get(sport, [])
-            cells = [cell_of(c, None) for c in configs]
-            on = [c for c in configs if c.is_on]
-            no_deadline = sum(1 for cell in cells if cell["no_deadline"])
-            rows.append(
-                {
-                    "wide": key,
-                    "league": SimpleNamespace(pk=key, abbrev=title, name=sub),
-                    "cells": cells,
-                    "types": list(types_for_everyone(self.tournament)) if key == "everyone" else [],
-                    "team_count": None,
-                    "mail": None,
-                    "prompts": (
-                        [f"{no_deadline} of {len(on)} documents have no deadline"]
-                        if no_deadline
-                        else []
-                    ),
-                    "done": bool(on) and not no_deadline,
-                    "item_count": len(on),
-                    "reviewer_count": 0,
-                    "handed_in": sum(cell["handed_in"] for cell in cells),
-                    "weights": None,
-                    "deadlines": [],
-                }
-            )
         for league in leagues:
             configs = configs_by_league.get(league.pk, [])
             counting = counting_of(configs)
             weights = effective_weights(counting)
             problems = weight_problems(configs)
-            cells = [cell_of(c, league, weights) for c in configs]
-            on = [c for c in configs if c.is_on]
+            reached = [c for c in wide if not c.sport or c.sport == league.league_type]
+            cells = [cell_of(c, league, weights) for c in [*configs, *reached]]
+            on = [c for c in [*configs, *reached] if c.is_on]
             mail = handin_mail_status(league) if on else None
             no_deadline = sum(1 for cell in cells if cell["no_deadline"])
             no_rubric = [cell["config"].name for cell in cells if cell["rubric_missing"]]
@@ -459,13 +412,6 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             }
         )
         return ctx
-
-    def _wide_groups(self):
-        """The "Everyone" and "All soccer teams" groups the caller may edit; they show on the
-        page of every sport and of soccer."""
-        if self.sport not in ("", League.Type.SOCCER):
-            return ()
-        return tuple(g for g in WIDE_GROUPS if g[1] in wide_sports(self.staff))
 
     def _back(self):
         url = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
@@ -652,26 +598,13 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
 
     @locks_tournament
     def _add_item(self, request):
-        """ "Add document": from one of the tournament's types, or an empty document with a
-        name. The target is a league, or the Everyone / All soccer teams group (no league:
-        unscored, from a type of scope Everyone, Everyone group only, or empty)."""
+        """ "Add document": from one of the tournament's templates, or an empty document with a
+        name, to one league."""
         target = request.POST.get("league")
-        if target in WIDE_SPORTS:
-            league, sport = None, WIDE_SPORTS[target]
-            if sport not in wide_sports(self.staff):
-                raise Http404
-            offered = (
-                types_for_everyone(self.tournament)
-                if target == "everyone"
-                else DocumentType.objects.none()
-            )
-        else:
-            league = next(
-                (lg for lg in self.leagues(all_sports=True) if str(lg.pk) == target), None
-            )
-            if league is None:
-                raise Http404
-            offered = types_for_league(self.tournament, league)
+        league = next((lg for lg in self.leagues(all_sports=True) if str(lg.pk) == target), None)
+        if league is None:
+            raise Http404
+        offered = types_for_league(self.tournament, league)
         raw = request.POST.get("type") or ""
         doc_type = offered.filter(pk=raw).first() if raw.isdigit() else None
         if raw and doc_type is None:
@@ -685,15 +618,9 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         if name_taken(league, chosen, tournament=self.tournament):
             messages.error(
                 request,
-                f"{league.abbrev} already has a document called {chosen}."
-                if league
-                else f"There is already a document for everyone called {chosen}.",
+                f"{league.abbrev} already has a document called {chosen}.",
             )
             return back
-        if league is None:
-            config = add_wide_document(self.tournament, doc_type, name or None, sport)
-            messages.success(request, f"Added {config.name}.")
-            return redirect("documents:settings_wide", slug=self.tournament.slug, pk=config.pk)
         config = add_document(league, doc_type, name or None)
         messages.success(request, f"Added {config.name} to {league.abbrev}.")
         return redirect(
