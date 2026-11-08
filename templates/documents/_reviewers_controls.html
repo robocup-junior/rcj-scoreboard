@@ -1,0 +1,9 @@
+{# The assignment filters of Documents -> Reviewers, inside templates/_saved_filter_bar.html. #}
+<div>{% include "_league_filter.html" with filter_id="rev-league" %}</div>
+<div>
+  <label for="rev-document">Document</label>
+  <select class="form-select form-select-sm{% if document and state.values.document %} set{% endif %}" id="rev-document" name="document">
+    <option value="">All documents</option>
+    {% for doc in documents %}<option value="{{ doc.pk }}"{% if doc == document %} selected{% endif %}>{{ doc.league.abbrev }} &middot; {{ doc.name }}</option>{% endfor %}
+  </select>
+</div>

@@ -12,6 +12,14 @@ from django.urls import reverse
 
 from core.models import League, Stage
 from core.roles import Cap
+from core.saved_filters import sport_key
+
+# core.saved_filters list keys of the Documents and Cabinet pages (one filter per sport each).
+STATUS_LIST = "documents_status"
+STATUS_REVIEWERS_LIST = "documents_status_reviewers"
+REVIEWERS_LIST = "documents_reviewers"
+CABINET_LIST = "cabinet"
+DOCUMENT_LISTS = (STATUS_LIST, STATUS_REVIEWERS_LIST, REVIEWERS_LIST)
 
 
 @dataclass(frozen=True)
@@ -22,7 +30,9 @@ class Tool:
     url_name: str  # reversible from the tournament slug alone
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
     cap: Cap | None = None  # None: everyone who can see the tournament
-    filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
+    #: core.saved_filters list keys of the tool's pages: the sidebar dots a saved filter on any.
+    #: A tool with a ``query`` is a page several sports share and keeps one filter per sport.
+    filter_keys: tuple[str, ...] = ()
     query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
 
     def url(self, slug: str) -> str:
@@ -92,6 +102,7 @@ SPORTS: tuple[Sport, ...] = (
                 "documents:hub",
                 ("documents:",),
                 Cap.DOCS_CONFIGURE,
+                filter_keys=DOCUMENT_LISTS,
                 query=f"?sport={League.Type.RESCUE}",
             ),
             Tool(
@@ -101,6 +112,7 @@ SPORTS: tuple[Sport, ...] = (
                 "cabinet:browse",
                 ("cabinet:",),
                 Cap.TEAM_RESOURCES,
+                filter_keys=(CABINET_LIST,),
                 query=f"?sport={League.Type.RESCUE}",
             ),
             Tool(
@@ -136,7 +148,7 @@ SPORTS: tuple[Sport, ...] = (
                 "Roster, league eligibility and availability.",
                 "tournament:referee_list",
                 ("tournament:referee_",),
-                filter_key="referees",
+                filter_keys=("referees",),
             ),
             Tool(
                 "Inspection (per league)",
@@ -153,6 +165,7 @@ SPORTS: tuple[Sport, ...] = (
                 "documents:hub",
                 ("documents:",),
                 Cap.DOCS_CONFIGURE,
+                filter_keys=DOCUMENT_LISTS,
                 query=f"?sport={League.Type.SOCCER}",
             ),
             Tool(
@@ -162,6 +175,7 @@ SPORTS: tuple[Sport, ...] = (
                 "cabinet:browse",
                 ("cabinet:",),
                 Cap.TEAM_RESOURCES,
+                filter_keys=(CABINET_LIST,),
                 query=f"?sport={League.Type.SOCCER}",
             ),
             Tool(
@@ -205,7 +219,7 @@ class ToolLink:
     description: str
     url: str
     active: bool
-    filter_key: str | None = None
+    filter_keys: tuple[str, ...] = ()
 
 
 def tool_links(
@@ -219,7 +233,7 @@ def tool_links(
             tool.description,
             tool.url(slug),
             tool.owns(view_name, page_sport, sport.key),
-            tool.filter_key,
+            tuple(sport_key(key, sport.key) if tool.query else key for key in tool.filter_keys),
         )
         for tool in sport.tools
         if tool.cap is None or tool.cap in caps

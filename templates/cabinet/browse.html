@@ -1,5 +1,4 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static picklist_tags %}
 
 {% block tournament_heading %}Cabinet{% if sport_label %} &middot; {{ sport_label }}{% endif %}{% endblock %}
 
@@ -39,25 +38,13 @@
 {% endif %}
 
 <div class="rescue-section-label">&#128101; Team folders</div>
-{% if teams or q or selected_leagues %}
-  <div class="panel mb-3 overflow-visible">
-    <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end filter-even" data-live-filter-form>
-      {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
-      <div class="filter-field">
-        {% include "_league_filter.html" with filter_id="cab-league" %}
-      </div>
-      <div class="flex-grow-1">
-        <label class="form-label" for="filter-q">Team name</label>
-        <input id="filter-q" type="text" name="q" class="form-control" value="{{ q }}" placeholder="Search teams&hellip;" autocomplete="off">
-      </div>
-      <button type="submit" class="btn btn-outline-secondary" id="team-filter-submit">Filter</button>
-    </form>
-  </div>
+{% if teams or state.values %}
+  {% include "_saved_filter_bar.html" with controls="cabinet/_filter_controls.html" %}
 {% endif %}
 {% if teams %}
   <div class="rescue-card-grid">
     {% for team in teams %}
-      <div class="rescue-common-card" data-team-row data-search="{{ team.name|lower }}">
+      <div class="rescue-common-card">
         <a href="{% url 'cabinet:team' slug=tournament.slug team_pk=team.pk %}">
         <div class="rescue-common-card-icon">&#128193;</div>
         <div class="rescue-common-card-title">{{ team.name }}</div>
@@ -66,9 +53,7 @@
       </div>
     {% endfor %}
   </div>
-  <div class="panel" id="team-filter-empty" hidden><div class="panel-empty">No team matches.</div></div>
 {% else %}
-  <div class="panel"><div class="panel-empty">{% if q or selected_leagues %}No team matches.{% else %}No teams yet.{% endif %}</div></div>
+  <div class="panel"><div class="panel-empty">{% if state.values %}No team matches.{% else %}No teams yet.{% endif %}</div></div>
 {% endif %}
-<script src="{% static 'js/team_access_filter.js' %}" defer></script>
 {% endblock %}

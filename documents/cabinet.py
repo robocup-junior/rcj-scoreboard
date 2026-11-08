@@ -19,6 +19,15 @@ from django.views.generic import TemplateView, View
 from core.models import League, Team
 from core.picklists import league_filter_groups
 from core.roles import Cap
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
+from core.sports import CABINET_LIST
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile, items_for_team
 from documents.portal import TeamPortalMixin, TeamResourcesRequiredMixin
@@ -83,15 +92,23 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
             .annotate(cabinet_file_count=Count("cabinet_files"))
         )
         allowed = {league.pk for league in leagues}
-        q = (self.request.GET.get("q") or "").strip()
-        picked = {int(v) for v in self.request.GET.getlist("league") if v.isdigit()} & allowed
+        sport = self.page_sport or ""
+        spec = FilterSpec(
+            key=sport_key(CABINET_LIST, sport),
+            fields={"league": leagues_cleaner(self.tournament, within=allowed), "q": clean_text},
+            multi=frozenset({"league"}),
+            carry=("sport",),
+        )
+        state = resolve_filters(self.request, self.tournament, spec)
+        q = state.values.get("q", "")
+        picked = {league.pk for league in state.values.get("league", [])}
+        everyone = Team.objects.filter(league__in=allowed)
         teams = list(
-            Team.objects.filter(league__in=picked or allowed, name__icontains=q)
+            everyone.filter(league__in=picked or allowed, name__icontains=q)
             .select_related("league")
             .annotate(cabinet_file_count=Count("cabinet_files"))
             .order_by("league__order", "league__name", "name")
         )
-        sport = self.page_sport or ""
         files = CabinetFile.objects.filter(tournament=self.tournament, league=None, team=None)
         ctx.update(
             {
@@ -103,6 +120,14 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
                 "q": q,
                 "league_groups": league_filter_groups(leagues),
                 "selected_leagues": sorted(picked),
+                **filter_bar_context(
+                    spec,
+                    state,
+                    shown=len(teams),
+                    total=everyone.count(),
+                    noun="team",
+                    q_label="Team",
+                ),
                 # A sport's page lists that sport's folders only; Everyone stays on the tournament page.
                 "everyone_folder": self.can_use_everyone() and not sport,
                 "everyone_count": files.filter(sport="").count(),

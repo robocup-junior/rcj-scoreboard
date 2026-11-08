@@ -12,34 +12,18 @@
 {% include "documents/_tabs.html" %}
 <p class="muted">One row per team and document, including the ones not handed in yet. Tick teams and mail them; nothing is sent from this page.</p>
 
-<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2 filter-even" aria-label="Filter the hand-ins">
-  {% for key, value in r_hidden %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-  <div class="filter-field">{% include "_league_filter.html" with filter_id="sub-league" %}</div>
-  <div class="filter-field"><label class="form-label" for="f-item">Document</label>
-    <select class="form-select" id="f-item" name="item"><option value="">All items</option>
-      {% for name in item_names %}<option value="{{ name }}"{% if name == item %} selected{% endif %}>{{ name }}</option>{% endfor %}
-    </select></div>
-  <div class="filter-field"><label class="form-label" for="f-status">Status</label>
-    <select class="form-select" id="f-status" name="status"><option value="">All</option>
-      {% for chip in chips %}<option value="{{ chip.key }}"{% if chip.on %} selected{% endif %}>{{ chip.label }}</option>{% endfor %}
-    </select></div>
-  <div class="filter-field"><label class="form-label" for="f-q">Team</label>
-    <input class="form-control" id="f-q" type="search" name="q" value="{{ q }}" placeholder="Search by name"></div>
-  <label class="d-block"><input type="checkbox" name="required" value="1"{% if required %} checked{% endif %}> Required documents only</label>
-  <button type="submit" class="btn btn-outline-secondary">Filter</button>
-</form>
+{% include "_saved_filter_bar.html" with controls="documents/_status_controls.html" other_raw=other_raw %}
 
 <form method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}">
   {# A "missing" selection opens the reminder text, anything else the hand-in link text. #}
   <input type="hidden" name="purpose" value="{% if status == 'missing' %}handin_reminder{% else %}handin_link{% endif %}">
   <div class="d-flex flex-wrap gap-2 mb-2">
-    <button type="button" class="btn btn-sm btn-outline-secondary" data-select-all>Select all shown</button>
     <button type="submit" class="btn btn-sm btn-primary">Mail the selected teams</button>
   </div>
   {% if rows %}
   <div class="table-responsive">
     <table class="table table-sm" aria-label="Hand-ins">
-      <thead><tr><th scope="col"><span class="visually-hidden">Mail</span></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Document</th><th scope="col">Status</th><th scope="col">Reviewers</th><th scope="col">Deadline</th></tr></thead>
+      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="teams" aria-label="Select every team shown"></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Document</th><th scope="col">Status</th><th scope="col">Reviewers</th><th scope="col">Deadline</th></tr></thead>
       <tbody>
       {% for row in rows %}
         <tr>
@@ -68,34 +52,14 @@
       </tbody>
     </table>
   </div>
-  <p class="muted mt-2">{{ rows|length }} row{{ rows|length|pluralize }}</p>
   {% else %}
     <p class="muted">No rows match these filters.</p>
   {% endif %}
 </form>
-<script>
-  document.querySelector("[data-select-all]").addEventListener("click", function () {
-    document.querySelectorAll('input[name="teams"]').forEach(function (box) { box.checked = true; });
-  });
-</script>
 
 <section class="panel mt-4" aria-labelledby="by-reviewer-title">
   <div class="panel-head"><div class="panel-title" id="by-reviewer-title">Reviewers <span class="muted">&middot; {{ reviewer_table|length }}</span></div></div>
-  <form method="get" class="d-flex flex-wrap gap-2 align-items-end p-3 filter-even" aria-label="Filter the reviewers" data-auto-submit>
-    {% for key, value in main_hidden %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-    <div class="filter-field"><span class="form-label d-block">League</span>{% load picklist_tags %}{% picklist "r_league" league_groups selected=r_selected_leagues popover="Leagues" noun="leagues selected" id="rev-league" %}</div>
-    <div class="filter-field"><label class="form-label" for="r-q">Volunteer</label>
-      <input class="form-control" id="r-q" type="search" name="r_q" value="{{ r_q }}" placeholder="Search by name or email"></div>
-    <div class="filter-field"><label class="form-label" for="r-document">Document</label>
-      <select class="form-select" id="r-document" name="r_document"><option value="">All documents</option>
-        {% for name in r_item_names %}<option value="{{ name }}"{% if name == r_document %} selected{% endif %}>{{ name }}</option>{% endfor %}
-      </select></div>
-    <div class="filter-field"><label class="form-label" for="r-status">Status</label>
-      <select class="form-select" id="r-status" name="r_status"><option value="">All</option>
-        {% for key, label in review_states %}<option value="{{ key }}"{% if key == r_state %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select></div>
-    <button type="submit" class="btn btn-outline-secondary" data-auto-submit-fallback>Filter</button>
-  </form>
+  {% include "_saved_filter_bar.html" with controls="documents/_reviewer_status_controls.html" state=r_bar.state chips=r_bar.chips count_label=r_bar.count_label other_raw=r_other_raw %}
   <div class="panel-body muted" style="padding-bottom: 0;">
     What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.
   </div>

@@ -75,7 +75,7 @@ def test_filters_and_chip_counts(world, client):
     html = page.content.decode()
     assert page.status_code == 200
     assert "Beta" in html and "Gamma" in html and "Alpha" not in html
-    assert "2 rows" in html and "Missing 2" not in html
+    assert "2 of 12 rows" in html and "Missing 2" not in html
 
 
 def test_several_leagues_come_in_as_repeated_league_parameters(world, client):
@@ -97,3 +97,59 @@ def test_mail_the_selected_teams_prefills_compose_and_sends_nothing(world, clien
     from core.mail_models import OutboundEmail
 
     assert not OutboundEmail.objects.exists()
+
+
+def test_the_status_filter_is_saved_restored_and_cleared(world, client):
+    tournament, se = world["tournament"], world["se"]
+    url = _url(tournament)
+    client.get(url, {"league": se.pk, "item": "", "status": "", "q": "alp"})
+
+    page = client.get(url)  # a bare visit restores the user's last choice
+
+    html = page.content.decode()
+    assert "Showing your saved filter" in html
+    assert "Alpha" in html and "Beta" not in html and "Gamma" not in html
+    assert {r.team.name for r in page.context["rows"]} == {"Alpha"}
+
+    cleared = client.get(url, {"clear": 1})
+    assert {r.team.name for r in cleared.context["rows"]} == {"Alpha", "Beta", "Gamma"}
+    assert "Showing your saved filter" not in client.get(url).content.decode()
+
+
+def test_the_reviewer_table_has_its_own_saved_filter_and_clear(world, client):
+    tournament = world["tournament"]
+    url = _url(tournament)
+    client.get(url, {"q": "gam"})
+    client.get(url, {"r_q": "nobody", "r_league": "", "r_document": "", "r_status": ""})
+
+    page = client.get(url)
+
+    assert {r.team.name for r in page.context["rows"]} == {"Gamma"}  # the main bar's choice
+    assert page.context["r_q"] == "nobody"  # the reviewer bar's own
+    assert page.context["r_bar"]["state"].restored and page.context["state"].restored
+    client.get(url, {"r_clear": 1})
+    page = client.get(url)
+    assert page.context["r_q"] == "" and {r.team.name for r in page.context["rows"]} == {"Gamma"}
+
+
+def test_the_status_filter_is_kept_per_sport(world, client):
+    tournament = world["tournament"]
+    url = _url(tournament)
+    client.get(url, {"sport": "soccer", "q": "alp"})
+
+    assert {r.team.name for r in client.get(url, {"sport": "soccer"}).context["rows"]} == {"Alpha"}
+    assert len(client.get(url, {"sport": "rescue"}).context["rows"]) == 0
+    assert {r.team.name for r in client.get(url).context["rows"]} == {"Alpha", "Beta", "Gamma"}
+    # The sport rides along on the clear link, so clearing keeps the page's sport.
+    assert "sport=soccer" in client.get(url, {"sport": "soccer"}).context["state"].clear_url
+
+
+def test_the_reviewers_tab_saves_its_league_filter(world, client):
+    tournament, ls = world["tournament"], world["ls"]
+    url = reverse("documents:reviewers", kwargs={"slug": tournament.slug})
+    client.get(url, {"league": ls.pk, "document": ""})
+
+    restored = client.get(url).context["state"]
+    assert restored.restored and [lg.pk for lg in restored.values["league"]] == [ls.pk]
+    assert not client.get(url, {"clear": 1}).context["state"].values
+    assert not client.get(url).context["state"].restored

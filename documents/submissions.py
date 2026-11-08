@@ -11,6 +11,15 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
 from core.picklists import league_filter_groups
 from core.roles import Cap
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
+from core.sports import STATUS_LIST, STATUS_REVIEWERS_LIST
 from documents.conflicts import conflict_reasons
 from documents.models import (
     Document,
@@ -330,6 +339,10 @@ def reviewer_table(rows, *, leagues=(), query="", item=None, state=None) -> list
 
 
 class SubmissionsView(CapabilityRequiredMixin, TemplateView):
+    """Two filter bars, each saved per user and sport (``core.saved_filters``): the hand-ins
+    (``league``, ``item``, ``status``, ``q``, ``required``) and the reviewers (``r_`` fields).
+    Each bar carries the other's choice as hidden inputs, so the URL always names both."""
+
     required_caps = Cap.DOCS_CONFIGURE
     template_name = "documents/submissions.html"
 
@@ -337,34 +350,70 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         get = self.request.GET
         sport = get.get("sport") if get.get("sport") in League.Type.values else ""
-        mine = set(
-            leagues_for(
-                self.request.user, self.tournament, Cap.DOCS_CONFIGURE, sport or None
-            ).values_list("pk", flat=True)
-        )
-        rows = [
-            r
-            for r in submission_rows(self.tournament, with_reviewers=True)
-            if r.team.league_id in mine
-        ]
-        league_ids = {int(v) for v in get.getlist("league") if v.isdigit()}
-        status = get.get("status") if get.get("status") in dict(STATUSES) else None
-        item = get.get("item") or None
-        base, shown = filter_rows(
-            rows,
-            leagues=league_ids,
-            item=item,
-            required_only=bool(get.get("required")),
-            query=get.get("q", ""),
-            status=status,
-        )
-        r_league_ids = {int(v) for v in get.getlist("r_league") if v.isdigit()}
-        r_state = get.get("r_status") if get.get("r_status") in dict(REVIEW_STATES) else None
         leagues = list(
             leagues_for(
                 self.request.user, self.tournament, Cap.DOCS_CONFIGURE, sport or None
             ).order_by("order", "name")
         )
+        mine = {league.pk for league in leagues}
+        rows = [
+            r
+            for r in submission_rows(self.tournament, with_reviewers=True)
+            if r.team.league_id in mine
+        ]
+        item_names = sorted({r.config.name for r in rows})
+        r_item_names = sorted(
+            {r.config.name for r in rows if r.reviewers and r.status != "missing"}
+        )
+
+        spec = FilterSpec(
+            key=sport_key(STATUS_LIST, sport),
+            fields={
+                "league": leagues_cleaner(self.tournament, within=mine),
+                "item": lambda raw: raw if raw in item_names else None,
+                "status": lambda raw: raw if raw in dict(STATUSES) else None,
+                "q": clean_text,
+                "required": lambda raw: raw if raw == "1" else None,
+            },
+            multi=frozenset({"league"}),
+            carry=("sport",),
+        )
+        r_spec = FilterSpec(
+            key=sport_key(STATUS_REVIEWERS_LIST, sport),
+            fields={
+                "r_league": leagues_cleaner(self.tournament, within=mine),
+                "r_q": clean_text,
+                "r_document": lambda raw: raw if raw in r_item_names else None,
+                "r_status": lambda raw: raw if raw in dict(REVIEW_STATES) else None,
+            },
+            multi=frozenset({"r_league"}),
+            carry=("sport",),
+            clear_param="r_clear",
+        )
+        state = resolve_filters(self.request, self.tournament, spec)
+        r_state = resolve_filters(self.request, self.tournament, r_spec)
+        values, r_values = state.values, r_state.values
+
+        league_ids = {league.pk for league in values.get("league", [])}
+        r_league_ids = {league.pk for league in r_values.get("r_league", [])}
+        status = values.get("status")
+        item = values.get("item")
+        base, shown = filter_rows(
+            rows,
+            leagues=league_ids,
+            item=item,
+            required_only="required" in values,
+            query=values.get("q", ""),
+            status=status,
+        )
+        reviewer_rows = reviewer_table(
+            rows,
+            leagues=r_league_ids,
+            query=r_values.get("r_q", ""),
+            item=r_values.get("r_document"),
+            state=r_values.get("r_status"),
+        )
+        reviewer_total = len(reviewer_table(rows))
         from documents.hub import documents_tabs
 
         ctx.update(
@@ -372,26 +421,16 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
                 "tournament": self.tournament,
                 "tabs": documents_tabs(self.tournament, "submissions", sport),
                 "rows": shown,
-                "reviewer_table": reviewer_table(
-                    rows,
-                    leagues=r_league_ids,
-                    query=get.get("r_q", ""),
-                    item=get.get("r_document") or None,
-                    state=r_state,
-                ),
-                "r_selected_leagues": sorted(r_league_ids & mine),
-                "r_q": get.get("r_q", ""),
-                "r_document": get.get("r_document", ""),
-                "r_state": r_state or "",
+                "reviewer_table": reviewer_rows,
+                "league_groups": league_filter_groups(leagues),
+                "selected_leagues": sorted(league_ids),
+                "r_selected_leagues": sorted(r_league_ids),
+                "r_q": r_values.get("r_q", ""),
+                "r_document": r_values.get("r_document", ""),
+                "r_state": r_values.get("r_status", ""),
                 "review_states": REVIEW_STATES,
-                "r_item_names": sorted(
-                    {r.config.name for r in rows if r.reviewers and r.status != "missing"}
-                ),
-                "main_hidden": [
-                    (k, v) for k, vals in get.lists() if not k.startswith("r_") for v in vals
-                ],
-                "r_hidden": [(k, v) for k, vals in get.lists() if k.startswith("r_") for v in vals],
-                "chips": [
+                "r_item_names": r_item_names,
+                "status_chips": [
                     {
                         "key": key,
                         "label": label,
@@ -402,12 +441,40 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
                 ],
                 "total": len(base),
                 "status": status or "",
-                "league_groups": league_filter_groups(leagues),
-                "selected_leagues": sorted(league_ids & mine),
-                "item_names": sorted({r.config.name for r in rows}),
+                "item_names": item_names,
                 "item": item or "",
-                "required": bool(get.get("required")),
-                "q": get.get("q", ""),
+                "required": "required" in values,
+                "q": values.get("q", ""),
+                "sport": sport,
+                "other_raw": r_state.raw,
+                "r_other_raw": state.raw,
+                **filter_bar_context(
+                    spec,
+                    state,
+                    shown=len(shown),
+                    total=len(rows),
+                    noun="row",
+                    q_label="Team",
+                    choices=(
+                        ("item", "Document", {name: name for name in item_names}),
+                        ("status", "Status", dict(STATUSES)),
+                        ("required", "Show", {"1": "Required documents only"}),
+                    ),
+                ),
             }
+        )
+        ctx["r_bar"] = filter_bar_context(
+            r_spec,
+            r_state,
+            shown=len(reviewer_rows),
+            total=reviewer_total,
+            noun="reviewer",
+            q_label="Volunteer",
+            league_field="r_league",
+            q_field="r_q",
+            choices=(
+                ("r_document", "Document", {name: name for name in r_item_names}),
+                ("r_status", "Status", dict(REVIEW_STATES)),
+            ),
         )
         return ctx

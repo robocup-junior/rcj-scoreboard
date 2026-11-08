@@ -1,5 +1,5 @@
 {# Context comes from core.context_processors.nav; `tournament` from the scoped view. #}
-{% load wizard_extras %}
+{% load wizard_extras saved_filter_extras %}
 {% with view_name=request.resolver_match.view_name %}
 <div class="side-section">Workspace</div>
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
@@ -118,7 +118,7 @@
           {% if group.tools %}
             <div class="side-tools">
               {% for tool in group.tools %}
-                <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}">{{ tool.label }}{% if tool.filter_key and tool.filter_key in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}</a>
+                <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}">{{ tool.label }}{% if tool.filter_keys|any_in:nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}</a>
               {% endfor %}
             </div>
           {% endif %}

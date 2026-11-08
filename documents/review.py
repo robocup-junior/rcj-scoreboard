@@ -65,6 +65,14 @@ from core.mixins import (
 from core.picklists import league_filter_groups
 from core.richtext import sanitize_host_html
 from core.roles import Cap
+from core.saved_filters import (
+    FilterSpec,
+    filter_bar_context,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
+from core.sports import REVIEWERS_LIST
 from documents.conflicts import conflict_reasons
 from documents.models import (
     MINIMUM_REVIEWER,
@@ -648,16 +656,33 @@ class AssignmentActions:
         chosen document, and the assignments of the filtered scope."""
         from documents.forms import ReviewAssignmentCsvImportForm, ReviewAssignmentForm
 
-        get = self.request.GET
         leagues = self.leagues()
         mine = {league.pk for league in leagues}
-        league_ids = {int(v) for v in get.getlist("league") if v.isdigit()} & mine
+        spec = FilterSpec(
+            key=sport_key(REVIEWERS_LIST, self.sport),
+            fields={
+                "league": leagues_cleaner(self.tournament, within=mine),
+                "document": lambda raw: (
+                    raw
+                    if raw.isdigit()
+                    and len(raw) < 19
+                    and Document.objects.filter(pk=raw, league__in=mine).exists()
+                    else None
+                ),
+            },
+            multi=frozenset({"league"}),
+            carry=("sport",),
+        )
+        state = resolve_filters(self.request, self.tournament, spec)
+        league_ids = {league.pk for league in state.values.get("league", [])}
         documents = assignable_documents(
             [league for league in leagues if not league_ids or league.pk in league_ids]
         )
-        chosen = next((d for d in documents if str(d.pk) == get.get("document")), None)
-        if chosen is None and len(documents) == 1:
-            chosen = documents[0]
+        chosen = next((d for d in documents if str(d.pk) == state.values.get("document")), None)
+        if chosen is None:
+            state.values.pop("document", None)  # a saved document the league filter leaves out
+            if len(documents) == 1:
+                chosen = documents[0]
         scope = [chosen] if chosen else documents
         assignments = (
             ReviewAssignment.objects.filter(review_block__document__in=scope)
@@ -692,7 +717,23 @@ class AssignmentActions:
                 row["all_teams"] = True
             else:
                 row["teams"].append(assignment)
+        everything = ReviewAssignment.objects.filter(review_block__document__league__in=leagues)
+        total = everything.values("review_block_id", "reviewer_id").distinct().count()
         return {
+            **filter_bar_context(
+                spec,
+                state,
+                shown=len(grouped),
+                total=total,
+                noun="assignment",
+                choices=(
+                    (
+                        "document",
+                        "Document",
+                        {str(d.pk): f"{d.league.abbrev} · {d.name}" for d in documents},
+                    ),
+                ),
+            ),
             "league_groups": league_filter_groups(leagues),
             "selected_leagues": sorted(league_ids),
             "documents": documents,

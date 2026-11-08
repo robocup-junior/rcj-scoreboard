@@ -25,6 +25,11 @@ class FilterSpec:
     fields: dict[str, Callable[[str], object | None]]
     #: Fields that take several values (``?cat=a&cat=b``); they are joined with commas.
     multi: frozenset[str] = frozenset()
+    #: Parameters that are not filters but belong to the page (``?sport=``): the clear link and
+    #: the chips' remove links carry them, they are never saved.
+    carry: tuple[str, ...] = ()
+    #: The parameter that forgets the saved filter; a page with two filter bars gives each its own.
+    clear_param: str = "clear"
 
 
 @dataclass
@@ -33,6 +38,11 @@ class FilterState:
     restored: bool = False
     saved_at: datetime | None = None
     clear_url: str = ""
+    #: The ``spec.carry`` parameters of this request, for the links that stay on the page.
+    carry: dict = field(default_factory=dict)
+    #: The raw GET strings of ``values``: what a second filter bar on the same page carries as
+    #: hidden inputs so that submitting one bar keeps the other's choice in the URL.
+    raw: dict = field(default_factory=dict)
 
 
 def _clean(spec: FilterSpec, raw_values) -> tuple[dict, dict]:
@@ -66,19 +76,22 @@ def resolve_filters(request, tournament, spec: FilterSpec) -> FilterState:
     user = request.user
     authenticated = user.is_authenticated
     # ``next`` is the Back link's round-trip, not a filter field: it is carried, never saved.
+    carry = {name: request.GET[name] for name in spec.carry if request.GET.get(name)}
     clear_params = {
-        "clear": 1,
+        spec.clear_param: 1,
+        **carry,
         **({"next": next_url} if (next_url := safe_next_url(request)) else {}),
     }
-    state = FilterState(clear_url=f"{request.path}?{urlencode(clear_params)}")
+    state = FilterState(clear_url=f"{request.path}?{urlencode(clear_params)}", carry=carry)
 
-    if request.GET.get("clear"):
+    if request.GET.get(spec.clear_param):
         if authenticated:
             _save(user, tournament, spec, {})
         return state
 
     if any(name in request.GET for name in spec.fields):
         state.values, raws = _clean(spec, request.GET)
+        state.raw = raws
         if authenticated:
             _save(user, tournament, spec, raws)
         return state
@@ -91,6 +104,7 @@ def resolve_filters(request, tournament, spec: FilterSpec) -> FilterState:
         return state
     stored = row.value if isinstance(row.value, dict) else {}
     state.values, raws = _clean(spec, stored)
+    state.raw = raws
     if raws != stored:
         _save(user, tournament, spec, raws)
     if state.values:
@@ -119,25 +133,32 @@ def league_cleaner(tournament) -> Callable[[str], League | None]:
     return clean
 
 
-def leagues_cleaner(tournament) -> Callable[[str], list[League] | None]:
+def leagues_cleaner(tournament, within=None) -> Callable[[str], list[League] | None]:
     """Cleaner for a comma list of league ids (a ``multi`` field); ids outside ``tournament``
-    drop, and none left cleans to None. The value is the leagues in tournament order."""
+    (or, when given, outside the ``within`` league ids) drop, and none left cleans to None. The
+    value is the leagues in tournament order."""
 
     def clean(raw: str) -> list[League] | None:
         ids = [int(t) for t in raw.split(",") if t.strip().isdigit() and len(t.strip()) < 19]
         if not ids:
             return None
-        leagues = list(
-            League.objects.filter(tournament=tournament, pk__in=ids)
-            .select_related("inspection_profile")
-            .order_by("order", "abbrev")
-        )
+        found = League.objects.filter(tournament=tournament, pk__in=ids)
+        if within is not None:
+            found = found.filter(pk__in=within)
+        leagues = list(found.select_related("inspection_profile").order_by("order", "abbrev"))
         return leagues or None
 
     return clean
 
 
-def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) -> list[dict]:
+def sport_key(base: str, sport: str = "") -> str:
+    """The list key of a page that has one filter per sport (``?sport=``): ``base`` or ``base:sport``."""
+    return f"{base}:{sport}" if sport else base
+
+
+def filter_chips(
+    spec: FilterSpec, active: dict, next_url: str | None = None, carry: dict | None = None
+) -> list[dict]:
     """One chip per active field, ``active`` mapping field -> ``(label, text, raw GET value)``.
 
     A ``multi`` field's ``text`` is a list of ``(value, text)`` pairs and its raw value the
@@ -145,7 +166,8 @@ def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) ->
 
     A chip's remove link carries every other active value and the emptied field, so the request
     still names all of the spec's fields (a request carrying any of them is a full choice).
-    ``next_url`` (the validated Back target) rides along so the Back link survives filtering.
+    ``next_url`` (the validated Back target) and ``carry`` (the spec's page parameters) ride along
+    so the Back link and the page's sport survive filtering.
     """
 
     def link(overrides: dict) -> str:
@@ -153,6 +175,7 @@ def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) ->
             other: overrides.get(other, active[other][2] if other in active else "")
             for other in spec.fields
         }
+        params.update(carry or {})
         if next_url:
             params["next"] = next_url
         return "?" + urlencode(params)
@@ -178,10 +201,14 @@ def filter_bar_context(
     noun: str,
     choices: tuple = (),
     next_url: str | None = None,
+    q_label: str = "Name",
+    league_field: str = "league",
+    q_field: str = "q",
 ) -> dict:
     """What ``_saved_filter_bar.html`` needs: ``state``, ``chips`` and ``count_label``.
 
-    ``league`` and ``q`` are the fields every list shares; ``choices`` adds one chip per further
+    ``league`` and ``q`` (or the ``league_field`` / ``q_field`` a page names them, ``q_label`` the
+    chip's label) are the fields every list shares; ``choices`` adds one chip per further
     field, as ``(field, label, {value: text})``, after them. The chips come from
     ``filter_chips``: a chip's remove link carries every other active value and the emptied
     field. ``next_url`` (the validated Back target) rides along so the Back link survives
@@ -189,17 +216,17 @@ def filter_bar_context(
     """
     values = state.values
     active = {}  # field -> (label, text, raw GET value)
-    if "league" in values:
-        leagues = values["league"]
+    if league_field in values:
+        leagues = values[league_field]
         if not isinstance(leagues, (list, tuple)):  # a spec whose league field is single
             leagues = [leagues]
-        active["league"] = (
+        active[league_field] = (
             "League",
             [(str(lg.pk), lg.abbrev) for lg in leagues],
             ",".join(str(lg.pk) for lg in leagues),
         )
-    if "q" in values:
-        active["q"] = ("Name", values["q"], values["q"])
+    if q_field in values:
+        active[q_field] = (q_label, values[q_field], values[q_field])
     for name, label, texts in choices:
         if name in values:
             active[name] = (label, texts[values[name]], values[name])
@@ -208,6 +235,6 @@ def filter_bar_context(
     unit = noun if total == 1 else f"{noun}s"
     return {
         "state": state,
-        "chips": filter_chips(spec, active, next_url),
+        "chips": filter_chips(spec, active, next_url, state.carry),
         "count_label": f"{shown} of {total} {unit}" if values else f"{total} {unit}",
     }

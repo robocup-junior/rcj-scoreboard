@@ -135,3 +135,36 @@ def test_the_team_folders_filter_by_sport_heading_and_by_league(client, world):
     TeamFactory(league=other, name="SoccerTwo")
     both = client.get(url, {"league": [soccer.pk, other.pk]}).content.decode()
     assert "SoccerOne" in both and "SoccerTwo" in both and "RescueOne" not in both
+
+
+def test_the_team_folder_filter_is_saved_restored_and_cleared(client, world):
+    tournament, rescue, soccer = world
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    TeamFactory(league=rescue, name="RescueOne")
+    TeamFactory(league=soccer, name="SoccerOne")
+    url = _url("cabinet:browse", tournament)
+    client.get(url, {"league": soccer.pk, "q": ""})
+
+    restored = client.get(url)
+
+    html = restored.content.decode()
+    assert "Showing your saved filter" in html
+    assert "SoccerOne" in html and "RescueOne" not in html
+    cleared = client.get(restored.context["state"].clear_url).content.decode()
+    assert "SoccerOne" in cleared and "RescueOne" in cleared
+    assert "Showing your saved filter" not in client.get(url).content.decode()
+
+
+def test_the_cabinet_filter_is_kept_per_sport_and_shows_the_dot_in_the_sidebar(client, world):
+    tournament, rescue, soccer = world
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    TeamFactory(league=rescue, name="RescueOne")
+    TeamFactory(league=soccer, name="SoccerOne")
+    url = _url("cabinet:browse", tournament)
+    client.get(url, {"sport": "soccer", "q": "soc"})
+
+    other = client.get(url, {"sport": "rescue"}).content.decode()
+    assert "RescueOne" in other and "Showing your saved filter" not in other
+    soccer_page = client.get(url, {"sport": "soccer"}).content.decode()
+    assert "Showing your saved filter" in soccer_page
+    assert "You have a filter on this list" in soccer_page

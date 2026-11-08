@@ -8,6 +8,12 @@ register = template.Library()
 
 
 @register.filter
+def any_in(keys, available) -> bool:
+    """Whether any of ``keys`` is in ``available`` (the sidebar's list keys with a saved filter)."""
+    return any(key in available for key in keys)
+
+
+@register.filter
 def saved_when(saved_at, tz_name, now=None) -> str:
     """When a saved filter was last changed: "just now", "from today, 18:40", "from 3 Mar, 18:40".
 

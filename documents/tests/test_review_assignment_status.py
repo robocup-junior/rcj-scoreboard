@@ -314,7 +314,10 @@ def test_the_tab_lists_the_assignments_of_the_filtered_document_with_their_teams
     (row,) = page.context["assignments"]
     assert row["document"] == document and row["block"] == blocks[0]
     assert {a.team for a in row["teams"]} == {teams[0], teams[1]}
-    assert len(client.get(_assignments_url(tournament, league)).context["assignments"]) == 2
+    # The document is the user's saved filter now: a bare visit restores it, clearing drops it.
+    assert len(client.get(_assignments_url(tournament, league)).context["assignments"]) == 1
+    cleared = client.get(_assignments_url(tournament, league), {"clear": 1})
+    assert len(cleared.context["assignments"]) == 2
 
 
 def test_status_rows_count_reviewers_and_tell_each_ones_progress(client):
@@ -409,7 +412,8 @@ def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(clien
     assert client.get(url, {"r_league": other.pk}).context["reviewer_table"] == []
     in_league = client.get(url, {"r_league": league.pk}).context["reviewer_table"]
     assert len(in_league) == 2
-    assert client.get(url, {"r_document": "No such document"}).context["reviewer_table"] == []
+    # A document no reviewer has is no filter at all.
+    assert len(client.get(url, {"r_document": "No such document"}).context["reviewer_table"]) == 2
 
 
 def test_status_row_without_an_assigned_reviewer_says_so(client):

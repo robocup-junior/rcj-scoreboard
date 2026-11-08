@@ -10,16 +10,7 @@
 {% block tournament_content %}
 {% include "documents/_tabs.html" %}
 
-<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-3 filter-even" aria-label="Filter the assignments" data-auto-submit>
-  {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
-  <div class="filter-field">{% include "_league_filter.html" with filter_id="rev-league" %}</div>
-  <div class="filter-field"><label class="form-label" for="rev-document">Document</label>
-    <select class="form-select" id="rev-document" name="document">
-      <option value="">All documents</option>
-      {% for doc in documents %}<option value="{{ doc.pk }}"{% if doc == document %} selected{% endif %}>{{ doc.league.abbrev }} &middot; {{ doc.name }}</option>{% endfor %}
-    </select></div>
-  <button type="submit" class="btn btn-outline-secondary" data-auto-submit-fallback>Filter</button>
-</form>
+{% include "_saved_filter_bar.html" with controls="documents/_reviewers_controls.html" %}
 
 <section class="panel mb-3" aria-labelledby="assign-title">
   <div class="panel-head"><div class="panel-title" id="assign-title">Assign reviewers{% if document %} <span class="muted">&middot; {{ document.league.abbrev }} &middot; {{ document.name }}</span>{% endif %}</div></div>
