@@ -119,6 +119,29 @@ def test_command_asks_then_reposts_with_confirm_and_stops_after_six_rounds():
     assert out["rounds"] == 6 and out["bKind"] == "error"
 
 
+def test_command_keeps_earlier_confirmations_across_rounds():
+    """RA-B3: leagues first, overlaps next, then referees; the third post still carries leagues."""
+    out = run_js(
+        """__script.push(
+          [409, {needs_confirm: true, warnings: [], confirm: {leagues: true}}],
+          [409, {needs_confirm: true, warnings: [], overlaps: true, kinds: ['overlap'], accepted: ['a']}],
+          [409, {needs_confirm: true, warnings: [], kinds: ['faded'], accepted: ['b'], referees: 2}],
+          [200, {ok: true}]);
+        const a = await rcj.command('/m/', {id: 1}, {onWarn: () => true});
+        return {kind: a.kind, confirms: calls.map((c) => JSON.parse(c.init.body).confirm || null)};"""
+    )
+    assert out["kind"] == "ok"
+    assert out["confirms"][1] == {"leagues": True}
+    assert out["confirms"][2] == {"leagues": True, "overlaps": True, "kinds": ["overlap"], "accepted": ["a"]}
+    assert out["confirms"][3] == {
+        "leagues": True,
+        "overlaps": True,
+        "kinds": ["overlap", "faded"],
+        "accepted": ["a", "b"],
+        "referees": 2,
+    }
+
+
 def test_command_cancel_stops_without_a_second_post():
     out = run_js(
         """__script.push([409, {needs_confirm: true, warnings: []}]);

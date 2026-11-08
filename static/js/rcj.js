@@ -118,6 +118,18 @@
     CONFIRM_KEYS.forEach(function (k) { if (body[k] !== undefined && body[k] !== null) out[k] = body[k]; });
     return out;
   }
+  // Earlier confirmations stay given: flags are OR-ed, lists are united, a newer value replaces a plain one.
+  function mergeConfirm(prev, next) {
+    var out = Object.assign({}, prev);
+    Object.keys(next).forEach(function (k) {
+      var a = out[k], b = next[k];
+      if (Array.isArray(a) && Array.isArray(b)) out[k] = a.concat(b.filter(function (x) { return a.indexOf(x) < 0; }));
+      else if (typeof b === "boolean" && typeof a === "boolean") out[k] = a || b;
+      else if (b === false && a === true) out[k] = a;
+      else out[k] = b;
+    });
+    return out;
+  }
   // options.onWarn(answer) -> Promise<truthy | {ok}>; default: rcj.dialog.warn when it is loaded.
   rcj.command = function (url, body, options) {
     options = options || {};
@@ -141,7 +153,7 @@
             cancelled.kind = "cancelled"; cancelled.error = false; cancelled.cancelled = true;
             return cancelled;
           }
-          confirm = confirmFrom(answer.body);
+          confirm = mergeConfirm(confirm, confirmFrom(answer.body));
           return round(n + 1);
         });
       });
