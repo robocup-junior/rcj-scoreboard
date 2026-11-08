@@ -1059,7 +1059,6 @@ class ScheduleTemplateForm(forms.ModelForm):
         "referees_per_match",
         "rest_threshold_minutes",
         "transition_minutes",
-        "short_notice_minutes",
         "referees_per_match_max",
         "conflict_rule_recorded",
         "conflict_rule_organization",
@@ -1078,7 +1077,6 @@ class ScheduleTemplateForm(forms.ModelForm):
             "referees_per_match",
             "rest_threshold_minutes",
             "transition_minutes",
-            "short_notice_minutes",
             "referees_per_match_max",
             "conflict_rule_recorded",
             "conflict_rule_organization",
@@ -1088,7 +1086,14 @@ class ScheduleTemplateForm(forms.ModelForm):
             "rest_prefer_low_stakes",
             "autoplace_enabled",
         ]
+        labels = {"rest_threshold_minutes": "Minimum rest before match (minutes)"}
         help_texts = {
+            "rest_threshold_minutes": (
+                "The shortest time a team gets between the end of one match and the start of its "
+                "next. Schedule automatically keeps to it. Placing a match closer by hand gives a "
+                "warning that you can override. The same time warns when a match is moved or "
+                "published to start sooner than this from now. 0 turns the warnings off."
+            ),
             "autoplace_enabled": (
                 "When on, automatic scheduling may schedule this tournament's "
                 "matches. Turn off to schedule every match manually."
@@ -1112,7 +1117,7 @@ class ScheduleTemplateForm(forms.ModelForm):
             self.data = self.data.copy()
             if self.instance.referees_per_match_max is not None:
                 self.data["referees_per_match_max"] = self.instance.referees_per_match_max
-        for name in ("rest_threshold_minutes", "transition_minutes", "short_notice_minutes"):
+        for name in ("rest_threshold_minutes", "transition_minutes"):
             if self.is_bound and name not in self.data:
                 self.data = self.data.copy()
                 self.data[name] = getattr(self.instance, name)
