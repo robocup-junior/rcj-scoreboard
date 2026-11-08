@@ -16,21 +16,26 @@ def displayed_tokens(user, tournament):
     return tokens
 
 
-def with_tokens(payload):
-    from core.concurrency import token_for
-    from core.team_event_models import TeamEvent
-    from soccer.models import Match
+def with_tokens(payload, client, url):
+    """``payload`` plus the tokens that the page of ``client``'s user holds for the tournament in ``url``.
+
+    Only the calendar dataset's tokens are sent, as the browser does, so a command that asks for
+    the token of a row the page cannot have fails here as it would for a person. Tests of missing
+    or stale tokens build their payload directly.
+    """
+    from django.contrib.auth import get_user_model
+    from django.urls import resolve
+
+    from core.models import Tournament
 
     data = dict(payload)
-    data.setdefault(
-        "tokens",
-        {
-            **{f"match:{m.pk}": token_for(m) for m in Match.objects.all()},
-            **{f"event:{e.pk}": token_for(e) for e in TeamEvent.objects.all()},
-        },
-    )
-    if data.get("event") and "token" not in data:
-        item = TeamEvent.objects.filter(pk=data["event"]).first()
-        if item:
-            data["token"] = token_for(item)
+    user_id = client.session.get("_auth_user_id")
+    if user_id is None:
+        return data
+    user = get_user_model().objects.get(pk=user_id)
+    tournament = Tournament.objects.get(slug=resolve(url).kwargs["slug"])
+    tokens = displayed_tokens(user, tournament)
+    data.setdefault("tokens", tokens)
+    if data.get("event") and "token" not in data and f"event:{data['event']}" in tokens:
+        data["token"] = tokens[f"event:{data['event']}"]
     return data

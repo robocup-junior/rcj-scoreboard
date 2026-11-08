@@ -37,9 +37,10 @@ def on(stage, field, hour, minute=0, **kwargs):
 
 
 def move(client, tournament, **body):
+    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
     return client.post(
-        reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug}),
-        json.dumps(with_tokens(body)),
+        url,
+        json.dumps(with_tokens(body, client, url)),
         content_type="application/json",
     )
 

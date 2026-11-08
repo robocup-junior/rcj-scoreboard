@@ -74,7 +74,7 @@ def marks(host_client, w, match, **extra):
 
 
 def post(client, url, payload):
-    return client.post(url, json.dumps(with_tokens(payload)), content_type="application/json")
+    return client.post(url, json.dumps(with_tokens(payload, client, url)), content_type="application/json")
 
 
 def move_payload(w, match, start, field, **extra):
@@ -918,3 +918,67 @@ def test_moving_unpublished_matches_needs_no_tick(host_client, w):
     url = api("calendar_shift", w.t)
     asked = post(host_client, url, {**shift_body(w, [w.o, w.x], 25), "confirm": {"shift": True}})
     assert asked.status_code == 200
+
+
+# --- an old token is refused by every calendar command and nothing is written (RA-S4) -----------
+
+
+def _stale_cases(w, interview):
+    day = w.t.start_date.isoformat()
+    return {
+        "move": ("calendar_move", move_payload(w, w.m, "11:05", w.f2), w.m),
+        "swap": ("calendar_swap", swap_payload(w.m, w.o), w.m),
+        "unplace": ("calendar_unplace", unplace_payload(w.m), w.m),
+        "shift": ("calendar_shift", shift_body(w, [w.o], 25), w.o),
+        "publish": ("calendar_publish", {"verb": "publish", "matches": [w.m.pk]}, w.m),
+        "event_move": (
+            "calendar_event_move",
+            {"event": interview.pk, "start": f"{day}T09:10"},
+            interview,
+        ),
+        "move_column": (
+            "calendar_move_column",
+            {
+                "source": w.f2.pk,
+                "target": w.f1.pk,
+                "since": f"{day}T08:00",
+                "availability": "none",
+            },
+            w.m,
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["move", "swap", "unplace", "shift", "publish", "event_move", "move_column"],
+)
+def test_an_old_token_is_refused_with_the_state_and_nothing_is_written(
+    host_client, w, interview, command
+):
+    name, payload, row = _stale_cases(w, interview)[command]
+    url = api(name, w.t)
+    sent = with_tokens(payload, host_client, url)  # what the page held when it was loaded
+    assert sent["tokens"], "the page holds tokens"
+    if isinstance(row, Match):
+        row.duration = row.duration + datetime.timedelta(minutes=1)
+    else:
+        row.name = "Changed by someone else"
+    row.save()  # someone else's save: the version / updated_at moves on
+
+    def world():
+        return (
+            sorted(
+                Match.objects.values_list("pk", "version", "scheduled_start", "field_id", "visibility", "published_at")
+            ),
+            sorted(TeamEvent.objects.values_list("pk", "updated_at", "starts_at", "published_at")),
+            LogEntry.objects.count(),
+        )
+
+    before = world()
+    response = host_client.post(url, json.dumps(sent), content_type="application/json")
+    assert response.status_code == 409, response.content
+    body = response.json()
+    assert body["stale"] is True and "Nothing was saved" in body["message"]
+    assert body["state"]["matches"] is not None  # the current calendar, so the page can catch up
+    assert world() == before

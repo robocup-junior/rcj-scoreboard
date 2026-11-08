@@ -253,7 +253,7 @@ def test_v8_15_copy_names_the_verbs_the_same_everywhere(world, host_client, monk
     def post(verb):
         return host_client.post(
             calendar,
-            json.dumps(with_tokens({"verb": verb, "matches": [m.pk]})),
+            json.dumps(with_tokens({"verb": verb, "matches": [m.pk]}, host_client, calendar)),
             content_type="application/json",
         )
 
