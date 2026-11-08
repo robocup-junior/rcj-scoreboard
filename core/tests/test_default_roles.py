@@ -542,9 +542,9 @@ def test_settings_form_groups_the_default_roles_by_sport_and_says_who_they_apply
     html = host_client.get(_url("edit", tournament)).content.decode()
     assert "Applies to every person added to this tournament" in html
     group = html[html.index('id="id_default_roles"') :]
-    # The same sport order as the Users & roles panel.
-    assert group.index(">Soccer<") < group.index("Soccer committee") < group.index(">Rescue<")
-    assert group.index(">Rescue<") < group.index("Rescue committee")
+    # VA-05: Rescue, OnStage, Soccer, omitting disciplines with no grantable roles.
+    assert group.index(">Rescue<") < group.index("Rescue committee") < group.index(">Soccer<")
+    assert group.index(">Soccer<") < group.index("Soccer committee")
     assert "(Soccer)" not in html
 
 

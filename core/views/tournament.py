@@ -141,9 +141,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             # list of what is left (SETUP-6: the old getting-started checklist is gone).
             ctx["wizard_enabled"] = wizard.enabled(self.tournament)
             ctx["wizard_open"] = wizard.open_count(self.tournament)
-            ctx["pending_volunteer_requests"] = self.tournament.volunteer_requests.filter(
-                status=VolunteerRequest.Status.PENDING
-            ).count()
         elif self.request.user.is_authenticated:
             # Committees and other volunteers who may decide requests see them here.
             ctx["decidable_requests"] = decidable_requests(
@@ -154,6 +151,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
         ctx["join_links"] = self._member_join_links()
         ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
+        # VA-03: someone who already holds a role has no use for "Request to volunteer".
+        ctx["can_request_to_volunteer"] = not self.staff.has_role
         ctx["notify"] = self.staff_notify_toggle()
         return ctx
 

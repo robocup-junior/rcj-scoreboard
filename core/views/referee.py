@@ -9,7 +9,7 @@ from functools import cached_property
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
@@ -32,7 +32,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import Team, VolunteerRequest
+from core.models import Team
 from core.nav import NextUrlMixin
 from core.notifications.optin import own_toggle
 from core.roles import Cap, Sport
@@ -45,7 +45,6 @@ from core.saved_filters import (
 )
 from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.views.join import join_links, link_role_ticks
-from core.volunteer_requests import add_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
 from soccer.conflict_alerts import notify_new_conflicts, referee_notices
 from soccer.conflicts import KIND_NOTE, conflict_map
@@ -154,18 +153,6 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
                 entry["ticks"] = link_role_ticks(
                     self.tournament, self.request.user, entry["link"], allowed=allowed
                 )
-            # A requester may have joined meanwhile (join link, a host linking them).
-            already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
-            ctx["volunteer_requests"] = add_role_ticks(
-                self.request.user,
-                self.tournament,
-                self.staff,
-                self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
-                .annotate(already_referee=already_referee)
-                .select_related("user", "join_link")
-                .prefetch_related("leagues", "can_leagues")
-                .order_by("created_at", "id"),
-            )
         return ctx
 
 
@@ -355,7 +342,6 @@ class _RefereeFormMixin(
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
                 form.sync_affiliation(self.object)
-                form.save_initial_availability(self.object)
                 form.record_notification_choice(self.object)
                 if self.object.user_id not in (None, before):
                     # An existing account was linked just now: it gets the default roles the

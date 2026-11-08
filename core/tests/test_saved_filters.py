@@ -205,6 +205,11 @@ def test_sport_tree_referees_tool_shows_saved_filter_dot(client, tournament, use
         start = html.index(f'href="{referees}"')
         return html[start : html.index("</a>", start)]
 
+    # VA-01: an ordinary signed-in participant has no administrative sport tree.
+    assert f'href="{referees}"' not in client.get(dashboard).content.decode()
+    from core.models import StaffGrant
+
+    StaffGrant.objects.create(tournament=tournament, user=user, role="soccer.committee")
     assert dot not in referees_tool(client.get(dashboard).content.decode())
     get(user, tournament, make_spec(tournament), q="ann")
     assert dot in referees_tool(client.get(dashboard).content.decode())

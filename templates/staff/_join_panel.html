@@ -18,7 +18,7 @@
       <div class="col-md-6">
         <h4 class="h6">Volunteer requests <span class="muted">· role: Volunteer</span></h4>
         {% if join_panel.volunteer_link %}<p class="small mb-1"><a href="{{ join_panel.volunteer_link.url }}">{{ join_panel.volunteer_link.url }}</a></p>{% else %}<p class="small text-muted mb-1">The request link is shown while requests are accepted and the tournament is public.</p>{% endif %}
-        <p class="small mb-0">{{ join_panel.pending_requests }} request{{ join_panel.pending_requests|pluralize }} waiting. <a href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Volunteer roles and past tournaments</a> &middot; <a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees and requests</a></p>
+        <p class="small mb-0">{{ join_panel.pending_requests }} request{{ join_panel.pending_requests|pluralize }} waiting. <a href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Volunteer roles and past tournaments</a> &middot; <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}#waiting-for-approval">Waiting for approval</a></p>
       </div>
     </div>
     <form method="post" action="{% url 'tournament:join_settings' slug=tournament.slug %}" class="mt-3" data-join-settings>
@@ -27,7 +27,7 @@
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <h4 class="h6">Approvals</h4>
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members</label></div>
-      <p class="form-text mt-0 ms-4">Organizers, staff and referees of this tournament see the join link and QR code on its main page, so they can invite other referees.</p>
+      <p class="form-text mt-0 ms-4">Organizers, staff and referees see the join links and QR codes on the tournament page so they can invite more volunteers.</p>
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
       <p class="form-text mt-0 ms-4">While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them.</p>
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Other volunteers may accept or decline volunteer requests</label></div>

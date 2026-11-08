@@ -209,64 +209,14 @@ def test_db_rejects_duplicate_login_email_in_a_tournament(tour):
     RefereeFactory(tournament=tour, login_email="")
 
 
-def test_new_referee_offers_optional_whole_event_window(tour):
-    form = RefereeForm(tournament=tour)
-    assert form.initial["availability_start"] == _local(tour, tour.start_date, 0)
-    assert form.initial["availability_end"] == _local(
-        tour, tour.end_date + datetime.timedelta(days=1), 0
-    )
+def test_the_referee_form_asks_for_no_time(tour):
+    """RF-01: availability is painted on the referee calendar, not typed here."""
+    for form in (RefereeForm(tournament=tour), RefereeForm(tournament=tour, data=_data())):
+        assert not {f for f in form.fields if "availab" in f}
     assert "position" not in form.fields
     assert "or more counts as experienced" in form.fields["experience_level"].help_text
-
-
-def test_initial_availability_uses_tournament_local_time(tour):
-    form = RefereeForm(
-        data=_data(
-            add_initial_availability="on",
-            availability_start=f"{tour.start_date}T09:00",
-            availability_end=f"{tour.start_date}T17:00",
-        ),
-        tournament=tour,
-    )
     assert form.is_valid(), form.errors
-    referee = form.save()
-    form.save_initial_availability(referee)
-    window = referee.availability.get()
-    assert window.starts_at == _local(tour, tour.start_date, 9)
-    assert window.ends_at == _local(tour, tour.start_date, 17)
-
-
-@pytest.mark.parametrize("start,end", [("09:00", ""), ("17:00", "09:00")])
-def test_initial_window_rejects_missing_or_reversed_times(tour, start, end):
-    form = RefereeForm(
-        data=_data(
-            add_initial_availability="on",
-            availability_start=f"{tour.start_date}T{start}" if start else "",
-            availability_end=f"{tour.start_date}T{end}" if end else "",
-        ),
-        tournament=tour,
-    )
-    assert not form.is_valid()
-    assert "availability_end" in form.errors
-
-
-def test_initial_window_rejects_wholly_outside_event(tour):
-    day = tour.start_date - datetime.timedelta(days=5)
-    form = RefereeForm(
-        data=_data(
-            add_initial_availability="on",
-            availability_start=f"{day}T09:00",
-            availability_end=f"{day}T17:00",
-        ),
-        tournament=tour,
-    )
-    assert not form.is_valid()
-    assert "availability_start" in form.errors
-
-
-def test_edit_referee_does_not_offer_initial_window(referee, tour):
-    form = RefereeForm(instance=referee, tournament=tour)
-    assert "add_initial_availability" not in form.fields
+    assert not form.save().availability.exists()
 
 
 # --- experience level and past events (#382) ------------------------------------------------

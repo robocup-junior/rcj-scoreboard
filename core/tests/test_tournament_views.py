@@ -490,7 +490,7 @@ class TestTournamentUpdateView:
         assert _audit_actors(tournament, LogEntry.Action.UPDATE) == [host]
 
     def test_host_can_hide_the_join_link_from_members(self, host_client, tournament, url):
-        assert b"Show the referee join link to members" in host_client.get(url).content
+        assert b"Show the join links to members" in host_client.get(url).content
         payload = _update_payload(tournament)
         del payload["show_join_link_to_members"]  # an unticked checkbox is not submitted
         assert host_client.post(url, payload).status_code == 302

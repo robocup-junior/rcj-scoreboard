@@ -260,7 +260,8 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
     detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     listing = client.get(_url("referee_list", tour)).content.decode()
     assert ("Show on the referee calendar" in detail) is sees
-    assert (">Windows<" in listing) is sees
+    # RF-01 removes the Windows column for everyone; detail access remains role-scoped.
+    assert ">Windows<" not in listing
     assert "Lovelace" in detail and "Lovelace" in listing
 
 
@@ -275,7 +276,8 @@ def test_availability_follows_the_referee_manage_cap(client, tour, referee, wind
     detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     listing = client.get(_url("referee_list", tour)).content.decode()
     assert ("Show on the referee calendar" in detail) is sees
-    assert (">Windows<" in listing) is sees
+    # RF-01 removes the Windows column for everyone; detail access remains role-scoped.
+    assert ">Windows<" not in listing
 
 
 def test_referee_sees_own_availability(client, tour, referee, window):
@@ -290,22 +292,13 @@ def test_referee_sees_own_availability(client, tour, referee, window):
     )
 
 
-def test_referee_create_saves_optional_availability_atomically(host_client, tournament):
-    day = tournament.start_date
+def test_referee_create_needs_no_time_and_stores_none(host_client, tournament):
     response = host_client.post(
         _url("referee_create", tournament),
-        {
-            "first_name": "New",
-            "last_name": "Referee",
-            "active": "on",
-            "add_initial_availability": "on",
-            "availability_start": f"{day}T09:00",
-            "availability_end": f"{day}T17:00",
-        },
+        {"first_name": "New", "last_name": "Referee", "active": "on"},
     )
     assert response.status_code == 302
-    referee = tournament.referees.get(first_name="New")
-    assert referee.availability.get().starts_at == _local(tournament, day, 9)
+    assert not tournament.referees.get(first_name="New").availability.exists()
 
 
 def test_the_edit_url_forwards_to_the_one_page_and_keeps_next(host_client, tour, referee):

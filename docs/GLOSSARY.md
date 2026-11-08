@@ -56,7 +56,7 @@ How to write a Banned cell:
 | Volunteer Accounts | The page (and setup step) where join links, approvals and the people-by-roles grid live. | `Users & roles` | SW3-7, SETUP-2 |
 | Hand-in item | One thing a team hands in for a league (poster, TDP, video, form). One list per league, pre-filled with the standard items. | - | MAT-5, CONCEPT-2 |
 | Join link | A link, or the QR code for it, that adds a person straight away with preset roles. | - | CONCEPT-3 |
-| Wait list | People who applied themselves, waiting for someone to approve them into roles. | `Waiting for approval` | SW3-8 |
+| Waiting for approval | The heading, count and label for people who applied themselves and wait for someone to approve them into roles. ("Wait list" elsewhere in the text is not renamed yet.) | - | SW3-8, WORD-1 |
 | Checklist / checklist version | An inspection checklist. Each recorded inspection points to the frozen version it was checked against. | - | INS-3 |
 | Publish state | Draft, Published, Published and changed since. One meaning for every calendar item. Only Publish moves saved values to what teams and the public see. | - | VIS-1 |
 | Public | A tick on a calendar item: also shown on the public calendar and the tournament home page. Independent of the publish state. Matches are always public. | - | VIS-2 |

@@ -425,9 +425,13 @@ def test_host_rotation_revokes_all_previous_private_service_links(
         "rescue:team_portal_regenerate",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
     )
-    assert host_client.get(url).status_code == 200
+    got = host_client.get(url)
+    assert got.status_code == 302 and got["Location"] == reverse(
+        "tournament:team_edit",
+        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )  # the confirmation lives on the team row now (W3-E2)
     profile.refresh_from_db()
-    assert profile.access_token == old  # confirmation GET is read only
+    assert profile.access_token == old  # GET is read only
     assert host_client.post(url).status_code == 302
     profile.refresh_from_db()
     assert profile.access_token != old
@@ -445,7 +449,7 @@ def test_staff_portal_buttons_and_scope(client_for, contact_team):
     url = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
     body = client_for("host").get(url).content
     assert (
-        b"Open as organizer" in body and b"Copy portal link" in body and b"Regenerate link" in body
+        b"Open team portal" in body and b"Copy portal link" in body and b"Regenerate link" in body
     )
     committee_user = UserFactory()
     StaffGrant.objects.create(
@@ -884,7 +888,7 @@ def test_archived_team_lists_link_only_existing_portals(client_for, contact_team
         url = reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug, **kwargs})
         response = host.get(url)
         assert response.status_code == 200
-        assert response.content.count(b"Open as organizer") == 1
+        assert response.content.count(b"Open team portal") == 1
     edit = reverse(
         "tournament:team_edit",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": unlinked.pk},
