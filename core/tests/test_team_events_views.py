@@ -637,6 +637,22 @@ def test_a_league_you_may_not_edit_needs_the_confirmation_in_the_command(
     assert event.status == "cancelled"
 
 
+def test_the_command_accepts_the_confirm_shape_it_asked_for(
+    client, tournament, league, soccer_league, rescue_league
+):
+    """RA note 11: rcj.command posts back {confirm: <the answer's confirm>}."""
+    from tests.helpers import make_caller
+
+    client.force_login(make_caller("soccer.committee", tournament))
+    event = make_event(tournament, leagues=[rescue_league])
+    asked = _command(client, "team_event_cancel", tournament, event)
+    assert asked.status_code == 409
+    r = _command(client, "team_event_cancel", tournament, event, {"confirm": asked.json()["confirm"]})
+    assert r.status_code == 200, r.json()
+    event.refresh_from_db()
+    assert event.status == "cancelled"
+
+
 def test_the_plain_post_still_redirects_and_the_edit_form_has_no_status_choice(
     host_client, tournament, league
 ):
