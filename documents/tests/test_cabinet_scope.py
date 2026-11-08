@@ -108,3 +108,20 @@ def test_a_team_folder_shows_the_portal_link_as_text_with_copy_and_regenerate(cl
     html = client.get(_url("cabinet:team", tournament, team_pk=team.pk)).content.decode()
     assert f"/{token}" in html and "data-portal-link" not in html
     assert "Copy link" in html and "Regenerate link" in html
+
+
+def test_the_team_folders_filter_by_sport_heading_and_by_league(client, world):
+    tournament, rescue, soccer = world
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    TeamFactory(league=rescue, name="RescueOne")
+    TeamFactory(league=soccer, name="SoccerOne")
+    url = _url("cabinet:browse", tournament)
+    html = client.get(url).content.decode()
+    assert "RescueOne" in html and "SoccerOne" in html and "Leagues:" in html
+    only_soccer = client.get(url, {"league": soccer.pk}).content.decode()
+    assert "SoccerOne" in only_soccer and "RescueOne" not in only_soccer
+    assert 'data-group="all"' in html  # the sport heading ticks all its leagues
+    other = LeagueFactory(tournament=tournament, abbrev="SO2", league_type=League.Type.SOCCER)
+    TeamFactory(league=other, name="SoccerTwo")
+    both = client.get(url, {"league": [soccer.pk, other.pk]}).content.decode()
+    assert "SoccerOne" in both and "SoccerTwo" in both and "RescueOne" not in both

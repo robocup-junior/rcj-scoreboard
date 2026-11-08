@@ -17,7 +17,9 @@ from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core.models import League, Team
+from core.picklists import league_options
 from core.roles import Cap
+from core.widgets import PickGroup
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile, items_for_team
 from documents.portal import TeamPortalMixin, TeamResourcesRequiredMixin
@@ -83,8 +85,15 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
         )
         allowed = {league.pk for league in leagues}
         q = (self.request.GET.get("q") or "").strip()
+        picked = {int(v) for v in self.request.GET.getlist("league") if v.isdigit()} & allowed
+        groups = {}
+        for league in leagues:
+            groups.setdefault(League.Type(league.league_type).label, []).append(league)
+        league_groups = [
+            (PickGroup(label), league_options(members)) for label, members in groups.items()
+        ]
         teams = list(
-            Team.objects.filter(league__in=allowed, name__icontains=q)
+            Team.objects.filter(league__in=picked or allowed, name__icontains=q)
             .select_related("league")
             .annotate(cabinet_file_count=Count("cabinet_files"))
             .order_by("league__order", "league__name", "name")
@@ -99,6 +108,8 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
                 "sport": sport,
                 "sport_label": League.Type(sport).label if sport else "",
                 "q": q,
+                "league_groups": league_groups,
+                "selected_leagues": sorted(picked),
                 # A sport's page lists that sport's folders only; Everyone stays on the tournament page.
                 "everyone_folder": self.can_use_everyone() and not sport,
                 "everyone_count": files.filter(sport="").count(),

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static picklist_tags %}
 
 {% block tournament_heading %}Cabinet{% if sport_label %} &middot; {{ sport_label }}{% endif %}{% endblock %}
 
@@ -39,10 +39,14 @@
 {% endif %}
 
 <div class="rescue-section-label">&#128101; Team folders</div>
-{% if teams or q %}
+{% if teams or q or selected_leagues %}
   <div class="panel mb-3">
     <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end" data-live-filter-form>
       {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
+      <div>
+        <span class="form-label d-block">League</span>
+        {% picklist "league" league_groups selected=selected_leagues popover="Leagues" noun="leagues selected" id="cab-league" %}
+      </div>
       <div class="flex-grow-1">
         <label class="form-label" for="filter-q">Team name</label>
         <input id="filter-q" type="text" name="q" class="form-control" value="{{ q }}" placeholder="Search teams&hellip;" autocomplete="off">
@@ -66,7 +70,7 @@
   </div>
   <div class="panel" id="team-filter-empty" hidden><div class="panel-empty">No team matches.</div></div>
 {% else %}
-  <div class="panel"><div class="panel-empty">{% if q %}No team matches.{% else %}No teams yet.{% endif %}</div></div>
+  <div class="panel"><div class="panel-empty">{% if q or selected_leagues %}No team matches.{% else %}No teams yet.{% endif %}</div></div>
 {% endif %}
 <script src="{% static 'js/team_access_filter.js' %}" defer></script>
 {% endblock %}
