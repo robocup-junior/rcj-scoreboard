@@ -1052,7 +1052,6 @@ class ScheduleTemplateForm(forms.ModelForm):
     WARNING_LABELS = {
         "rest_threshold_minutes": "Rest between a team's matches",
         "transition_minutes": "Transition between a team's other items",
-        "short_notice_minutes": "Short-notice warning",
     }
 
     CONFLICT_RULE_FIELDS = (
