@@ -393,9 +393,23 @@ def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(clien
     assert second["reviewer"] == one_team.user
     assert [line["progress"].state for line in second["lines"]] == ["not_started"]
     assert (second["done"], second["total"], second["left"]) == (0, 1, 1)
-    # The team filter narrows this table as it does the main one.
-    narrowed = client.get(url, {"q": teams[1].name}).context["reviewer_table"]
-    assert [(e["reviewer"], e["total"]) for e in narrowed] == [(everyone.user, 1)]
+    # The main table's filters leave this table alone; it has its own.
+    assert len(client.get(url, {"q": teams[1].name}).context["reviewer_table"]) == 2
+    by_email = client.get(url, {"r_q": "b@x"}).context["reviewer_table"]
+    assert [e["reviewer"] for e in by_email] == [one_team.user]
+    done_only = client.get(url, {"r_status": "done"}).context["reviewer_table"]
+    assert [(e["reviewer"], len(e["lines"]), e["total"]) for e in done_only] == [
+        (everyone.user, 1, 2)
+    ]
+    assert [
+        e["reviewer"]
+        for e in client.get(url, {"r_status": "not_started"}).context["reviewer_table"]
+    ] == [everyone.user, one_team.user]
+    other = LeagueFactory(tournament=tournament, league_type="soccer")
+    assert client.get(url, {"r_league": other.pk}).context["reviewer_table"] == []
+    in_league = client.get(url, {"r_league": league.pk}).context["reviewer_table"]
+    assert len(in_league) == 2
+    assert client.get(url, {"r_document": "No such document"}).context["reviewer_table"] == []
 
 
 def test_status_row_without_an_assigned_reviewer_says_so(client):

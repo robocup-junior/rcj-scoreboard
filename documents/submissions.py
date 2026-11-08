@@ -282,27 +282,50 @@ def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", s
     return out, ([r for r in out if r.status == status] if status else out)
 
 
-def reviewer_table(rows) -> list[dict]:
-    """The per-reviewer view of ``rows`` (already filtered): for each reviewer, the handed-in
-    documents of those rows they are to review, with their progress, and how many are done.
-    A team that has not handed in has nothing to review yet and is left out, as is one the
-    reviewer is left out of by a conflict."""
+REVIEW_STATES = (
+    ("done", "Done"),
+    ("in_progress", "In progress"),
+    ("not_started", "Not started"),
+)
+_STATE_OF = {"submitted": "done", "in_progress": "in_progress", "not_started": "not_started"}
+
+
+def reviewer_table(rows, *, leagues=(), query="", item=None, state=None) -> list[dict]:
+    """The per-reviewer view of ``rows``: for each reviewer, the handed-in documents they are to
+    review, with their progress, and how many are done. A team that has not handed in has
+    nothing to review yet and is left out, as is one the reviewer is left out of by a conflict.
+
+    ``leagues`` and ``item`` narrow the rows, ``query`` the reviewers (name or email), and
+    ``state`` (one of ``REVIEW_STATES``) the lines listed, and with them the reviewers shown.
+    The counts are those of the reviewer's work in the rows kept, whatever the state."""
+    query = (query or "").strip().lower()
     by_reviewer: dict[int, dict] = {}
     for row in rows:
         if row.status == "missing":
             continue
+        if (leagues and row.team.league_id not in leagues) or (
+            item is not None and row.config.name != item
+        ):
+            continue
         for progress in row.reviewers:
-            if not progress.expected:
+            user = progress.reviewer
+            if not progress.expected or (
+                query and query not in f"{user.get_full_name()} {user.email}".lower()
+            ):
                 continue
-            entry = by_reviewer.setdefault(
-                progress.reviewer.pk, {"reviewer": progress.reviewer, "lines": [], "done": 0}
-            )
+            entry = by_reviewer.setdefault(user.pk, {"reviewer": user, "lines": [], "done": 0})
             entry["lines"].append({"row": row, "progress": progress})
             entry["done"] += progress.state == "submitted"
-    out = sorted(by_reviewer.values(), key=lambda e: e["reviewer"].email)
-    for entry in out:
+    out = []
+    for entry in sorted(by_reviewer.values(), key=lambda e: e["reviewer"].email):
         entry["total"] = len(entry["lines"])
         entry["left"] = entry["total"] - entry["done"]
+        if state:
+            entry["lines"] = [
+                line for line in entry["lines"] if _STATE_OF.get(line["progress"].state) == state
+            ]
+        if entry["lines"]:
+            out.append(entry)
     return out
 
 
@@ -335,6 +358,8 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
             query=get.get("q", ""),
             status=status,
         )
+        r_league_ids = {int(v) for v in get.getlist("r_league") if v.isdigit()}
+        r_state = get.get("r_status") if get.get("r_status") in dict(REVIEW_STATES) else None
         leagues = list(
             leagues_for(
                 self.request.user, self.tournament, Cap.DOCS_CONFIGURE, sport or None
@@ -347,7 +372,25 @@ class SubmissionsView(CapabilityRequiredMixin, TemplateView):
                 "tournament": self.tournament,
                 "tabs": documents_tabs(self.tournament, "submissions", sport),
                 "rows": shown,
-                "reviewer_table": reviewer_table(shown),
+                "reviewer_table": reviewer_table(
+                    rows,
+                    leagues=r_league_ids,
+                    query=get.get("r_q", ""),
+                    item=get.get("r_document") or None,
+                    state=r_state,
+                ),
+                "r_selected_leagues": sorted(r_league_ids & mine),
+                "r_q": get.get("r_q", ""),
+                "r_document": get.get("r_document", ""),
+                "r_state": r_state or "",
+                "review_states": REVIEW_STATES,
+                "r_item_names": sorted(
+                    {r.config.name for r in rows if r.reviewers and r.status != "missing"}
+                ),
+                "main_hidden": [
+                    (k, v) for k, vals in get.lists() if not k.startswith("r_") for v in vals
+                ],
+                "r_hidden": [(k, v) for k, vals in get.lists() if k.startswith("r_") for v in vals],
                 "chips": [
                     {
                         "key": key,

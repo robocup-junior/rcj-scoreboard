@@ -13,6 +13,7 @@
 <p class="muted">One row per team and document, including the ones not handed in yet. Tick teams and mail them; nothing is sent from this page.</p>
 
 <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2 filter-even" aria-label="Filter the hand-ins">
+  {% for key, value in r_hidden %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
   <div class="filter-field">{% include "_league_filter.html" with filter_id="sub-league" %}</div>
   <div class="filter-field"><label class="form-label" for="f-item">Document</label>
     <select class="form-select" id="f-item" name="item"><option value="">All items</option>
@@ -71,39 +72,60 @@
   {% else %}
     <p class="muted">No rows match these filters.</p>
   {% endif %}
-
-{% if reviewer_table %}
-<section class="panel mt-3" aria-labelledby="by-reviewer-title">
-  <div class="panel-head"><div class="panel-title" id="by-reviewer-title">Reviewers</div></div>
-  <div class="panel-body">
-    <p class="muted">What each reviewer is to review, from the handed-in rows above. An assignment for all teams covers every team of the league that has handed in.</p>
-    {% for entry in reviewer_table %}
-    <div class="table-responsive mb-3">
-      <table class="table table-sm" aria-label="{{ entry.reviewer.email }}">
-        <thead><tr>
-          <th scope="col" colspan="4">{{ entry.reviewer.get_full_name|default:entry.reviewer.email }}
-            <span class="pill {% if entry.left %}warn{% else %}ok{% endif %}">{{ entry.done }} of {{ entry.total }} done{% if entry.left %} &middot; {{ entry.left }} left{% endif %}</span></th>
-        </tr></thead>
-        <tbody>
-          {% for line in entry.lines %}
-          <tr{% if line.progress.missing %} class="fw-semibold"{% endif %}>
-            <td>{{ line.row.team.name }}</td>
-            <td>{{ line.row.team.league.abbrev }}</td>
-            <td>{{ line.row.config.name }} <span class="muted">{{ line.progress.sections|join:", " }}</span></td>
-            <td>{% with p=line.progress %}{% include "documents/_review_line.html" %}{% endwith %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
 </form>
 <script>
   document.querySelector("[data-select-all]").addEventListener("click", function () {
     document.querySelectorAll('input[name="teams"]').forEach(function (box) { box.checked = true; });
   });
 </script>
+
+<section class="panel mt-4" aria-labelledby="by-reviewer-title">
+  <div class="panel-head"><div class="panel-title" id="by-reviewer-title">Reviewers <span class="muted">&middot; {{ reviewer_table|length }}</span></div></div>
+  <form method="get" class="d-flex flex-wrap gap-2 align-items-end p-3 filter-even" aria-label="Filter the reviewers" data-auto-submit>
+    {% for key, value in main_hidden %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    <div class="filter-field"><span class="form-label d-block">League</span>{% load picklist_tags %}{% picklist "r_league" league_groups selected=r_selected_leagues popover="Leagues" noun="leagues selected" id="rev-league" %}</div>
+    <div class="filter-field"><label class="form-label" for="r-q">Volunteer</label>
+      <input class="form-control" id="r-q" type="search" name="r_q" value="{{ r_q }}" placeholder="Search by name or email"></div>
+    <div class="filter-field"><label class="form-label" for="r-document">Document</label>
+      <select class="form-select" id="r-document" name="r_document"><option value="">All documents</option>
+        {% for name in r_item_names %}<option value="{{ name }}"{% if name == r_document %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select></div>
+    <div class="filter-field"><label class="form-label" for="r-status">Status</label>
+      <select class="form-select" id="r-status" name="r_status"><option value="">All</option>
+        {% for key, label in review_states %}<option value="{{ key }}"{% if key == r_state %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <button type="submit" class="btn btn-outline-secondary" data-auto-submit-fallback>Filter</button>
+  </form>
+  <div class="panel-body muted" style="padding-bottom: 0;">
+    What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.
+  </div>
+  {% if reviewer_table %}
+    <div class="table-wrap">
+      <table class="table table-sm" aria-label="Reviewer completion status">
+        <thead>
+          <tr><th>Reviewer</th><th>Assigned</th><th>Pending</th><th>Reviews</th></tr>
+        </thead>
+        <tbody>
+          {% for entry in reviewer_table %}
+            <tr>
+              <td>{{ entry.reviewer.get_full_name|default:entry.reviewer.email }}{% if entry.reviewer.get_full_name %}<div class="muted small">{{ entry.reviewer.email }}</div>{% endif %}</td>
+              <td><span class="pill ok">{{ entry.total }}</span></td>
+              <td>{% if entry.left == 0 %}<span class="pill ok">Done</span>{% else %}<span class="pill accent">{{ entry.left }} pending</span>{% endif %}
+                <div class="muted small">{{ entry.done }} of {{ entry.total }} done</div></td>
+              <td>
+                <ul class="mb-0" style="font-size: .85em;">
+                  {% for line in entry.lines %}
+                    <li>{{ line.row.team.name }} &middot; {{ line.row.config.name }}{% if line.progress.sections %} <span class="muted">({{ line.progress.sections|join:", " }})</span>{% endif %} {% with p=line.progress %}{% include "documents/_review_line.html" %}{% endwith %}</li>
+                  {% endfor %}
+                </ul>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-empty">No reviewers match these filters.</div>
+  {% endif %}
+</section>
 {% endblock %}
