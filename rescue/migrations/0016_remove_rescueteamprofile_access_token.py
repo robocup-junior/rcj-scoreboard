@@ -1,18 +1,22 @@
 import secrets
+from collections import Counter
 
 from django.db import migrations, models
 
 
 def token_to_team(apps, schema_editor):
     """A team that had a portal profile keeps that link: its token goes to ``Team.portal_token``
-    (core 0064 gave every team a fresh one). The tokens are masked secrets, so there is no
-    audit entry to write about them; core 0064 recorded that every team has a link."""
+    (core 0064 gave every team a fresh one). Record the preservation separately, without
+    exposing either token."""
     Profile = apps.get_model("rescue", "RescueTeamProfile")
     Team = apps.get_model("core", "Team")
-    for team_id, token in Profile.objects.exclude(access_token__isnull=True).values_list(
-        "team_id", "access_token"
-    ):
+    counts = Counter()
+    for team_id, token, tournament_id in Profile.objects.exclude(
+        access_token__isnull=True
+    ).values_list("team_id", "access_token", "team__league__tournament_id"):
         Team.objects.filter(pk=team_id).update(portal_token=token)
+        counts[tournament_id] += 1
+    _log_preserved_links(apps, counts, reverse=False)
 
 
 def token_to_profile(apps, schema_editor):
@@ -20,9 +24,26 @@ def token_to_profile(apps, schema_editor):
     Profile = apps.get_model("rescue", "RescueTeamProfile")
     Team = apps.get_model("core", "Team")
     tokens = dict(Team.objects.values_list("pk", "portal_token"))
-    for profile in Profile.objects.all():
+    counts = Counter()
+    for profile in Profile.objects.select_related("team__league"):
+        counts[profile.team.league.tournament_id] += 1
         profile.access_token = tokens.get(profile.team_id) or secrets.token_urlsafe(32)
         profile.save(update_fields=["access_token"])
+    _log_preserved_links(apps, counts, reverse=True)
+
+
+def _log_preserved_links(apps, counts, *, reverse):
+    from core import migration_audit
+
+    for tournament_id, count in counts.items():
+        migration_audit.summary(
+            apps,
+            tournament_id=tournament_id,
+            changes={"team_portal_tokens": ["[redacted]", "[redacted]"]},
+            note=f"{count} existing team portal links preserved"
+            + (" (reverse migration)" if reverse else ""),
+            migration="rescue.0016_remove_rescueteamprofile_access_token",
+        )
 
 
 class Migration(migrations.Migration):

@@ -305,5 +305,13 @@ def test_the_profile_token_moves_to_the_team_on_migrating():
         Team = apps.get_model("core", "Team")
         assert Team.objects.get(pk=with_profile.pk).portal_token == "kept-token-" + "x" * 20
         assert len(Team.objects.get(pk=without.pk).portal_token) >= 40
+        entries = apps.get_model("auditlog", "LogEntry").objects.filter(
+            additional_data__migration="rescue.0016_remove_rescueteamprofile_access_token",
+            additional_data__tournament_id=t.pk,
+        )
+        assert entries.count() == 1
+        entry = entries.get()
+        assert entry.changes == {"team_portal_tokens": ["[redacted]", "[redacted]"]}
+        assert "kept-token-" not in str(entry.changes) + str(entry.additional_data)
     finally:
         migrate([("rescue", "0016_remove_rescueteamprofile_access_token")])
