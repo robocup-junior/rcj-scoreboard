@@ -1,14 +1,14 @@
-{# The template edit page: the document settings page's form and block builder, without the deadline date and the league scope. Needs: form, form_fields, builder_blocks, raw_blocks_json, list_url, doc_type. #}
+{# The template edit page: the document settings page's form and block builder, without the deadline date and the league scope. Needs: form, form_fields, builder_blocks, raw_blocks_json, seed, raw_rubric_json, rubric_errors, points, list_url, doc_type. #}
 {% load static %}
 {{ builder_blocks|json_script:"blocks-data" }}
 <p class="muted">Editing this template never changes a document that was made from it.</p>
-{% include "documents/_tabs.html" with tabs=editor_tabs tabs_label="Template editor" %}
+{% include "documents/_tabs.html" with tabs=editor_tabs tabs_label="Template editor" tabs_mode="panels" %}
 <div class="panel mb-3">
   <div class="panel-head"><div class="panel-title">Settings</div></div>
   <div class="panel-body">
     <form method="post" id="document-config-form" novalidate>{% csrf_token %}
-      {% include "_error_summary.html" %}
-      <div data-tab-general{% if tab == "blocks" %} hidden{% endif %}>
+      {% include "_error_summary.html" with summary_errors=rubric_errors %}
+      <div data-tab-general{% if tab != "general" %} hidden{% endif %}>
       {% for field in form_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
       </div>
 
@@ -16,6 +16,10 @@
       <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
       <div data-tab-blocks{% if tab != "blocks" %} hidden{% endif %}>
       {% include "documents/_block_builder.html" with builder_auto_id=form.blocks.auto_id json_name="blocks" %}
+      </div>
+
+      <div data-tab-rubric{% if tab != "rubric" %} hidden{% endif %}>
+      {% include "documents/_review_builder.html" %}
       </div>
 
       <div class="d-flex gap-2 mt-3">
@@ -39,3 +43,5 @@
 <script src="{% static 'js/rich_text_editor.js' %}"></script>
 <script src="{% static 'js/team_import.js' %}"></script>
 <script src="{% static 'js/document_builder.js' %}"></script>
+<script src="{% static 'js/review_builder.js' %}"></script>
+<script src="{% static 'js/editor_tabs.js' %}"></script>

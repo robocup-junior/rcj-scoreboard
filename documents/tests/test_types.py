@@ -110,7 +110,6 @@ def test_copy_from_library_creates_editable_tournament_copies(client, tournament
 
 
 def _json(value):
-    import json
 
     return json.dumps(value)
 
@@ -329,45 +328,109 @@ def test_the_template_edit_page_is_the_document_settings_form(client, tournament
     assert "<optgroup" in html  # the long zone list is grouped by region
 
 
-def test_the_template_rubric_page_renders_the_builder_and_saves_into_the_template(
+def _edit_url(tournament, copy):
+    return reverse(
+        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    )
+
+
+def _edit_data(copy, **extra):
+    return {
+        "name": copy.name,
+        "description": "",
+        "hand_in": "file",
+        "formats": "pdf",
+        "max_file_mb": 5,
+        "requirement": "required",
+        "scope": "league",
+        "score_mode": "absolute",
+        "late_policy": "accept_late",
+        "late_penalty_percent": 0,
+        "deadline_zone": "",
+        "sport": "soccer",
+        "year": 2026,
+        "blocks": _json(copy.blocks),
+    } | extra
+
+
+_RUBRIC = [
+    {
+        "client_key": "b1",
+        "title": "Clarity",
+        "weight": 1,
+        "questions": [
+            {
+                "client_key": "q1",
+                "title": "Is it clear?",
+                "description": "",
+                "scale_least": 1,
+                "scale_most": 6,
+                "required": True,
+                "levels": [],
+            }
+        ],
+    }
+]
+
+
+def test_the_template_editor_has_the_rubric_as_a_tab_and_saves_it_with_the_settings(
     client, tournament
 ):
     _login(client, tournament)
     copy = copy_to_tournament([_site("Poster")], tournament)[0]
-    url = reverse(
-        "documents:tournament_type_rubric", kwargs={"slug": tournament.slug, "pk": copy.pk}
-    )
-    html = client.get(url).content.decode()
-    assert "data-rubric-levels" in html and 'name="blocks_json"' in html
-    payload = [
-        {
-            "client_key": "b1",
-            "title": "Clarity",
-            "weight": 1,
-            "questions": [
-                {
-                    "client_key": "q1",
-                    "title": "Is it clear?",
-                    "description": "",
-                    "scale_least": 1,
-                    "scale_most": 6,
-                    "required": True,
-                    "levels": [],
-                }
-            ],
-        }
-    ]
-    response = client.post(url, {"blocks_json": json.dumps(payload)})
+    edit = _edit_url(tournament, copy)
+    page = client.get(edit + "?tab=rubric")
+    assert page.context["tab"] == "rubric"
+    html = page.content.decode()
+    assert "data-rubric-levels" in html and 'name="rubric_json"' in html
+    assert 'name="scoring"' not in html and "scoring_max_points" not in html
+    assert ">Blocks</a>" in html and ">Rubric</a>" in html
+
+    response = client.post(edit, _edit_data(copy, name="Poster (ours)", rubric_json=_json(_RUBRIC)))
+
     assert response.status_code == 302
     copy.refresh_from_db()
-    assert copy.rubric[0]["title"] == "Clarity"
-    assert client.post(url, {"blocks_json": "{"}).status_code == 400
-    edit = reverse(
-        "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    assert copy.name == "Poster (ours)" and copy.rubric[0]["title"] == "Clarity"
+    assert "Max 6 points" in client.get(edit).content.decode()  # derived from the rubric
+
+
+def test_a_template_save_without_rubric_json_keeps_the_rubric(client, tournament):
+    _login(client, tournament)
+    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    before = copy.rubric
+
+    response = client.post(_edit_url(tournament, copy), _edit_data(copy, name="Renamed"))
+
+    assert response.status_code == 302
+    copy.refresh_from_db()
+    assert copy.name == "Renamed" and copy.rubric == before
+
+
+def test_an_invalid_template_rubric_saves_nothing(client, tournament):
+    _login(client, tournament)
+    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    before, name = copy.rubric, copy.name
+
+    response = client.post(
+        _edit_url(tournament, copy), _edit_data(copy, name="Renamed", rubric_json="{")
     )
-    html = client.get(edit).content.decode()
-    assert url in html and 'name="rubric"' not in html and 'name="scoring"' not in html
-    assert "scoring_max_points" not in html
-    assert "scoring_max_points" not in client.get(url).content.decode()
-    assert "Max 6 points" in client.get(url).content.decode()  # derived from the rubric
-    assert "Template editor" in html and ">Blocks</a>" in html and ">Rubric</a>" in html
+
+    assert response.status_code == 400
+    assert response.context["tab"] == "rubric"
+    assert response.context["form"]["name"].value() == "Renamed"
+    copy.refresh_from_db()
+    assert copy.name == name and copy.rubric == before
+
+
+def test_the_old_template_rubric_urls_redirect_to_the_rubric_tab(client, tournament):
+    _login(client, tournament)
+    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    old = reverse(
+        "documents:tournament_type_rubric", kwargs={"slug": tournament.slug, "pk": copy.pk}
+    )
+
+    response = client.get(old)
+
+    assert response.status_code == 302
+    assert response["Location"] == _edit_url(tournament, copy) + "?tab=rubric"
+    assert client.post(old, {"rubric_json": "[]"}).status_code == 405

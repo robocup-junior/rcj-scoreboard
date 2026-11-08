@@ -37,7 +37,7 @@ def test_review_pages_of_a_material_that_is_not_set_up_create_no_config(
     form = _review_url(league, "team", 999999, team_pk=team.pk)
     assert client.get(form).status_code == 404
     config_url = _review_url(league, "config", 999999)
-    assert client.post(config_url, {"blocks_json": "[]"}).status_code == 404
+    assert client.get(config_url).status_code == 404
     assert not Document.objects.filter(league=league).exists()
     # So the standard set-up still creates the poster with its published rubric.
     assert seed_item(league, "poster")[1]
@@ -143,7 +143,6 @@ def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, 
         "hub_rules",
         "config",
         "load_type_rubric",
-        "review_config",
         "review_assignments",
         "review_form",
     ],
@@ -167,7 +166,6 @@ def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
             reverse("documents:settings", kwargs=cfg_kwargs),
             {"action": "load_type_rubric"},
         ),
-        "review_config": (_review_url(league, "config", "tdp"), {"blocks_json": "[]"}),
         "review_assignments": (
             _review_url(league, "assignments", "tdp"),
             {"action": "remove"},
@@ -262,13 +260,31 @@ def test_saved_blocks_the_builder_cannot_load_open_in_the_raw_editor(client, hos
 # V4-13 -----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("posted", [{}, {"blocks_json": ""}, {"blocks_json": "  \n"}])
+@pytest.mark.parametrize("posted", [{}, {"rubric_json": ""}, {"rubric_json": "  \n"}])
 def test_a_blank_rubric_payload_deletes_nothing(client, host, league, posted):
     config, _ = seed_item(league, "tdp")
     blocks = config.review_blocks.count()
-    response = client.post(_review_url(league, "config", "tdp"), posted)
-    assert response.status_code == 400
-    assert "nothing was changed" in response.content.decode()
+    url = reverse(
+        "documents:settings",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": item_pk(league, "tdp"),
+        },
+    )
+    data = {
+        "requirement": config.requirement,
+        "hand_in": config.hand_in,
+        "formats": ", ".join(config.file_formats),
+        "late_policy": "accept_late",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(config.blocks),
+        "blocks_editor": "json",
+        "counts_toward_ranking": "on",
+        "ranking_points": "5",
+    }
+    response = client.post(url, data | posted)
+    assert response.status_code == 302
     assert config.review_blocks.count() == blocks > 0
 
 

@@ -44,17 +44,6 @@ def _post_data(config, **over):
     return data
 
 
-def _rubric_url(league, kind):
-    return reverse(
-        "documents:review_config",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "item": item_pk(league, kind),
-        },
-    )
-
-
 def _payload():
     def question(key, points):
         return {
@@ -81,14 +70,14 @@ def test_v4_6_the_maximum_is_the_rubric_sum_and_there_are_no_points_inputs(clien
     config, _ = seed_item(league, "poster")
     page = client.get(_config_url(league, "poster")).content.decode()
     assert "scoring_max_points" not in page and "bonus" not in page.lower()
-    rubric = client.get(_rubric_url(league, "poster")).content.decode()
+    rubric = client.get(_config_url(league, "poster")).content.decode()
     assert "scoring_max_points" not in rubric and "bonus" not in rubric.lower()
     assert "Max 30 points" in rubric  # six questions with a top level of 5
-    data = {"blocks_json": json.dumps(_payload())}
-    assert client.post(_rubric_url(league, "poster"), data).status_code == 302
+    data = _post_data(config, rubric_json=json.dumps(_payload()))
+    assert client.post(_config_url(league, "poster"), data).status_code == 302
     config = Document.objects.get(pk=config.pk)
     assert document_max_points(config) == Decimal(7) and "max_points" not in config.scoring
-    assert "Max 7 points" in client.get(_rubric_url(league, "poster")).content.decode()
+    assert "Max 7 points" in client.get(_config_url(league, "poster")).content.decode()
 
 
 def test_v4_16_the_journal_defaults_to_unscored_and_shows_no_number(league):
@@ -193,7 +182,7 @@ def test_the_document_editor_has_general_blocks_rubric_tabs_and_no_status_button
     assert ">Status</a>" not in page and "Review queue" not in page
     blocks = client.get(_config_url(league, "poster") + "?tab=blocks").content.decode()
     assert 'aria-current="page">Blocks</a>' in blocks
-    rubric = client.get(_rubric_url(league, "poster")).content.decode()
+    rubric = client.get(_config_url(league, "poster") + "?tab=rubric").content.decode()
     assert 'aria-current="page">Rubric</a>' in rubric
     assert "Review status" not in rubric and "Review queue" not in rubric
 

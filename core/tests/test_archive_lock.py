@@ -128,6 +128,8 @@ READ_ONLY = frozenset(
         "documents:answer_image",
         "cabinet:browse",
         "documents:submissions",
+        "documents:review_config",  # redirects to the editor's Rubric tab
+        "documents:tournament_type_rubric",  # redirects to the editor's Rubric tab
         "cabinet:file",
         "surveys:answer_file",
         "portal:home",
@@ -290,7 +292,6 @@ LOCKED = frozenset(
         "documents:reviewers",
         "documents:tournament_types",
         "documents:tournament_type_edit",
-        "documents:tournament_type_rubric",
         "documents:settings",
         "documents:settings_wide",
         "soccer:award_ranking_settings",
@@ -306,7 +307,6 @@ LOCKED = frozenset(
         "documents:reset",
         "documents:files",
         "documents:files_wide",
-        "documents:review_config",
         "documents:review_assignments",
         "documents:review_status",
         "documents:review_team",

@@ -1,6 +1,6 @@
 /**
  * Visual block/rubric-question builder for ReviewBlock/
- * ReviewQuestion (documents.review's ReviewConfigView),
+ * ReviewQuestion (the Rubric tab of the document and template editors),
  * mirroring document_builder.js's add/remove/reorder pattern --
  * see that file's docstring for the shared conventions (plain text, no
  * i18n, JSON-fallback escape hatch). Simpler than the document builder:
@@ -8,7 +8,8 @@
  * bounds) rubric item -- no per-type fields, no file/select types (this
  * is a review scoring config, not a team-facing submission form).
  *
- * POST contract: a single `name="blocks_json"` field carrying a JSON
+ * POST contract: a single `name="rubric_json"` field, written on the editor
+ * form's submit (the form also carries the other tabs), carrying a JSON
  * array of blocks, each `{client_key, title, weight, questions: [
  * {client_key, title, description, scale_least, scale_most, required, levels}
  * ]}`. `client_key` is minted once per block/question by this file
@@ -307,13 +308,13 @@
     }
   });
 
-  const editorModeInput = document.querySelector("[data-editor-mode]");
+  const editorModeInput = root.querySelector("[data-rubric-editor-mode]");
 
-  document.getElementById("review-config-form").addEventListener("submit", () => {
+  root.closest("form").addEventListener("submit", () => {
     if (!jsonModeActive) {
       jsonTextarea.value = JSON.stringify(serialize());
     }
-    // Tells the server which editor wrote blocks_json, so a failed raw-JSON
+    // Tells the server which editor wrote rubric_json, so a failed raw-JSON
     // save reopens in the raw editor instead of the lossy visual builder.
     editorModeInput.value = jsonModeActive ? "json" : "visual";
   });

@@ -11,36 +11,38 @@ def _tabs(active, entries):
     ]
 
 
+def editor_tab(requested, *, has_rubric, form=None, blocks_field="", rubric_errors=()):
+    """The tab an editor opens on: the first one with an error after a failed save, else the one
+    asked for with ``?tab=``."""
+    if form is not None and form.errors:
+        return "blocks" if set(form.errors) == {blocks_field} else "general"
+    if rubric_errors:
+        return "rubric"
+    return (
+        requested
+        if requested in ("blocks", "rubric") and (has_rubric or requested != "rubric")
+        else "general"
+    )
+
+
 def document_tabs(config, tournament, active):
-    """General and Blocks are one page (``?tab=blocks``); Rubric is the league's review config
-    page, which a document for several leagues does not have."""
+    """General, Blocks and Rubric are panels of one page, switched in the browser
+    (``editor_tabs.js``); a document for several leagues has no Rubric."""
     kwargs = {"slug": tournament.slug, "pk": config.pk}
     if config.league_id:
         kwargs["abbrev"] = config.league.abbrev
-    general = reverse(
+    url = reverse(
         "documents:settings" if config.league_id else "documents:settings_wide", kwargs=kwargs
     )
-    rubric = None
-    if config.league_id:
-        from documents.review import review_path
+    return editor_tabs(url, active, has_rubric=bool(config.league_id))
 
-        rubric = review_path("config", tournament, config.league, item=config.pk)
+
+def editor_tabs(url, active, *, has_rubric=True):
     return _tabs(
         active,
         [
-            ("general", "General", general),
-            ("blocks", "Blocks", general + "?tab=blocks"),
-            ("rubric", "Rubric", rubric),
-        ],
-    )
-
-
-def type_tabs(edit_url, rubric_url, active):
-    return _tabs(
-        active,
-        [
-            ("general", "General", edit_url),
-            ("blocks", "Blocks", edit_url + "?tab=blocks"),
-            ("rubric", "Rubric", rubric_url),
+            ("general", "General", url),
+            ("blocks", "Blocks", url + "?tab=blocks"),
+            ("rubric", "Rubric", url + "?tab=rubric" if has_rubric else None),
         ],
     )

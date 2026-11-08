@@ -43,6 +43,17 @@ def world():
     }
 
 
+def _settings_url(world):
+    return reverse(
+        "documents:settings",
+        kwargs={
+            "slug": world["tournament"].slug,
+            "abbrev": world["league"].abbrev,
+            "pk": world["config"].pk,
+        },
+    )
+
+
 def _url(world, page, **extra):
     return reverse(
         f"documents:review_{page}",
@@ -290,7 +301,7 @@ def test_the_rubric_builder_is_seeded_with_levels_and_has_no_bonus(client, world
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
-    page = client.get(_url(world, "config")).content.decode()
+    page = client.get(_settings_url(world)).content.decode()
     assert "data-rubric-levels" in page and "data-question-bonus" not in page
     seed = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
     questions = [q for b in seed for q in b["questions"]]
@@ -304,21 +315,33 @@ def test_saving_the_builder_payload_edits_level_points(client, world):
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
-    page = client.get(_url(world, "config")).content.decode()
+    page = client.get(_settings_url(world)).content.decode()
     import re
 
     payload = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
     plain = payload[0]["questions"][0]
     plain["levels"][-1]["points"] = 4  # 0/1/3/5 -> 0/1/3/4
+    config = world["config"]
     response = client.post(
-        _url(world, "config"), {"blocks_json": json.dumps(payload), "blocks_editor": "visual"}
+        _settings_url(world),
+        {
+            "name": config.name,
+            "requirement": config.requirement,
+            "hand_in": config.hand_in,
+            "formats": ", ".join(config.file_formats),
+            "late_policy": "accept_late",
+            "late_penalty_percent": "0",
+            "blocks_json": json.dumps(config.blocks),
+            "rubric_json": json.dumps(payload),
+            "rubric_editor": "visual",
+        },
     )
     assert response.status_code == 302
     from documents.models import ReviewQuestion
 
     saved = ReviewQuestion.objects.get(client_key=plain["client_key"])
     assert [lv["points"] for lv in saved.levels] == [0, 1, 3, 4]
-    assert "Max 21 points" in client.get(_url(world, "config")).content.decode()
+    assert "Max 21 points" in client.get(_settings_url(world)).content.decode()
 
 
 def test_bad_levels_are_refused():

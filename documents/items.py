@@ -27,11 +27,17 @@ from documents.models import (
     Submission,
     SubmissionVersion,
 )
-from documents.review import sync_review_blocks
+from documents.review import (
+    PostedRubric,
+    document_max_points,
+    points_line,
+    rubric_seed,
+    sync_review_blocks,
+)
 from documents.scope import leagues_for, wide_sports
 from documents.submissions import submission_rows
 from documents.submit import CABINET_LINK_RE, builder_can_load, choice_keys, choice_labels
-from documents.tabs import document_tabs
+from documents.tabs import document_tabs, editor_tab
 from documents.types import TYPE_FIELDS, link_shared, reset_to_type, type_differences
 
 
@@ -163,16 +169,23 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
         return render(request, self.template_name, self._context(league, config, form))
 
     def _save(self, request):
+        """One save for the whole editor: settings, blocks and rubric together, or nothing."""
         league, config = self._config()
         form = DocumentForm(request.POST, instance=config, tournament=self.tournament)
-        if form.is_valid():
-            saved = form.save()
-            sync_linked_files(saved)
-            if form.cleaned_data.get("scope") == "together":
-                link_shared(saved)
+        rubric = PostedRubric(request.POST if league is not None else {})
+        if form.is_valid() and not rubric.errors:
+            with transaction.atomic():
+                saved = form.save()
+                sync_linked_files(saved)
+                if form.cleaned_data.get("scope") == "together":
+                    link_shared(saved)
+                if rubric.present:
+                    sync_review_blocks(league, rubric.payload, config=saved)
             messages.success(request, "Document saved.")
             return self._redirect(league)
-        return render(request, self.template_name, self._context(league, config, form), status=400)
+        return render(
+            request, self.template_name, self._context(league, config, form, rubric), status=400
+        )
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -203,12 +216,20 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
             return redirect("documents:hub", slug=self.tournament.slug)
         # The scope may just have changed, so the URL follows the row as it is saved now.
         config = Document.objects.filter(pk=self.kwargs["pk"]).first() or self.item_or_404()
-        return redirect(self.item_url("settings", config))
+        url = self.item_url("settings", config)
+        tab = editor_tab(self.request.GET.get("tab"), has_rubric=config.league_id is not None)
+        return redirect(url if tab == "general" else f"{url}?tab={tab}")
 
-    def _context(self, league, config, form):
+    def _context(self, league, config, form, rubric=None):
         builder_blocks, raw_blocks_json = builder_seed(config.blocks, form, "blocks_json")
         sport = league.league_type if league is not None else ""
-        tab = "blocks" if self.request.GET.get("tab") == "blocks" else "general"
+        tab = editor_tab(
+            self.request.GET.get("tab"),
+            has_rubric=league is not None,
+            form=form,
+            blocks_field="blocks_json",
+            rubric_errors=rubric.errors if rubric else (),
+        )
         ctx = {
             "tab": tab,
             "tabs": document_tabs(config, self.tournament, tab),
@@ -221,6 +242,13 @@ class ItemSettingsView(ItemScopeMixin, CapabilityRequiredMixin, LeagueScopedMixi
             "read_only": self.tournament.is_archived,
             "raw_blocks_json": raw_blocks_json,
         }
+        if league is not None:
+            ctx.update(
+                (rubric or PostedRubric({})).context(
+                    rubric_seed(ReviewBlock.objects.filter(document=config)),
+                    points_line(document_max_points(config)),
+                )
+            )
         pk = config.pk
         ctx.update(
             {

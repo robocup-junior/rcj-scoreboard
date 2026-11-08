@@ -680,7 +680,7 @@ class _JSONField(forms.CharField):
 
 class DocumentTypeForm(forms.ModelForm):
     """Edit a template of the library (site or tournament copy): the document settings page's
-    fields and block builder. The rubric has its own page (``TypeRubricView``)."""
+    fields and block builder. The rubric is saved with it, from the editor's Rubric tab."""
 
     formats = forms.CharField(
         required=False,

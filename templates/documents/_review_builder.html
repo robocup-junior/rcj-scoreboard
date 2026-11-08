@@ -1,9 +1,8 @@
-{# The rubric builder: panel, question and block templates. Needs: seed, errors, raw_blocks_json. #}
-{% load static %}
-{% include "_error_summary.html" with summary_errors=errors %}
+{# The rubric builder: the Rubric panel of the document and template editors, inside their form. #}
+{# Needs: seed, raw_rubric_json, points. review_builder.js writes rubric_json on that form's submit. #}
 {{ seed|json_script:"review-blocks-data" }}
 
-<div class="panel" data-review-block-builder data-rubric-levels{% if raw_blocks_json is not None %} data-start-json{% endif %}>
+<div class="panel" data-review-block-builder data-rubric-levels{% if raw_rubric_json is not None %} data-start-json{% endif %}>
   <div class="panel-head">
     <div class="panel-title">Review blocks &amp; rubrics</div>
     <div class="d-flex gap-2">
@@ -12,23 +11,19 @@
     </div>
   </div>
   <div class="panel-body">
-    <form method="post" id="review-config-form" novalidate>
-      {% csrf_token %}
-      {# Set on submit by review_builder.js: "json" when saved from the raw editor. #}
-      <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
-      {% if points %}<p class="muted" data-rubric-points>{{ points }}</p>{% endif %}
-      <div data-blocks-list></div>
-      <div data-json-fallback style="display:none;">
-        <label class="form-label">Blocks (raw JSON)</label>
-        <textarea name="blocks_json" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
-{% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
-        <div class="form-text">
-          A JSON array of blocks: [{"client_key": "...", "title": "...", "weight": 1, "questions":
-          [{"client_key": "...", "title": "...", "description": "...", "scale_least": 1, "scale_most": 6, "required": true, "levels": [{"label": "Yes", "points": 1}]}]}].
-        </div>
+    {# Set on submit by review_builder.js: "json" when saved from the raw editor. #}
+    <input type="hidden" name="rubric_editor" value="visual" data-rubric-editor-mode>
+    {% if points %}<p class="muted" data-rubric-points>{{ points }}</p>{% endif %}
+    <div data-blocks-list></div>
+    <div data-json-fallback style="display:none;">
+      <label class="form-label">Blocks (raw JSON)</label>
+      <textarea name="rubric_json" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
+{% if raw_rubric_json is not None %}{{ raw_rubric_json }}{% endif %}</textarea>
+      <div class="form-text">
+        A JSON array of blocks: [{"client_key": "...", "title": "...", "weight": 1, "questions":
+        [{"client_key": "...", "title": "...", "description": "...", "scale_least": 1, "scale_most": 6, "required": true, "levels": [{"label": "Yes", "points": 1}]}]}].
       </div>
-      <button type="submit" class="btn btn-primary mt-3">Save</button>
-    </form>
+    </div>
   </div>
 </div>
 
@@ -97,4 +92,3 @@
   </div>
 </template>
 
-<script src="{% static 'js/review_builder.js' %}"></script>

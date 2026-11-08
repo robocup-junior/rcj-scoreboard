@@ -20,7 +20,7 @@ form's own ``blocks[]`` JSON entries, conflating two independent
 concerns the source keeps apart. This module -- and the migration plan's
 "CORRECTION" note dated 2026-07-12 -- is the fix: reviewer assignment now
 targets a block/question structure authored here, on
-``ReviewConfigView``, not the submission builder's blocks.
+the document editor's Rubric tab, not the submission builder's blocks.
 
 ``Reviewer`` (the roster grant) and ``Review``
 (one reviewer's submitted scores for one team) stay defined in
@@ -290,103 +290,83 @@ def sync_review_blocks(league, payload, config=None):
 class ReviewConfigView(
     DocumentScopedMixin, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
 ):
-    """League-scoped host builder for this league's review blocks +
-    rubric questions -- INDEPENDENT of ``documents.submit.
-    DocumentSettingsView`` (the team-facing submission form builder).
-    See :class:`ReviewBlock`'s docstring for why these are two
-    separate structures.
-
-    Same visual add/remove/reorder builder pattern as
-    ``document_builder.js``, posting one whole-tree JSON payload
-    that :func:`sync_review_blocks` diffs against the existing rows."""
+    """The rubric lives on the document editor's Rubric tab; this old URL goes there."""
 
     required_caps = Cap.DOCS_CONFIGURE
-
-    template_name = "documents/review_config.html"
+    http_method_names = ["get", "head", "options"]
 
     def get(self, request, *args, **kwargs):
-        league = self.config.league
-        return render(request, self.template_name, self._context(league))
+        url = reverse(
+            "documents:settings",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.league.abbrev,
+                "pk": self.config.pk,
+            },
+        )
+        return redirect(f"{url}?tab=rubric")
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        league = self.config.league
-        raw = request.POST.get("blocks_json") or ""
-        if not raw.strip():
-            # No payload at all (the builder script did not run): not "remove every block",
-            # which would also delete their reviewer assignments (V4-13).
-            ctx = self._context(
-                league,
-                errors=[
-                    "Nothing was sent for the rubric, so nothing was changed. Reload the page."
-                ],
-            )
-            return render(request, self.template_name, ctx, status=400)
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            return self._failed_save(request, league, [f"Invalid JSON: {exc}"], raw, None)
 
-        errors = validate_review_blocks_payload(payload)
-        if errors:
-            return self._failed_save(request, league, errors, raw, payload)
+class PostedRubric:
+    """The rubric panel of a combined editor save: ``rubric_json`` (and ``rubric_editor``), which
+    ``review_builder.js`` writes on submit. Nothing posted (a wide document, or the script did
+    not run) means ``present`` is false and the rubric is left alone -- never "remove every
+    block", which would also delete their reviewer assignments."""
 
-        sync_review_blocks(league, payload, self.config)
-        messages.success(request, "Review configuration saved.")
-        return redirect(self.review_page("config"))
+    def __init__(self, post):
+        self.raw = post.get("rubric_json") or ""
+        self.present = bool(self.raw.strip())
+        self.from_raw_editor = post.get("rubric_editor") == "json"
+        self.payload = None
+        self.errors = []
+        if self.present:
+            try:
+                self.payload = json.loads(self.raw)
+                self.errors = validate_review_blocks_payload(self.payload)
+            except json.JSONDecodeError as exc:
+                self.errors = [f"Invalid JSON: {exc}"]
 
-    def config_tabs(self, active):
-        from documents.tabs import document_tabs
-
-        return document_tabs(self.config, self.tournament, active)
-
-    def _failed_save(self, request, league, errors, raw, payload):
-        """Re-render with what the host submitted, not the saved rows.
-
-        Same rules as ``DocumentSettingsView._context``: the builder
-        seeds from the submitted blocks when it can load them; otherwise,
-        or when the save came from the raw editor (whose extra keys the
-        builder would drop), the text reopens in the raw JSON editor and
-        the builder keeps the saved blocks so saving it never writes ``[]``.
-        """
-        ctx = self._context(league, errors=errors)
-        if request.POST.get("blocks_editor") != "json" and builder_can_load(payload):
-            ctx["seed"] = payload
-        else:
-            ctx["raw_blocks_json"] = raw
-        return render(request, self.template_name, ctx, status=400)
-
-    def _context(self, league, errors=None):
-        blocks = _document_blocks(self.config).prefetch_related("questions")
-        seed = [
-            {
-                "client_key": block.client_key,
-                "title": block.title,
-                "weight": float(block.weight),
-                "questions": [
-                    {
-                        "client_key": question.client_key,
-                        "title": question.title,
-                        "description": question.description,
-                        "scale_least": question.scale_least,
-                        "scale_most": question.scale_most,
-                        "required": question.required,
-                        "levels": question.levels,
-                    }
-                    for question in block.questions.all()
-                ],
-            }
-            for block in blocks
-        ]
+    def context(self, saved, points):
+        """What the builder panel needs. Re-render what the host submitted, not the saved rows:
+        the builder seeds from the posted blocks when it can load them; otherwise, or when the
+        save came from the raw editor (whose extra keys the builder would drop), the text reopens
+        in the raw editor and the builder keeps the saved blocks so saving never writes ``[]``."""
+        seed, raw = saved, None
+        if self.present:
+            if not self.from_raw_editor and builder_can_load(self.payload):
+                seed = self.payload
+            else:
+                raw = self.raw
         return {
-            "tournament": self.tournament,
-            "league": league,
             "seed": seed,
-            "errors": errors or [],
-            "raw_blocks_json": None,
-            "points": points_line(document_max_points(self.config)),
-            "tabs": self.config_tabs("rubric"),
+            "raw_rubric_json": raw,
+            "rubric_errors": [f"Rubric: {e}" for e in self.errors],
+            "points": points,
         }
+
+
+def rubric_seed(blocks):
+    """The builder's seed (the JSON shape of ``sync_review_blocks``) of review ``blocks``."""
+    return [
+        {
+            "client_key": block.client_key,
+            "title": block.title,
+            "weight": float(block.weight),
+            "questions": [
+                {
+                    "client_key": question.client_key,
+                    "title": question.title,
+                    "description": question.description,
+                    "scale_least": question.scale_least,
+                    "scale_most": question.scale_most,
+                    "required": question.required,
+                    "levels": question.levels,
+                }
+                for question in block.questions.all()
+            ],
+        }
+        for block in blocks.prefetch_related("questions")
+    ]
 
 
 # ---------------------------------------------------------------------------
