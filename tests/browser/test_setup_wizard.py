@@ -161,7 +161,14 @@ def test_ck_setup3_45_the_days_between_are_a_faded_accent(page, context, live_se
     expect(grid.locator("button.in").first).to_be_visible()
     colours = page.evaluate(
         """() => {
-          const bg = (el) => getComputedStyle(el).backgroundColor;
+          const bg = (el) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 1;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = getComputedStyle(el).backgroundColor;
+            ctx.fillRect(0, 0, 1, 1);
+            return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+          };
           const grid = document.querySelector('.date-range-grid');
           return {
             inside: bg(grid.querySelector('button.in')),
@@ -171,7 +178,7 @@ def test_ck_setup3_45_the_days_between_are_a_faded_accent(page, context, live_se
         }"""
     )
     assert colours["inside"] != colours["page"] and colours["inside"] != colours["edge"]
-    r, g, b = (int(x) for x in colours["inside"].replace("rgb(", "").replace(")", "").split(",")[:3])
+    r, g, b = colours["inside"][:3]
     assert r > g > b  # the orange accent faded toward the page, not grey and not white
 
 
