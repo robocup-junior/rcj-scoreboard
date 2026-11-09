@@ -133,7 +133,6 @@ NOT_ENTITY: dict[str, str] = {
         for path, reason in {
             "activity/_filter_controls.html:source": f"{_D} D-15: Source is a short list of kinds (MV-1 a keeps it single)",
             "activity/_filter_controls.html:what": f"{_D} D-15: What is a short list of kinds",
-            "calendar/_component.html:select": "confirm-dialog choice of the calendar, not an entity",
             "calendar/page.html:stage": f"{_D} C-18: a stage, not an entity of the list (the page goes with W3-A15)",
             "calendar/referees.html:experience": "experience level of a referee: a short list",
             "field/_names_editor.html:table_type": "kind of table (1v1, 2v2, other)",

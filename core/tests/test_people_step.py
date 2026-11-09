@@ -249,9 +249,11 @@ def test_self_approval_is_still_refused(tournament):
     assert own.status == "pending"
 
 
-def test_the_setting_is_on_the_tournament_form(host_client, tournament):
-    page = host_client.get(_url("edit", tournament))
+def test_the_setting_is_on_volunteer_accounts(host_client, tournament):
+    page = host_client.get(_url("staff_roles", tournament))
     assert "referees_may_decide_requests" in page.content.decode()
+    settings = host_client.get(_url("edit", tournament))
+    assert 'name="referees_may_decide_requests"' not in settings.content.decode()
 
 
 # -- referee form: login email ---------------------------------------------------------

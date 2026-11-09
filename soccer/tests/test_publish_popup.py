@@ -42,13 +42,13 @@ def _baseline(w):
 
 
 def test_the_preview_lists_a_change_starting_within_the_warning_time_as_urgent(host_client, world):
-    m = _soon_changed(world, 35)
+    m = _soon_changed(world, 15)
     far = world.match(2, home_team=world.mine, away_team=world.third)
     publish(world, far)
     resave(far, scheduled_start=timezone.now() + dt.timedelta(hours=5))
     r = host_client.get(url(world, "calendar_publish_preview"), {"matches": f"{m.pk},{far.pk}"})
     j = r.json()
-    assert r.status_code == 200 and j["warning_minutes"] == 60
+    assert r.status_code == 200 and j["warning_minutes"] == 30
     by_id = {i["id"]: i for i in j["items"]}
     assert by_id[m.pk]["urgent"] and by_id[m.pk]["what"].startswith("was moved to")
     assert not by_id[far.pk]["urgent"]

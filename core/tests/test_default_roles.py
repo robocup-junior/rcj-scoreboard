@@ -551,4 +551,6 @@ def test_settings_form_groups_the_default_roles_by_sport_and_says_who_they_apply
 def test_settings_form_explains_the_daily_hours_apply_to_every_day(host_client, tournament):
     html = host_client.get(_url("edit", tournament)).content.decode()
     assert "Avoid calendar item to the calendar" in html
-    assert "Show volunteer application on tournament page" in html
+    assert "Show volunteer application on tournament page" not in html
+    accounts = host_client.get(_url("staff_roles", tournament)).content.decode()
+    assert "Show volunteer application on tournament page" in accounts

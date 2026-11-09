@@ -490,18 +490,24 @@ class TestTournamentUpdateView:
         assert _audit_actors(tournament, LogEntry.Action.UPDATE) == [host]
 
     def test_host_can_hide_the_join_link_from_members(self, host_client, tournament, url):
-        assert b"Show the join links to members" in host_client.get(url).content
+        accounts = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+        settings = reverse("tournament:join_settings", kwargs={"slug": tournament.slug})
+        assert b"Show the join links to members" not in host_client.get(url).content
+        assert b"Show the join links to members" in host_client.get(accounts).content
         payload = _update_payload(tournament)
         del payload["show_join_link_to_members"]  # an unticked checkbox is not submitted
-        assert host_client.post(url, payload).status_code == 302
+        assert host_client.post(settings, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.show_join_link_to_members is False
 
     def test_host_can_stop_volunteer_requests(self, host_client, tournament, url):
-        assert b"Show volunteer application on tournament page" in host_client.get(url).content
+        accounts = reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+        settings = reverse("tournament:join_settings", kwargs={"slug": tournament.slug})
+        assert b"Show volunteer application on tournament page" not in host_client.get(url).content
+        assert b"Show volunteer application on tournament page" in host_client.get(accounts).content
         payload = _update_payload(tournament)
         del payload["accept_volunteer_requests"]  # an unticked checkbox is not submitted
-        assert host_client.post(url, payload).status_code == 302
+        assert host_client.post(settings, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.accept_volunteer_requests is False
 
@@ -783,9 +789,6 @@ _SHARED_SETTINGS = [
     "timezone",
     "description",
     "is_public",
-    "show_join_link_to_members",
-    "accept_volunteer_requests",
-    "volunteers_may_decide_requests",
     "default_roles",
     "default_roles_for_self_added",
 ]
@@ -799,6 +802,13 @@ def test_create_and_edit_show_the_same_settings_in_the_same_sections(
     assert create.status_code == edit.status_code == 200
     create_form, edit_form = create.context["form"], edit.context["form"]
     assert all(name in create_form.fields and name in edit_form.fields for name in _SHARED_SETTINGS)
+    for name in (
+        "show_join_link_to_members",
+        "accept_volunteer_requests",
+        "volunteers_may_decide_requests",
+        "referees_may_decide_requests",
+    ):
+        assert name not in create_form.fields and name not in edit_form.fields
     assert [title for title, _ in create_form.sections] == ["Basics", "Start from", "Setup options"]
     assert [title for title, _ in edit_form.sections] == ["Basics", "Setup options"]
     # Only creation has the region and the "Start from" choices.
@@ -813,6 +823,6 @@ def test_create_and_edit_show_the_same_settings_in_the_same_sections(
 def test_the_setup_options_show_their_defaults_on_create(client_for):
     form = client_for("region_admin").get(CREATE_URL).context["form"]
     model_defaults = Tournament._meta
-    for name in ("is_public", "show_join_link_to_members", "accept_volunteer_requests"):
+    for name in ("is_public", "default_roles_for_self_added"):
         assert form[name].initial == model_defaults.get_field(name).default
     assert form.initial["default_roles"], "the default roles come pre-ticked"

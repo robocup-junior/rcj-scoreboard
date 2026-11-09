@@ -56,11 +56,11 @@ def test_the_bar_is_for_people_who_may_publish_only(host_client, client_for, wor
 def test_the_most_urgent_change_names_the_match_starting_within_the_warning_time(world):
     m = _moved_published(world)
     m.refresh_from_db()
-    now = m.scheduled_start - dt.timedelta(minutes=35)
+    now = m.scheduled_start - dt.timedelta(minutes=15)
     by_stage, urgent = publish_bar.match_changes(world.t, [world.league.pk], now=now)
-    assert by_stage == {world.stage.pk: 1} and urgent == (35, "01")
+    assert by_stage == {world.stage.pk: 1} and urgent == (15, "01")
     _, none = publish_bar.match_changes(
-        world.t, [world.league.pk], now=m.scheduled_start - dt.timedelta(minutes=61)
+        world.t, [world.league.pk], now=m.scheduled_start - dt.timedelta(minutes=31)
     )
     assert none is None
 

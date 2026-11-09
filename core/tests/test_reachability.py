@@ -535,13 +535,10 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "foreign_admin-public",
             "assigned_referee-private",
             "assigned_referee-public",
-            "anon-public",
-            "inactive_host-public",
-            "inactive_superuser-public",
         ),
         "GAP-field_detail_all",
         "",
-        "a visitor or participant may open a field's page; the Fields entry is staff only now (VA-01) and no decision says where they reach it (GAP-field_detail_all, open)",
+        "signed-in participants may open a field's page but have no Fields entry (GAP-field_detail_all, open)",
     ),
     "tournament:setup_modules": (
         (

@@ -69,6 +69,7 @@ WRITERS: dict[str, str] = {
     "core.Mailing": "tournament:mail_compose",
     "core.EventCategory": "tournament:event_categories",
     "core.ContactKind": "tournament:contact_kinds",
+    "core.FieldType": "tournament:field_types",
     "core.TeamEvent": "tournament:team_event_create",
     "core.PendingToast": "tournament:volunteer_request_decide",  # tells the requester the outcome
     "core.UserPreference": "tournament:referee_list",  # list filters are saved by core.saved_filters._save
