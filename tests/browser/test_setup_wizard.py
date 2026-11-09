@@ -80,7 +80,7 @@ def test_ck_setup3_90_no_setup_checklist_panel_or_toggle(host_page, smoke):
 @pytest.mark.ledger("SETUP-6", "WZ-05")
 def test_ck_setup3_91_finishing_the_last_step_leads_to_the_to_do_list(host_page, smoke):
     _at_step(smoke.tournament, wizard.LAST)
-    host_page.goto(f"/t/{smoke.tournament.slug}/")
+    host_page.goto(wizard.page_url(smoke.tournament, wizard.Position(wizard.LAST)))
     host_page.get_by_role("button", name="Finish setup").click()
     host_page.wait_for_url("**#todo")
     assert host_page.url.endswith("/#todo") and "/setup/" not in host_page.url
