@@ -12,7 +12,7 @@
 
   document.querySelectorAll("[data-field-leagues]").forEach(function (group) {
     var radios = group.querySelectorAll('input[name="scope"]');
-    var boxes = group.querySelectorAll('[data-field-leagues-list] input[type="checkbox"]');
+    var boxes = group.querySelectorAll('[data-field-leagues-list] input[type="checkbox"][name="leagues"]');
 
     function sync() {
       var any = group.querySelector('input[name="scope"][value="any"]:checked') !== null;
