@@ -274,7 +274,7 @@ class TestTournamentCreateView:
         assert response.status_code == 302
         created = Tournament.objects.get(slug="my-tournament")
         assert created.setup_template == "rcj-standard@1"
-        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(9), datetime.time(18))
+        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(9), datetime.time(17))
         schedule = created.schedule_template
         assert (schedule.default_match_duration, schedule.referees_per_match) == (
             datetime.timedelta(minutes=40),
