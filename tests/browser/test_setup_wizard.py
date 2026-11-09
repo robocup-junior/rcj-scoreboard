@@ -133,15 +133,15 @@ def test_ck_setup3_09_the_prefilled_hours_apply_when_untouched_and_not_when_type
     region = smoke.tournament.region
     for slug, typed in (("untouched-open", None), ("typed-open", "10:15")):
         page.goto("/tournaments/new/")
-        expect(page.get_by_label("Earliest match start")).to_have_value("09:00")
-        expect(page.get_by_label("Latest match end")).to_have_value("17:00")
+        expect(page.get_by_label("Hours: from", exact=True)).to_have_value("09:00")
+        expect(page.get_by_label("Hours: to", exact=True)).to_have_value("17:00")
         page.get_by_label("Name", exact=True).fill(slug)
         page.get_by_label("Slug").fill(slug)
         page.get_by_label("Region").select_option(region)
         page.locator('input[data-date-range="start"]').fill("2027-03-05")
         page.locator('input[data-date-range="end"]').fill("2027-03-06")
         if typed:
-            page.get_by_label("Earliest match start").fill(typed)
+            page.get_by_label("Hours: from", exact=True).fill(typed)
         page.get_by_role("button", name="Create tournament").click()
         page.wait_for_url(lambda url: "/tournaments/new/" not in url)
     untouched = Tournament.objects.get(slug="untouched-open")
