@@ -5,6 +5,7 @@ re-checks the freeze under it; the pre-lock freeze redirects are UX only.
 Lock order is always Stage -> StageEntry.
 """
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.db import connection, transaction
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,6 +15,7 @@ from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.audit import created_changes, log_bulk, not_yet_logged
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
 from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScopedMixin
@@ -42,17 +44,25 @@ def _lock_stage_for_write(stage):
 
 
 def _populate_gate(stage, *, can_configure):
-    """``(visible, source_stage)`` for the entries list's "Populate from source" button."""
+    """``(source_stage, unavailable_reason)`` for the "Populate from source" button.
+
+    Only a league configurer on a single-elim stage could expect the button (the
+    template disables it once fixtures exist), and only while the stage has no
+    teams and no fixtures is a missing seed source worth explaining; everyone else
+    gets ``(None, None)``.
+    """
+    if not can_configure or stage.stage_type != STAGE_TYPE_SINGLE_ELIM:
+        return None, None
     config = getattr(stage, "soccer_config", None)
-    if (
-        not can_configure
-        or stage.stage_type != STAGE_TYPE_SINGLE_ELIM
-        or config is None
-        or config.seed_source_stage_id is None
-        or Match.objects.filter(stage=stage).exists()
-    ):
-        return False, None
-    return True, config.seed_source_stage
+    if config is None or config.seed_source_stage_id is None:
+        if stage.entries.exists() or Match.objects.filter(stage=stage).exists():
+            return None, None
+        return None, (
+            "this stage has no seed source stage. Only a stage created with "
+            "“Generate next stage” on the league page is seeded automatically; "
+            "add its teams manually instead."
+        )
+    return config.seed_source_stage, None
 
 
 class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
@@ -83,12 +93,11 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
-        ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
-            self.stage, can_configure=can_configure
+        ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
+            self.stage, can_configure=Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
         )
         return ctx
 
@@ -247,11 +256,7 @@ class StageEntryActivateView(_EntryStatusView):
 
 
 class StageEntryBulkCopyView(_EntryPageMixin, View):
-    """Enter every league team not yet in the stage; idempotent, pre-freeze only.
-
-    ``bulk_create`` deliberately skips auditlog: per-row entries for a
-    convenience copy would be noise.
-    """
+    """Enter every league team not yet in the stage; idempotent, pre-freeze only."""
 
     http_method_names = ["post", "options"]
 
@@ -272,6 +277,13 @@ class StageEntryBulkCopyView(_EntryPageMixin, View):
             # ignore_conflicts covers a racing manual create where the lock is
             # weaker (SQLite); the reported count may then overcount slightly.
             StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
+            # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing add logged.
+            log_bulk(
+                not_yet_logged(stage.entries.filter(team_id__in=[e.team_id for e in new_entries])),
+                action=LogEntry.Action.CREATE,
+                actor=request.user,
+                changes_for=created_changes,
+            )
 
         abbrev = stage.league.abbrev
         if new_entries:

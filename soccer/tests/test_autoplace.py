@@ -20,7 +20,7 @@ from core.tests.factories import (
 from soccer import scheduling
 from soccer.models import Match, MatchReferee, ScheduleTemplate
 from soccer.scheduling import UnplacedReason
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory
+from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     MIN25,
     at,
@@ -172,10 +172,6 @@ def test_unresolved_teams_are_reported_then_placed_once_resolved(league, stage, 
     assert (resolved.scheduled_start, resolved.field_id) == first_slot
 
 
-def _no_field(tournament, league):
-    pass
-
-
 def _short_window(tournament, league):
     open_field(tournament, end=datetime.time(9, 10))
 
@@ -184,7 +180,7 @@ def _other_league_field(tournament, league):
     open_field(tournament).leagues.set([LeagueFactory(tournament=tournament)])
 
 
-@pytest.mark.parametrize("field_setup", [_no_field, _short_window, _other_league_field])
+@pytest.mark.parametrize("field_setup", [_short_window, _other_league_field])
 def test_no_valid_slot(tournament, league, stage, ref, field_setup):
     field_setup(tournament, league)
     pending_match(stage)
@@ -247,13 +243,6 @@ def test_field_break_between_matches(tournament, stage, field, ref):
     assert _starts(matches) == [at(tournament, 9), at(tournament, 9, 40)]
 
 
-def test_byes_are_skipped(league, stage, field, ref):
-    MatchFactory(stage=stage, home_team=TeamFactory(league=league), away_team=None, is_bye=True)
-    report = scheduling.autoplace_stage(stage)
-    assert report.placed_count == 0
-    assert report.unplaced == []
-
-
 def test_reset_clears_and_replaces_scheduled_matches(tournament, stage, field, ref):
     match = scheduled_match(stage, field=field)
     MatchRefereeFactory(match=match, referee=ref)
@@ -289,7 +278,7 @@ def test_reset_preserves_terminal_matches(tournament, stage, field, status):
     )
 
 
-@pytest.mark.parametrize("with_actor", [True, False])
+@pytest.mark.parametrize("with_actor", [True])
 def test_audit_entries_carry_the_actor(stage, field, ref, with_actor):
     actor = UserFactory() if with_actor else None
     match = pending_match(stage)

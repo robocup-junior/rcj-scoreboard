@@ -5,10 +5,12 @@ from typing import NamedTuple
 
 from django.contrib import messages
 from django.template.defaultfilters import pluralize
+from django.urls import reverse
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.nav import append_next
 from core.roles import Cap
 
 OK = "ok"
@@ -22,7 +24,7 @@ class Precondition(NamedTuple):
     detail: str = ""
     fix_url: str | None = None
     fix_label: str | None = None
-    host_only: bool = False  # the fix page is host-only; other callers get a hint, not a link
+    fix_cap: Cap | None = None  # capability the fix page needs; others get a hint, not a link
 
 
 class Checklist(list):
@@ -34,8 +36,8 @@ class Checklist(list):
     def warn(self, label, detail=""):
         self.append(Precondition(label, WARN, detail))
 
-    def fail(self, label, detail="", *, fix_url=None, fix_label=None, host_only=False):
-        self.append(Precondition(label, FAIL, detail, fix_url, fix_label, host_only))
+    def fail(self, label, detail="", *, fix_url=None, fix_label=None, fix_cap=None):
+        self.append(Precondition(label, FAIL, detail, fix_url, fix_label, fix_cap))
 
     def check(self, condition, label, ok_detail="", fail_detail="", **fail_kwargs):
         """Append an OK row when ``condition`` holds, otherwise a FAIL row."""
@@ -63,6 +65,38 @@ class ActionPlan:
     @property
     def summary(self) -> list[tuple[str, object]]:
         return []
+
+
+def stage_url(stage, name: str) -> str:
+    """``reverse(name)`` for a stage-scoped route, from a bare ``stage`` (no view needed)."""
+    league = stage.league
+    return reverse(
+        name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    )
+
+
+def fix_link(stage, name: str, label: str, *, back_to: str | None = None) -> dict:
+    """``Checklist.fail()`` kwargs linking to a stage route.
+
+    Pass ``back_to`` only when the destination honours ``next`` (core.nav), so the
+    link never promises a round-trip it can't keep.
+    """
+    return {"fix_url": append_next(stage_url(stage, name), back_to), "fix_label": label}
+
+
+def edit_stage_fix(stage, back_to_name: str) -> dict:
+    """Fix link to the stage form; it honours ``next``, so saving returns to ``back_to_name``."""
+    return fix_link(
+        stage,
+        "tournament:stage_edit",
+        "Edit stage settings",
+        back_to=stage_url(stage, back_to_name),
+    )
+
+
+def manage_teams_fix(stage) -> dict:
+    """Fix link to the stage's Teams & fixtures page (no round-trip: it has its own actions)."""
+    return fix_link(stage, "tournament:entry_list", "Manage teams")
 
 
 def stage_type_label(stage) -> str:
@@ -102,7 +136,6 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
             submit_label=self.get_submit_label(plan),
             post_url=self.url(self.post_url_name),
             cancel_url=self.url(self.cancel_url_name),
-            is_host=self.staff.everything,
         )
         return ctx
 

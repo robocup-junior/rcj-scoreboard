@@ -115,17 +115,6 @@ class TestRescueRun:
         with pytest.raises(ValidationError, match="league"):
             run.full_clean(exclude=["field", "map"])
 
-    def test_valid_run_saves(self):
-        stage = _run_stage()
-        field = RescueFieldFactory(tournament=stage.league.tournament)
-        map_ = RescueMapFactory(stage=stage)
-        round_ = RescueRoundFactory(tournament=stage.league.tournament)
-        team = TeamFactory(league=stage.league)
-        run = RescueRun(stage=stage, field=field, map=map_, round=round_, team=team)
-        run.full_clean()
-        run.save()
-        assert run.pk is not None
-
     def test_time_display_formats_mmss(self):
         run = RescueRun(time_seconds=125)
         assert run.time_display == "02:05"

@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from auditlog.registry import auditlog
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
@@ -16,6 +15,7 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
 
+from core.audit import audit_register
 from core.roles import ROLES
 
 logger = logging.getLogger(__name__)
@@ -99,6 +99,9 @@ class User(AbstractUser):
     email = models.EmailField(unique=True, blank=False)
     username = models.CharField(max_length=150, blank=True, default="")
     external_ref = models.JSONField(default=dict, blank=True)
+    # Sport keys (League.Type values) in the order this user dragged the sidebar's sport
+    # groups into; see core.sports.ordered_sports. Sports missing here keep their default slot.
+    nav_sport_order = models.JSONField(default=list, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []
@@ -610,9 +613,48 @@ class PendingToast(models.Model):
         )
 
 
-for _model in (Tournament, League, Stage, Team, StageEntry, StageRound, StaffGrant):
-    auditlog.register(_model)
+class UserPreference(models.Model):
+    """Per-user, per-tournament UI state (e.g. a list's saved filters). Not audited: personal."""
+
+    user = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="preferences")
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="user_preferences"
+    )
+    key = models.CharField(max_length=64)
+    value = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "tournament", "key"], name="core_userpreference_user_tournament_key"
+            )
+        ]
+
+    def __str__(self):
+        return f"UserPreference({self.user_id}, {self.tournament_id}, {self.key})"
+
+
+for _model, _path in (
+    (Tournament, "self"),
+    (League, "tournament"),
+    (Stage, "league__tournament"),
+    (Team, "league__tournament"),
+    (StageEntry, "stage__league__tournament"),
+    (StageRound, "stage__league__tournament"),
+    (StaffGrant, "tournament"),
+):
+    audit_register(_model, tournament=_path)
+audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 
 # Bare imports so migration autodetection sees models living in feature modules.
+# Volunteer rows hold personal data and are deliberately NOT auditlog-registered,
+# so that data is not copied into the audit trail.
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.models_volunteer import (  # noqa: E402, F401
+    Volunteer,
+    VolunteerAssignment,
+    VolunteerEvent,
+    VolunteerRole,
+)
 from core.shorturl import ShortLink  # noqa: E402, F401

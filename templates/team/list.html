@@ -21,7 +21,7 @@
         <th scope="col">Country</th>
         <th scope="col" class="text-end">Start #</th>
         <th scope="col" class="text-end">Seed</th>
-        {% if can_see_member_fields %}
+        {% if "teams.pii.view" in caps %}
           <th scope="col">Mentor</th>
           <th scope="col">Members</th>
         {% endif %}
@@ -37,7 +37,7 @@
           </td>
           <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
           <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
-          {% if can_see_member_fields %}
+          {% if "teams.pii.view" in caps %}
             <td data-label="Mentor">
               {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
               {% if team.mentor_email %}

@@ -3,10 +3,6 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
   <a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Maps</a>
   <span class="sep">/</span>
   <span class="cur">{{ map.name }}</span>
@@ -50,7 +46,7 @@
           <button type="button" class="btn btn-sm" data-map-maxscore>Max score</button>
           <button type="button" class="btn btn-sm" data-map-png>PNG</button>
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
-          {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+          {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
           <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
         </div>
       </div>
@@ -98,6 +94,6 @@
   </form>
 </div>
 
-{% if can_save_as %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
+{% if "tournament.maps.copy" in caps %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
 <script src="{% static 'js/rescue_map_editor.js' %}"></script>
 {% endblock %}

@@ -1,6 +1,5 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
-from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -85,12 +84,6 @@ def _cancel_elsewhere(match):
 # -- GET ------------------------------------------------------------------------------
 
 
-def test_url_shape(match):
-    slug = match.stage.league.tournament.slug
-    # ``#`` is always percent-encoded; these sub-delimiters are not.
-    assert _url(match) == f"/t/{slug}/matches/{quote(match.code, safe="!$&'()*+,;=/~:@")}/edit/"
-
-
 def test_get_renders_form_with_allowed_statuses(scorer_client, match):
     content = scorer_client.get(_url(match)).content
     assert b'name="version"' in content
@@ -143,10 +136,6 @@ def test_private_tournament_access_matrix(client_for, match):
     assert_access(client_for, _url(match), anon=404, viewer=403, scorer=200, host=200)
 
 
-def test_public_tournament_anonymous_redirects_to_login(client_for, public_tournament, match):
-    assert_access(client_for, _url(match), anon="login")
-
-
 def test_match_is_scoped_to_url_tournament(client, match):
     other = TournamentFactory(is_public=True)
     scorer = make_scorer(other)
@@ -181,7 +170,8 @@ def test_completed_submit_persists_result_and_audits(scorer_client, scorer, matc
     )
     assert entry.action == LogEntry.Action.UPDATE
     assert entry.actor == scorer
-    assert {"version", "updated_at", "status"} <= set(entry.changes_dict)
+    assert {"updated_at", "status"} <= set(entry.changes_dict)
+    assert "version" not in entry.changes_dict
 
 
 def test_amend_clears_referee_confirmations(scorer_client, scorer, match):

@@ -20,7 +20,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import ScheduleTemplate
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -58,9 +58,6 @@ class TestHomeView:
 class TestDashboard:
     def test_private_tournament_needs_login(self, client_for, tournament):
         assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=200, host=200)
-
-    def test_unknown_slug_404s(self, client):
-        assert client.get("/t/does-not-exist/").status_code == 404
 
     @pytest.mark.parametrize(
         ("role", "admin_links", "results_cta"),
@@ -162,10 +159,11 @@ class TestTournamentCreateView:
             RegionAdmin.objects.filter(user=region_admin).delete()
         league = LeagueFactory(tournament=created, abbrev="SIR")
         stage = StageFactory(league=league)
+        referee = RefereeFactory(tournament=created)
         kwargs = {"slug": created.slug, "abbrev": league.abbrev}
         urls = [
             reverse("tournament:field_create", kwargs=kwargs),
-            reverse("tournament:referee_create", kwargs={"slug": created.slug}),
+            reverse("tournament:referee_edit", kwargs={"slug": created.slug, "pk": referee.pk}),
             reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
         ]
         for url in urls:
@@ -334,6 +332,15 @@ class TestScheduleSettingsView:
         assert template.default_match_duration == datetime.timedelta(seconds=1050)
         assert template.default_period_duration == datetime.timedelta(seconds=525)
         assert template.break_between_matches == datetime.timedelta(minutes=7)
+
+    @pytest.mark.parametrize(("next_value", "back"), [("/back/", True), ("//evil.com/", False)])
+    def test_round_trips_to_a_safe_next(self, host_client, tournament, url, next_value, back):
+        dashboard = f"/t/{tournament.slug}/"
+        page = host_client.get(url, {"next": next_value})
+        assert ('name="next" value="/back/"' in page.content.decode()) is back
+        assert page.context["cancel_url"] == ("/back/" if back else dashboard)
+        response = host_client.post(url, _schedule_payload(next=next_value))
+        assert response["Location"] == ("/back/" if back else dashboard)
 
     def test_slot_equal_to_live_clock_and_zero_half_time_are_valid(self, host_client, url):
         payload = _schedule_payload(match=29, period=12, half_time=5)

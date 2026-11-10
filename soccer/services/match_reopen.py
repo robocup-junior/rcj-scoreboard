@@ -19,8 +19,6 @@ from soccer.services.match_writes import (
 
 logger = logging.getLogger(__name__)
 
-REOPENABLE_STATUSES = frozenset({Match.Status.COMPLETED, Match.Status.FORFEITED})
-
 
 @dataclass
 class ReopenOutcome:
@@ -41,13 +39,13 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     ``durable=True`` makes a caller's surrounding ``atomic()`` fail loudly instead of
     turning the CAS + audit + toast into a savepoint. Propagation runs after the commit.
     """
-    if match.status not in REOPENABLE_STATUSES:
+    if not match.is_reopenable:
         return ReopenOutcome(reason="terminal_mismatch")
 
     before = snapshot(match)
     with transaction.atomic(durable=True):
         updated = Match.objects.filter(
-            pk=match.pk, version=submitted_version, status__in=REOPENABLE_STATUSES
+            pk=match.pk, version=submitted_version, status__in=Match.REOPENABLE_STATUSES
         ).update(**cleared_payload())
         if updated != 1:
             return ReopenOutcome(reason="version_mismatch")

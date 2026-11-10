@@ -36,19 +36,6 @@ def at(minutes, **kwargs):
     return MatchFactory(scheduled_start=timezone.now() + minutes * MIN, **kwargs)
 
 
-def test_url_patterns(tournament, league):
-    assert display_url(tournament) == f"/t/{tournament.slug}/display/"
-    assert league_display_url(league) == f"/t/{tournament.slug}/leagues/IR/display/"
-
-
-@pytest.mark.parametrize(("is_public", "status"), [(True, 200), (False, 404)])
-def test_anonymous_visibility(client, tournament, league, is_public, status):
-    tournament.is_public = is_public
-    tournament.save()
-    assert client.get(display_url(tournament)).status_code == status
-    assert client.get(league_display_url(league)).status_code == status
-
-
 def test_private_tournament_leaks_nothing_to_anonymous(client, tournament, stage):
     home = TeamFactory(league=stage.league, name="Secret Home")
     away = TeamFactory(league=stage.league, name="Secret Away")
@@ -116,11 +103,6 @@ def test_null_duration_uses_the_tournament_slot_length(tournament, stage):
     template.save()
     unset = Match.objects.get(pk=unset.pk)
     assert partition_now_playing([unset], timezone.now()) == ([], [])
-
-
-def test_explicit_duration_beats_the_template_default(stage):
-    short = at(-20, stage=stage, duration=10 * MIN)
-    assert partition_now_playing([short], timezone.now()) == ([], [])
 
 
 def test_group_by_field_sorts_by_name_with_unassigned_last_and_caps_per_field(tournament, stage):

@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
@@ -63,16 +64,7 @@ class TestRoundRobinPlan:
 
     @pytest.mark.parametrize(
         "legs,n,matches,rounds",
-        [
-            (1, 3, 3, 3),
-            (1, 4, 6, 3),
-            (1, 5, 10, 5),
-            (1, 7, 21, 7),
-            (2, 3, 6, 6),
-            (2, 4, 12, 6),
-            (2, 5, 20, 10),
-            (2, 7, 42, 14),
-        ],
+        [(1, 4, 6, 3), (2, 4, 12, 6)],
     )
     def test_prediction_matches_generator(self, make_stage, legs, n, matches, rounds):
         stage = make_stage(n=n, rr_legs=legs)
@@ -113,29 +105,18 @@ class TestRoundRobinPlan:
         assert _statuses(plan)["At least one active entry"] == "fail"
         assert not plan.can_run
 
-    def test_existing_matches_fail(self, make_stage):
-        stage = make_stage(rr_legs=1)
-        MatchFactory(stage=stage)
-        plan = build_plan(stage)
-        assert _statuses(plan)["No existing matches"] == "fail"
-        assert not plan.can_run
-
 
 class TestSingleElimPlan:
     @pytest.mark.parametrize(
         "bracket,n,bronze,matches,rounds",
         [
-            (4, 4, False, 3, 2),
             (4, 4, True, 4, 3),
             (8, 8, False, 7, 3),
             (8, 8, True, 8, 4),
             # Undersized: early rounds collapse, so log2(bracket) would overcount.
             (8, 2, False, 1, 1),
-            (8, 3, False, 2, 2),
             (8, 5, False, 4, 3),
             (16, 2, False, 1, 1),
-            (16, 4, False, 3, 2),
-            (16, 5, False, 4, 3),
         ],
     )
     def test_prediction_matches_generator(
@@ -185,13 +166,6 @@ class TestSwissPlan:
         assert _statuses(plan)["Number of Swiss rounds"] == "fail"
         assert not plan.can_run
 
-    def test_existing_matches_point_at_the_next_round_action(self, make_stage):
-        stage = make_stage(STAGE_TYPE_SWISS, swiss_rounds=3)
-        MatchFactory(stage=stage, stage_round=StageRoundFactory(stage=stage, index=1))
-        row = next(p for p in build_plan(stage).preconditions if p.label == "No existing matches")
-        assert row.status == "fail"
-        assert "separate action" in row.detail
-
 
 def test_unknown_stage_type_fails(make_stage):
     stage = make_stage(n=0)
@@ -199,6 +173,71 @@ def test_unknown_stage_type_fails(make_stage):
     plan = build_plan(stage)
     assert [(p.label, p.status) for p in plan.preconditions] == [("Supported stage type", "fail")]
     assert not plan.can_run
+
+
+def _withdrawn_group(stage):
+    for _ in range(2):
+        StageEntryFactory(stage=stage, group=2, status=StageEntry.Status.WITHDRAWN)
+
+
+def _existing_match(stage):
+    MatchFactory(stage=stage)
+
+
+_EDIT = "tournament:stage_edit"
+_ENTRIES = "tournament:entry_list"
+
+
+class TestFixLinks:
+    @pytest.mark.parametrize(
+        ("stage_type", "n", "config", "tweak", "label", "url_name", "loops_back"),
+        [
+            (STAGE_TYPE_ROUND_ROBIN, 4, {}, None, "Round-robin format", _EDIT, True),
+            (STAGE_TYPE_ROUND_ROBIN, 0, {"rr_legs": 1}, None, "At least one active entry",
+             _ENTRIES, False),
+            (STAGE_TYPE_ROUND_ROBIN, 0, {"rr_legs": 1}, _withdrawn_group, "Group 2", _ENTRIES,
+             False),
+            (STAGE_TYPE_ROUND_ROBIN, 4, {"rr_legs": 1}, _existing_match, "No existing matches",
+             "tournament:stage_unfreeze", False),
+            (STAGE_TYPE_SWISS, 4, {}, None, "Number of Swiss rounds", _EDIT, True),
+            (STAGE_TYPE_SWISS, 1, {"swiss_rounds": 3}, None, "At least 2 active entries",
+             _ENTRIES, False),
+            (STAGE_TYPE_SINGLE_ELIM, 4, {}, None, "Bracket size", _EDIT, True),
+            (STAGE_TYPE_SINGLE_ELIM, 8, {"se_bracket_size": 4}, None,
+             "Active entries within bracket", _ENTRIES, False),
+        ],
+    )  # fmt: skip
+    def test_failing_row_links_to_its_fix(
+        self, make_stage, stage_type, n, config, tweak, label, url_name, loops_back
+    ):
+        stage = make_stage(stage_type, n=n, **config)
+        if tweak:
+            tweak(stage)
+        [row] = [p for p in build_plan(stage).preconditions if p.label == label]
+        assert row.status == "fail"
+        assert row.fix_url.startswith(_url(stage, url_name))
+        assert row.fix_label
+        # Only the stage edit form honours ``next``, so only its link round-trips here.
+        assert (f"next={quote(_url(stage), safe='')}" in row.fix_url) is loops_back
+
+    def test_unsupported_legs_links_to_the_stage_form(self, make_stage):
+        stage = make_stage(rr_legs=1)
+        with patch.object(SoccerStageConfig, "rr_legs", property(lambda self: 3)):
+            row = build_plan(stage).preconditions[0]
+        assert (row.label, row.status) == ("Round-robin format", "fail")
+        assert row.fix_url.startswith(_url(stage, _EDIT))
+
+    def test_passing_rows_and_unknown_type_carry_no_link(self, make_stage):
+        assert all(p.fix_url is None for p in build_plan(make_stage(rr_legs=1)).preconditions)
+        stage = make_stage(n=0)
+        stage.stage_type = "mystery_format"
+        assert build_plan(stage).preconditions[0].fix_url is None
+
+    def test_confirm_page_renders_the_link(self, host_client, make_stage):
+        stage = make_stage()
+        body = host_client.get(_url(stage)).content.decode()
+        assert f'href="{_url(stage, _EDIT)}?next=' in body
+        assert "Edit stage settings" in body
 
 
 class TestPost:

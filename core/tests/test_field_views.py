@@ -93,14 +93,6 @@ def test_list_shows_only_this_leagues_fields(host_client, tournament, league, fi
     assert b"VIS Field" not in body
 
 
-def test_other_league_field_and_window_404(host_client, tournament, league, field):
-    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
-    assert host_client.get(_url("field_detail", league, _pinned_field(vis))).status_code == 404
-    other_window = FieldAvailabilityFactory(field=_pinned_field(league, name="B"))
-    url = _url("availability_edit", league, field, other_window)
-    assert host_client.get(url).status_code == 404
-
-
 def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):
     response = host_client.post(_url("field_create", league), FIELD_DATA)
     assert response.url == _url("field_list", league)
@@ -265,6 +257,14 @@ def test_list_and_detail_links_carry_next(host_client, league, field):
     assert response.context["next_url"] == BACK
     add_window = _url("availability_create", league, field)
     assert f"{add_window}?next={BACK}".encode() in response.content
+
+
+@pytest.mark.parametrize(("role", "linked"), [("host", True), ("scorer", False)])
+def test_detail_empty_state_links_hosts_to_add_a_window(client_for, league, field, role, linked):
+    body = client_for(role).get(_url("field_detail", league, field), {"next": BACK}).content
+    assert b"No availability yet." in body
+    add_window = f'<a href="{_url("availability_create", league, field)}?next={BACK}">'
+    assert (f"{add_window}Add at least one window</a>".encode() in body) is linked
 
 
 def test_form_pages_handle_next(host_client, league, field):

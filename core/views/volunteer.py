@@ -1,0 +1,780 @@
+"""Volunteer manager views. Host-only throughout: these rows hold personal data."""
+
+import logging
+from collections import Counter
+from functools import cached_property
+
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import Case, Count, IntegerField, Q, Value, When
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.views import View
+from django.views.generic import ListView, TemplateView
+from django.views.generic.edit import CreateView, FormView, UpdateView
+
+from core.builtin_roles import (
+    assign_roles,
+    assigned_tokens,
+    group_options,
+    holding,
+    merge_into_builtin,
+    notify_grant,
+    role_options,
+    without_roles,
+)
+from core.crud import ConfirmDeleteView, FormPageMixin
+from core.csv_import_volunteer import (
+    CSV_TEMPLATE_HEADER,
+    csv_template,
+    new_role_specs,
+    parse_volunteers_csv,
+    spec_key,
+)
+from core.forms.team import CsvUploadForm
+from core.forms.volunteer import (
+    VolunteerEventForm,
+    VolunteerForm,
+    VolunteerRoleCreateForm,
+    VolunteerRoleForm,
+)
+from core.mixins import CapabilityRequiredMixin
+from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
+from core.nav import NextUrlMixin, safe_next_url
+from core.roles import ROLES, Cap
+from core.views.team_import import failure_reason
+
+logger = logging.getLogger(__name__)
+
+DUPLICATE_REASON = "a duplicate email or another constraint collision"
+
+
+class _VolunteerManagerMixin(CapabilityRequiredMixin):
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
+
+
+def _session_key_for(tournament) -> str:
+    return f"volunteer_import:{tournament.pk}"
+
+
+def _notify(request, granted) -> None:
+    """Mail each ``(volunteer, newly granted staff keys)`` pair's account."""
+    for volunteer, keys in granted:
+        for key in keys:
+            notify_grant(request, volunteer.user, volunteer.tournament, ROLES[key].label)
+
+
+class _VolunteerScopedMixin(_VolunteerManagerMixin):
+    @cached_property
+    def volunteer(self) -> Volunteer:
+        # Scoped to the URL tournament so a foreign volunteer pk 404s.
+        return get_object_or_404(self.tournament.volunteers, pk=self.kwargs["pk"])
+
+    def get_object(self, queryset=None):
+        return self.volunteer
+
+
+# The sports that have a volunteers page of their own, and its URL name.
+SPORT_LIST_URLS = {
+    League.Type.RESCUE: "rescue:volunteers",
+    League.Type.SOCCER: "soccer:volunteers",
+}
+
+
+def _sport(value) -> str:
+    """``value`` if a sport has its own volunteers page, else "" (the whole tournament)."""
+    return value if value in SPORT_LIST_URLS else ""
+
+
+def sport_options(tournament, sport: str) -> list:
+    """The roles of a sport's page: that sport's and the general ones (all without a sport)."""
+    options = role_options(tournament)
+    return [option for option in options if option.league_type in ("", sport)] if sport else options
+
+
+def editable_options(tournament, sport: str, *, is_host: bool) -> list:
+    """The roles a page may show and set. On a sport's page committee roles stay with
+    hosts, as on Users & roles."""
+    options = sport_options(tournament, sport)
+    if not sport or is_host:
+        return options
+    return [option for option in options if not (option.builtin and ROLES[option.token].committee)]
+
+
+class _VolunteerAccessMixin(_VolunteerManagerMixin):
+    """The volunteer manager's capability on every volunteer page; on a sport's page
+    ``volunteers.manage`` in that sport instead (its committee, besides hosts)."""
+
+    sport = ""
+
+    def setup(self, request, *args, **kwargs):
+        super().setup(request, *args, **kwargs)
+        self.capability_sport = self.sport or None
+
+    def required_cap(self, method: str) -> Cap:
+        return Cap.VOLUNTEERS_MANAGE if self.sport else super().required_cap(method)
+
+    @cached_property
+    def is_host(self) -> bool:
+        # Only hosts and admins hold the tournament-wide capabilities.
+        return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
+
+    @cached_property
+    def options(self):
+        return editable_options(self.tournament, self.sport, is_host=self.is_host)
+
+    @cached_property
+    def list_url(self) -> str:
+        return self.url(SPORT_LIST_URLS.get(self.sport, "tournament:volunteer_list"))
+
+
+class VolunteerListView(_VolunteerAccessMixin, ListView):
+    template_name = "volunteer/list.html"
+    context_object_name = "volunteers"
+
+    @cached_property
+    def filters(self) -> dict:
+        get = self.request.GET
+        role = get.get("role", "")
+        return {
+            "q": get.get("q", "").strip(),
+            "league_type": self.sport or get.get("league_type", ""),
+            "role": role if role in {option.token for option in self.options} else "",
+            "unassigned": get.get("unassigned") == "1",
+        }
+
+    def get_queryset(self):
+        filters = self.filters
+        qs = self.tournament.volunteers.annotate(
+            experience_count=Count("experience", distinct=True)
+        )
+        if filters["q"]:
+            query = filters["q"]
+            qs = qs.filter(
+                Q(first_name__icontains=query)
+                | Q(last_name__icontains=query)
+                | Q(email__icontains=query)
+                | Q(preferences__icontains=query)
+                | Q(external_id__iexact=query)
+            )
+        if filters["league_type"] in League.Type.values:
+            qs = qs.filter(league_type=filters["league_type"])
+        elif filters["league_type"] == "none":
+            qs = qs.filter(league_type="")
+        if filters["role"]:
+            qs = holding(qs, self.tournament, filters["role"])
+        if filters["unassigned"]:
+            qs = without_roles(qs, self.tournament)
+        # Pre-sorted by league type so a host works through one family at a time; those
+        # with none set come last.
+        not_set = Case(
+            When(league_type="", then=Value(1)), default=Value(0), output_field=IntegerField()
+        )
+        return qs.distinct().order_by(not_set, "league_type", "last_name", "first_name", "id")
+
+    @cached_property
+    def layout(self) -> str:
+        return "grid" if self.request.GET.get("view") == "grid" else "table"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["is_host"] = self.is_host
+        ctx["sport"] = self.sport
+        ctx["sport_label"] = League.Type(self.sport).label if self.sport else ""
+        ctx["list_url"] = self.list_url
+        ctx["assign_url"] = self.url("tournament:volunteer_inline_assign") + (
+            f"?sport={self.sport}" if self.sport else ""
+        )
+        ctx["filters"] = self.filters
+        ctx["filter_roles"] = self.options
+        ctx["filter_league_types"] = League.Type.choices
+        ctx["layout"] = self.layout
+        ctx["layout_queries"] = self.layout_queries()
+        tokens = assigned_tokens(self.tournament, ctx["volunteers"])
+        for volunteer in ctx["volunteers"]:
+            # Read off one query per source so the inline checkboxes can tick themselves.
+            volunteer.assigned_tokens = tokens[volunteer.pk]
+            # The staff roles this row is rendered with: posted back so a save only
+            # changes what the host saw (see VolunteerInlineAssignView).
+            volunteer.shown_staff = sorted(volunteer.assigned_tokens & ROLES.keys())
+            volunteer.role_summary = [
+                option.label for option in self.options if option.token in volunteer.assigned_tokens
+            ]
+        if self.layout == "grid":
+            ctx["grid_groups"] = grid_groups(
+                self.tournament.leagues.all(),
+                self.options,
+                league_type=self.filters["league_type"],
+                volunteers=ctx["volunteers"],
+            )
+            for volunteer in ctx["volunteers"]:
+                volunteer.grid_cells = grid_cells(volunteer, ctx["grid_groups"])
+        ctx.update(assignment_stats(self.tournament, sport=self.sport))
+        return ctx
+
+    def layout_queries(self) -> dict[str, str]:
+        """The current filters under each layout, so switching keeps what was filtered."""
+        queries = {}
+        for layout in ("table", "grid"):
+            params = self.request.GET.copy()
+            params.pop("view", None)
+            if layout == "grid":
+                params["view"] = "grid"
+            queries[layout] = params.urlencode()
+        return queries
+
+
+class _SportVolunteerListView(VolunteerListView):
+    """A sport's volunteers page: ``volunteers.manage`` in that sport, declared on the class
+    so the route's gate is visible without a request."""
+
+    required_caps = Cap.VOLUNTEERS_MANAGE
+
+
+class RescueVolunteerListView(_SportVolunteerListView):
+    sport = capability_sport = League.Type.RESCUE
+
+
+class SoccerVolunteerListView(_SportVolunteerListView):
+    sport = capability_sport = League.Type.SOCCER
+
+
+def grid_groups(leagues, options, *, league_type="", volunteers=()) -> list:
+    """Grid column groups: built-in roles, general roles, then each league that has roles.
+
+    Filtered to one league type, the other types' leagues drop out, unless a listed
+    volunteer holds one of their roles: hiding those would hide data.
+    """
+    held = {token for volunteer in volunteers for token in volunteer.assigned_tokens}
+    hide_others = league_type in League.Type.values
+    return [
+        group
+        for group in group_options(options, leagues)
+        if group.league is None
+        or not hide_others
+        or group.league.league_type == league_type
+        or any(option.token in held for option in group.options)
+    ]
+
+
+def grid_cells(volunteer, groups) -> list[dict]:
+    """One cell per role column, in column order."""
+    return [
+        {
+            "token": role.token,
+            "label": role.label,
+            "checked": role.token in volunteer.assigned_tokens,
+            "group_start": index == 0,
+        }
+        for group in groups
+        for index, role in enumerate(group.options)
+    ]
+
+
+def assignment_stats(tournament, sport="") -> dict:
+    """Staffing counts over the whole tournament (on a sport's page, the whole sport), never
+    the filtered page, so a filter cannot hide what is left to do. Built-in roles count too.
+    """
+    volunteers = tournament.volunteers.only("pk", "user_id")
+    leagues = tournament.leagues.all()
+    options = sport_options(tournament, sport)
+    if sport:
+        volunteers = volunteers.filter(league_type=sport)
+        leagues = leagues.filter(league_type=sport)
+    held = assigned_tokens(tournament, volunteers)
+    per_volunteer = [len(tokens) for tokens in held.values()]
+    counts = Counter(token for tokens in held.values() for token in tokens)
+    groups = [
+        {
+            "label": group.label,
+            "roles": [
+                {"name": option.name, "volunteer_count": counts[option.token]}
+                for option in group.options
+            ],
+        }
+        for group in group_options(options, leagues)
+    ]
+    return {
+        "stats_totals": {
+            "volunteers": len(per_volunteer),
+            "assignments": sum(per_volunteer),
+            "without_role": sum(1 for count in per_volunteer if count == 0),
+            "several_roles": sum(1 for count in per_volunteer if count >= 2),
+        },
+        "stats_groups": groups,
+    }
+
+
+class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
+    """Save the per-row league type and roles from the table or the grid.
+
+    The browser autosaves one row at a time and wants JSON (``X-Requested-With: fetch``);
+    a plain form POST redirects back to the list as the host left it, with a flash.
+
+    Posted from a sport's page (``?sport=`` on the action URL), it only touches the roles
+    that page shows: the volunteer keeps any other sport's roles. A non-host (the sport's
+    committee) only reaches volunteers of that sport.
+    """
+
+    http_method_names = ["post", "options"]
+
+    @cached_property
+    def sport(self) -> str:
+        return _sport(self.request.GET.get("sport", ""))
+
+    @cached_property
+    def editable(self) -> set[str]:
+        return {option.token for option in self.options}
+
+    def post(self, request, *args, **kwargs):
+        row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
+        rows = self.tournament.volunteers.filter(pk__in=row_pks)
+        if not self.is_host:
+            rows = rows.filter(league_type=self.sport)
+        volunteers = list(rows)
+        if not volunteers:
+            return self.respond(request, "Nothing to save.", ok=False)
+
+        types = {v.pk: request.POST.get(f"row_type_{v.pk}", "") for v in volunteers}
+        valid_types = {"", *League.Type.values}
+        unknown = next((v for v in volunteers if types[v.pk] not in valid_types), None)
+        if unknown is not None:
+            return self.respond(request, f"Unknown league type for {unknown.full_name}.", ok=False)
+
+        held = assigned_tokens(self.tournament, volunteers)
+        try:
+            with transaction.atomic():
+                granted = [self.save_row(v, types[v.pk], held[v.pk]) for v in volunteers]
+        except ValidationError as exc:
+            return self.respond(request, " ".join(exc.messages), ok=False)
+        except IntegrityError:
+            return self.respond(
+                request,
+                "Could not save: a role or volunteer changed in the meantime. Reload the page.",
+                ok=False,
+            )
+        _notify(request, granted)
+        logger.info(
+            "volunteer_inline_assign",
+            extra={
+                "tournament_id": self.tournament.pk,
+                "actor_email": request.user.email,
+                "row_count": len(volunteers),
+            },
+        )
+        if len(volunteers) == 1:
+            message = f"Saved {volunteers[0].full_name}."
+        else:
+            message = f"Saved {len(volunteers)} row(s)."
+        return self.respond(request, message, ok=True)
+
+    def save_row(self, volunteer, league_type: str, held: set[str]) -> tuple:
+        """Write one row's league type and roles; returns ``(volunteer, newly granted keys)``.
+
+        ``held`` is what the volunteer holds now: roles this page doesn't show carry over.
+        """
+        posted = self.request.POST
+        if volunteer.league_type != league_type:
+            volunteer.league_type = league_type
+            volunteer.save(update_fields=["league_type"])
+        # Absent means "no roles": clearing the last one must actually clear it.
+        wanted = (held - self.editable) | (
+            set(posted.getlist(f"row_roles_{volunteer.pk}")) & self.editable
+        )
+        # The staff roles this row displayed: only a change against those is meant, so a
+        # stale page never revokes what another tab granted since.
+        shown = {t for t in posted.getlist(f"shown_{volunteer.pk}") if t in ROLES}
+        keys = assign_roles(volunteer, wanted, granted_by=self.request.user, shown=shown)
+        return volunteer, keys
+
+    def respond(self, request, message: str, *, ok: bool):
+        if request.headers.get("X-Requested-With") == "fetch":
+            # The counts move with every save, so hand back fresh markup for them.
+            stats = render_to_string(
+                "volunteer/_stats.html",
+                assignment_stats(self.tournament, sport=self.sport),
+                request=request,
+            )
+            return JsonResponse(
+                {"ok": ok, "message": message, "stats": stats}, status=200 if ok else 400
+            )
+        (messages.success if ok else messages.error)(request, message)
+        back = self.list_url
+        query = request.POST.get("query", "")
+        return redirect(f"{back}?{query}" if query else back)
+
+
+class VolunteerDetailView(NextUrlMixin, _VolunteerScopedMixin, TemplateView):
+    template_name = "volunteer/detail.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        volunteer = self.volunteer
+        ctx["volunteer"] = volunteer
+        ctx["experience"] = volunteer.experience.all()
+        held = assigned_tokens(self.tournament, [volunteer])[volunteer.pk]
+        ctx["roles"] = [option for option in role_options(self.tournament) if option.token in held]
+        return ctx
+
+
+class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
+    form_class = VolunteerForm
+    template_name = "volunteer/form.html"
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
+
+    def form_valid(self, form):
+        try:
+            with transaction.atomic():
+                self.object = form.save()
+                granted = form.sync_related(self.object, granted_by=self.request.user)
+        except ValidationError as exc:
+            form.add_error("assigned_roles", exc)
+            return self.form_invalid(form)
+        _notify(self.request, [(self.object, granted)])
+        return redirect(self.get_success_url())
+
+    def get_success_url(self):
+        # Saving returns to whatever page sent the host here (the filtered list, a
+        # detail page); only an unlinked save falls through to the detail page.
+        return safe_next_url(self.request) or self.url(
+            "tournament:volunteer_detail", pk=self.object.pk
+        )
+
+    def get_cancel_url(self):
+        return safe_next_url(self.request) or self.url("tournament:volunteer_list")
+
+
+class VolunteerCreateView(_VolunteerFormMixin, CreateView):
+    submit_label = "Create"
+
+    def get_form_title(self):
+        return "New volunteer"
+
+
+class VolunteerUpdateView(_VolunteerFormMixin, _VolunteerScopedMixin, UpdateView):
+    def get_form_title(self):
+        return f"Edit volunteer: {self.object.full_name}"
+
+
+class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
+    def get_success_url(self):
+        return self.url("tournament:volunteer_list")
+
+    def get_confirm_heading(self):
+        return f"Delete volunteer {self.object.full_name}?"
+
+    def get_confirm_warning(self):
+        return (
+            "Their preferences, assignments and ticked experience go with them. Staff "
+            "roles stay with their login account: remove those under Users & roles."
+        )
+
+
+class VolunteerImportTemplateView(_VolunteerManagerMixin, View):
+    """The exact file the upload page expects, with one filled-in example row."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, *args, **kwargs):
+        response = HttpResponse(csv_template(self.tournament), content_type="text/csv")
+        response["Content-Disposition"] = 'attachment; filename="volunteers-template.csv"'
+        return response
+
+
+class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView):
+    """Whole-file errors re-render the upload form; otherwise show the preview.
+
+    Only a preview without row errors is stashed in the session for confirm.
+    """
+
+    form_class = CsvUploadForm
+    template_name = "volunteer/import_upload.html"
+    submit_label = "Upload and preview"
+
+    def get_form_title(self):
+        return "Import volunteers"
+
+    def get_cancel_url(self):
+        return self.url("tournament:volunteer_list")
+
+    def get_context_data(self, **kwargs):
+        return {**super().get_context_data(**kwargs), "csv_header": CSV_TEMPLATE_HEADER}
+
+    def form_valid(self, form):
+        # A stash from an earlier upload must never outlive a newer, failing one: the old
+        # Confirm button would import the old file.
+        self.request.session.pop(_session_key_for(self.tournament), None)
+        parsed = parse_volunteers_csv(form.cleaned_data["csv_file"], self.tournament)
+        if parsed.file_errors:
+            return self.render_to_response(
+                self.get_context_data(form=form, file_errors=parsed.file_errors)
+            )
+
+        has_errors = any(row.action == "error" for row in parsed.rows)
+        if not has_errors:
+            self.request.session[_session_key_for(self.tournament)] = {
+                "tournament_pk": self.tournament.pk,
+                "rows": [
+                    {
+                        "row_number": row.row_number,
+                        "action": row.action,
+                        "data": row.data,
+                        "existing_pk": row.existing_pk,
+                    }
+                    for row in parsed.rows
+                ],
+                "summary": parsed.summary,
+            }
+        return render(
+            self.request,
+            "volunteer/import_preview.html",
+            {
+                **self.scope_context(),
+                "rows": parsed.rows,
+                "summary": parsed.summary,
+                "has_errors": has_errors,
+            },
+        )
+
+
+def _where(row) -> str:
+    if row is None:
+        return ""
+    name = f"{row['data'].get('first_name', '')} {row['data'].get('last_name', '')}".strip()
+    return f" at row {row['row_number']} ({name!r})"
+
+
+class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
+    """Apply the stashed creates + sparse updates atomically; any failure rolls back."""
+
+    http_method_names = ["post", "options"]
+
+    # Blank cells leave the stored value alone; lists are replaced only when non-empty.
+    SCALAR_FIELDS = (
+        "external_id",
+        "first_name",
+        "last_name",
+        "email",
+        "gender",
+        "age",
+        "country",
+        "english_proficiency",
+        "notes",
+        "preferences",
+    )
+
+    def post(self, request, *args, **kwargs):
+        # Popped up front: every outcome (success or failure) consumes the stash.
+        stash = request.session.pop(_session_key_for(self.tournament), None)
+        if not stash:
+            return self.fail("Import session expired; please re-upload your CSV.")
+
+        row = None
+        self.created_roles = 0
+        self.granted = []
+        try:
+            with transaction.atomic():
+                self.role_pks = self.ensure_roles(stash["rows"])
+                for row in stash["rows"]:
+                    self.apply_row(row)
+        except Volunteer.DoesNotExist:
+            return self.fail(f"Import failed{_where(row)}: volunteer was deleted after preview.")
+        except (IntegrityError, ValidationError) as exc:
+            return self.fail(
+                f"Import failed{_where(row)}: {failure_reason(exc, DUPLICATE_REASON)}. "
+                "No rows were committed. Please re-upload your CSV."
+            )
+
+        _notify(request, self.granted)
+        summary = stash["summary"]
+        logger.info(
+            "volunteer_import_confirm_success",
+            extra={
+                "tournament_id": self.tournament.pk,
+                "actor_email": request.user.email,
+                "create_count": summary["create"],
+                "update_count": summary["update"],
+                "new_role_count": self.created_roles,
+            },
+        )
+        # Counted here, not from the preview: a role the file invents may have been added
+        # by hand between preview and confirm.
+        role_note = f", {self.created_roles} new role(s) created" if self.created_roles else ""
+        messages.success(
+            request,
+            f"Import complete: {summary['create']} created, "
+            f"{summary['update']} updated{role_note}.",
+        )
+        return redirect(self.url("tournament:volunteer_list"))
+
+    def apply_row(self, row):
+        data = row["data"]
+        creating = row["action"] == "create"
+        if creating:
+            volunteer = Volunteer(tournament=self.tournament)
+        else:
+            volunteer = Volunteer.objects.select_for_update().get(
+                pk=row["existing_pk"], tournament=self.tournament
+            )
+        for field_name in self.SCALAR_FIELDS:
+            value = data[field_name]
+            if creating or value not in (None, ""):  # sparse update: blank cell = leave alone
+                setattr(volunteer, field_name, value)
+        volunteer.full_clean()
+        volunteer.save()
+
+        if data["experience_pks"]:
+            volunteer.experience.set(data["experience_pks"])
+        # Who actually works where is decided in the scoreboard, so a re-import of the
+        # registration export never touches assignments a host already made.
+        if creating and data["assigned_role_specs"]:
+            keys = assign_roles(
+                volunteer,
+                {self.role_token(spec) for spec in data["assigned_role_specs"]},
+                granted_by=self.request.user,
+            )
+            self.granted.append((volunteer, keys))
+
+    def ensure_roles(self, rows) -> dict[tuple, int]:
+        """Custom roles named in the file but missing here are created, not rejected.
+
+        ``get_or_create`` because two previews can race on the same new role name.
+        """
+        pks = {}
+        for spec in new_role_specs(row["data"] for row in rows):
+            role, created = VolunteerRole.objects.get_or_create(
+                tournament=self.tournament, league_id=spec["league_pk"], name=spec["name"]
+            )
+            self.created_roles += created
+            pks[spec_key(spec)] = role.pk
+        return pks
+
+    def role_token(self, spec) -> str:
+        """A built-in role's key, or the custom role's pk as a string."""
+        return spec["builtin"] or str(spec["pk"] or self.role_pks[spec_key(spec)])
+
+    def fail(self, message):
+        logger.warning(
+            "volunteer_import_confirm_failed",
+            extra={"tournament_id": self.tournament.pk, "actor_email": self.request.user.email},
+        )
+        messages.error(self.request, message)
+        return redirect(self.url("tournament:volunteer_import"))
+
+
+class VolunteerSetupView(_VolunteerManagerMixin, TemplateView):
+    """The host-configurable vocabulary every volunteer form and import resolves against."""
+
+    template_name = "volunteer/setup.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        # Leagues come from the tournament itself; this page only owns roles and events.
+        ctx["leagues"] = self.tournament.leagues.all()
+        ctx["builtin_roles"] = list(ROLES.values())
+        ctx["volunteer_roles"] = self.tournament.volunteer_roles.select_related("league")
+        ctx["volunteer_events"] = self.tournament.volunteer_events.all()
+        return ctx
+
+
+class _SetupObjectMixin(_VolunteerManagerMixin):
+    """Roles and past events: tournament-scoped rows that all return to the setup page."""
+
+    model = None
+    noun = ""
+
+    def get_object(self, queryset=None):
+        return get_object_or_404(self.model, pk=self.kwargs["pk"], tournament=self.tournament)
+
+    def get_success_url(self):
+        return self.url("tournament:volunteer_setup")
+
+
+class _SetupFormMixin(FormPageMixin, _SetupObjectMixin):
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
+
+    def get_form_title(self):
+        return f"Edit {self.noun}: {self.object}" if self.object else f"New {self.noun}"
+
+
+class _SetupDeleteMixin(_SetupObjectMixin):
+    def get_confirm_heading(self):
+        return f"Delete {self.noun} {self.object}?"
+
+
+class VolunteerRoleCreateView(_SetupFormMixin, FormView):
+    """A custom role: one name ticked across several leagues becomes one role per league."""
+
+    form_class = VolunteerRoleCreateForm
+    submit_label = "Create"
+
+    def get_form_title(self):
+        return "New volunteer role"
+
+    def form_valid(self, form):
+        roles = form.save()
+        messages.success(self.request, f"Created {', '.join(role.label for role in roles)}.")
+        return redirect(self.get_success_url())
+
+
+class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
+    form_class = VolunteerRoleForm
+    model = VolunteerRole
+    noun = "volunteer role"
+
+    def form_valid(self, form):
+        key = form.cleaned_data.get("merge_into")
+        if not key:
+            return super().form_valid(form)
+        # The stored role, not the form's edited copy: nothing else is saved on a replace.
+        role = VolunteerRole.objects.select_related("league").get(pk=self.object.pk)
+        label = role.label
+        try:
+            with transaction.atomic():
+                granted = merge_into_builtin(role, key, granted_by=self.request.user)
+        except ValidationError as exc:
+            form.add_error("merge_into", exc)
+            return self.form_invalid(form)
+        _notify(self.request, granted)
+        messages.success(
+            self.request,
+            f"{label} replaced by {ROLES[key].label}; "
+            f"{len(granted)} volunteer(s) holding it now hold the built-in role.",
+        )
+        return redirect(self.get_success_url())
+
+
+class VolunteerRoleDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
+    """Custom roles only: the built-in roles belong to the app and are not stored here."""
+
+    model = VolunteerRole
+    noun = "volunteer role"
+
+    def get_confirm_warning(self):
+        return f"This also deletes {self.object.assignments.count()} assignment(s) of this role."
+
+
+class VolunteerEventCreateView(_SetupFormMixin, CreateView):
+    form_class = VolunteerEventForm
+    model = VolunteerEvent
+    noun = "past event"
+    submit_label = "Create"
+
+
+class VolunteerEventUpdateView(_SetupFormMixin, UpdateView):
+    form_class = VolunteerEventForm
+    model = VolunteerEvent
+    noun = "past event"
+
+
+class VolunteerEventDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
+    model = VolunteerEvent
+    noun = "past event"
+
+    def get_confirm_warning(self):
+        return f"{self.object.volunteers.count()} volunteer(s) have this event ticked."

@@ -6,6 +6,7 @@ import io
 import json
 from datetime import datetime
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
@@ -17,10 +18,10 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
+from core.audit import created_changes, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.mixins import (
     CapabilityRequiredMixin,
-    HostRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
@@ -28,7 +29,7 @@ from core.mixins import (
 )
 from core.models import League, Stage, tournament_tz
 from core.roles import Cap, Sport
-from core.scopes import can_edit_tournament, tournaments_editable_by
+from core.scopes import tournaments_editable_by
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LABELS,
@@ -113,50 +114,6 @@ def _tournament_names(model, stage):
     return list(
         model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True)
     )
-
-
-class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
-    """Tournament-level Rescue entry point: the "Common" (Teams / Rounds /
-    Fields) + "Leagues" card-grid dashboard from the CMS migration plan,
-    Phase 3a-A."""
-
-    capability_sport = Sport.RESCUE  # the Common cards' ``caps`` link to Rescue-only pages
-    template_name = "rescue/landing.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        leagues = list(
-            self.tournament.leagues.filter(league_type=League.Type.RESCUE)
-            .order_by("order", "name")
-            .prefetch_related("stages")
-        )
-        for league in leagues:
-            league.rescue_can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
-            league.rescue_stage_cards = self._stage_cards(league)
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "leagues": leagues,
-            }
-        )
-        return ctx
-
-    def _stage_cards(self, league):
-        """One card row per Rescue stage: run-stages get a Runs pill (plus a
-        Maps pill when the stage type actually owns maps -- Simulation is a
-        run stage with no map concept, see ``MAP_STAGE_TYPES``), other stage
-        types get a single Open pill."""
-        cards = []
-        for stage in league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "name"):
-            cards.append(
-                {
-                    "stage": stage,
-                    "is_run_stage": _is_run_stage(stage),
-                    "has_maps": _is_map_stage(stage),
-                    "type_label": RESCUE_STAGE_TYPE_LABELS.get(stage.stage_type, stage.stage_type),
-                }
-            )
-        return cards
 
 
 class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
@@ -540,7 +497,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         is_maze = _is_maze_stage(stage)
         normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
         import_form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
-        can_save_as = can_edit_tournament(self.request.user, self.tournament)
+        caps = self.staff.caps(stage.league)
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -549,10 +506,10 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "form": form,
             "map_definition": normalizer(map_.definition or {}, instance=map_),
             "import_form": import_form_class(instance=map_),
-            "can_save_as": can_save_as,
+            "caps": caps,
             "save_as_stages": (
                 _eligible_save_as_stages(self.request.user, stage.stage_type)
-                if can_save_as
+                if Cap.TOURNAMENT_MAPS_COPY in caps
                 else Stage.objects.none()
             ),
         }
@@ -643,7 +600,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
         )
 
 
-class RescueMapSaveAsView(HostRequiredMixin, StageScopedMixin, View):
+class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
     """ "Save As" toolbar action: deep-copies a map's full JSON definition
     into a brand-new ``RescueMap`` row, optionally in a different
     tournament's stage that the caller also administers.
@@ -655,12 +612,14 @@ class RescueMapSaveAsView(HostRequiredMixin, StageScopedMixin, View):
     one Tournament, so the equivalent flat picker here is a target
     *Stage* (see ``_eligible_save_as_stages``).
 
-    Gated by ``HostRequiredMixin`` on the *source* tournament (matches the
+    Gated by ``Cap.TOURNAMENT_MAPS_COPY`` on the *source* tournament (matches the
     CMS's host-only mapEditor route). The *target* tournament additionally
     needs its own edit-rights check below -- Save As can cross tournament
     boundaries, and a host of tournament A must not be able to drop maps
     into tournament B merely because A is unlocked.
     """
+
+    required_caps = Cap.TOURNAMENT_MAPS_COPY
 
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
@@ -966,6 +925,12 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
 
         with transaction.atomic():
             RescueRun.objects.bulk_create(to_create)
+            log_bulk(
+                to_create,
+                action=LogEntry.Action.CREATE,
+                actor=request.user,
+                changes_for=created_changes,
+            )
             del request.session[key]
 
         if skipped:
@@ -1164,9 +1129,11 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         config, ctx = _ranking_context(self.staff, self.tournament, stage)
-        can_edit = Cap.LEAGUE_CONFIGURE in self.staff.caps(stage.league)
-        ctx["can_edit"] = can_edit
-        ctx["config_form"] = RescueRankingConfigForm(instance=config) if can_edit else None
+        caps = self.staff.caps(stage.league)
+        ctx["caps"] = caps
+        ctx["config_form"] = (
+            RescueRankingConfigForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
+        )
         return render(request, self.template_name, ctx)
 
     def post(self, request, *args, **kwargs):
