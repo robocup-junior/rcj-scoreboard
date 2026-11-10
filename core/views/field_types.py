@@ -92,6 +92,10 @@ class FieldTypeDeleteView(_TypesAccess, TemplateView):
         messages.success(
             request,
             f"Deleted the field type {row.name}"
-            + (f"; moved {moved} to {dict(field_types.choices(self.tournament)).get(move_to, move_to)}." if moved else "."),
+            + (
+                f"; moved {moved} to {dict(field_types.choices(self.tournament)).get(move_to, move_to)}."
+                if moved
+                else "."
+            ),
         )
         return redirect("tournament:field_types", slug=self.tournament.slug)
