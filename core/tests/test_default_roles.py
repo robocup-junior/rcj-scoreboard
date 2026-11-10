@@ -446,11 +446,16 @@ def _referee_post(client, tournament, **extra):
     return client.post(_url("referee_create", tournament), data)
 
 
-def test_referee_form_with_an_existing_account_grants_the_defaults(host_client, tournament):
+def test_referee_form_with_an_existing_account_grants_only_non_committee_defaults(
+    host_client, tournament
+):
     person = UserFactory(email="ref@example.test")
+    html = host_client.get(_url("referee_create", tournament)).content.decode()
+    assert not any(f'value="{key}"' in html for key in ROLES)
     response = _referee_post(host_client, tournament, email="ref@example.test")
     assert response.status_code == 302
-    assert _held(tournament, "ref@example.test") == ALL  # a host may grant every role
+    assert tournament.referees.get().user_id == person.pk
+    assert _held(tournament, "ref@example.test") == NON_COMMITTEE
     assert not TournamentMembership.objects.filter(user=person).exists()
     assert len(mail.outbox) == 1
     assert StaffGrant.objects.filter(user=person).first().granted_by.is_active
