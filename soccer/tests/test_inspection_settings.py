@@ -2,6 +2,8 @@
 adding, changing the checklist of and removing a point, with the red confirmation when records
 exist. The Rescue and OnStage leagues have the same page (TP-03: inspection stays universal)."""
 
+import re
+
 import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
@@ -68,6 +70,65 @@ class TestPage:
         assert "No inspection points." in page  # the Rescue league starts with none
         assert page.count("+ Add inspection point") == 2  # universal: Rescue has the button
         assert page.count('name="robots__') == 1  # no robots field while not inspected
+
+    # clause: IN-03.2
+    def test_no_inspections_is_the_first_choice(self, host_client, league, entry):
+        add(host_client, league, entry)
+        page = host_client.get(settings_url(league.tournament)).content.decode()
+        selectors = re.findall(r'<select name="checklist"[^>]*>(.*?)</select>', page, re.S)
+        assert len(selectors) == 2
+        # The add-point form needs a checklist; existing points can be switched off.
+        for selector in selectors[:-1]:
+            assert re.search(r"<option[^>]*>.*?</option>", selector, re.S).group() == (
+                '<option value="none">No inspections</option>'
+            )
+        assert f'<option value="{entry.pk}" selected>' in selectors[0]
+
+    # clause: IN-03.3
+    def test_introduction_has_one_inspection_link(self, host_client, league, entry):
+        page = host_client.get(settings_url(league.tournament)).content.decode()
+        introduction = re.search(r'<p class="text-muted">(.*?)</p>', page, re.S).group(1)
+        inspection_links = re.findall(r'<a href="([^"]*)">Inspection page</a>', introduction)
+        assert inspection_links == [settings_url(league.tournament)]
+
+    # clause: IN-03.4
+    def test_each_point_links_to_its_checklist_editor(self, host_client, league, entry, infrared):
+        add(host_client, league, entry)
+        add(host_client, league, infrared, name="After repairs")
+        page = host_client.get(settings_url(league.tournament)).content.decode()
+        rows = re.findall(r'<tr data-point="(\d+)">(.*?)</tr>', page, re.S)
+        assert len(rows) == 2
+        for pk, row in rows:
+            point = InspectionPoint.objects.get(pk=pk)
+            url = reverse(
+                "soccer:inspection_checklist_edit",
+                kwargs={
+                    "slug": league.tournament.slug,
+                    "pk": point.checklist_id,
+                },
+            )
+            assert row.count(f'<a href="{url}">Edit checklist</a>') == 1
+            assert host_client.get(url).status_code == 200
+
+    # clause: IN-03.6
+    def test_league_blocks_have_no_inspection_desk_links(self, host_client, league, entry):
+        other = LeagueFactory(tournament=league.tournament, abbrev="SE")
+        for configured in (league, other):
+            add(host_client, configured, entry)
+        page = host_client.get(settings_url(league.tournament)).content.decode()
+        blocks = re.findall(r'<section[^>]*data-league="[^"]+"[^>]*>(.*?)</section>', page, re.S)
+        assert len(blocks) == 2
+        for block in blocks:
+            for configured in (league, other):
+                desk_url = reverse(
+                    "soccer:inspection_dashboard",
+                    kwargs={
+                        "slug": league.tournament.slug,
+                        "abbrev": configured.abbrev,
+                    },
+                )
+                assert desk_url not in block
+                assert "Inspection desk" not in block
 
     def test_no_per_league_profile_page_and_no_module_registry_link(
         self, host_client, league, entry
@@ -200,6 +261,35 @@ class TestChangingAChecklist:
             checklist=checklist.pk,
             **extra,
         )
+
+    # clause: IN-03.2
+    @pytest.mark.parametrize("recorded", [False, True])
+    def test_no_inspections_switches_off_the_point_and_preserves_records(
+        self, host_client, point, recorded
+    ):
+        inspection = None
+        if recorded:
+            inspection = InspectionFactory(
+                robot=RobotFactory(team=TeamFactory(league=point.league)), point=point
+            )
+        payload = dict(
+            action="set_checklist", league=point.league.abbrev, point=point.pk, checklist="none"
+        )
+        response = command(host_client, point.league.tournament, **payload)
+        if recorded:
+            assert response.status_code == 200
+            assert 'data-confirm="remove"' in response.content.decode()
+            point.refresh_from_db()
+            assert point.active
+            response = command(host_client, point.league.tournament, **payload, confirm="1")
+            point.refresh_from_db()
+            assert not point.active
+            inspection.refresh_from_db()
+            assert inspection.point == point
+        else:
+            assert not InspectionPoint.objects.filter(pk=point.pk).exists()
+        assert response.status_code == 302
+        assert not LeagueInspectionProfile.objects.filter(league=point.league).exists()
 
     def test_without_records_it_is_taken_at_once(self, host_client, point, infrared):
         response = self.change(host_client, point, infrared)
