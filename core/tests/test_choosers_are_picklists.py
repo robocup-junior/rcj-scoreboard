@@ -91,6 +91,7 @@ ALLOWED_SINGLE: dict[str, str] = {
 }
 
 ALLOWED_TEXT: dict[str, str] = {
+    "route:rescue:stage_runs.team": "W3-FU-6 FU6-NEW-RESCUE-NEW: convert after Rescue approval",
     "tpl:templates/activity/_filter_controls.html:match": f"{_D} D-7: a match code typed in, not a search over a list",
     "route:tournament:activity.match": f"{_D} D-7: a match code typed in",
     "tpl:templates/mail/outgoing.html:q": f"{_D} D-9: searches mail text (subject, any address)",
@@ -121,13 +122,27 @@ ALLOWED_JS: dict[str, str] = {
     "js:rescue_map_editor.js": "the map editor's tile palette search, not an entity",
 }
 
-_NOT_ENTITY_ADMIN = "Django admin form, not an app screen"
 _NOT_ENTITY_ENUM = f"{_D} D-15: a short list of options, not a team, league, discipline, volunteer, referee, field or region"
 NOT_ENTITY: dict[str, str] = {
+    "form:RescueSurveyBuilderForm.leagues": "W3-FU-6 FU6-NEW-RESCUE-NEW: convert after Rescue approval",
+    "form:OrganizerRequestForm.region": "conversion pending: PickList only supports multiple choices; region must stay single-choice",
+    "form:OrganizerRequestForm.timezone": "W3-FU-6 FU6-NEW-ZONE, tentatively accepted 2026-11-10",
+    "tpl:templates/field/type_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
+    "tpl:templates/setup/inspection.html:checklist": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
+    "tpl:templates/setup/inspection.html:existing": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
+    "tpl:templates/soccer/inspection/checklist_delete.html:replacement": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
+    "tpl:templates/soccer/inspection/checklist_new.html:source": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
+    "tpl:templates/team/contact_kind_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
+    "tpl:templates/setup/inspection.html:moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
+    "tpl:templates/setup/inspection.html:new_moment": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
+    "tpl:templates/soccer/inspection/checklist_edit.html:kind": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
+    "tpl:templates/soccer/inspection/checklist_new.html:template": "W3-FU-6 FU6-ADDED-SETTINGS, tentatively accepted 2026-11-10",
+    "tpl:templates/setup/inspection.html:new_league": "conversion pending: PickList only supports multiple choices; league must stay single-choice",
+    "tpl:templates/soccer/inspection/checklist_new.html:league_type": "conversion pending: PickList only supports multiple choices; kind of league must stay single-choice",
     "form:CalendarPaintForm.fields": "an id list posted by the calendar's script; no widget is rendered",
-    "form:_FieldAdminForm.leagues": _NOT_ENTITY_ADMIN,
-    "form:RefereeTeamConflictAdminForm.referee": _NOT_ENTITY_ADMIN,
-    "form:RefereeTeamConflictAdminForm.team": _NOT_ENTITY_ADMIN,
+    "form:_FieldAdminForm.leagues": "conversion pending: Django admin does not load picklist.js or the pick list styles; needs admin asset integration",
+    "form:RefereeTeamConflictAdminForm.referee": "conversion pending: PickList only supports multiple choices; referee must stay single-choice",
+    "form:RefereeTeamConflictAdminForm.team": "conversion pending: PickList only supports multiple choices; team must stay single-choice",
     **{
         f"tpl:templates/{path}": reason
         for path, reason in {
@@ -149,7 +164,7 @@ NOT_ENTITY: dict[str, str] = {
             "rescue/_map_save_as_modal.html:target_stage": "a stage, not an entity of the list",
             "rescue/run_overview.html:round": f"{_D} C-13 note: rounds are not an entity of the list",
             "rescue/run_overview.html:status": "run status",
-            "rescue/survey_portal.html:{{ question.question_id }}": "answer options of a team's survey question",
+            "rescue/survey_portal.html:{{ question.question_id }}": "W3-FU-6 FU6-EX-SURVEY: convert after Rescue approval",
             "setup/stage_series.html:{{ prefix }}intake": "how a stage takes its teams",
             "setup/stage_series.html:{{ prefix }}kind": "kind of stage",
             "setup/stage_series.html:{{ prefix }}legs": "number of legs",
@@ -165,7 +180,7 @@ NOT_ENTITY: dict[str, str] = {
             "team/import_preview.html:decision-{{ r.row_number }}-{{ forloop.counter0 }}": (
                 f"{_D} D-5: a decision about a contact's consent, not an entity"
             ),
-            "volunteer/_type_select.html:row_type_{{ volunteer.pk }}": "the kind of a volunteer row (short list)",
+            "volunteer/_type_select.html:row_type_{{ volunteer.pk }}": "conversion pending: volunteer.js reads select[data-row-type]; needs JS changes and single-choice pick list support",
         }.items()
     },
 }
@@ -282,11 +297,9 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CALF-6",
         "none (Rescue proposal X-12)",
         "Rescue proposal CH-1 / X-12 (not built)",
-        "Rescue run overview: native multi-select of arenas, and a team name box "
-        "(the box is not in the sweep; found by this test)",
+        "Rescue run overview: native multi-select of arenas",
         _P + "rescue/run_overview.html:field",
         "route:rescue:stage_runs.field",
-        "route:rescue:stage_runs.team",
     ),
     "C-13": _gap(
         "CALF-6",
@@ -359,13 +372,11 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "CALF-6, FE-07",
         "CK-CHOOSERS-12",
         "W3-B5",
-        "Region selects on the team, referee, tournament create and CatiGoal forms "
-        "(and the organizer request form: not named in the sweep, found by this test)",
+        "Region selects on the team, referee, tournament create and CatiGoal forms",
         "form:TeamForm.home_region",
         "form:RefereeForm.home_region",
         "form:TournamentCreateForm.region",
         "form:CatigoalImportForm.region",
-        "form:OrganizerRequestForm.region",
     ),
     "C-23-filter": _gap(
         "CALF-6, TP-09",
@@ -431,17 +442,9 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Time zone selects (the single-choice mode from the absorbed W3-D9)",
         "form:CatigoalImportForm.timezone",
-        "form:OrganizerRequestForm.timezone",
         "form:TournamentCreateForm.timezone",
         "form:TournamentSettingsForm.timezone",
         "form:TournamentUpdateForm.timezone",
-    ),
-    "R6-1": _gap(
-        "CALF-6",
-        "none (found by this test)",
-        "needs the user (Rescue survey builder)",
-        "Rescue survey builder: plain checkbox list of leagues, like C-17; not in the sweep",
-        "form:RescueSurveyBuilderForm.leagues",
     ),
 }
 
