@@ -2371,7 +2371,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 }
 .referee-import-table .ri-window { white-space: nowrap; }
 .table-wrap .table.referee-import-table td.ri-note { white-space: normal; overflow-wrap: anywhere; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .referee-import-table .ri-wrap { max-width: 10rem; }
   /* The table scrolls sideways on phones; wrap each error / warning line to the visible
      width (page gutters + cell padding) so it reads without scrolling. */

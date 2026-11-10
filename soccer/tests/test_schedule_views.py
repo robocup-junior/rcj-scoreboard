@@ -292,10 +292,10 @@ def test_dashboard_links_to_schedule_for_anonymous(client, public_tournament):
     assert f'href="{schedule_url(public_tournament)}"' in html
 
 
-def test_sidebar_links_to_schedule_and_marks_it_active(client_for, public_tournament):
+def test_soccer_tools_link_to_schedule_and_mark_it_active(client_for, public_tournament, stage):
     html = get_html(client_for("viewer"), schedule_url(public_tournament))
     assert re.search(
-        rf'class="side-item active" href="{re.escape(schedule_url(public_tournament))}"', html
+        rf'class="side-tool active" href="{re.escape(schedule_url(public_tournament))}"', html
     )
 
 

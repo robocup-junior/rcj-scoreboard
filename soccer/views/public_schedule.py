@@ -7,6 +7,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
 from core.models import tournament_tz
+from core.roles import Sport
 from soccer.models import Match, MatchReferee
 from soccer.views.results_entry import parse_match_filters
 
@@ -30,6 +31,8 @@ def group_by_day(matches, tz):
 
 class ScheduleView(PublicOrMemberMixin, TemplateView):
     template_name = "soccer/schedule.html"
+    # The page's ``caps``: a match code links to its edit page for soccer result staff only.
+    capability_sport = Sport.SOCCER
 
     def get_context_data(self, **kwargs):
         tournament = self.tournament

@@ -78,7 +78,7 @@
                   {% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i T" }}{% else %}<span class="progress-missing">No kickoff</span>{% endif %}
                 </td>
                 <td class="progress-code mono" data-label="Match">
-                  {% if nav_can_enter_results %}<a href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{{ m.code }}</a>{% else %}{{ m.code }}{% endif %}
+                  {% if "results.enter" in caps %}<a href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{{ m.code }}</a>{% else %}{{ m.code }}{% endif %}
                 </td>
                 <td data-label="League"><span><span class="pill mute">{{ m.stage.league.abbrev }}</span> <span class="text-muted">{{ m.stage.name }}</span></span></td>
                 <td class="progress-teams" data-label="Teams">
