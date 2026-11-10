@@ -848,7 +848,9 @@ class TestEntryListCta:
 
     def test_hidden_once_every_match_has_a_time(self, host_client, ready_stage):
         _place_all(ready_stage)
-        assert not re.search(rb">\s*Schedule automatically\s*</a>", self._body(host_client, ready_stage))
+        assert not re.search(
+            rb">\s*Schedule automatically\s*</a>", self._body(host_client, ready_stage)
+        )
 
     def test_rerun_link_replaces_it_once_every_match_has_a_time(self, host_client, ready_stage):
         _place_all(ready_stage)
