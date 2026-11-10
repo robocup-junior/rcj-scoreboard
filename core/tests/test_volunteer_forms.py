@@ -1,0 +1,260 @@
+import pytest
+
+from core.forms.volunteer import VolunteerForm, VolunteerRoleCreateForm, VolunteerRoleForm
+from core.models import StaffGrant, User
+from core.roles import ROLES
+from core.tests.factories import (
+    LeagueFactory,
+    TournamentFactory,
+    UserFactory,
+    VolunteerAssignmentFactory,
+    VolunteerFactory,
+    VolunteerRoleFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+def _payload(**overrides):
+    return {
+        "first_name": "Ada",
+        "last_name": "Lovelace",
+        "email": "ada@example.org",
+        "gender": "female",
+        "age": "31",
+        "country": "GB",
+        "english_proficiency": "native",
+        "notes": "",
+        **overrides,
+    }
+
+
+def _save(form):
+    volunteer = form.save()
+    form.sync_related(volunteer, granted_by=UserFactory())
+    return volunteer
+
+
+def _granted(tournament, user):
+    return set(
+        StaffGrant.objects.filter(tournament=tournament, user=user).values_list("role", flat=True)
+    )
+
+
+def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament, vocabulary):
+    foreign = VolunteerRoleFactory(league=None, name="Foreign")
+    choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
+    tokens = [token for token, _ in choices]
+    assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first"
+    assert tokens[len(ROLES) :] == [str(vocabulary["maze"].pk), str(vocabulary["timekeeper"].pk)]
+
+    for token in (str(foreign.pk), "rescue.nobody"):
+        form = VolunteerForm(_payload(assigned_roles=[token]), tournament=tournament)
+        assert not form.is_valid()
+        assert form.errors["assigned_roles"]
+
+
+def test_stored_values_preselect_the_form(tournament, vocabulary):
+    volunteer = VolunteerFactory(tournament=tournament, preferences="Maze judge please")
+    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
+    volunteer.experience.add(vocabulary["event"])
+
+    form = VolunteerForm(tournament=tournament, instance=volunteer)
+    assert form.fields["assigned_roles"].initial == [str(vocabulary["timekeeper"].pk)]
+    assert form.fields["experience"].initial == [vocabulary["event"].pk]
+    assert form["preferences"].value() == "Maze judge please"
+
+
+def test_preferences_are_free_text_and_assignments_are_saved(tournament, vocabulary):
+    data = _payload(
+        preferences="Maze judge first, else anything with robots",
+        experience=[vocabulary["event"].pk],
+        assigned_roles=[str(vocabulary["maze"].pk)],
+    )
+    form = VolunteerForm(data, tournament=tournament)
+    assert form.is_valid(), form.errors
+    volunteer = _save(form)
+    volunteer.refresh_from_db()
+    assert volunteer.preferences == "Maze judge first, else anything with robots"
+    assert [a.role for a in volunteer.assignments.all()] == [vocabulary["maze"]]
+    assert list(volunteer.experience.all()) == [vocabulary["event"]]
+
+    swapped = _payload(assigned_roles=[str(vocabulary["timekeeper"].pk)])
+    form = VolunteerForm(swapped, tournament=tournament, instance=volunteer)
+    assert form.is_valid(), form.errors
+    _save(form)
+    assert [a.role for a in volunteer.assignments.all()] == [vocabulary["timekeeper"]]
+    assert list(volunteer.experience.all()) == []
+
+
+def test_league_type_can_be_left_unset_but_not_made_up(tournament):
+    form = VolunteerForm(_payload(league_type="onstage"), tournament=tournament)
+    assert form.is_valid(), form.errors
+    volunteer = _save(form)
+    assert volunteer.league_type == "onstage"
+
+    form = VolunteerForm(_payload(league_type=""), tournament=tournament, instance=volunteer)
+    assert form.is_valid(), form.errors
+    assert _save(form).league_type == ""
+
+    form = VolunteerForm(_payload(league_type="curling"), tournament=tournament, instance=volunteer)
+    assert not form.is_valid()
+    assert form.errors["league_type"]
+
+
+def test_a_staff_role_needs_a_login_account(tournament):
+    form = VolunteerForm(_payload(assigned_roles=["rescue.judge"]), tournament=tournament)
+    assert not form.is_valid()
+    assert "link_account" in form.errors
+
+    form = VolunteerForm(
+        _payload(assigned_roles=["rescue.judge"], link_account="on"), tournament=tournament
+    )
+    assert form.is_valid(), form.errors
+    volunteer = _save(form)
+    assert _granted(tournament, volunteer.user) == {"rescue.judge"}
+
+
+def test_link_account_without_an_email_is_an_error(tournament):
+    form = VolunteerForm(_payload(email="", link_account="on"), tournament=tournament)
+    assert not form.is_valid()
+    assert "link_account" in form.errors
+
+
+@pytest.mark.parametrize("exists", [True, False], ids=["existing account", "no account yet"])
+def test_link_account_reuses_or_creates_the_account_case_insensitively(tournament, exists):
+    existing = UserFactory(email="ada@example.org") if exists else None
+    form = VolunteerForm(
+        _payload(email="ADA@example.ORG", link_account="on"), tournament=tournament
+    )
+    assert form.is_valid(), form.errors
+    volunteer = form.save()
+    assert User.objects.filter(email__iexact="ada@example.org").count() == 1
+    assert volunteer.user == (existing or User.objects.get(email__iexact="ada@example.org"))
+
+
+def test_unlinking_revokes_the_staff_roles_the_form_showed(tournament):
+    volunteer = VolunteerFactory(
+        tournament=tournament, email="ada@example.org", staff_roles=["rescue.judge"]
+    )
+    account = volunteer.user
+
+    form = VolunteerForm(_payload(assigned_roles=[]), tournament=tournament, instance=volunteer)
+    assert form.is_valid(), form.errors
+    saved = _save(form)
+
+    saved.refresh_from_db()
+    assert saved.user is None
+    assert _granted(tournament, account) == set()
+
+
+def test_an_email_or_id_differing_only_in_case_from_an_existing_volunteer_is_rejected(tournament):
+    VolunteerFactory(tournament=tournament, email="Ada@Example.org", external_id="AB")
+    form = VolunteerForm(_payload(email="ada@example.org", external_id="ab"), tournament=tournament)
+    assert not form.is_valid()
+    assert form.errors["email"]
+    assert form.errors["external_id"]
+
+
+def test_editing_a_linked_volunteers_email_keeps_their_account_and_grants(tournament):
+    volunteer = VolunteerFactory(
+        tournament=tournament, email="ada@example.org", staff_roles=["rescue.judge"]
+    )
+    account = volunteer.user
+
+    form = VolunteerForm(
+        _payload(
+            email="ada.lovelace@example.org", link_account="on", assigned_roles=["rescue.judge"]
+        ),
+        tournament=tournament,
+        instance=volunteer,
+    )
+    assert form.is_valid(), form.errors
+    saved = _save(form)
+
+    assert saved.email == "ada.lovelace@example.org"
+    assert saved.user == account
+    assert not User.objects.filter(email="ada.lovelace@example.org").exists()
+    assert _granted(tournament, account) == {"rescue.judge"}
+
+
+def test_one_account_cannot_back_two_volunteers_in_one_tournament(tournament):
+    account = UserFactory(email="ada@example.org")
+    VolunteerFactory(tournament=tournament, email="other@example.org", user=account)
+
+    form = VolunteerForm(_payload(link_account="on"), tournament=tournament)
+    assert not form.is_valid()
+    assert "link_account" in form.errors
+
+
+def test_the_same_email_in_another_tournament_is_allowed_and_stored_lowercased(tournament):
+    VolunteerFactory(tournament=TournamentFactory(), email="ada@example.org")
+    form = VolunteerForm(_payload(email="Ada@Example.ORG"), tournament=tournament)
+    assert form.is_valid(), form.errors
+    volunteer = form.save()
+    volunteer.refresh_from_db()
+    assert (volunteer.tournament, volunteer.email) == (tournament, "ada@example.org")
+
+
+def test_role_form_offers_the_tournament_leagues_and_allows_a_general_role(tournament, vocabulary):
+    form = VolunteerRoleForm(tournament=tournament)
+    assert list(form.fields["league"].queryset) == [vocabulary["rescue"], vocabulary["soccer"]]
+
+    form = VolunteerRoleForm({"name": "Desk", "position": 0}, tournament=tournament)
+    assert form.is_valid(), form.errors
+    role = form.save()
+    assert role.league is None
+    assert role.tournament == tournament
+
+
+@pytest.mark.parametrize(
+    "name", ["Maze Judge", "Scorekeeper"], ids=["duplicate in its league", "built-in name"]
+)
+def test_role_form_rejects_a_name_that_clashes(tournament, vocabulary, name):
+    form = VolunteerRoleForm(
+        {"league": vocabulary["rescue"].pk, "name": name, "position": 0}, tournament=tournament
+    )
+    assert not form.is_valid()
+
+
+@pytest.mark.parametrize(
+    ("name", "leagues", "labels"),
+    [
+        ("Judge", ["rescue", "soccer"], ["RES Judge", "SOC Judge"]),
+        ("  Desk  ", [], ["Desk"]),
+    ],
+    ids=["one name across leagues", "no league ticked: one general role"],
+)
+def test_role_create_makes_one_role_per_ticked_league_or_a_general_one(
+    tournament, vocabulary, name, leagues, labels
+):
+    form = VolunteerRoleCreateForm(
+        {"name": name, "position": 0, "leagues": [vocabulary[key].pk for key in leagues]},
+        tournament=tournament,
+    )
+    assert form.is_valid(), form.errors
+    assert sorted(role.label for role in form.save()) == labels
+
+
+@pytest.mark.parametrize(
+    ("name", "leagues", "field"),
+    [
+        ("Maze Judge", ["rescue", "soccer"], "leagues"),
+        ("Desk", [], "name"),
+        ("Judge", ["foreign"], "leagues"),
+        ("rescue judge", [], "name"),
+    ],
+    ids=["clash in one ticked league", "general duplicate", "foreign league", "built-in name"],
+)
+def test_role_create_rejects_bad_input(tournament, vocabulary, name, leagues, field):
+    VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
+    pks = {"rescue": vocabulary["rescue"].pk, "soccer": vocabulary["soccer"].pk}
+    pks["foreign"] = LeagueFactory().pk
+
+    form = VolunteerRoleCreateForm(
+        {"name": name, "position": 0, "leagues": [pks[key] for key in leagues]},
+        tournament=tournament,
+    )
+
+    assert not form.is_valid()
+    assert field in form.errors

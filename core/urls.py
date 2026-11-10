@@ -3,7 +3,7 @@
 from django.urls import path
 
 from core import mail_views, shorturl
-from core.views import catigoal_import, tournament
+from core.views import catigoal_import, sport, tournament
 
 app_name = "core"
 
@@ -24,6 +24,8 @@ urlpatterns = [
         catigoal_import.CatigoalImportConfirmView.as_view(),
         name="catigoal_import_confirm",
     ),
+    # The sidebar's sport groups, in the order the user dragged them (any tournament).
+    path("nav/sport-order/", sport.SportOrderView.as_view(), name="sport_order"),
     # --- Mail click/open tracking (public, unauthenticated) --------------
     # Not tournament-scoped (no /t/<slug>/ prefix) -- tracking_token
     # already uniquely identifies the OutboundEmail row, matching the

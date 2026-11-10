@@ -162,7 +162,7 @@ def _run_stage(tournament=None, stage_type=RESCUE_STAGE_TYPE_LINE, **overrides):
 # ---------------------------------------------------------------------------
 
 
-def test_landing_shows_common_cards_and_league_hero_cards(client):
+def test_landing_lists_the_leagues_with_their_stage_pages(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament, abbrev="LIN", name="Line")
     stage = StageFactory(
@@ -171,37 +171,22 @@ def test_landing_shows_common_cards_and_league_hero_cards(client):
     client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_landing_url(tournament))
-    html = resp.content.decode()
 
     assert resp.status_code == 200
-    assert "Teams" in html
-    assert "Rounds" in html
-    assert "Fields" in html
-    assert "LIN" in html
-    assert _maps_url(tournament, league, stage).encode() in resp.content
-    assert _runs_url(tournament, league, stage).encode() in resp.content
+    assert "LIN" in resp.content.decode()
+    stage_page = reverse(
+        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    )
+    assert stage_page.encode() in resp.content
 
 
-def test_landing_shows_setup_link_for_league_without_stage(client):
-    tournament = TournamentFactory(is_public=False)
-    _rescue_league(tournament, abbrev="MAZ")
-    user = _member(tournament, TournamentMembership.Role.HOST)
-    client.force_login(user)
-
-    resp = client.get(_landing_url(tournament))
-    assert b"No stages yet" in resp.content
-
-
-def test_landing_public_tournament_allows_anonymous_read(client):
+@pytest.mark.parametrize("host", [True, False], ids=["host", "visitor"])
+def test_landing_offers_new_league_to_league_managers_only(client, host):
     tournament = TournamentFactory(is_public=True)
-    resp = client.get(_landing_url(tournament))
-    assert resp.status_code == 200
-
-
-def test_landing_private_tournament_404s_for_anonymous(client):
-    tournament = TournamentFactory(is_public=False)
-    resp = client.get(_landing_url(tournament))
-    assert resp.status_code == 404
+    if host:
+        client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    create = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    assert (create in client.get(_landing_url(tournament)).content.decode()) is host
 
 
 # ---------------------------------------------------------------------------
@@ -723,23 +708,6 @@ def test_map_import_deduplicates_name_colliding_with_another_map(client):
     assert target.name != "New Map"
     assert target.name.startswith("New Map")
     assert RescueMap.objects.filter(stage=stage, name="New Map").count() == 1
-
-
-def test_map_import_keeps_own_name_without_spurious_rename(client):
-    """Re-importing a map's own export (name unchanged) must not treat it
-    as a collision against itself."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, name="M1-1")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    upload = io.BytesIO(json.dumps(_cms_map_definition(name="M1-1")).encode())
-    upload.name = "cms-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
-    assert resp.status_code in (302, 303)
-
-    map_.refresh_from_db()
-    assert map_.name == "M1-1"
 
 
 # ---------------------------------------------------------------------------

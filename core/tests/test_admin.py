@@ -82,9 +82,11 @@ def test_field_form_rejects_cross_tournament_league(admin_client, existing):
 
 def test_field_leagues_picker_is_scoped_to_its_tournament(admin_client):
     field = factories.FieldFactory()
-    own = factories.LeagueFactory(tournament=field.tournament)
-    foreign = factories.LeagueFactory()
-    content = admin_client.get(reverse("admin:core_field_change", args=[field.pk])).content
+    # A different model's primary key can appear elsewhere on the admin page.
+    own = factories.LeagueFactory(tournament=field.tournament, pk=field.tournament_id + 1)
+    foreign = factories.LeagueFactory(pk=field.tournament_id)
+    response = admin_client.get(reverse("admin:core_field_change", args=[field.pk]))
+    content = str(response.context["adminform"].form["leagues"]).encode()
     assert f'value="{own.pk}"'.encode() in content
     assert f'value="{foreign.pk}"'.encode() not in content
 

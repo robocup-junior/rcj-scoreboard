@@ -1,0 +1,447 @@
+"""Bulk referee CSV / JSON import: upload + preview, then a transactional confirm.
+
+Gated like the rest of the referee roster: ``referees.manage`` in soccer.
+"""
+
+import csv
+import datetime
+import io
+import logging
+import uuid
+import zoneinfo
+
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.http import HttpResponse
+from django.shortcuts import redirect, render
+from django.views import View
+from django.views.generic.edit import FormView
+
+from core.crud import FormPageMixin
+from core.forms.referee import RefereeImportUploadForm
+from core.mixins import CapabilityRequiredMixin
+from core.models import League, Team, Tournament
+from core.referee_import import (
+    COLUMNS,
+    assignment_problems,
+    current_data,
+    full_name,
+    normalize_name,
+    parse_referee_file,
+    windows_from_iso,
+)
+from core.roles import Cap, Sport
+from soccer.models import (
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+    RefereeTeamConflict,
+)
+from soccer.models.referee import check_window_in_tournament, format_window
+
+logger = logging.getLogger(__name__)
+
+# ``ParsedRow.diff`` keys, in the words the upload guide uses.
+_DIFF_LABELS = {
+    "name": "name",
+    "active": "active",
+    "position": "position",
+    "eligible_leagues": "leagues",
+    "available_windows": "available",
+    "cannot_host": "can't referee",
+}
+# ``ParsedRow.errors`` keys: the file's columns plus the row-level checks.
+_ERROR_LABELS = {
+    "first_name": "First name",
+    "last_name": "Last name",
+    "active": "Active",
+    "position": "Position",
+    "eligible_leagues": "Leagues",
+    "available_windows": "Available",
+    "cannot_host": "Can't referee",
+    "name": "Name",
+    "assignments": "Match assignments",
+    "__all__": "Row",
+}
+# ``ParsedRow.data`` key -> the file column that supplies it.
+_COLUMN_OF = {
+    "active": "active",
+    "position": "position",
+    "league_ids": "eligible_leagues",
+    "windows": "available_windows",
+    "conflict_team_ids": "cannot_host",
+}
+_MAX_PROBLEMS_SHOWN = 3
+
+
+def _session_key_for(tournament):
+    return f"referee_import:{tournament.pk}"
+
+
+def _display_rows(rows, tournament) -> list[dict]:
+    """JSON-safe preview rows: league codes, team names and windows already spelled out."""
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    leagues = dict(League.objects.filter(tournament=tournament).values_list("pk", "abbrev"))
+    teams = dict(Team.objects.filter(league__tournament=tournament).values_list("pk", "name"))
+    display = []
+    for row in rows:
+        data = row.data
+        display.append(
+            {
+                "row_number": row.row_number,
+                "action": row.action,
+                "name": full_name(data),
+                "leagues": [leagues.get(pk, f"#{pk}") for pk in data.get("league_ids", [])],
+                "windows": [
+                    format_window(start, end, tz)
+                    for start, end in windows_from_iso(data.get("windows", []))
+                ],
+                "teams": [teams.get(pk, f"#{pk}") for pk in data.get("conflict_team_ids", [])],
+                # ``None`` when the row could not be read that far; an overwrite also
+                # carries "before → after" when the file changes the value.
+                "active": data.get("active"),
+                "active_change": row.diff.get("active", ""),
+                "position": data.get("position"),
+                "position_change": row.diff.get("position", ""),
+                "errors": [(_ERROR_LABELS.get(key, key), text) for key, text in row.errors.items()],
+                "warnings": [
+                    (_ERROR_LABELS.get(key, key), text) for key, text in row.warnings.items()
+                ],
+                "changes": [(_DIFF_LABELS[key], text) for key, text in row.diff.items()],
+            }
+        )
+    return display
+
+
+def _preview_context(view, display_rows, summary, **extra) -> dict:
+    return {
+        **view.scope_context(),
+        "rows": display_rows,
+        "summary": summary,
+        "has_errors": summary["error"] > 0,
+        "overwrites": [row for row in display_rows if row["action"] == "update"],
+        "importable": summary["create"] + summary["update"],
+        # Stashed preview rows from before warnings existed have no "warnings" key.
+        "warned_count": sum(1 for row in display_rows if row.get("warnings")),
+        "inactive_count": sum(
+            1
+            for row in display_rows
+            if row["action"] in ("create", "update") and row.get("active") is False
+        ),
+        **extra,
+    }
+
+
+def template_rows(tournament) -> list[list[str]]:
+    """Two example rows that preview cleanly here: this tournament's own league codes and a
+    window on its first day (a second one on day two when the tournament has one)."""
+    leagues = list(tournament.leagues.order_by("order", "abbrev"))
+    soccer = [league for league in leagues if league.league_type == League.Type.SOCCER]
+    codes = [league.abbrev for league in soccer or leagues]
+    day_one = tournament.start_date
+    windows = [f"{day_one:%Y-%m-%d} 09:00-17:00"]
+    if tournament.end_date > day_one:
+        windows.append(f"{day_one + datetime.timedelta(days=1):%Y-%m-%d} 09:00-12:00")
+    return [
+        ["Mia", "Schulz", "yes", "1", ", ".join(codes[:2]), "; ".join(windows), ""],
+        ["Tim", "Roth", "yes", "", ", ".join(codes[:1]), "", ""],
+    ]
+
+
+class _RefereeImportAccessMixin(CapabilityRequiredMixin):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
+
+
+class RefereeImportTemplateView(_RefereeImportAccessMixin, View):
+    """The ready-made template, written for this tournament so it uploads unchanged."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, *args, **kwargs):
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(COLUMNS)
+        writer.writerows(template_rows(self.tournament))
+        response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = (
+            f'attachment; filename="referees-{self.tournament.slug}.csv"'
+        )
+        return response
+
+
+class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView):
+    """Whole-file errors re-render the upload form; otherwise show the preview.
+
+    Only a preview without row errors is stashed in the session for confirm.
+    """
+
+    form_class = RefereeImportUploadForm
+    template_name = "referee/import_upload.html"
+    submit_label = "Preview import"
+
+    def get_form_title(self):
+        return "Import referees"
+
+    def get_cancel_url(self):
+        return self.url("tournament:referee_list")
+
+    def get_context_data(self, **kwargs):
+        day = self.tournament.start_date
+        next_day = day + datetime.timedelta(days=1)
+        return super().get_context_data(
+            overnight_example=f"{day:%Y-%m-%d} 20:00 - {next_day:%Y-%m-%d} 00:00", **kwargs
+        )
+
+    def form_valid(self, form):
+        upload = form.cleaned_data["file"]
+        parsed = parse_referee_file(upload, upload.name, self.tournament)
+        if parsed.file_errors:
+            # 400 like a failed form save (``FailedSaveStatusMixin``) and the team import.
+            return self.render_to_response(
+                self.get_context_data(form=form, file_errors=parsed.file_errors), status=400
+            )
+
+        display_rows = _display_rows(parsed.rows, self.tournament)
+        preview_id = uuid.uuid4().hex
+        context = _preview_context(self, display_rows, parsed.summary, preview_id=preview_id)
+        if not context["has_errors"] and context["importable"]:
+            self.request.session[_session_key_for(self.tournament)] = {
+                "preview_id": preview_id,
+                "timezone": self.tournament.timezone,
+                "rows": [
+                    {
+                        "row_number": row.row_number,
+                        "action": row.action,
+                        "data": row.data,
+                        "existing_pk": row.existing_pk,
+                    }
+                    for row in parsed.rows
+                ],
+                "summary": parsed.summary,
+                "columns": sorted(parsed.columns),
+                "preview_rows": display_rows,
+            }
+        return render(self.request, "referee/import_preview.html", context)
+
+
+class _ImportAborted(Exception):
+    """Raised inside the transaction to roll back with a user-facing reason."""
+
+
+class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
+    """Apply the stashed rows atomically; overwrites need an explicit tick."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        key = _session_key_for(self.tournament)
+        stash = request.session.get(key)
+        if not stash:
+            # Usually Back + Import after a confirm that already went through, so not an error.
+            messages.info(
+                request,
+                "Nothing to import — this file was already imported or the preview expired.",
+            )
+            return redirect(self.url("tournament:referee_import"))
+        if request.POST.get("preview_id") != stash["preview_id"]:
+            # Another tab uploaded a newer file; keep its stash so that preview still works.
+            return self.fail(
+                "This preview is out of date because a newer file was uploaded. "
+                "Confirm the latest preview instead."
+            )
+        if stash["timezone"] != self.tournament.timezone:
+            # Windows were read as local times in the old zone; saving them would shift them.
+            request.session.pop(key)
+            return self.fail(
+                "The tournament's time zone changed since this preview. "
+                "Please upload the file again."
+            )
+
+        if stash["summary"]["update"] and request.POST.get("confirm_overwrite") != "on":
+            # The stash stays, so ticking the box and retrying works.
+            return render(
+                request,
+                "referee/import_preview.html",
+                _preview_context(
+                    self,
+                    stash["preview_rows"],
+                    stash["summary"],
+                    preview_id=stash["preview_id"],
+                    confirm_error="Please confirm the overwrite before importing.",
+                ),
+            )
+
+        # Popped before any work: every outcome (success or failure) consumes the stash.
+        request.session.pop(key)
+        try:
+            with transaction.atomic():
+                self.apply(stash["rows"], set(stash["columns"]))
+        except _ImportAborted as exc:
+            return self.fail(f"Import aborted: {exc} No rows were committed.")
+        except IntegrityError:
+            return self.fail(
+                "Import failed: a league, team or referee changed after the preview. "
+                "No rows were committed. Please re-upload your file."
+            )
+
+        summary = stash["summary"]
+        logger.info(
+            "referee_import_confirm_success",
+            extra={
+                "tournament_id": self.tournament.pk,
+                "actor_email": request.user.email,
+                "create_count": summary["create"],
+                "update_count": summary["update"],
+            },
+        )
+        unchanged = summary.get("unchanged", 0)
+        messages.success(
+            request,
+            f"Import complete: {summary['create']} created, {summary['update']} overwritten"
+            f"{f', {unchanged} unchanged' if unchanged else ''}.",
+        )
+        return redirect(self.url("tournament:referee_list"))
+
+    def apply(self, rows, columns):
+        # Unchanged rows matched the referee as it was at preview: nothing to write.
+        rows = [row for row in rows if row["action"] in ("create", "update")]
+        # Serialise concurrent confirms on this tournament, then re-check everything
+        # that could have changed since the preview before writing a single row.
+        tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+        self.check_windows(tournament, rows, columns)
+        updates = [row for row in rows if row["action"] == "update"]
+        referees = {
+            referee.pk: referee
+            for referee in Referee.objects.select_for_update().filter(
+                tournament=self.tournament, pk__in=[row["existing_pk"] for row in updates]
+            )
+        }
+        problems = []
+        for row in updates:
+            referee = referees.get(row["existing_pk"])
+            if referee is None:
+                raise _ImportAborted(f"{full_name(row['data'])} was deleted after the preview.")
+            current = current_data(referee)
+            data = self.effective_data(row["data"], current, columns)
+            problems.extend(assignment_problems(referee, data, current))
+        if problems:
+            shown = "; ".join(problems[:_MAX_PROBLEMS_SHOWN])
+            more = len(problems) - _MAX_PROBLEMS_SHOWN
+            raise _ImportAborted(f"{shown}{f' (and {more} more)' if more > 0 else ''}.")
+
+        creates = [row for row in rows if row["action"] == "create"]
+        if creates:
+            taken = {
+                normalize_name(f"{first} {last}")
+                for first, last in Referee.objects.filter(tournament=self.tournament).values_list(
+                    "first_name", "last_name"
+                )
+            }
+            for row in creates:
+                if normalize_name(full_name(row["data"])) in taken:
+                    raise _ImportAborted(
+                        f"{full_name(row['data'])} was added after the preview. "
+                        "Please re-upload so it is treated as an overwrite."
+                    )
+
+        for row in rows:
+            data = row["data"]
+            referee = referees[row["existing_pk"]] if row["action"] == "update" else None
+            if referee is None:
+                referee = Referee(tournament=self.tournament)
+            # An overwrite keeps ``notes`` and ``user``; everything else comes from the file.
+            is_new = referee.pk is None
+            fields = {"first_name": data["first_name"], "last_name": data["last_name"]}
+            # A column the file lacks leaves that field as it is now, not as it was at preview.
+            for field in ("active", "position"):
+                if is_new or field in columns:
+                    fields[field] = data[field]
+            changed = (
+                fields if is_new else {k: v for k, v in fields.items() if getattr(referee, k) != v}
+            )
+            for name, value in changed.items():
+                setattr(referee, name, value)
+            if changed:
+                referee.save()
+            self.sync_children(referee, data, columns, is_new=is_new)
+
+    @staticmethod
+    def check_windows(tournament, rows, columns):
+        """Windows were checked against the dates at preview; ``objects.create()`` skips
+        ``RefereeAvailability.clean()``, so check them again against the locked dates."""
+        for row in rows:
+            if row["action"] != "create" and "available_windows" not in columns:
+                continue
+            for start, end in windows_from_iso(row["data"]["windows"]):
+                try:
+                    check_window_in_tournament(tournament, start, end)
+                except ValidationError:
+                    raise _ImportAborted(
+                        "Tournament dates changed since preview; an availability window for "
+                        f"{full_name(row['data'])} is now outside them. Please re-upload."
+                    ) from None
+
+    @staticmethod
+    def effective_data(data, current, columns):
+        """``data`` with every absent column read from the locked referee, as it is now."""
+        return {
+            **data,
+            **{key: value for key, value in current.items() if _COLUMN_OF[key] not in columns},
+        }
+
+    @staticmethod
+    def sync_children(referee, data, columns, *, is_new):
+        """Make each child table the file supplies match it: drop rows the file lacks, add
+        the new ones, and leave identical rows alone so a re-import logs nothing."""
+        if is_new or "eligible_leagues" in columns:
+            _sync(
+                referee.league_eligibilities.all(),
+                key=lambda row: row.league_id,
+                wanted=data["league_ids"],
+                create=lambda league_id: RefereeLeagueEligibility.objects.create(
+                    referee=referee, league_id=league_id
+                ),
+            )
+        if is_new or "available_windows" in columns:
+            _sync(
+                referee.availability.all(),
+                key=lambda row: (row.starts_at, row.ends_at),
+                wanted=windows_from_iso(data["windows"]),
+                create=lambda window: RefereeAvailability.objects.create(
+                    referee=referee, starts_at=window[0], ends_at=window[1]
+                ),
+            )
+        if is_new or "cannot_host" in columns:
+            _sync(
+                referee.conflicts.all(),
+                key=lambda row: row.team_id,
+                wanted=data["conflict_team_ids"],
+                create=lambda team_id: RefereeTeamConflict.objects.create(
+                    referee=referee, team_id=team_id
+                ),
+            )
+
+    def fail(self, message):
+        logger.warning(
+            "referee_import_confirm_failed",
+            extra={"tournament_id": self.tournament.pk, "actor_email": self.request.user.email},
+        )
+        messages.error(self.request, message)
+        return redirect(self.url("tournament:referee_import"))
+
+
+def _sync(existing, *, key, wanted, create):
+    """Delete rows of ``existing`` whose ``key`` is not ``wanted`` (and duplicates), create
+    the ``wanted`` keys that have no row. Aware datetimes compare equal across zones."""
+    remaining = set(wanted)
+    for row in existing:
+        k = key(row)
+        if k in remaining:
+            remaining.discard(k)
+        else:
+            row.delete()
+    for k in dict.fromkeys(wanted):
+        if k in remaining:
+            create(k)

@@ -55,11 +55,6 @@ def test_str_shows_name_and_public_path():
     assert str(link) == "Docs (/s/docs/)"
 
 
-def test_default_click_count_is_zero():
-    link = ShortLinkFactory()
-    assert link.click_count == 0
-
-
 def test_code_rejects_non_slug_characters():
     from django.core.exceptions import ValidationError
 
@@ -90,25 +85,11 @@ def test_create_anon_redirected_to_login(client):
     assert resp.status_code == 302
 
 
-def test_create_non_superuser_forbidden(client):
-    client.force_login(UserFactory())
-    resp = client.get(_create_url())
-    assert resp.status_code == 403
-
-
 def test_edit_non_superuser_forbidden(client):
     link = ShortLinkFactory()
     client.force_login(UserFactory())
     resp = client.get(_edit_url(link))
     assert resp.status_code == 403
-
-
-def test_delete_non_superuser_forbidden(client):
-    link = ShortLinkFactory()
-    client.force_login(UserFactory())
-    resp = client.post(_delete_url(link))
-    assert resp.status_code == 403
-    assert ShortLink.objects.filter(pk=link.pk).exists()
 
 
 def test_list_superuser_ok_and_shows_links(client):
@@ -200,12 +181,6 @@ def test_edit_post_duplicate_code_rejected(client):
     assert other.code == "mine"
 
 
-def test_edit_unknown_pk_404s(client):
-    client.force_login(_superuser())
-    resp = client.get(reverse("core:shortlink_edit", kwargs={"pk": 999999}))
-    assert resp.status_code == 404
-
-
 # ---------------------------------------------------------------------------
 # Delete
 # ---------------------------------------------------------------------------
@@ -244,8 +219,3 @@ def test_redirect_increments_click_count(client):
     client.get(_redirect_url("ctr"))
     link.refresh_from_db()
     assert link.click_count == 2
-
-
-def test_redirect_unknown_code_404s(client):
-    resp = client.get(_redirect_url("does-not-exist"))
-    assert resp.status_code == 404

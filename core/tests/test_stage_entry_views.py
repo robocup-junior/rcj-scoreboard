@@ -265,18 +265,14 @@ def test_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
 # --- bulk copy -------------------------------------------------------------
 
 
-def test_bulk_copy_enters_missing_teams_idempotently_without_audit(host_client, entry):
+def test_bulk_copy_enters_missing_teams_idempotently(host_client, entry):
     stage = entry.stage
     for _ in range(3):
         TeamFactory(league=stage.league)
-    ct = ContentType.objects.get_for_model(StageEntry)
-    logs_before = LogEntry.objects.filter(content_type=ct).count()
     assert host_client.post(_url("entry_copy_from_league", stage)).status_code == 302
     assert stage.entries.count() == 4
     host_client.post(_url("entry_copy_from_league", stage))
     assert stage.entries.count() == 4
-    # bulk_create deliberately skips auditlog.
-    assert LogEntry.objects.filter(content_type=ct).count() == logs_before
 
 
 def test_bulk_copy_blocked_on_a_frozen_stage(host_client, frozen_entry):
@@ -365,6 +361,7 @@ def se_target(public_tournament, league):
 
 def test_populate_button_shown_to_host_for_seeded_se_stage(client_for, se_target):
     body = client_for("host").get(_url("entry_list", se_target)).content
+    assert _url("entry_populate_from_source", se_target).encode() in body
     assert b"Populate from" in body
     assert b"Source Groups" in body
 
@@ -387,7 +384,6 @@ def _add_match(stage):
     [
         ("host", _no_seed_source),
         ("host", _make_round_robin),
-        ("host", _add_match),
         ("scorer", None),
     ],
 )
@@ -395,7 +391,52 @@ def test_populate_button_hidden(client_for, se_target, role, tweak):
     if tweak:
         tweak(se_target)
     body = client_for(role).get(_url("entry_list", se_target)).content
-    assert b"Populate from" not in body
+    assert _url("entry_populate_from_source", se_target).encode() not in body
+
+
+def _add_entry(stage):
+    StageEntryFactory(stage=stage)
+
+
+@pytest.mark.parametrize(
+    ("role", "tweaks", "reason"),
+    [
+        ("host", [_no_seed_source], b"has no seed source stage"),
+        # Once teams are in or fixtures exist the stage is past populating: no banner.
+        ("host", [_no_seed_source, _add_entry], None),
+        ("host", [_no_seed_source, _add_match], None),
+        ("host", [_add_match], None),
+        ("host", [_make_round_robin], None),
+        ("scorer", [_no_seed_source], None),
+        ("host", [], None),
+    ],
+)
+def test_populate_unavailable_reason_shown_to_hosts_on_se_stages(
+    client_for, se_target, role, tweaks, reason
+):
+    # Only a host on an empty single-elim stage could expect the button, so only
+    # they get told why it is missing.
+    for tweak in tweaks:
+        tweak(se_target)
+    body = client_for(role).get(_url("entry_list", se_target)).content
+    assert (b"Populate from source unavailable" in body) is (reason is not None)
+    if reason:
+        assert reason in body
+
+
+def test_populate_button_disabled_with_reason_once_matches_exist(client_for, se_target):
+    _add_match(se_target)
+    body = client_for("host").get(_url("entry_list", se_target)).content.decode()
+    assert "Populate from" in body
+    assert 'aria-describedby="populate-help"' in body
+    assert 'id="populate-help"' in body
+
+
+def test_frozen_stage_shows_disabled_add_and_copy_with_reason(client_for, frozen_entry):
+    body = client_for("host").get(_url("entry_list", frozen_entry.stage)).content.decode()
+    assert body.count('aria-describedby="frozen-help"') == 2
+    assert 'id="frozen-help"' in body
+    assert _url("entry_create", frozen_entry.stage) not in body
 
 
 @pytest.mark.parametrize(
@@ -415,6 +456,8 @@ def test_generate_fixtures_button(
     for _ in range(entries):
         StageEntryFactory(stage=stage, frozen_at=FROZEN if frozen else None)
     body = client_for(role).get(_url("entry_list", stage)).content
-    assert (b"Generate fixtures" in body) is shown
-    if shown:
-        assert _url("stage_generate_fixtures_confirm", stage).encode() in body
+    assert (_url("stage_generate_fixtures_confirm", stage).encode() in body) is shown
+    if role == "host" and not entries:
+        assert b'aria-describedby="generate-help"' in body
+    else:
+        assert b"generate-help" not in body

@@ -43,6 +43,8 @@ def _internal_urls(world):
         reverse("rescue:rounds", kwargs=scope),
         reverse("tournament:edit", kwargs=scope),
         reverse("tournament:staff_roles", kwargs=scope),
+        reverse("tournament:activity", kwargs=scope),
+        reverse("tournament:referee_import", kwargs=scope),
     ]
 
 

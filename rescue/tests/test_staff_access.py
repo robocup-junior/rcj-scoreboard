@@ -209,8 +209,7 @@ def test_hub_pages_show_staff_links_for_their_capabilities(client):
     client.force_login(_staff(tournament, "rescue.committee"))
 
     landing = client.get(_landing_url(tournament)).content.decode()
-    assert f'href="{_maps_url(tournament, stage.league, stage)}"' in landing
-    assert f'href="{_runs_url(tournament, stage.league, stage)}"' in landing
+    assert f'href="{_stage_url(tournament, stage.league, stage)}"' in landing
 
     hub = client.get(_stage_url(tournament, stage.league, stage)).content.decode()
     for link in _staff_links(tournament, stage):

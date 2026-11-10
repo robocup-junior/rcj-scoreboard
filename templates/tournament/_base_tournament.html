@@ -5,9 +5,7 @@
 {% block title %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="/">Home</a>
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.name }}</a>
+  {% include "_crumbs.html" %}
   {% block topbar_crumbs_extra %}{% endblock %}
 {% endblock %}
 

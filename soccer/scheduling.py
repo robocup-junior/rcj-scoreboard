@@ -9,8 +9,11 @@ import zoneinfo
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict
 
+from auditlog.models import LogEntry
 from django.db import transaction
+from django.db.models import Q
 
+from core.audit import created_changes, log_bulk, updated_changes
 from core.models import Field, Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.models import (
@@ -298,9 +301,10 @@ def _place_match(placement: PlannedPlacement) -> None:
     match.scheduled_start = placement.start
     match.field = placement.field
     match.save(update_fields=["scheduled_start", "field"])
-    MatchReferee.objects.bulk_create(
+    rows = MatchReferee.objects.bulk_create(
         [MatchReferee(match=match, referee=ref, role=role) for ref, role in placement.assignments]
     )
+    log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
 def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unplaced:
@@ -329,8 +333,13 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         MatchReferee.objects.filter(
             match__stage=stage, match__status=Match.Status.SCHEDULED
         ).delete()
-        Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED).update(
-            scheduled_start=None, field=None
+        scheduled = Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED)
+        cleared = list(scheduled.filter(Q(scheduled_start__isnull=False) | Q(field__isnull=False)))
+        scheduled.update(scheduled_start=None, field=None)
+        log_bulk(
+            cleared,
+            action=LogEntry.Action.UPDATE,
+            changes_for=lambda match: updated_changes(match, scheduled_start=None, field=None),
         )
     state = _build_preload(stage)
     pending = (

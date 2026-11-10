@@ -23,6 +23,7 @@ class Match(models.Model):
 
     REPORTED_STATUSES = frozenset({Status.COMPLETED, Status.FORFEITED, Status.WITHDRAWN_FORFEIT})
     TERMINAL_STATUSES = REPORTED_STATUSES | {Status.CANCELLED}
+    REOPENABLE_STATUSES = frozenset({Status.COMPLETED, Status.FORFEITED})
 
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="matches")
     group = models.PositiveIntegerField(
@@ -210,6 +211,15 @@ class Match(models.Model):
         errors = self._validation_errors()
         if errors:
             raise ValidationError(errors)
+
+    @property
+    def is_reopenable(self) -> bool:
+        return self.status in self.REOPENABLE_STATUSES
+
+    @property
+    def is_assignable(self) -> bool:
+        """Referees can only be assigned to a match that has not been played."""
+        return self.status == self.Status.SCHEDULED
 
     @classmethod
     def allowed_next_statuses(cls, current_status):

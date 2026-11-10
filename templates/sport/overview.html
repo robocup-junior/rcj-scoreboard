@@ -1,0 +1,46 @@
+{% extends "tournament/_base_tournament.html" %}
+{# One page for every sport (core.views.sport); the sport's tools come from core.sports. #}
+
+{% block tournament_heading %}{{ sport.label }}{% endblock %}
+
+{% block tournament_actions %}
+  {% if "tournament.leagues.manage" in nav_caps %}
+    <a class="btn btn-primary btn-sm" href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+{% if tools %}
+  <div class="rescue-section-label">Shared by every {{ sport.label }} league</div>
+  <div class="rescue-card-grid">
+    {% for tool in tools %}
+      <a class="rescue-common-card" href="{{ tool.url }}">
+        <div class="rescue-common-card-icon">{{ tool.icon }}</div>
+        <div class="rescue-common-card-title">{{ tool.label }}</div>
+        <div class="rescue-common-card-desc">{{ tool.description }}</div>
+      </a>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<div class="rescue-section-label">Leagues <span class="muted">· {{ leagues|length }}</span></div>
+{% for league in leagues %}
+  <div class="sport-league">
+    <span class="sport-league-badge">{{ league.abbrev }}</span>
+    <div class="sport-league-body">
+      <a class="sport-league-name" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>
+      <div class="sport-league-stages">
+        <span class="pill mute">Teams {{ league.team_count }}</span>
+        {% for stage in league.nav_stages %}
+          <a class="pill" href="{{ stage.nav_url }}">{{ stage.name }}</a>
+        {% empty %}
+          <span class="muted">No stages yet.</span>
+        {% endfor %}
+      </div>
+    </div>
+    <a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">Manage</a>
+  </div>
+{% empty %}
+  <div class="panel"><div class="panel-empty">No {{ sport.label }} leagues yet.</div></div>
+{% endfor %}
+{% endblock %}

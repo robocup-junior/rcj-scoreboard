@@ -5,7 +5,7 @@ rcj-theme.css) and the same create-on-open / .remove()-on-close pattern
 the tile-properties modals in rescue_map_editor.js already use, but the
 markup itself is server-rendered (it needs the caller's real
 tournament/league/stage options) rather than built from scratch in JS.
-Included by map_editor.html / maze_map_editor.html when can_save_as.
+Included by map_editor.html / maze_map_editor.html when the caller holds ``tournament.maps.copy``.
 {% endcomment %}
 <template id="mapSaveAsTemplate">
   <div class="map-editor-modal-backdrop">
@@ -36,7 +36,7 @@ Included by map_editor.html / maze_map_editor.html when can_save_as.
               </select>
             </label>
           {% else %}
-            <p class="map-editor-hint">
+            <p class="map-editor-hint" id="save-as-help">
               No eligible target stage: you need edit rights on a tournament with a
               same-type Rescue stage that has no runs yet.
             </p>
@@ -44,7 +44,7 @@ Included by map_editor.html / maze_map_editor.html when can_save_as.
         </div>
         <div class="map-editor-modal-foot">
           <button type="button" class="btn" data-cancel>Cancel</button>
-          <button type="submit" class="btn btn-primary"{% if not save_as_stages %} disabled{% endif %}>Save As</button>
+          <button type="submit" class="btn btn-primary"{% if not save_as_stages %} disabled aria-disabled="true" aria-describedby="save-as-help"{% endif %}>Save As</button>
         </div>
       </form>
     </div>
