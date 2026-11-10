@@ -122,7 +122,9 @@ def test_matches_alone_still_publish_as_before(host_client, world):
     publish_url = url("calendar_publish", world.tournament)
     old = host_client.post(
         publish_url,
-        json.dumps(with_tokens({"verb": "publish", "matches": [match.pk]}, host_client, publish_url)),
+        json.dumps(
+            with_tokens({"verb": "publish", "matches": [match.pk]}, host_client, publish_url)
+        ),
         content_type="application/json",
     )
     assert old.status_code == 200 and "1 match(es)" in old.json()["message"]

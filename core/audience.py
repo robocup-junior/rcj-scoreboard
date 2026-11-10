@@ -56,11 +56,7 @@ def discipline_name(discipline: str) -> str:
     """ "Rescue", "OnStage", "Soccer": the kind of league as people write it."""
     from core.models import League
 
-    return (
-        League.Type(discipline).label
-        if discipline in League.Type.values
-        else discipline.title()
-    )
+    return League.Type(discipline).label if discipline in League.Type.values else discipline.title()
 
 
 def empty() -> dict:

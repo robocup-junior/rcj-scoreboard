@@ -40,7 +40,9 @@ def test_the_four_volunteer_switches_stay_on_volunteer_accounts(host_client, tou
 
 
 def test_setup_options_show_their_start_state_and_the_reset_button(host_client, tournament):
-    html = host_client.get(reverse("tournament:edit", kwargs={"slug": tournament.slug})).content.decode()
+    html = host_client.get(
+        reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    ).content.decode()
     assert "data-setup-options" in html and "data-opt-reset" in html
     assert "Reset all setup options to their defaults" in html
     assert "default: off" in html and "default: on" in html  # Public, self-added roles
@@ -81,7 +83,9 @@ def test_the_league_form_follows_the_tournament_hours_when_it_has_them(tournamen
 
 def test_grid_start_sits_in_the_hours_block_of_the_league_form(host_client, tournament):
     league = LeagueFactory(tournament=tournament, league_type="soccer")
-    url = reverse("tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
+    url = reverse(
+        "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
     html = host_client.get(url).content.decode()
     hours = html.index("<legend>Hours</legend>")
     timing = html.index("<legend>Match timing</legend>")

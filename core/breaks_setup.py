@@ -250,7 +250,9 @@ def create(
                 # TP-13 b: no match before the opening ceremony ends or after the award /
                 # closing ceremony starts (the first and the last day).
                 if line.key == "opening" and starts.date() == tournament.start_date:
-                    cut_hours(tournament, starts.date(), ends.timetz().replace(tzinfo=None), after=True)
+                    cut_hours(
+                        tournament, starts.date(), ends.timetz().replace(tzinfo=None), after=True
+                    )
                 if line.key == "award" and starts.date() == tournament.end_date:
                     cut_hours(tournament, starts.date(), starts.timetz().replace(tzinfo=None))
     except TeamEventError as exc:

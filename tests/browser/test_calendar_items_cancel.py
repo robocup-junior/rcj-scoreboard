@@ -137,7 +137,9 @@ def test_a_stale_cancel_keeps_what_is_typed_and_updates_the_page_in_place(host_p
     assert page.evaluate("window.__noReload") is True  # the page was not reloaded
     expect(name).to_have_value("My typed name")
     # the browser logs the 409 itself; anything else would still fail the test
-    assert page.console_errors == ["Failed to load resource: the server responded with a status of 409 (Conflict)"]
+    assert page.console_errors == [
+        "Failed to load resource: the server responded with a status of 409 (Conflict)"
+    ]
     page.console_errors.clear()
     item.refresh_from_db()
     assert item.status == "scheduled"

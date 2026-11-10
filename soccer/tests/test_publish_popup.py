@@ -26,7 +26,9 @@ def url(w, name):
 
 
 def post(client, u, payload):
-    return client.post(u, json.dumps(with_tokens(payload, client, u)), content_type="application/json")
+    return client.post(
+        u, json.dumps(with_tokens(payload, client, u)), content_type="application/json"
+    )
 
 
 def _soon_changed(w, minutes):

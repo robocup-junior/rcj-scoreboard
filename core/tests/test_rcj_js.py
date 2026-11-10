@@ -132,7 +132,12 @@ def test_command_keeps_earlier_confirmations_across_rounds():
     )
     assert out["kind"] == "ok"
     assert out["confirms"][1] == {"leagues": True}
-    assert out["confirms"][2] == {"leagues": True, "overlaps": True, "kinds": ["overlap"], "accepted": ["a"]}
+    assert out["confirms"][2] == {
+        "leagues": True,
+        "overlaps": True,
+        "kinds": ["overlap"],
+        "accepted": ["a"],
+    }
     assert out["confirms"][3] == {
         "leagues": True,
         "overlaps": True,

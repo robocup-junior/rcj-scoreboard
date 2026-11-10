@@ -74,7 +74,9 @@ def marks(host_client, w, match, **extra):
 
 
 def post(client, url, payload):
-    return client.post(url, json.dumps(with_tokens(payload, client, url)), content_type="application/json")
+    return client.post(
+        url, json.dumps(with_tokens(payload, client, url)), content_type="application/json"
+    )
 
 
 def move_payload(w, match, start, field, **extra):
@@ -969,7 +971,9 @@ def test_an_old_token_is_refused_with_the_state_and_nothing_is_written(
     def world():
         return (
             sorted(
-                Match.objects.values_list("pk", "version", "scheduled_start", "field_id", "visibility", "published_at")
+                Match.objects.values_list(
+                    "pk", "version", "scheduled_start", "field_id", "visibility", "published_at"
+                )
             ),
             sorted(TeamEvent.objects.values_list("pk", "updated_at", "starts_at", "published_at")),
             LogEntry.objects.count(),
@@ -992,7 +996,9 @@ def test_a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
     from soccer import calendar_moves
 
     def raced(*args, **kwargs):
-        raise ScheduleChangeError(["A match changed since you loaded the page. Reload."], stale=True)
+        raise ScheduleChangeError(
+            ["A match changed since you loaded the page. Reload."], stale=True
+        )
 
     monkeypatch.setattr(calendar_moves, "commit", raced)
     r = post(host_client, api("calendar_move", w.t), move_payload(w, w.m, "11:05", w.f2))

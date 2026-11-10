@@ -623,7 +623,9 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
         edit); 423 archived; 404."""
         posted = _posted(request)
         asked = posted.get("confirm")  # what rcj.command sends back: the confirm the server gave
-        confirmed = posted.get("confirm_leagues") or (isinstance(asked, dict) and asked.get("leagues"))
+        confirmed = posted.get("confirm_leagues") or (
+            isinstance(asked, dict) and asked.get("leagues")
+        )
         if self.foreign_leagues and not confirmed:
             names = ", ".join(league.abbrev for league in self.foreign_leagues)
             return JsonResponse(

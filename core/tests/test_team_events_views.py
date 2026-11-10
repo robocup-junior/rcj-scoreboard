@@ -647,7 +647,9 @@ def test_the_command_accepts_the_confirm_shape_it_asked_for(
     event = make_event(tournament, leagues=[rescue_league])
     asked = _command(client, "team_event_cancel", tournament, event)
     assert asked.status_code == 409
-    r = _command(client, "team_event_cancel", tournament, event, {"confirm": asked.json()["confirm"]})
+    r = _command(
+        client, "team_event_cancel", tournament, event, {"confirm": asked.json()["confirm"]}
+    )
     assert r.status_code == 200, r.json()
     event.refresh_from_db()
     assert event.status == "cancelled"

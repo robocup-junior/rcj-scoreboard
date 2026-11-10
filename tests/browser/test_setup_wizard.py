@@ -61,7 +61,9 @@ def test_ck_setup3_66_the_paused_bar_says_go_back_to_setup_wizard(host_page, smo
     _at_step(smoke.tournament, "leagues")
     host_page.goto(f"/t/{smoke.tournament.slug}/")  # the dashboard is no step of the wizard
     expect(host_page.locator("[data-wizard-bar]")).to_contain_text("Setup is paused")
-    expect(host_page.locator("[data-wizard-bar]").get_by_role("button", name="Go back to Setup Wizard")).to_be_visible()
+    expect(
+        host_page.locator("[data-wizard-bar]").get_by_role("button", name="Go back to Setup Wizard")
+    ).to_be_visible()
     expect(host_page.get_by_text("Return to step")).to_have_count(0)
 
 
@@ -211,7 +213,9 @@ def test_ck_setup3_69_grid_start_sits_with_the_hours(host_page, smoke):
 def test_ck_setup3_47_field_edit_can_reset_to_the_types_leagues(host_page, smoke):
     from core.models import Field, League
 
-    other = LeagueFactory(tournament=smoke.tournament, abbrev="SL", league_type="soccer", table_type="2v2")
+    other = LeagueFactory(
+        tournament=smoke.tournament, abbrev="SL", league_type="soccer", table_type="2v2"
+    )
     smoke.league.table_type = "1v1"
     smoke.league.save()
     field = FieldFactory(tournament=smoke.tournament, name="Table 7", table_type="2v2")

@@ -189,7 +189,11 @@ class TournamentSettingsForm(forms.ModelForm):
         ``{"field": bound field, "default": start state or None, "is_roles": bool}``."""
         defaults = self.option_defaults
         return [
-            {"field": self[name], "default": defaults.get(name), "is_roles": name == "default_roles"}
+            {
+                "field": self[name],
+                "default": defaults.get(name),
+                "is_roles": name == "default_roles",
+            }
             for name in dict(_SETTINGS_SECTIONS)["Setup options"]
             if name in self.fields
         ]

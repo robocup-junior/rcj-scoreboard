@@ -448,9 +448,7 @@ def test_closing_the_bar_leaves_the_banner(host_client, started):
     assert "Setup wizard incomplete" in html
 
 
-def test_a_tournament_without_a_wizard_has_no_banner_and_no_checklist(
-    host_client, tournament
-):
+def test_a_tournament_without_a_wizard_has_no_banner_and_no_checklist(host_client, tournament):
     html = host_client.get(_url("dashboard", tournament)).content.decode()
     assert "Setup wizard incomplete" not in html
     assert "Get set up" not in html  # SETUP-6: the old checklist is gone

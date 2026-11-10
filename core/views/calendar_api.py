@@ -937,7 +937,9 @@ class CalendarMoveColumnView(_Api):
                     shown = []
                     for m in remaining_matches(self.tournament, source, since):
                         caps = staff.caps(m.stage.league)
-                        hidden = m.visibility == Visibility.INTERNAL and Cap.SCHEDULE_EDIT not in caps
+                        hidden = (
+                            m.visibility == Visibility.INTERNAL and Cap.SCHEDULE_EDIT not in caps
+                        )
                         if allowed(m) and Cap.SCHEDULE_VIEW in caps and not hidden:
                             shown.append(m)
                     self.check_items(body, shown)

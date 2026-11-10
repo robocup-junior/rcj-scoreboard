@@ -28,5 +28,7 @@ def test_a_stale_unplace_shows_who_changed_it_and_reloads_the_data(host_page, sm
         "(id) => RCJCalendar.data().matches.concat(RCJCalendar.data().unplaced || []).some((m) => m.id === id && m.version >= 1)",
         arg=first,
     )
-    assert page.console_errors == ["Failed to load resource: the server responded with a status of 409 (Conflict)"]
+    assert page.console_errors == [
+        "Failed to load resource: the server responded with a status of 409 (Conflict)"
+    ]
     page.console_errors.clear()
