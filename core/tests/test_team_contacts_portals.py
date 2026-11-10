@@ -115,6 +115,19 @@ def test_legacy_contact_extraction_skips_partial_addresses(client, tournament, s
     assert team.members == members
 
 
+@pytest.mark.parametrize("source", ["runtime", "migration"])
+def test_legacy_contact_extraction_keeps_sentence_ending_addresses(league, source):
+    members = "Contact alex@example.test. Or sam@example.test, thanks."
+    team = TeamFactory(league=league, members=members)
+    if source == "runtime":
+        found = [c["email"] for c in legacy_contacts("", members=members)]
+    else:
+        migration = importlib.import_module("core.migrations.0032_team_contacts")
+        migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
+        found = list(team.contacts.order_by("email").values_list("email", flat=True))
+    assert sorted(found) == ["alex@example.test", "sam@example.test"]
+
+
 def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only(league):
     from django.core.validators import validate_email
 

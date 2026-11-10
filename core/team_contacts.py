@@ -7,11 +7,12 @@ from django.core.validators import validate_email
 
 from core.models import Team, TeamContact
 
-# Never validate a substring cut from a longer address (including Unicode).
+# Never validate a substring cut from a longer address (including Unicode);
+# a sentence-ending period after the address is fine.
 _EMAIL_RE = re.compile(
     r"(?<![\w.!#$%&'*+/=?^`{|}~@-])"
     r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}"
-    r"(?![\w.!#$%&'*+/=?^`{|}~@-])"
+    r"(?![\w!#$%&'*+/=?^`{|}~@-]|\.[\w.!#$%&'*+/=?^`{|}~@-])"
 )
 
 
