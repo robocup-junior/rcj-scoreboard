@@ -1195,13 +1195,6 @@ class Field(models.Model):
         help_text="The code of one of the tournament's field types; Other for anything else.",
     )
 
-    def get_table_type_display(self) -> str:
-        """The name of the field's type (a renamed or added type shows its own name). The map is
-        read once per field instance; lists call ``core.field_types.attach_labels`` first."""
-        from core.field_types import label_for
-
-        return label_for(self)
-
     leagues = models.ManyToManyField(
         League,
         blank=True,
@@ -1236,6 +1229,13 @@ class Field(models.Model):
 
     def __str__(self):
         return self.name
+
+    def get_table_type_display(self) -> str:
+        """The name of the field's type (a renamed or added type shows its own name). The map is
+        read once per field instance; lists call ``core.field_types.attach_labels`` first."""
+        from core.field_types import label_for
+
+        return label_for(self)
 
     @classmethod
     def usable_by(cls, league) -> models.QuerySet[Field]:
