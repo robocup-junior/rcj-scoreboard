@@ -1,6 +1,7 @@
 """Default roles for people added to a tournament (#413)."""
 
 import io
+import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -270,6 +271,44 @@ def test_import_with_everything_unticked_grants_nothing(host_client, tournament)
     _import(host_client, tournament, ROWS, default_roles_shown="1")
     assert _held(tournament, "judy@example.test") == set()
     assert mail.outbox == []
+
+
+@pytest.mark.parametrize("confirm_staff", [True, False])
+@pytest.mark.parametrize("selected", [[], ["rescue.judge"]])
+def test_import_keeps_default_role_choices_alongside_a_file_role(
+    host_client, tournament, confirm_staff, selected
+):
+    preview = host_client.post(
+        _url("volunteer_import", tournament),
+        {"csv_file": _upload({**ROWS[0], "assigned_roles": "Scorekeeper"})},
+    )
+    assert 'name="default_roles_shown"' in preview.content.decode()
+    payload = {"default_roles_shown": "1", "default_roles": selected}
+    if confirm_staff:
+        payload["confirm_staff"] = "on"
+    response = post_confirm(host_client, tournament, payload)
+    if not confirm_staff:
+        assert response.status_code == 400
+        assert not Volunteer.objects.exists()
+        assert mail.outbox == []
+        # Submit the retry page's role controls as a browser would.
+        payload = {"confirm_staff": "on", "default_roles": []}
+        for tag in re.findall(r"<input\b[^>]*>", response.content.decode()):
+            if 'name="default_roles_shown"' in tag:
+                payload["default_roles_shown"] = "1"
+            elif 'name="default_roles"' in tag and (
+                'type="hidden"' in tag or re.search(r"\bchecked\b", tag)
+            ):
+                payload["default_roles"].append(re.search(r'value="([^"]*)"', tag)[1])
+        assert payload["default_roles_shown"] == "1"
+        assert payload["default_roles"] == selected
+        response = post_confirm(host_client, tournament, payload)
+    assert response.status_code == 302
+    expected = {"soccer.scorekeeper", *selected}
+    assert _held(tournament, "judy@example.test") == expected
+    assert len(mail.outbox) == 1
+    for key, role in ROLES.items():
+        assert (role.label in mail.outbox[0].body) == (key in expected)
 
 
 # -- Users & roles ---------------------------------------------------------------
