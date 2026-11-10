@@ -7,7 +7,12 @@ from django.core.validators import validate_email
 
 from core.models import Team, TeamContact
 
-_EMAIL_RE = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}")
+# Never validate a substring cut from a longer address (including Unicode).
+_EMAIL_RE = re.compile(
+    r"(?<![\w.!#$%&'*+/=?^`{|}~@-])"
+    r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}"
+    r"(?![\w.!#$%&'*+/=?^`{|}~@-])"
+)
 
 
 def legacy_contacts(mentor_email, mentor_name="", members=""):
