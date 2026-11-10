@@ -64,7 +64,8 @@ def grant_default_roles(
     account or an archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
     the audit entries (``additional_data["reason"]``): grants with no signed-in actor need
     it to explain themselves in the Activity log. ``skip_committee`` leaves committee roles
-    out when the caller offers no explicit role choice.
+    out when the caller offers no explicit role choice. Without ``granted_by`` the mail
+    says the roles came automatically: ``actor`` only limits which roles are granted.
     """
     if not person.is_active or tournament.is_archived:
         return []
@@ -79,6 +80,6 @@ def grant_default_roles(
             person,
             tournament,
             [ROLES[key].label for key in newly],
-            automatic=actor is None,
+            automatic=granted_by is None,
         )
     return newly

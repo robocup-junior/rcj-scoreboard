@@ -396,6 +396,7 @@ def test_linking_a_referee_login_grants_the_default_set_without_committee_roles(
     assert _held(tournament, "ref@example.test") == NON_COMMITTEE  # never committee, never host
     assert not TournamentMembership.objects.filter(user=user).exists()
     assert len(mail.outbox) == 1
+    assert "You were made" in mail.outbox[0].body  # not "ref@example.test made you"
 
 
 def test_login_time_grants_carry_an_audit_reason(tournament, client, host):
