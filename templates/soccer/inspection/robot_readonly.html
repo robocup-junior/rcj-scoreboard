@@ -1,5 +1,5 @@
 {% extends "soccer/inspection/_robot_base.html" %}
-{% load tz %}
+{% load tz static %}
 
 {% block robot_actions %}
   <a class="btn btn-sm" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">Record today</a>
@@ -19,7 +19,7 @@
 
   {% for entry in entries %}
     {% with inspection=entry.inspection %}
-  <div class="panel">
+  <div class="panel" data-inspection-comparison>
     <div class="panel-head">
       <div class="panel-title">{{ entry.label }}</div>
       {% if inspection %}
@@ -33,17 +33,24 @@
       {% if entry.version %}
         <div class="panel-body muted" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i" }}{% endtimezone %})</div>
       {% endif %}
+      {% if entry.version %}
+        <div class="panel-body">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-compare-toggle aria-expanded="{% if entry.compare_open %}true{% else %}false{% endif %}" data-compare-label="Compare with the checklist today (v{{ entry.current_number }})">{% if entry.compare_open %}Hide the comparison{% else %}Compare with the checklist today (v{{ entry.current_number }}){% endif %}</button>
+          <span class="muted" data-compare-state>{% if entry.compare_open %}The record columns did not change.{% else %}Showing the record as recorded.{% endif %}</span>
+        </div>
+      {% endif %}
       <div class="table-wrap">
         <table class="table mb-0">
           <thead>
-            <tr><th scope="col">Criterion</th><th scope="col">Recorded</th><th scope="col">Result</th></tr>
+            <tr><th scope="col">Criterion</th><th scope="col">Recorded</th><th scope="col">Result</th>{% if entry.version %}<th scope="col" data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>In v{{ entry.current_number }} today</th>{% endif %}</tr>
           </thead>
           <tbody>
             {% for row in entry.crit_rows %}
-              <tr>
+              <tr{% if row.comparison_only %} data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}{% endif %}>
                 <td>{{ row.crit.label }}{% if row.crit.unit %} ({{ row.crit.unit }}){% endif %}</td>
                 <td>
-                  {% if row.crit.kind == "number" or row.crit.kind == "battery" %}
+                  {% if row.not_recorded %}<span class="muted">not on this record</span>
+                  {% elif row.crit.kind == "number" or row.crit.kind == "battery" %}
                     {% if row.how %}{{ row.how }}{% elif row.measurement.value_number is not None %}{{ row.measurement.value_number }}{% else %}<span class="muted">—</span>{% endif %}
                   {% elif row.crit.kind == "choice" %}
                     {% if row.choice_label %}{{ row.choice_label }}{% else %}<span class="muted">—</span>{% endif %}
@@ -56,6 +63,7 @@
                   {% elif row.measurement.passed is False %}<span class="pill danger">fail</span>
                   {% else %}<span class="muted">—</span>{% endif %}
                 </td>
+                {% if entry.version %}<td data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>{{ row.comparison }}</td>{% endif %}
               </tr>
             {% endfor %}
           </tbody>
@@ -97,4 +105,9 @@
   {% empty %}
     <div class="panel"><div class="panel-empty muted">No inspection recorded on {{ view_date }}.</div></div>
   {% endfor %}
+{% endblock %}
+
+{% block tournament_content %}
+  {{ block.super }}
+  <script src="{% static 'js/inspection_comparison.js' %}" defer></script>
 {% endblock %}

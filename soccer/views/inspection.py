@@ -425,7 +425,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
     def get(self, request, *args, **kwargs):
         today = tournament_today(self.tournament)
         view_date = _requested_date(request, today)
-        if not self.can_edit_day(view_date, today):
+        if request.GET.get("compare") or not self.can_edit_day(view_date, today):
             return self._render_readonly(view_date, today)
         match, error = self.requested_match(request.GET.get("match"))
         form_class = build_inspection_form_class(
@@ -597,6 +597,43 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             for crit in criteria
         ]
 
+    def _comparison(self, entry, version):
+        """Compare definitions only; reading history must never mint a version or evaluate."""
+        checklist = version.checklist
+        current = checklist.content()
+        latest = checklist.versions.order_by("-number").first()
+        number = latest.number if latest else 0
+        if latest is None or latest.content_hash != checklist.content_hash():
+            number += 1
+        entry["current_number"] = number
+        entry["compare_open"] = self.request.GET.get("compare") == str(entry["inspection"].pk)
+        rows = {row["crit"].key: row for row in entry["crit_rows"]}
+        old = {item["key"]: item for item in version.items if item["active"] or item["key"] in rows}
+        new = {item["key"]: item for item in current if item["active"]}
+        for key in dict.fromkeys([*old, *new]):
+            before, after = old.get(key), new.get(key)
+            row = rows.get(key)
+            if row is None:
+                row = {"crit": before or after, "not_recorded": before is None}
+                entry["crit_rows"].append(row)
+                row["comparison_only"] = True
+            if after is None:
+                changes = [f"removed in v{number}"]
+            elif before is None:
+                changes = [f"added in v{number}", after["label"]]
+                if after["limit"] is not None:
+                    changes.append(f"limit {after['limit']}")
+            else:
+                changes = []
+                for field in before:
+                    if field in {"key", "position", "active"} or before[field] == after[field]:
+                        continue
+                    if field == "label":
+                        changes.append(f'renamed: "{after[field]}"')
+                    else:
+                        changes.append(f"{field} {before[field]} → {after[field]}")
+            row["comparison"] = ", ".join(changes) or "unchanged"
+
     def _render_readonly(self, view_date, today):
         entries = self.day_entries(view_date)
         recorded = {
@@ -620,12 +657,13 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
                 row for row in version.items if row["kind"] == "notice" and row["active"]
             ]
             entry["switched_off"] = []
+            self._comparison(entry, version)
         context = self.robot_context(
             entries=entries,
             **self.photo_context(view_date),
             view_date=view_date,
             date_query=f"?date={view_date.isoformat()}",
-            is_past=view_date < today,
+            is_past=view_date <= today,
         )
         return render(self.request, "soccer/inspection/robot_readonly.html", context)
 
