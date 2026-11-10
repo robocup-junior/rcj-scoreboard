@@ -1,5 +1,6 @@
 """Link referees to their login account by the email a host typed on the referee form."""
 
+from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 
 from core.default_roles import HOST_ADDED, grant_default_roles
@@ -12,9 +13,10 @@ def link_referees(user, request=None) -> int:
     Called when the person logs in (the magic link proves they own the address). A
     tournament that already has a referee on this account keeps that one.
 
-    The host typed the referee, so a new link counts as host-added (#413): the person gets
-    the tournament's default roles, never a committee role and never host (whoever typed the
-    address may not hold the right to hand those out), and one mail when ``request`` is given. Nothing is granted in an archived tournament.
+    A new link counts as host-added (#413): the person gets the tournament's default
+    non-committee roles that the referee's creator may grant, and one mail when ``request``
+    is given. The creation audit entry identifies the actor; without one, only the account
+    is linked. Nothing is granted in an archived tournament.
     """
     email = (user.email or "").strip()
     if not email:
@@ -34,10 +36,19 @@ def link_referees(user, request=None) -> int:
         except IntegrityError:  # a concurrent login linked another row first
             continue
         linked += 1
+        created = (
+            LogEntry.objects.get_for_object(referee)
+            .filter(action=LogEntry.Action.CREATE)
+            .select_related("actor")
+            .first()
+        )
+        if created is None or created.actor is None:
+            continue
         grant_default_roles(
             request,
             referee.tournament,
             user,
+            actor=created.actor,
             added_by=HOST_ADDED,
             reason="referee sign-in link",
             skip_committee=True,
