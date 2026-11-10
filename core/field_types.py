@@ -49,7 +49,10 @@ def ensure_code(tournament, code: str) -> None:
     if code in names and not FieldType.objects.filter(tournament=tournament, code=code).exists():
         with seed_context("field_types"):
             FieldType.objects.create(
-                tournament=tournament, code=code, name=names[code], order=list(names).index(code) * 10
+                tournament=tournament,
+                code=code,
+                name=names[code],
+                order=list(names).index(code) * 10,
             )
 
 
@@ -139,7 +142,9 @@ def _clean_name(tournament, name: str, *, exclude=None) -> str:
     taken = FieldType.objects.filter(tournament=tournament)
     if exclude is not None:
         taken = taken.exclude(pk=exclude.pk)
-    if any(existing.casefold() == name.casefold() for existing in taken.values_list("name", flat=True)):
+    if any(
+        existing.casefold() == name.casefold() for existing in taken.values_list("name", flat=True)
+    ):
         raise FieldTypeError(f'There is already a field type "{name}".')
     return name
 
@@ -153,7 +158,9 @@ def add_type(tournament, name: str) -> FieldType:
     while code in taken or code == OTHER_TABLE_TYPE:
         n += 1
         code = f"{base}-{n}"
-    order = max((t.order for t in FieldType.objects.filter(tournament=tournament)), default=-10) + 10
+    order = (
+        max((t.order for t in FieldType.objects.filter(tournament=tournament)), default=-10) + 10
+    )
     return FieldType.objects.create(tournament=tournament, code=code, name=name, order=order)
 
 
@@ -175,9 +182,11 @@ def delete_type(row: FieldType, *, move_to: str | None = None) -> int:
         raise FieldTypeError(f"{use.sentence()} use this type. Choose where they go.")
     if move_to == row.code:
         raise FieldTypeError("Choose another type to move them to.")
-    if move_to and move_to != OTHER_TABLE_TYPE and not FieldType.objects.filter(
-        tournament_id=row.tournament_id, code=move_to
-    ).exists():
+    if (
+        move_to
+        and move_to != OTHER_TABLE_TYPE
+        and not FieldType.objects.filter(tournament_id=row.tournament_id, code=move_to).exists()
+    ):
         raise FieldTypeError("That field type does not exist.")
     moved = 0
     with transaction.atomic():
