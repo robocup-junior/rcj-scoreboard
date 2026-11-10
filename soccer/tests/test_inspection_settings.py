@@ -96,8 +96,8 @@ class TestPage:
         )
         response = host_client.get(settings_url(league.tournament))
         blocks = {b["league"].abbrev: b for b in response.context["blocks"]}
-        assert [label for label, _ in blocks["RL"]["groups"]][0] == "Rescue checklists"
-        assert [label for label, _ in blocks["IR"]["groups"]][0] == "Soccer checklists"
+        assert blocks["RL"]["groups"][0][0] == "Rescue checklists"
+        assert blocks["IR"]["groups"][0][0] == "Soccer checklists"
         assert rescue_league.league_type == "rescue"
 
     def test_a_checklist_used_by_two_leagues_says_so(self, host_client, tournament, league, entry):

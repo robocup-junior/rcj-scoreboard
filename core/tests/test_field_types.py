@@ -16,7 +16,10 @@ def _url(name, tournament, **kwargs):
 
 
 def test_a_new_tournament_has_the_types_1v1_and_2v2_and_the_seed_is_logged(tournament):
-    assert list(tournament.field_types.values_list("code", "name")) == [("1v1", "1v1"), ("2v2", "2v2")]
+    assert list(tournament.field_types.values_list("code", "name")) == [
+        ("1v1", "1v1"),
+        ("2v2", "2v2"),
+    ]
     entries = LogEntry.objects.filter(
         content_type__model="fieldtype", additional_data__tournament_id=tournament.pk
     )
@@ -32,7 +35,9 @@ def test_labels_and_choices_follow_the_rows_with_other_always_there(tournament):
     assert field_types.choices(tournament)[-1] == ("other", "Other")
     field = FieldFactory(tournament=tournament, table_type="2v2")
     assert field.get_table_type_display() == "Two against two"
-    assert FieldFactory(tournament=tournament, table_type="other").get_table_type_display() == "Other"
+    assert (
+        FieldFactory(tournament=tournament, table_type="other").get_table_type_display() == "Other"
+    )
 
 
 def test_add_rename_and_unique_names(tournament):

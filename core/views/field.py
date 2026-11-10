@@ -24,10 +24,10 @@ from django.template.defaultfilters import pluralize
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core import field_types
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar_component import Slice, app_page_context
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core import field_types
 from core.field_routes import FIELD_ROUTES
 from core.field_setup import (
     DEFAULT_PREFIX,
@@ -521,7 +521,9 @@ class TournamentFieldNamesView(
             count = 0
         if not 1 <= count <= MAX_BULK:
             return f"How many: enter a number from 1 to {MAX_BULK}."
-        if state["table_type"] not in {value for value, _label in field_types.choices(self.tournament)}:
+        if state["table_type"] not in {
+            value for value, _label in field_types.choices(self.tournament)
+        }:
             return "Choose a field type."
         return ""
 
