@@ -29,6 +29,7 @@ from core.mail_models import Mailing, OutboundEmail
 from core.mail_views import _MailScopeMixin
 from core.models import League, NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
+from core.notifications.audience import audience
 from core.notifications.outbox import _expand
 from core.notifications.planner import plan_tournament
 
@@ -448,6 +449,19 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             return "Queued to go out on the next pass (within a minute)."
         # Don't send: the record is a dropped row, so it shows in the list and the audit trail.
         count = len(states)
+        recipient = audience(self.tournament, conf=conf).get(email)
+        teams = list(
+            Team.objects.filter(pk__in=recipient.all_team_ids if recipient else ()).select_related(
+                "league"
+            )
+        )
+        for_referee = bool(recipient and recipient.referee_ids)
+        sport, team_name = OutboundEmail.sport_and_name(teams, for_referee=for_referee)
+        recipient_sports = {
+            team.league.league_type: True
+            for team in teams
+            if recipient and team.pk in recipient.team_ids
+        }
         with transaction.atomic():
             row = OutboundEmail.objects.create(
                 tournament=self.tournament,
@@ -457,8 +471,17 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 f"{'s' if count > 1 else ''})",
                 status=Status.DROPPED,
                 reason=f"Dropped by {request.user.email}.",
-                payload={"lines": [s.title for s in states]},
+                team=teams[0] if len(teams) == 1 else None,
+                sport=sport,
+                team_name=team_name,
+                for_referee=for_referee,
+                payload={
+                    "lines": [s.title for s in states],
+                    "recipient_sports": recipient_sports,
+                    "follow_origin": bool(recipient and recipient.follow_team_ids),
+                },
             )
+            row.teams.set(teams)
             for state in states:
                 if state.current_fp is None:
                     state.delete()
