@@ -1,6 +1,7 @@
 """Seed a stage's entries (any type) from the source stage's standings (no fixtures)."""
 
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -107,20 +108,25 @@ def source_ranking(source: Stage, target: Stage | None = None):
         return rows
     by_team = {row.team.pk: row for row in rows}
     place_of: dict[int, int] = {}
+    display_place_of: dict[int, int | None] = {}
     ordered = []
     for placed in ranking.stage_ranking(source):
         row = by_team.get(placed.team.pk)
         if row is None or row.team.pk in place_of:
             continue
         place_of[row.team.pk] = placed.place if placed.place is not None else len(rows) + 1
+        display_place_of[row.team.pk] = placed.place
         ordered.append(row)
     for row in rows:  # entries the bracket never placed rank last, in standings order
         if row.team.pk not in place_of:
             place_of[row.team.pk] = len(rows) + 1
             ordered.append(row)
+    place_counts = Counter(p for p in display_place_of.values() if p is not None)
     previous = None
     for index, row in enumerate(ordered, start=1):
         row.rank = index
+        row.place = display_place_of.get(row.team.pk)
+        row.shared = row.place is not None and place_counts[row.place] > 1
         row.resolved_by_fallback = place_of[row.team.pk] == previous
         previous = place_of[row.team.pk]
     return ordered
@@ -176,26 +182,26 @@ def _grouped_ranking(source: Stage):
     return rows
 
 
-def _detect_cut_tie(rows, *, n):
+def _detect_cut_tie(rows, *, n, fallback="resolved_by_fallback"):
     """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean.
 
     A row is fallback-resolved when it was level with the row above on every criterion of the
     league's tiebreak order (#432), so the cut is a tie exactly when row N+1 is.
     """
-    if len(rows) <= n or not rows[n].resolved_by_fallback:
+    if len(rows) <= n or not getattr(rows[n], fallback):
         return []
     start = n - 1
-    while start > 0 and rows[start].resolved_by_fallback:
+    while start > 0 and getattr(rows[start], fallback):
         start -= 1
     end = n + 1
-    while end < len(rows) and rows[end].resolved_by_fallback:
+    while end < len(rows) and getattr(rows[end], fallback):
         end += 1
     return [r.team for r in rows[start:end]]
 
 
 def _detect_group_cut_ties(rows, group_of, *, cut):
     """The tie at the cut *inside* a group phase: in some group, place K and place K+1 are
-    level on the sporting record and the fallback ordered them (``K = cut / groups``).
+    level on the configured criteria and the fallback ordered them (``K = cut / groups``).
 
     The merged ranking of a group phase lists the groups' firsts, then their seconds, so
     ``_detect_cut_tie`` never sees two teams of one group side by side; this looks at each
@@ -209,14 +215,7 @@ def _detect_group_cut_ties(rows, group_of, *, cut):
     per_group = cut // len(by_group)
     tied = []
     for members in by_group.values():
-        if len(members) <= per_group:
-            continue
-        key = _sporting_key(members[per_group - 1])
-        if key != _sporting_key(members[per_group]):
-            continue
-        run = [r for r in members if _sporting_key(r) == key]
-        if any(r.group_fallback for r in run):
-            tied += [r.team for r in run]
+        tied += _detect_cut_tie(members, n=per_group, fallback="group_fallback")
     return tied
 
 

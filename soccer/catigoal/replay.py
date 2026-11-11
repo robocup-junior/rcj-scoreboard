@@ -254,7 +254,7 @@ class Replay:
                 points_loss=0,
                 bye_home_goals=_bye_goals(spec),
                 # CatiGoal ran leagues with different tiebreaks (#432); a spec may carry its own.
-                tiebreak_order=spec.get("tiebreak_order") or default_tiebreak_order(),
+                tiebreak_order=spec.get("tiebreak_order", default_tiebreak_order()),
             )
             lg = _League(spec, league)
             self.leagues[spec["abbrev"]] = lg
