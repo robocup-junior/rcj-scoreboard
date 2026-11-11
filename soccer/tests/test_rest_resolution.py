@@ -168,6 +168,69 @@ def test_unknown_feeder_keeps_rest_before_its_saved_final(
     assert (final.scheduled_start, final.field_id, final.version) == saved
 
 
+@pytest.mark.parametrize(
+    "window_start", [datetime.time(9), datetime.time(9, 25), datetime.time(10, 15)]
+)
+def test_unknown_feeder_rest_offer_reserves_the_untimed_path_to_the_final(
+    host_client, tournament, league, window_start
+):
+    slot_25(tournament)
+    _rest(tournament, referees_per_match=0)
+    field = open_field(tournament, start=window_start)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    quarterfinal = pending_match(stage, sequence=1, home_team=None, away_team=None)
+    semifinal = pending_match(
+        stage,
+        sequence=2,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {quarterfinal.code}",
+    )
+    final = scheduled_match(
+        stage,
+        sequence=3,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {semifinal.code}",
+        field=field,
+        start=at(tournament, 10, 40),
+    )
+    saved = (final.scheduled_start, final.field_id, final.version)
+
+    report = scheduling.predict_autoplace(stage)
+    clashes = rest_clashes(stage)
+
+    if window_start == datetime.time(9):
+        assert report.unplaced == [] and clashes == []
+        assert [p.start for p in report.placed] == [at(tournament, 9), at(tournament, 9, 50)]
+    elif window_start == datetime.time(10, 15):
+        assert report.placed == [] and clashes == []
+        assert report.unplaced[0].reason is scheduling.UnplacedReason.NO_VALID_SLOT
+    else:
+        assert report.unplaced[0].reason is scheduling.UnplacedReason.TEAM_REST
+        [clash] = clashes
+        assert clash.match == quarterfinal and clash.options
+        assert all(
+            o.start + quarterfinal.duration + semifinal.duration <= final.scheduled_start
+            for o in clash.options
+        )
+        option = clash.options[0]
+        assert option.start == at(tournament, 9, 25)
+        assert "25 min available for 50 min of rest before the following matches" in option.reasons
+        assert (
+            host_client.post(_url(stage), _place_post(stage, quarterfinal, option)).status_code
+            == 302
+        )
+        semifinal.refresh_from_db()
+        assert semifinal.scheduled_start is None  # this choice did not approve a future placement
+        [remaining] = scheduling.predict_autoplace(stage).unplaced
+        assert (
+            remaining.match == semifinal and remaining.reason is scheduling.UnplacedReason.TEAM_REST
+        )
+    final.refresh_from_db()
+    assert (final.scheduled_start, final.field_id, final.version) == saved
+
+
 def test_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament, league):
     slot_25(tournament)
     _rest(tournament, rest_spread_evenly=True, rest_suggest_candidates=True)

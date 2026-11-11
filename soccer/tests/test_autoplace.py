@@ -22,6 +22,7 @@ from soccer import scheduling
 from soccer.assignments import assign_referee
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import Match, MatchReferee, ScheduleTemplate, SoccerStageConfig
+from soccer.schedule_changes import ScheduleChangeError, resolve_match
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
@@ -803,6 +804,76 @@ def test_automatic_feeders_finish_before_the_already_timed_final(tournament, lea
     if run is scheduling.predict_autoplace:
         first.refresh_from_db()
         assert first.scheduled_start is None and LogEntry.objects.count() == before
+
+
+def _eight_team_bracket_with_timed_final(tournament, league, start):
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.referees_per_match = 0
+    template.save()
+    field = open_field(tournament)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=8, third_place_match=False)
+    matches = plan_single_elim(stage)
+    final = matches[-1]
+    final.scheduled_start, final.field = start, field
+    final.save(update_fields=["scheduled_start", "field"])
+    return stage, matches, field
+
+
+@pytest.mark.parametrize("run", [scheduling.predict_autoplace, scheduling.autoplace_stage])
+def test_quarterfinals_reserve_untimed_semifinals_before_saved_final(tournament, league, run):
+    stage, matches, _field = _eight_team_bracket_with_timed_final(
+        tournament, league, at(tournament, 9, 25)
+    )
+    final = matches[-1]
+    saved = (final.scheduled_start, final.field_id, final.version)
+    before = LogEntry.objects.count()
+
+    report = run(stage)
+
+    assert report.placed == []
+    assert [u.reason for u in report.unplaced[:4]] == [UnplacedReason.NO_VALID_SLOT] * 4
+    assert [u.reason for u in report.unplaced[4:]] == [UnplacedReason.WAITS_FOR_SCHEDULE] * 2
+    assert all(Match.objects.get(pk=m.pk).scheduled_start is None for m in matches[:-1])
+    final.refresh_from_db()
+    assert (final.scheduled_start, final.field_id, final.version) == saved
+    assert LogEntry.objects.count() == before
+
+
+@pytest.mark.parametrize(
+    "final_minute,earlier_slot_occupied,semifinal_minutes,can_fit",
+    [(25, False, 25, False), (50, False, 25, True), (50, True, 25, False), (50, False, 50, False)],
+)
+def test_resolve_quarterfinal_leaves_time_for_untimed_semifinal(
+    tournament, league, final_minute, earlier_slot_occupied, semifinal_minutes, can_fit
+):
+    _stage, matches, field = _eight_team_bracket_with_timed_final(
+        tournament, league, at(tournament, 9, final_minute)
+    )
+    quarterfinal, final = matches[0], matches[-1]
+    semifinal = next(
+        m
+        for m in matches
+        if f"Winner of {quarterfinal.code}" in (m.home_placeholder, m.away_placeholder)
+    )
+    semifinal.duration = datetime.timedelta(minutes=semifinal_minutes)
+    semifinal.save(update_fields=["duration"])
+    if earlier_slot_occupied:
+        scheduled_match(StageFactory(league=league), field=field)
+    saved = (final.scheduled_start, final.field_id, final.version)
+
+    if can_fit:
+        resolve_match(quarterfinal, version=quarterfinal.version)
+        quarterfinal.refresh_from_db()
+        assert quarterfinal.scheduled_start == at(tournament, 9)
+    else:
+        with pytest.raises(ScheduleChangeError, match="no valid slot"):
+            resolve_match(quarterfinal, version=quarterfinal.version)
+        quarterfinal.refresh_from_db()
+        assert quarterfinal.scheduled_start is None and quarterfinal.field_id is None
+    final.refresh_from_db()
+    assert (final.scheduled_start, final.field_id, final.version) == saved
 
 
 @pytest.mark.parametrize(

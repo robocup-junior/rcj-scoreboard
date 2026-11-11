@@ -186,6 +186,8 @@ class SchedulingState:
     ref_team_conflicts: dict[int, dict[int, frozenset[str]]]
     # Saved timed rows stay fixed while filling gaps, including dependent rounds/stages.
     fixed_matches: list[Match] = field(default_factory=list)
+    # Untimed bracket rows also carry feeder edges between a match and a saved final.
+    dependency_matches: list[Match] = field(default_factory=list)
     # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
     blocks: list[Block] = field(default_factory=list)
     # Lunch windows: ``(league_id or None, start, end)``; soft, they only steer placement.
@@ -398,10 +400,8 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         ]
         eligible_fields.append((pitch, windows))
 
-    scheduled = list(
-        Match.objects.filter(
-            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
-        )
+    dependency_matches = list(
+        Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
         .exclude(pk__in=exclude_match_ids)
         .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
         .select_related(
@@ -411,6 +411,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
             "stage_round",
         )
     )
+    scheduled = [match for match in dependency_matches if match.scheduled_start is not None]
     assignments = (
         MatchReferee.objects.filter(
             match__stage__league__tournament=tournament, match__scheduled_start__isnull=False
@@ -448,6 +449,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         ),
         ref_team_conflicts=conflicts_for_tournament(tournament),
         fixed_matches=scheduled,
+        dependency_matches=dependency_matches,
         blocks=_load_blocks(tournament, tz),
         lunches=[
             (
@@ -476,7 +478,7 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
     ):
         return None
     gap = rest_gap(match.stage.league) if rest else datetime.timedelta(0)
-    ceiling = _dependency_ceiling(match, state)
+    ceiling = _dependency_ceiling(match, state, rest=rest)
     team_combined = [
         (ts - gap, te + gap)
         for ts, te in state.team_occupancy.get(match.home_team_id, [])
@@ -669,8 +671,12 @@ def _dependency_floor(match, ends) -> datetime.datetime | None:
     return max(floors, default=None)
 
 
-def _dependency_ceiling(match, state) -> datetime.datetime | None:
-    """The earliest saved dependent start: this match must finish before it."""
+def _dependency_ceiling(match, state, *, rest=False) -> datetime.datetime | None:
+    """Latest end before saved dependents, reserving untimed knockout games on the path.
+
+    ``rest`` also reserves the gaps after those intervening games. The caller separately
+    reserves this match's own outgoing gap, or describes the rest being waived.
+    """
     starts = []
     teams = {match.home_team_id, match.away_team_id} - {None}
     for other in state.fixed_matches:
@@ -693,6 +699,31 @@ def _dependency_ceiling(match, state) -> datetime.datetime | None:
             dependent = config is not None and config.seed_source_stage_id == match.stage_id
         if dependent:
             starts.append(other.scheduled_start)
+    if match.stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        untimed = {
+            other.code: other
+            for other in state.dependency_matches
+            if other.stage_id == match.stage_id and other.scheduled_start is None
+        }
+        pending = [
+            (other, other.scheduled_start, frozenset({other.pk}))
+            for other in state.fixed_matches
+            if other.stage_id == match.stage_id
+        ]
+        gap = rest_gap(match.stage.league) if rest else datetime.timedelta(0)
+        while pending:
+            other, deadline, path = pending.pop()
+            for code in _feeder_codes(other):
+                if code == match.code:
+                    starts.append(deadline)
+                elif (feeder := untimed.get(code)) is not None and feeder.pk not in path:
+                    pending.append(
+                        (
+                            feeder,
+                            deadline - effective_match_duration(feeder) - gap,
+                            path | {feeder.pk},
+                        )
+                    )
     return min(starts, default=None)
 
 
