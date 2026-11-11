@@ -877,7 +877,7 @@ class TestRevocationLocks:
         host.force_login(UserFactory(is_superuser=True))
         url = reverse(
             "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
         )
         responses, errors = [], []
 
