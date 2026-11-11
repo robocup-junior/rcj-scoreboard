@@ -116,7 +116,17 @@ class CalendarDataView(_Api):
     required_caps = Cap.SCHEDULE_VIEW
 
     def get(self, request, *args, **kwargs):
-        return _json(build_calendar_data(self.tournament, self.staff))
+        from core.calendar_component import app_page_context, list_html
+
+        data = build_calendar_data(self.tournament, self.staff)
+        context = app_page_context(
+            self.tournament,
+            self.staff,
+            request.GET,
+            self.url("tournament:calendar"),
+            data=data,
+        )
+        return _json({**data, "list_html": list_html(context, request)})
 
 
 class CalendarMarksView(_Api):
