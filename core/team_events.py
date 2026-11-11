@@ -549,7 +549,7 @@ def _probe_people(probe: Probe, people: dict) -> list[Person]:
 
 
 def overlap_warnings(
-    tournament, probes: list[Probe], directory=None
+    tournament, probes: list[Probe], directory=None, *, compare_probes=False
 ) -> dict[object, list[EventWarning]]:
     """Warnings per probe key: games, Rescue runs and other events in the way.
 
@@ -726,6 +726,20 @@ def overlap_warnings(
                 if person.referee_id in referee_ids or (
                     person.user_id is not None and person.user_id in user_ids
                 ):
+                    out.append(EventWarning(STAFF_EVENT, f"{person.name} also runs {label}"))
+        for other in probes if compare_probes else ():
+            if other is probe or not _clash(
+                probe.starts_at, probe.ends_at, other.starts_at, other.ends_at
+            ):
+                continue
+            label = f"another proposed event at {_span_label(other.starts_at, other.ends_at, tz)}"
+            for team_id in sorted(probe.team_ids & other.team_ids, key=names.get):
+                out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
+            for shared in sorted(probe.field_ids & other.field_ids, key=field_names.get):
+                out.append(EventWarning(FIELD_EVENT, f"{field_names[shared]} is held by {label}"))
+            other_crew = _probe_people(other, people)
+            for person in crew:
+                if person in other_crew:
                     out.append(EventWarning(STAFF_EVENT, f"{person.name} also runs {label}"))
     return result
 
@@ -1097,7 +1111,7 @@ def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None)
         )
         band_items.append({"key": i, "starts_at": item["start"], "ends_at": item["end"]})
         scopes[i] = scope_league_ids_of_data(tournament, data)
-    found = overlap_warnings(tournament, probes)
+    found = overlap_warnings(tournament, probes, compare_probes=True)
     bands = band_warnings(tournament, band_items, lambda it: scopes[it["key"]])
     return {i: found[i] + bands[i] for i in found}
 
