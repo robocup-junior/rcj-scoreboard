@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -264,7 +265,10 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             return ctx
         teams = self.mail_teams().filter(contacts__email__iexact=email).distinct()
         referees = (
-            self.tournament.referees.filter(user__email__iexact=email)
+            self.tournament.referees.filter(active=True).filter(
+                Q(user__email__iexact=email)
+                | ((Q(user__isnull=True) | Q(user__email="")) & Q(login_email__iexact=email))
+            )
             if self.sees_referees()
             else []
         )
@@ -276,9 +280,8 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             reasons.append("Notifications are switched off for this tournament.")
         if not teams and not referees:
             reasons.append(
-                "This address is not a team contact or a referee sign-in in this tournament "
-                "(a removed contact stops getting messages; a referee without a linked sign-in gets "
-                "nothing until they sign in once)."
+                "This address is not a team contact or an active referee sign-in in this "
+                "tournament (a removed contact or inactive referee stops getting messages)."
             )
         if optin is None:
             reasons.append("They have not opted in: nobody recorded their consent.")
