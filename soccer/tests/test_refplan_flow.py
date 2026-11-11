@@ -184,6 +184,48 @@ def test_a_referee_who_became_unavailable_is_rechecked_and_refused(world, host):
     assert not MatchReferee.objects.exists()
 
 
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host, reverse_order):
+    from types import SimpleNamespace
+
+    from soccer.refplan.snapshot import match_fingerprint
+
+    first, overlapping, independent = world.match(0), world.match(0), world.match(2)
+    retained, unavailable, spare = (world.referee(3) for _ in range(3))
+    MatchRefereeFactory(match=first, referee=retained)
+    proposed = [
+        (first, [retained.pk], unavailable),
+        (overlapping, [], retained),
+        (independent, [], spare),
+    ]
+    draft = SimpleNamespace(
+        tournament_id=world.tournament.pk,
+        result={
+            "matches": {
+                str(match.pk): {
+                    "code": match.code,
+                    "fingerprint": match_fingerprint(match, list(_rows(match).values())),
+                    "remove": removed,
+                    "add": [{"referee": added.pk, "role": "main"}],
+                }
+                for match, removed, added in proposed
+            }
+        },
+    )
+    unavailable.availability.all().delete()
+    selected = [match.pk for match, _, _ in proposed]
+    if reverse_order:
+        selected.reverse()
+
+    outcome = apply_draft(draft, selected, host, confirm_moves=True)
+
+    assert set(_rows(first)) == {retained.pk}
+    assert not _rows(overlapping)
+    assert set(_rows(independent)) == {spare.pk}
+    assert outcome.applied == [independent.code]
+    assert {code for code, _ in outcome.refused} == {first.code, overlapping.code}
+
+
 def test_an_archived_tournament_refuses_the_apply_and_writes_nothing(world, host):
     match = world.match(0)
     world.referee(3.5)
