@@ -305,9 +305,16 @@ class MatchEditView(MatchEditAccessMixin, View):
                 cleaned.get("home_points"),
                 cleaned.get("away_points"),
             )
-        if pending := unconfirmed(warnings, request.POST.getlist("confirm")):
+        if unconfirmed(warnings, request.POST.getlist("confirm")):
             # Soft checks (#433): show them with a tick box each; the resend carries the ticks.
-            context = self.get_context_data(match=match, form=form, pending_warnings=pending)
+            context = self.get_context_data(
+                match=match,
+                form=form,
+                pending_warnings=warnings,
+                confirmed_warnings=request.POST.getlist("confirm"),
+                resolution=request.POST.get("resolution", "manual"),
+                my_device_submitted_at=device_time_raw or "",
+            )
             return render(request, "soccer/match_edit.html", context)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
         blocks = match_block(match) if completing else []
