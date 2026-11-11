@@ -36,9 +36,11 @@ from core.mail_views import _build_variables, render_template, send_outbound_ema
 from core.models import (
     NotificationOptIn,
     NotificationSettings,
+    NotifiedItemState,
     OutboundEmail,
     Team,
     Tournament,
+    tournament_tz,
 )
 from core.notifications.audience import FollowerPrefs, audience
 from core.notifications.items import all_items
@@ -181,16 +183,44 @@ def _drop_reason(delivery: OutboundEmail, now) -> str:
                 item = next((i for i in all_items(tournament) if i.key == delivery.item_key), None)
                 if item is None or item.cancelled or item.finished:
                     return "The reminder's item is no longer on the schedule."
-                if "item_fp" in delivery.payload and delivery.payload["item_fp"] != item.fp:
-                    return "The reminder's schedule has changed."
                 expiry = parse_datetime((delivery.payload or {}).get("expires_at", ""))
-                if expiry is not None and item.start != expiry:
+                if item.start is None or (expiry is not None and item.start != expiry):
                     return "The reminder's start time has changed."
+                if "item_fp" in delivery.payload and delivery.payload["item_fp"] != item.fp:
+                    _refresh_waiting_reminder(delivery, item, tournament)
             if not _keep_current_content(delivery, conf, recipient, item):
                 return (
                     "The message types are switched off or their notification roles were removed."
                 )
     return ""
+
+
+def _refresh_waiting_reminder(delivery, item, tournament):
+    """Update an unsent same-start reminder instead of losing its consumed reminder point."""
+    from core.notifications.planner import _describe_change, fmt_when
+
+    payload = dict(delivery.payload)
+    tz = tournament_tz(tournament)
+    scope = list(item.scope)
+    parts = []
+    if Kind.REMINDER in delivery.types:
+        place = f", {item.fp['field']}" if item.fp.get("field") else ""
+        parts.append(
+            {
+                "type": Kind.REMINDER,
+                "scope": scope,
+                "line": f"{item.title}, {fmt_when(item.start, tz)}{place}.",
+            }
+        )
+        delivery.subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"[:255]
+        payload["heading"] = f"Coming up at {fmt_when(item.start, tz)}"
+    if Kind.CHANGE in delivery.types:
+        previous = payload["change_from"] if "change_from" in payload else payload["item_fp"]
+        state = NotifiedItemState(title=item.title, notified_fp=previous, current_fp=item.fp)
+        parts.append({"type": Kind.CHANGE, "scope": scope, "line": _describe_change(state, tz)})
+    payload["parts"] = parts
+    payload["item_fp"] = item.fp
+    delivery.payload = payload
 
 
 def _scope_is_current(recipient, scope) -> bool:

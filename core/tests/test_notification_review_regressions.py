@@ -58,13 +58,15 @@ def test_waiting_reminder_matches_the_schedule_after_the_next_pass(schedule, cha
         value = {"cancelled": "cancelled", "start": at(15).isoformat(), "field": "Table 9"}
         assert observed[field] == value[change]
     old_messages = [message for message in mail.outbox if message.subject == reminder.subject]
-    expected = "sent" if change == "unchanged" else "dropped"
+    expected = "sent" if change in ("unchanged", "field") else "dropped"
     assert reminder.status == expected, (
         f"old reminder status={reminder.status}; old message count={len(old_messages)}; "
         f"stored lines={reminder.payload['lines']}; "
         f"sent body={old_messages[0].body if old_messages else ''}"
     )
-    if change == "unchanged":
-        assert len(old_messages) == 1 and "Table 3" in old_messages[0].body
+    if change in ("unchanged", "field"):
+        assert len(old_messages) == 1
+        assert ("Table 3" in old_messages[0].body) is (change == "unchanged")
+        assert ("Table 9" in old_messages[0].body) is (change == "field")
     else:
         assert not old_messages

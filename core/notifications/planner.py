@@ -407,12 +407,13 @@ def plan_recipient(
         lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
         subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
         types = [Kind.REMINDER]
+        change_from = st.notified_fp
         if st.pending_since and want_changes:
             lines.append("Changed since your last notice: " + _describe_change(st, tz))
             st.notified_fp, st.pending_since = st.current_fp, None
             types.append(Kind.CHANGE)  # a reminder that also tells about a change is both
         suffix = f":{chosen_key}"
-        make(
+        delivery = make(
             Kind.REMINDER,
             f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}{suffix}",
             subject,
@@ -422,6 +423,8 @@ def plan_recipient(
             item=item,
             types=types,
         )
+        if Kind.CHANGE in types:
+            delivery.payload["change_from"] = change_from
         sent |= {k for k, _ in due}
         st.reminded_points = {"start": stamp, "sent": sorted(sent)}
         st.reminded_for = item.start
