@@ -285,7 +285,7 @@ def _keeps_lunch(match, start, state) -> bool:
     )
 
 
-def _steer_for_lunch(match, slot, state, not_before):
+def _steer_for_lunch(match, slot, state, not_before, *, referees=()):
     """Prefer one of the next two grid points over a slot that takes a team's last lunch gap.
 
     Lunch is soft: with no better slot nearby the original one stands.
@@ -294,7 +294,9 @@ def _steer_for_lunch(match, slot, state, not_before):
         return slot
     probe = slot
     for _ in range(2):
-        later = _earliest_slot(match, state, not_before=probe[0] + datetime.timedelta(minutes=1))
+        later = _earliest_slot(
+            match, state, not_before=probe[0] + datetime.timedelta(minutes=1), referees=referees
+        )
         if later is None:
             break
         if not_before is not None and later[0] < not_before:
@@ -450,22 +452,36 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     )
 
 
-def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True):
+def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True, referees=()):
     """Earliest ``(start, field)`` across eligible fields, or None.
 
     A tie goes to the field that comes first in ``state.eligible_fields``: lowest number
     first ("Table 2" before "Table 10"). With ``rest`` a team's matches are widened by the
-    league's rest gap, so the match keeps clear of them by that much.
+    league's rest gap, so the match keeps clear of them by that much. ``referees`` are
+    retained assignments that must be available; optional new picks do not constrain slots.
     """
     duration = effective_match_duration(match)
+    if any(
+        not ref.active or match.stage.league_id not in state.ref_eligible_league_ids.get(ref.pk, ())
+        for ref in referees
+    ):
+        return None
     gap = rest_gap(match.stage.league) if rest else datetime.timedelta(0)
     team_combined = [
         (ts - gap, te + gap)
         for ts, te in state.team_occupancy.get(match.home_team_id, [])
         + state.team_occupancy.get(match.away_team_id, [])
     ]
+    team_combined += [span for ref in referees for span in state.ref_occupancy.get(ref.pk, ())]
     candidates = []
     for rank, (pitch, windows) in enumerate(state.eligible_fields):
+        for ref in referees:
+            windows = [
+                (max(ws, rs), min(we, re))
+                for ws, we in windows
+                for rs, re in state.ref_availability.get(ref.pk, ())
+                if max(ws, rs) < min(we, re)
+            ]
         for ws, we in windows:
             day_blocks = _day_blocks(match.stage.league, ws.date(), state)
             start = _earliest_valid_start(
@@ -493,13 +509,17 @@ def match_is_important(match, ctx: ImportanceContext | None = None) -> bool:
 
 
 def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
-    """Up to N eligible referees, fewest scheduled matches first, then the most experienced;
-    the most experienced of those picked is MAIN."""
+    """Keep existing roles and fill up to N with eligible referees, fewest matches first.
+
+    The most experienced new pick is MAIN unless an existing assignment already leads.
+    """
     duration = effective_match_duration(match)
+    kept = [(row.referee, row.role) for row in match.match_referees.all()]
+    kept_ids = {ref.pk for ref, _ in kept}
     eligible = [
         ref
         for ref in state.active_referees
-        if _ref_eligible_for_slot(ref, match, start, duration, state)
+        if ref.pk not in kept_ids and _ref_eligible_for_slot(ref, match, start, duration, state)
     ]
     important = match_is_important(match, state.importance_ctx)
     window = lunch_window(match.stage.league, start.date(), state)
@@ -520,18 +540,23 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
             r.id,
         )
     )
-    picked = eligible[:n_referees_per_match]
+    picked = eligible[: max(n_referees_per_match - len(kept), 0)]
     # Most experienced leads (unrated last); ``sorted`` is stable, so ties keep pick order.
-    main = min(
-        picked,
-        key=lambda r: (r.experience_level is None, -(r.experience_level or 0)),
-        default=None,
+    main = (
+        None
+        if any(role == MatchReferee.Role.MAIN for _, role in kept)
+        else min(
+            picked,
+            key=lambda r: (r.experience_level is None, -(r.experience_level or 0)),
+            default=None,
+        )
     )
     # The lead is listed first, as before.
-    return [
+    assignments = kept + [
         (ref, MatchReferee.Role.MAIN if ref is main else MatchReferee.Role.ASSISTANT)
-        for ref in sorted(picked, key=lambda r: r is not main)
+        for ref in picked
     ]
+    return sorted(assignments, key=lambda assignment: assignment[1] != MatchReferee.Role.MAIN)
 
 
 def _place_match(placement: PlannedPlacement) -> None:
@@ -539,8 +564,13 @@ def _place_match(placement: PlannedPlacement) -> None:
     match.scheduled_start = placement.start
     match.field = placement.field
     match.save(update_fields=["scheduled_start", "field"])
+    existing = set(match.match_referees.values_list("referee_id", flat=True))
     rows = MatchReferee.objects.bulk_create(
-        [MatchReferee(match=match, referee=ref, role=role) for ref, role in placement.assignments]
+        [
+            MatchReferee(match=match, referee=ref, role=role)
+            for ref, role in placement.assignments
+            if ref.pk not in existing
+        ]
     )
     log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
@@ -678,10 +708,21 @@ def _attempt_match(
 
     ``not_before``: the match may not start earlier (the end of the teams' previous round).
     """
+    kept = [row.referee for row in match.match_referees.all()]
     rested_floor = None if not_before is None else not_before + rest_gap(match.stage.league)
-    slot = _earliest_slot(match, state, not_before=rested_floor)
+    slot = _earliest_slot(match, state, not_before=rested_floor, referees=kept)
     if slot is None:
-        without_rest = _earliest_slot(match, state, not_before=not_before, rest=False)
+        without_rest = _earliest_slot(
+            match, state, not_before=not_before, rest=False, referees=kept
+        )
+        if (
+            without_rest is None
+            and kept
+            and _earliest_slot(match, state, not_before=rested_floor) is None
+        ):
+            # Rest clashes also offers host-confirmed slots that retain an unavailable referee.
+            # Keep that offer when rest itself blocks placement, without auto-saving the slot.
+            without_rest = _earliest_slot(match, state, not_before=not_before, rest=False)
         if without_rest is None:
             return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
         # Only breaking a team's rest would place it: the host chooses (#388).
@@ -697,7 +738,7 @@ def _attempt_match(
                 f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
             },
         )
-    start, field = _steer_for_lunch(match, slot, state, rested_floor)
+    start, field = _steer_for_lunch(match, slot, state, rested_floor, referees=kept)
     assignments = _pick_referees(match, start, state, n_referees_per_match)
     # A referee may become free after the earliest field slot. Try those finite
     # boundaries rather than giving up or scanning every minute of the event.
@@ -715,7 +756,10 @@ def _attempt_match(
         if len(assignments) >= n_referees_per_match:
             break
         later = _earliest_slot(
-            match, state, not_before=max(boundary, rested_floor) if rested_floor else boundary
+            match,
+            state,
+            not_before=max(boundary, rested_floor) if rested_floor else boundary,
+            referees=kept,
         )
         if later is None:
             break
@@ -761,6 +805,7 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
             "home_team",
             "away_team",
         )
+        .prefetch_related("match_referees__referee")
         .order_by("sequence", "id")
     )
     report = AutoplaceReport(placed_count=0, unplaced=[])

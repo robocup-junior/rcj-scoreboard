@@ -6,6 +6,7 @@ import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
 
 from core.models import Stage, StageRound, Tournament
@@ -18,6 +19,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer import scheduling
+from soccer.assignments import assign_referee
 from soccer.models import Match, MatchReferee, ScheduleTemplate, SoccerStageConfig
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import MatchRefereeFactory
@@ -191,6 +193,109 @@ def test_pairing_pending_match_is_placed_and_keeps_its_slot_when_teams_are_resol
     placeholder.refresh_from_db()
     assert (placeholder.scheduled_start, placeholder.field_id) == slot
     assert not placeholder.is_pairing_pending
+
+
+@pytest.mark.parametrize("run", [scheduling.predict_autoplace, scheduling.autoplace_stage])
+def test_pending_swiss_rows_keep_preassigned_referees_and_reserve_their_time(
+    tournament, league, run
+):
+    slot_25(tournament)
+    for _ in range(2):
+        open_field(tournament)
+    ref = eligible_referee(league)
+    stage = StageFactory(league=league, stage_type="swiss")
+    round_ = StageRound.objects.create(stage=stage, index=2)
+    matches = [
+        pending_match(stage, sequence=i, stage_round=round_, home_team=None, away_team=None)
+        for i in (1, 2)
+    ]
+    kept = assign_referee(matches[0], ref, role=MatchReferee.Role.ASSISTANT)
+    audit = LogEntry.objects.filter(content_type=ContentType.objects.get_for_model(MatchReferee))
+    before = audit.count()
+
+    report = run(stage)
+
+    assert report.unplaced == []
+    first, second = report.placed
+    assert first.assignments == [(ref, MatchReferee.Role.ASSISTANT)]
+    assert second.assignments == [(ref, MatchReferee.Role.MAIN)]
+    assert first.start == at(tournament, 9)
+    assert second.start == first.start + MIN25  # the other field cannot reuse this referee
+    assert report.referee_loads == [(str(ref), 2)]
+    kept.refresh_from_db()
+    assert kept.role == MatchReferee.Role.ASSISTANT and kept.pinned
+    assert MatchReferee.objects.filter(match=matches[0]).count() == 1
+    if run is scheduling.predict_autoplace:
+        assert audit.count() == before
+        assert not MatchReferee.objects.filter(match=matches[1]).exists()
+        assert _starts(matches) == [None, None]
+    else:
+        assert audit.count() == before + 1  # only the new second-row assignment is created
+        assert MatchReferee.objects.get(match=matches[1]).role == MatchReferee.Role.MAIN
+
+
+@pytest.mark.parametrize("constraint", ["availability", "occupied", "inactive", "ineligible"])
+def test_automatic_placement_respects_preassigned_referee_constraints(
+    tournament, league, constraint
+):
+    slot_25(tournament)
+    field = open_field(tournament)
+    ref = eligible_referee(league)
+    eligible_referee(league)  # a free replacement must not hide an invalid retained assignment
+    stage = StageFactory(league=league, stage_type="swiss")
+    round_ = StageRound.objects.create(stage=stage, index=2)
+    match = pending_match(stage, stage_round=round_, home_team=None, away_team=None)
+    kept = assign_referee(match, ref)
+    if constraint == "availability":
+        window = ref.availability.get()
+        window.starts_at = at(tournament, 9, 25)
+        window.save()
+    elif constraint == "occupied":
+        open_field(tournament)  # another field is free; only the retained referee must wait
+        other = scheduled_match(StageFactory(league=league), field=field)
+        assign_referee(other, ref)
+    elif constraint == "inactive":
+        ref.active = False
+        ref.save()
+    else:
+        ref.league_eligibilities.all().delete()
+
+    for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
+        report = run(stage)
+        if constraint in ("inactive", "ineligible"):
+            assert report.placed == []
+            assert [u.reason for u in report.unplaced] == [UnplacedReason.NO_VALID_SLOT]
+        else:
+            assert report.unplaced == []
+            assert report.placed[0].start == at(tournament, 9, 25)
+            assert report.placed[0].assignments == [(ref, MatchReferee.Role.MAIN)]
+    kept.refresh_from_db()
+    assert kept.pinned and kept.role == MatchReferee.Role.MAIN
+    assert match.match_referees.count() == 1
+
+
+def test_automatic_placement_only_audits_new_referees_and_preserves_the_existing_lead(
+    tournament, league, stage, field
+):
+    kept_ref = eligible_referee(league, experience_level=1)
+    new_ref = eligible_referee(league, experience_level=5)
+    match = pending_match(stage, home_team=None, away_team=None)
+    kept = assign_referee(match, kept_ref)
+    audit = LogEntry.objects.filter(content_type=ContentType.objects.get_for_model(MatchReferee))
+    before = audit.count()
+
+    [placement] = scheduling.autoplace_stage(stage, n_referees_per_match=2).placed
+
+    assert placement.assignments == [
+        (kept_ref, MatchReferee.Role.MAIN),
+        (new_ref, MatchReferee.Role.ASSISTANT),
+    ]
+    kept.refresh_from_db()
+    assert kept.pinned and kept.role == MatchReferee.Role.MAIN
+    added = match.match_referees.exclude(pk=kept.pk).get()
+    assert added.referee == new_ref and added.role == MatchReferee.Role.ASSISTANT
+    assert not added.pinned
+    assert audit.count() == before + 1
 
 
 def _short_window(tournament, league):
