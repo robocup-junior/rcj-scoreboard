@@ -43,7 +43,8 @@
       return w.form.hasAttribute('data-wizard-unsaved') || serialize(w.form) !== w.before;
     });
     document.querySelectorAll('[data-wizard-editor]').forEach(function (root) {
-      if (root.wizardEditor && root.wizardEditor.dirty()) changed.push({ editor: root.wizardEditor });
+      // Save API edits before a form can replace the document with a confirmation page.
+      if (root.wizardEditor && root.wizardEditor.dirty()) changed.unshift({ editor: root.wizardEditor });
     });
     return changed;
   }

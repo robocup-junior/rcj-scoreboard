@@ -29,8 +29,9 @@ dialog.nodes = {'[data-wizard-save]': save, '[data-wizard-stay]': stay};
 dialog.showModal = () => { result.dialogs++; }; dialog.close = () => {};
 const bar = new Element(); bar.style = {setProperty() {}};
 bar.nodes = {'[data-wizard-dialog]': dialog}; bar.contains = el => el === move;
-const form = new Element({method: 'post', action: '/t/old/edit/'});
-form.elements = [{name: 'name', type: 'text'}]; form.fields = [['name', 'Before']];
+const form = new Element({method: 'post', action: cfg.formAction || '/t/old/edit/'});
+form.elements = [{name: 'name', type: 'text'}];
+form.fields = cfg.confirmation ? Object.entries(cfg.formValues || {}) : [['name', 'Before']];
 const category = new Element(); category.value = cfg.category || 'match';
 const box = new Element(); box.value = cfg.level || 'everyone'; box.checked = true;
 box.matches = () => true;
@@ -64,8 +65,10 @@ global.FormData = class extends Array { constructor(f) { super(...f.fields); } }
 global.setTimeout = (fn, ms) => { if (!ms) fn(); return 1; };
 global.clearTimeout = () => {};
 global.fetch = async (url, opts = {}) => {
-  result.requests.push({url, method: opts.method || 'GET', body: typeof opts.body === 'string' ? JSON.parse(opts.body) : null});
+  result.requests.push({url, method: opts.method || 'GET', body: typeof opts.body === 'string' ? JSON.parse(opts.body) : null,
+    fields: opts.body instanceof FormData ? Array.from(opts.body) : null});
   if (opts.headers?.['X-Requested-With']) {
+    if (cfg.confirmation) return {status: 200, headers: {get: () => null}, text: async () => cfg.confirmationHtml};
     const headers = cfg.refused ? {'X-Wizard-Saved': '0', 'X-Wizard-Location': '/login/'} :
       {'X-Wizard-Saved': '1', 'X-Wizard-Move': '/t/new/setup/move/', 'X-Wizard-Location': '/t/new/edit/'};
     return {headers: {get: k => headers[k] || null}, text: async () => 'invalid form'};
@@ -80,7 +83,7 @@ function load(name) { vm.runInThisContext(fs.readFileSync(path.join(process.cwd(
   load('reminder_step.js'); await flush();
   if (cfg.level) { tree.emit('change', {target: box}); await flush(); }
   load('wizard.js');
-  if (cfg.formDirty) form.fields = [['name', 'After']];
+  if (cfg.formDirty) form.fields = cfg.confirmation ? [...form.fields, ['enabled', 'on']] : [['name', 'After']];
   if (cfg.reminderDirty) { list.children[0].nodes['input[type="number"]'].value = '23'; root.emit('input'); }
   if (cfg.explicit) { explicitSave.emit('click'); await flush(); }
   let prevented = false;

@@ -92,3 +92,33 @@ def test_slug_save_uses_the_updated_move_and_return_destination(host_page, smoke
     smoke.tournament.refresh_from_db()
     assert smoke.tournament.slug == "renamed-wizard-smoke"
     assert smoke.tournament.setup_wizard.get("closed", False) is close
+
+
+def test_finish_saves_reminders_before_required_enable_confirmation(host_page, smoke):
+    from core.models import NotificationSettings
+
+    config = NotificationSettings.objects.create(tournament=smoke.tournament, enabled=False)
+    page = reminders_page(host_page, smoke)
+    page.locator("#id_enabled").check()
+    edit_reminders(page)
+    page.locator("[data-wizard-save]").click()
+    expect(page.get_by_role("heading", name="Switch on notifications?", exact=True)).to_be_visible()
+    config.refresh_from_db()
+    assert not config.enabled
+    rule = ReminderRule.objects.get(
+        tournament=smoke.tournament, category="match", league=None, team=None, discipline=""
+    )
+    assert rule.reminders == [{"before": 23}, {"before": 10}, {"before": 5}]
+    smoke.tournament.refresh_from_db()
+    assert wizard.status(smoke.tournament, "remind") != wizard.DONE
+    page.get_by_role("button", name="Switch on and send welcome emails").click()
+    page.wait_for_url(
+        "**" + reverse("tournament:notification_settings", kwargs={"slug": smoke.tournament.slug})
+    )
+    expect(page.locator("[data-rem-now]")).to_contain_text("Now in effect")
+    config.refresh_from_db()
+    assert config.enabled
+    page.get_by_role("button", name="Finish setup", exact=True).click()
+    page.wait_for_url("**/#todo")
+    rule.refresh_from_db()
+    assert rule.reminders == [{"before": 23}, {"before": 10}, {"before": 5}]
