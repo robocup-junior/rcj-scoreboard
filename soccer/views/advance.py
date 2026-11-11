@@ -22,7 +22,7 @@ from core.actions import SessionReportMixin, StageActionView, StageReportView
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Team
 from core.roles import Cap
-from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
+from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, FillNeedsConfirmation, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import GeneratedBracket
 from soccer.models import Match
@@ -42,7 +42,7 @@ from soccer.services.auto_seed import (
     AutoSeedError,
     selection_plan,
 )
-from soccer.views.fixture_preview import parse_edits
+from soccer.views.fixture_preview import confirmed_kinds, fill_confirm_context, parse_edits
 from soccer.views.fixtures import StageGenerateFixturesView, build_plan, generated_match_count
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
 
@@ -481,13 +481,33 @@ class AdvanceConfirmView(
             report.tied_at_cut_names = [team.name for team in plan.tied_run]
 
         try:
-            generated = generate_fixtures(target, actor=request.user)
+            generated = generate_fixtures(
+                target, actor=request.user, confirmed_kinds=confirmed_kinds(request.POST)
+            )
             report.generated_count = getattr(generated, GENERATED_MATCH_COUNT_ATTR, None) or len(
                 generated
             )
             report.matches = _match_rows(target)
+        except FillNeedsConfirmation as exc:
+            confirmation = fill_confirm_context(exc)
+            confirmation["saved_state"] = (
+                "The team selection is saved. No matches have been generated."
+            )
+            return self.render_to_response(
+                self.get_context_data(
+                    fill_confirm=confirmation,
+                    chosen=ids,
+                    omit_selection=not request.POST.get("selection"),
+                    tie_ok=request.POST.get("tie_ok", ""),
+                    cut_token=request.POST.get("confirmed_cut_token", ""),
+                    next_url=self.url("soccer:advance_confirm"),
+                    back_url=self.url("soccer:advance_preview"),
+                )
+            )
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
+        with suppress(AutoSeedError):
+            discard_source_planned_rounds(target, actor=request.user)
         # A bracket planned ahead was filled by label: say which planned rows went or changed.
         if isinstance(generated, GeneratedBracket) and (notes := generated.notes()):
             messages.warning(request, notes)

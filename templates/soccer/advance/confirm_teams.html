@@ -12,18 +12,19 @@
 {% endblock %}
 
 {% block tournament_content %}
+  {% include "stage/_fill_confirm.html" %}
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Change the teams of {{ stage.name }}?</div></div>
+    <div class="panel-head"><div class="panel-title">{% if fill_confirm %}Confirm the schedule of {{ stage.name }}{% else %}Change the teams of {{ stage.name }}?{% endif %}</div></div>
     {% if wizard_steps %}{% include "soccer/advance/_steps.html" %}{% endif %}
-    <form method="post" action="{{ next_url }}" style="padding:12px 18px">
+    <form id="action-confirm-form" method="post" action="{{ next_url }}" style="padding:12px 18px">
       {% csrf_token %}
       {% if not omit_selection %}<input type="hidden" name="selection" value="1">{% endif %}
       <input type="hidden" name="confirm_replace" value="1">
       {% if tie_ok %}<input type="hidden" name="tie_ok" value="1">{% endif %}
       {% if cut_token %}<input type="hidden" name="confirmed_cut_token" value="{{ cut_token }}">{% endif %}
       {% if not omit_selection %}{% for team_id in chosen %}<input type="hidden" name="advance" value="{{ team_id }}">{% endfor %}{% endif %}
-      {% include "_replace_confirm.html" with inline=True replaces=replace_confirm.replaces by=replace_confirm.by kind="warning" %}
-      <button type="submit" class="btn btn-warning">{{ confirm_label|default:"Yes, change the teams" }}</button>
+      {% if replace_confirm %}{% include "_replace_confirm.html" with inline=True replaces=replace_confirm.replaces by=replace_confirm.by kind="warning" %}{% endif %}
+      {% if not fill_confirm %}<button type="submit" class="btn btn-warning">{{ confirm_label|default:"Yes, change the teams" }}</button>{% endif %}
       <a class="btn btn-outline-secondary" href="{{ back_url }}">Back to the teams</a>
     </form>
   </div>
