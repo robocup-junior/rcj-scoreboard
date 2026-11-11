@@ -446,7 +446,11 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             NotifiedItemState.objects.filter(pk__in=[s.pk for s in states]).update(
                 pending_since=now - window
             )
-            plan_tournament(self.tournament, now, only_email=email)
+            plans = plan_tournament(self.tournament, now, only_email=email)
+            for plan in plans:
+                for notice in plan.deliveries:
+                    if notice.pk is not None and OutboundEmail.Kind.CHANGE in notice.types:
+                        self._mail(request, notice, "send_now")
             return "Queued to go out on the next pass (within a minute)."
         # Don't send: the record is a dropped row, so it shows in the list and the audit trail.
         count = len(states)
