@@ -1,7 +1,8 @@
 """Who may decide a volunteer request, and which requests a person may decide (#221, #354).
 
 Hosts decide any request. A committee member decides requests for leagues of their own sport
-(``Cap.VOLUNTEERS_MANAGE`` in the league), or a request that names no league. If the tournament
+(``Cap.VOLUNTEERS_MANAGE`` in the league), or a request that names no league or link discipline.
+A league-less join request is scoped to its link disciplines. If the tournament
 allows it (``volunteers_may_decide_requests``, on by default), any other volunteer of the
 tournament, one linked to a login account, may decide too, and likewise every referee of the
 tournament when ``referees_may_decide_requests`` (on by default, Q11) is on. Nobody decides their own request.
@@ -27,7 +28,12 @@ def decider_kind(user, tournament, staff, volunteer_request) -> str | None:
     if leagues:
         committee = any(Cap.VOLUNTEERS_MANAGE in staff.caps(league) for league in leagues)
     else:
-        committee = any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport)
+        disciplines = (
+            volunteer_request.join_link.join_disciplines if volunteer_request.join_link_id else []
+        )
+        committee = any(
+            Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in (disciplines or Sport)
+        )
     if committee:
         return HOST_OR_COMMITTEE
     if (

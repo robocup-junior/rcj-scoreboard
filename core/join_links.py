@@ -39,6 +39,7 @@ def ensure_default_join_links(tournament, actor=None) -> list[JoinLink]:
                 tournament,
                 created_by=actor,
                 label=label,
+                seed_discipline=value,
                 role_keys=discipline_role_keys(value),
                 auto_approve=True,
             )

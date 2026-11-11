@@ -132,10 +132,10 @@ class JoinForm(forms.Form):
         ),
     )
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournament, ask_referee=True, **kwargs):
         super().__init__(*args, **kwargs)
         leagues = tournament.leagues.order_by("order", "abbrev")
-        if leagues.exists():
+        if leagues.exists() and ask_referee:
             for name in ("leagues", "wanted_leagues"):
                 self.fields[name].queryset = leagues
                 # League.__str__ appends the tournament, which the page heading already names.
@@ -184,7 +184,7 @@ class JoinView(FormView):
             if self._is_limited(increment=True):  # this miss went over the limit
                 return self._limited()
             return render(request, "join/invalid.html", status=404)
-        if self.existing_referee is not None:
+        if self.link.enlists_referee and self.existing_referee is not None:
             messages.info(request, f"You are already a referee in {self.tournament.name}.")
             return self._my_matches()
         pending = self.pending_request
@@ -245,7 +245,11 @@ class JoinView(FormView):
         return {"first_name": user.first_name, "last_name": user.last_name}
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "ask_referee": self.link.enlists_referee,
+        }
 
     def get_context_data(self, **kwargs):
         # Not ``tournament``: that key draws the sidebar's tournament section, whose nav
@@ -266,8 +270,8 @@ class JoinView(FormView):
                     referee = self._join_at_once(data, can, wanted)
                     notify_hosts(
                         tournament,
-                        f"{referee.first_name} {referee.last_name} joined {tournament.name} "
-                        "as a referee.",
+                        f"{data['first_name']} {data['last_name']} joined {tournament.name} "
+                        + ("as a referee." if referee else "as a volunteer."),
                         exclude=user,
                     )
                 else:
@@ -284,7 +288,7 @@ class JoinView(FormView):
             # A double submit: the first POST already linked this account or left a request.
             # Any other clash rolled the join back, so my-matches would 404 on a private
             # tournament.
-            if tournament.referees.filter(user=user).exists():
+            if link.enlists_referee and tournament.referees.filter(user=user).exists():
                 return self._my_matches()
             if (
                 self.pending_request is not None
@@ -295,8 +299,11 @@ class JoinView(FormView):
                 return redirect("core:join_code", code=link.code)
             raise
         if link.approves_at_once:
-            messages.success(self.request, f"You joined {tournament.name} as a referee.")
-            return self._my_matches()
+            if link.enlists_referee:
+                messages.success(self.request, f"You joined {tournament.name} as a referee.")
+                return self._my_matches()
+            messages.success(self.request, f"You joined {tournament.name} as a volunteer.")
+            return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(self.request, "Request sent. You will get an email once it is decided.")
         return redirect("core:join_code", code=link.code)
 
@@ -308,29 +315,37 @@ class JoinView(FormView):
             user=user,
             first_name=data["first_name"],
             last_name=data["last_name"],
-            referee=True,
+            referee=self.link.enlists_referee,
             join_link=self.link,
         )
         volunteer_request.leagues.set(wanted)
         volunteer_request.can_leagues.set([league for league in can if league not in wanted])
         return volunteer_request
 
-    def _join_at_once(self, data, can, wanted) -> Referee:
-        """Auto-approve: referee, volunteer and the link's preset roles, with no approver."""
+    def _join_at_once(self, data, can, wanted) -> Referee | None:
+        """Auto-approve: volunteer, optional referee and preset roles, with no approver."""
         # Imported here: volunteer_request imports this module.
         from core.views.volunteer_request import approve_without_decider
 
         user, link = self.request.user, self.link
-        referee = enlist_referee(
-            self.tournament,
-            user,
-            first_name=data["first_name"],
-            last_name=data["last_name"],
-            leagues=can,
-            wanted=wanted,
-        )
+        referee = None
+        if link.enlists_referee:
+            referee = enlist_referee(
+                self.tournament,
+                user,
+                first_name=data["first_name"],
+                last_name=data["last_name"],
+                leagues=can,
+                wanted=wanted,
+            )
         approve_without_decider(
-            self.request, link, data["first_name"], data["last_name"], can, wanted
+            self.request,
+            link,
+            data["first_name"],
+            data["last_name"],
+            can,
+            wanted,
+            referee=referee is not None,
         )
         return referee
 

@@ -414,3 +414,30 @@ def test_a_join_link_without_roles_grants_no_roles(tournament):
     code = JoinLink.create_for(tournament, auto_approve=True).code
     _client(user).post(reverse("core:join_code", args=[code]))
     assert _held(tournament, user) == set()
+
+
+def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tournament):
+    from core.join_links import discipline_role_keys
+    from core.tests.factories import LeagueFactory
+
+    LeagueFactory(tournament=tournament, league_type="rescue")
+    link = JoinLink.create_for(
+        tournament, label="Rescue volunteers", role_keys=discipline_role_keys("rescue")
+    )
+    joiner = UserFactory()
+    client.force_login(joiner)
+    response = client.post(
+        reverse("core:join_code", args=[link.code]),
+        {"first_name": "Ava", "last_name": "Helper"},
+    )
+    assert response.status_code == 302
+    request = tournament.volunteer_requests.get(user=joiner)
+    assert not request.leagues.exists() and not request.can_leagues.exists()
+    soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
+    rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
+    assert _approve(_client(soccer_chair), request).status_code == 403
+    request.refresh_from_db()
+    assert request.status == "pending"
+    assert _approve(_client(rescue_chair), request).status_code == 302
+    request.refresh_from_db()
+    assert request.status == "approved"

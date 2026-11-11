@@ -599,9 +599,12 @@ class TestAutoApproveLink:
         req = VolunteerRequest.objects.get(user=joiner)
         assert req.status == VolunteerRequest.Status.APPROVED and req.join_link == link
 
-    def test_the_default_is_off_and_the_form_says_so_when_on(self, client, joiner, tournament):
+    def test_form_reflects_effective_auto_approval(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False
         link = JoinLink.create_for(tournament, auto_approve=True)
+        assert "Send request" in client.get(_join_url(link.code)).content.decode()
+        link.role_keys = ["soccer.scorekeeper"]
+        link.save(update_fields=["role_keys"])
         assert "Join as referee" in client.get(_join_url(link.code)).content.decode()
 
 
