@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -444,12 +445,17 @@ def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
     items: dict[tuple[str, int], list[Item]] = {}
     for item in all_items(tournament):
         items.setdefault(item.scope, []).append(item)
-    recent = OutboundEmail.objects.filter(
-        tournament=tournament,
-        kind=Kind.CHANGE,
-        status__in=["queued", "sending", "sent"],
-        created_at__gt=now - CAP_WINDOW,
-    ).values_list("to_email", flat=True)
+    recent = (
+        OutboundEmail.objects.filter(
+            tournament=tournament,
+            kind=Kind.CHANGE,
+        )
+        .filter(
+            Q(sent_at__gt=now - CAP_WINDOW)
+            | Q(status__in=["queued", "sending"], created_at__gt=now - CAP_WINDOW)
+        )
+        .values_list("to_email", flat=True)
+    )
     counts: dict[str, int] = {}
     for email in recent:
         counts[email] = counts.get(email, 0) + 1
