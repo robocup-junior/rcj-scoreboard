@@ -296,6 +296,7 @@ def _keep_current_content(delivery, conf, recipient, item) -> bool:
                 "team_pk": team.pk,
             },
         )
+    payload["manage_path"] = recipient.manage_path
     if isinstance(recipient.optin, FollowerPrefs):
         stops = [
             {"team": teams[tid].name, "path": f"/notify/follow/{recipient.follow_tokens[tid]}/"}
@@ -304,7 +305,14 @@ def _keep_current_content(delivery, conf, recipient, item) -> bool:
         ]
         if not stops:
             return False
+        payload["recipient_sports"] = {}
+        delivery.for_referee = False
+        payload["why"] = "you follow a team"
         payload["follow_stops"], payload["manage_path"] = stops, stops[0]["path"]
+    else:
+        payload.pop("follow_stops", None)
+        if payload.get("why") == "you follow a team":
+            payload["why"] = "your address is opted in to schedule emails"
     delivery.payload = payload
     return True
 
@@ -338,7 +346,14 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
         return
     headers = None
     if _is_notification(mail):
-        _finish(mail, kind=mail.kind, types=mail.types, subject=mail.subject, payload=mail.payload)
+        _finish(
+            mail,
+            kind=mail.kind,
+            types=mail.types,
+            subject=mail.subject,
+            payload=mail.payload,
+            for_referee=mail.for_referee,
+        )
         try:
             rendered = render_delivery(mail, tracking_token=mail.tracking_token)
         except BaseUrlMissing:

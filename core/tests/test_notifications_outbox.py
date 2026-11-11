@@ -55,13 +55,17 @@ def queue(tournament, email="a@example.test", consent=True, **kwargs):
 
 
 def test_a_due_row_is_sent_logged_and_tracked(tourney):
+    optin = NotificationOptIn.objects.create(
+        tournament=tourney, email="a@example.test", source="self"
+    )
+    manage_path = reverse("core:notify_manage", args=[optin.manage_token])
     delivery = queue(
         tourney,
         payload={
             "heading": "Match at 10:00",
             "lines": ["Table 3"],
             "link_path": "/t/x/teams/1/",
-            "manage_path": "/notify/tok/",
+            "manage_path": manage_path,
         },
     )
     result = outbox.drain()
@@ -72,7 +76,7 @@ def test_a_due_row_is_sent_logged_and_tracked(tourney):
     assert sent.kind == OutboundEmail.Kind.REMINDER and sent.status == "sent"
     message = mail.outbox[0]
     assert message.to == ["a@example.test"]
-    assert message.extra_headers["List-Unsubscribe"] == f"<{BASE}/notify/tok/>"
+    assert message.extra_headers["List-Unsubscribe"] == f"<{BASE}{manage_path}>"
     assert message.extra_headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     # Tracked (decided 2026-10-29) and disclosed in the body.
     assert reverse("core:mail_open", args=[sent.tracking_token]) in message.alternatives[0][0]
