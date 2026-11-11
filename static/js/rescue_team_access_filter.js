@@ -7,11 +7,8 @@
 // instantly on every change/keystroke -- mirrors module_search.js's
 // hide/show-by-substring pattern for the module registry table.
 //
-// With JS off: the "Filter" button (hidden once this script attaches)
-// still round-trips through GET, and ?league=/?q= still pre-select the
-// controls server-side -- just with no client-side narrowing, i.e. every
-// team is always visible. Same content either way, just live vs. a
-// button click.
+// With JS off, the GET form asks the server to show only matching rows. All
+// rows remain in the response so this script can widen the selection later.
 (function () {
   "use strict";
 
