@@ -195,6 +195,7 @@ class SchedulingState:
 
     template: ScheduleTemplate
     eligible_fields: list[tuple[Field, list[Interval]]]
+    hours: TournamentHours
     field_occupancy: dict[int, list[Interval]]
     team_occupancy: dict[int, list[Interval]]
     ref_occupancy: dict[int, list[Interval]]
@@ -358,11 +359,10 @@ def _grid_for(league, window_start, state, blocks=()) -> Grid | None:
     """The league's grid on the local day of ``window_start`` (None when it has no anchor)."""
     day = window_start.date()
     starts = [
-        ws.timetz().replace(tzinfo=None)
-        for pitch, windows in state.eligible_fields
-        if not pitch.is_test
-        for ws, _we in windows
-        if ws.date() == day
+        start
+        for pitch, _windows in state.eligible_fields
+        if not pitch.is_test and league.pk in state.hours.league_ids(pitch)
+        for start, _end in state.hours.placement(pitch, league, day)
     ]
     anchor = league_grid_anchor(league, starts)
     if anchor is None:
@@ -497,6 +497,19 @@ def _load_blocks(tournament, tz, scheduling=AVOID) -> list[Block]:
     return blocks
 
 
+def _placement_windows(hours, pitch, league):
+    """Aware placement windows for this league, using the shared hours snapshot."""
+    tz = zoneinfo.ZoneInfo(hours.tournament.timezone)
+    return [
+        (
+            datetime.datetime.combine(day, start, tzinfo=tz),
+            datetime.datetime.combine(day, end, tzinfo=tz),
+        )
+        for day in tournament_days(hours.tournament)
+        for start, end in hours.placement(pitch, league, day)
+    ]
+
+
 def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     """Load every tournament-wide fact the fill loop needs in a handful of queries."""
     tournament = stage.league.tournament
@@ -511,17 +524,9 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     # The hours of a table: its decided days' stored windows, else the leagues' live default
     # (core.hours), and only inside this league's own hours on the day (the placement clip).
     hours = TournamentHours(tournament, pitches)
-    days = tournament_days(tournament)
     # Table 2 is tried before Table 10; the name order in the database is text order.
     for pitch in sorted(pitches, key=natural_name_key):
-        windows = [
-            (
-                datetime.datetime.combine(day, start, tzinfo=tz),
-                datetime.datetime.combine(day, end, tzinfo=tz),
-            )
-            for day in days
-            for start, end in hours.placement(pitch, stage.league, day)
-        ]
+        windows = _placement_windows(hours, pitch, stage.league)
         eligible_fields.append((pitch, windows))
 
     dependency_matches = list(
@@ -563,6 +568,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     return SchedulingState(
         template=tournament.schedule_template,
         eligible_fields=eligible_fields,
+        hours=hours,
         field_occupancy=_grouped(
             (m.field_id, _span(m)) for m in scheduled if m.field_id is not None
         ),

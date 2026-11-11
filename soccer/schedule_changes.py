@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from core.archive import TournamentArchived
 from core.audit import created_changes, log_bulk, log_change
+from core.hours import tournament_days
 from core.models import Field
 from soccer import warnings as registry
 from soccer.fixtures.common import actor_context
@@ -30,6 +31,7 @@ from soccer.scheduling import (
     _grid_for,
     _lock_tournament_rows,
     _overlaps,
+    _placement_windows,
     _ref_eligible_for_slot,
     _stage_team_ends,
     _unscheduled_source_matches,
@@ -169,6 +171,11 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
     if windows is None or pitch.tournament_id != tournament.pk:
         problems.append((None, "Choose a field in this tournament."))
     else:
+        windows = _placement_windows(state.hours, pitch, match.stage.league)
+        configured = any(
+            state.hours.decided(pitch, day) or state.hours.windows(pitch, day)
+            for day in tournament_days(tournament)
+        )
         if field_leagues and match.stage.league_id not in field_leagues:
             serves = ", ".join(sorted(league.abbrev for league in pitch.leagues.all()))
             problems.append(
@@ -182,7 +189,7 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
                     ),
                 )
             )
-        if not (allow_unconfigured_field and not windows) and not any(
+        if not (allow_unconfigured_field and not configured) and not any(
             ws <= start and end <= we for ws, we in windows
         ):
             problems.append(
