@@ -14,7 +14,7 @@
       {% for r in referees %}referee {{ r.first_name }} {{ r.last_name }}{% endfor %}
       {% if not teams and not referees %}none found{% endif %}</p>
     <p class="mb-1"><strong>Consent:</strong>
-      {% if optin %}{% if optin.active %}opted in{% else %}opted out{% endif %} ({{ optin.get_source_display }}{% if optin.recorded_by %}, recorded by {{ optin.recorded_by.email }}{% endif %}, {{ optin.opted_in_at|date:"Y-m-d H:i" }}){% if optin.consent_note %}: {{ optin.consent_note }}{% endif %}{% else %}no record{% endif %}</p>
+      {% if not can_view_consent %}outside your scope{% elif optin %}{% if optin.active %}opted in{% else %}opted out{% endif %} ({{ optin.get_source_display }}{% if optin.recorded_by %}, recorded by {{ optin.recorded_by.email }}{% endif %}, {{ optin.opted_in_at|date:"Y-m-d H:i" }}){% if optin.consent_note %}: {{ optin.consent_note }}{% endif %}{% else %}no record{% endif %}</p>
     {% if optin %}<p class="mb-0"><strong>Wants:</strong> reminders {{ optin.reminders|yesno:"yes,no" }}, change notices {{ optin.changes|yesno:"yes,no" }}</p>{% endif %}
   </div></div>
   {% for reason in reasons %}<div class="alert alert-warning">{{ reason }}</div>{% endfor %}

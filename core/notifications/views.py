@@ -272,9 +272,12 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             if self.sees_referees()
             else []
         )
-        optin = NotificationOptIn.objects.filter(
-            tournament=self.tournament, email__iexact=email, channel="email"
-        ).first()
+        can_view_consent = self.staff.everything or bool(teams) or bool(referees)
+        optin = None
+        if can_view_consent:
+            optin = NotificationOptIn.objects.filter(
+                tournament=self.tournament, email__iexact=email, channel="email"
+            ).first()
         reasons = []
         if conf is None or not conf.enabled:
             reasons.append("Notifications are switched off for this tournament.")
@@ -283,9 +286,9 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
                 "This address is not a team contact or an active referee sign-in in this "
                 "tournament (a removed contact or inactive referee stops getting messages)."
             )
-        if optin is None:
+        if can_view_consent and optin is None:
             reasons.append("They have not opted in: nobody recorded their consent.")
-        elif not optin.active:
+        elif optin is not None and not optin.active:
             reasons.append(f"They opted out on {optin.opted_out_at:%Y-%m-%d %H:%M}.")
         rows, held = [], ""
         if not reasons:
@@ -306,6 +309,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             teams=teams,
             referees=referees,
             optin=optin,
+            can_view_consent=can_view_consent,
             reasons=reasons,
             rows=rows,
             held=held,
