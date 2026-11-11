@@ -160,3 +160,38 @@ def test_removed_question_answers_are_shown_by_saved_ids_without_invented_old_la
         assert text.encode() in response.content
     assert b"Old option label" not in response.content
     assert b"&lt;p&gt;Original submitted words&lt;/p&gt;" in response.content
+
+
+@pytest.mark.parametrize("keep_option", [False, True])
+def test_historical_select_value_remains_visible_after_an_option_is_removed(
+    client, settings, tmp_path, keep_option
+):
+    tournament, _team, config, submit, review = setup_item(client, settings, tmp_path)
+    config.hand_in = DocumentConfig.HandIn.FORM
+    question = {
+        "question_id": "retained_pick",
+        "type": "select",
+        "title": "Current choice",
+        "required": False,
+        "options": [
+            {"key": "retired-key", "label": "Original option label"},
+            {"key": "kept-key", "label": "Kept option"},
+        ],
+    }
+    config.blocks = [{"block_id": "choices", "title": "Choices", "questions": [question]}]
+    config.save()
+    assert client.post(submit, {"retained_pick": "retired-key"}).status_code == 302
+    document = TeamDocument.objects.get(config=config)
+    version = document.versions.get()
+    if not keep_option:
+        config.blocks[0]["questions"][0]["options"] = [question["options"][1]]
+        config.save(update_fields=["blocks"])
+    assert client.post(submit, {"retained_pick": "kept-key"}).status_code == 302
+    client.force_login(make_caller("host", tournament))
+    response = client.get(review, {"version": version.pk})
+    assert response.status_code == 200
+    if keep_option:
+        assert b"Original option label" in response.content
+    else:
+        assert b"retired-key" in response.content
+        assert b"Original option label" not in response.content

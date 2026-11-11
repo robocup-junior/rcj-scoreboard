@@ -1280,6 +1280,17 @@ def render_version_blocks(config, document, version):
             }
             if question.get("type") == "choice":
                 rendered["picked_labels"] = choice_labels(question, rendered["answer"])
+            elif (
+                question.get("type") == "select"
+                and rendered["answer"]
+                and not any(
+                    option.get("key") == rendered["answer"]
+                    for option in question.get("options", ())
+                )
+            ):
+                # The saved option label is unknown; retain its actual key safely.
+                rendered["type"], rendered["title"] = "saved", qid
+                rendered["answer"] = json.dumps(rendered["answer"], ensure_ascii=False)
             if question.get("type") in DOCUMENT_FILE_QUESTION_TYPES:
                 shown_files.add(qid)
             elif question.get("type") != "explanationOnly":
