@@ -393,8 +393,8 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
                     f"Unknown choice of Soccer, Rescue or OnStage for {volunteer.full_name}.",
                     ok=False,
                 )
-            if not self.is_host and types[volunteer.pk] != self.sport:
-                # A committee assigns within its own sport; moving a volunteer out is the host's call.
+            if not self.is_host and types[volunteer.pk] != volunteer.league_type:
+                # A committee changes roles, preserving even a secondary helper's primary type.
                 return self.respond(
                     request,
                     f"Only organizers can move {volunteer.full_name} out of {self.sport}.",
