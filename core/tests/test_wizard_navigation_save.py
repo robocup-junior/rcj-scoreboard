@@ -51,22 +51,24 @@ def run_js(**config):
 
 
 @pytest.fixture
-def finish_attrs(host_client, tournament):
+def continue_navigation(host_client, tournament):
     wizard.enable(tournament)
     wizard.go(tournament, wizard.Position("remind"))
     html = host_client.get(
         reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     ).content.decode()
-    return next(f["attrs"] for f in Forms(html).forms if f["inputs"].get("action") == "finish")
+    form = next(f for f in Forms(html).forms if f["inputs"].get("action") == "continue")
+    return {"moveAttrs": form["attrs"], "action": form["inputs"]["action"]}
 
 
 @pytest.mark.parametrize("change", ["formDirty", "reminderDirty"])
-def test_finish_saves_dirty_settings_and_current_reminder_level(finish_attrs, change):
+def test_continue_saves_dirty_settings_and_current_reminder_level(continue_navigation, change):
     result = run_js(
-        moveAttrs=finish_attrs, category="briefing", level="l:teams:42", **{change: True}
+        **continue_navigation, category="briefing", level="l:teams:42", **{change: True}
     )
     assert result["dialogs"] == 1
     assert len(result["moves"]) == 1
+    assert result["moves"][0]["action"] == "continue"
     posts = [r for r in result["requests"] if r["method"] == "POST"]
     assert len(posts) == 1
     if change == "reminderDirty":
@@ -79,31 +81,31 @@ def test_finish_saves_dirty_settings_and_current_reminder_level(finish_attrs, ch
         }
 
 
-def test_finish_waits_for_both_dirty_form_and_reminder_save(finish_attrs):
-    result = run_js(moveAttrs=finish_attrs, formDirty=True, reminderDirty=True)
+def test_continue_waits_for_both_dirty_form_and_reminder_save(continue_navigation):
+    result = run_js(**continue_navigation, formDirty=True, reminderDirty=True)
     assert result["dialogs"] == 1
     assert len([r for r in result["requests"] if r["method"] == "POST"]) == 2
     assert len(result["moves"]) == 1
 
 
 @pytest.mark.parametrize("control", ["fail", "stay"])
-def test_failed_reminder_save_or_stay_keeps_edits_on_page(finish_attrs, control):
-    result = run_js(moveAttrs=finish_attrs, reminderDirty=True, **{control: True})
+def test_failed_reminder_save_or_stay_keeps_edits_on_page(continue_navigation, control):
+    result = run_js(**continue_navigation, reminderDirty=True, **{control: True})
     assert result["dialogs"] == 1
     assert result["moves"] == []
     if control == "fail":
         assert result["error"] == "Refused"
 
 
-def test_unchanged_and_explicitly_saved_reminders_do_not_prompt(finish_attrs):
+def test_unchanged_and_explicitly_saved_reminders_do_not_prompt(continue_navigation):
     for config in ({}, {"reminderDirty": True, "explicit": True}):
-        result = run_js(moveAttrs=finish_attrs, **config)
+        result = run_js(**continue_navigation, **config)
         assert result["dialogs"] == 0
         assert len(result["moves"]) == 1
 
 
-def test_unsaved_suggested_reminders_are_saved_before_finishing(finish_attrs):
-    result = run_js(moveAttrs=finish_attrs, unsaved=True)
+def test_unsaved_suggested_reminders_are_saved_before_continuing(continue_navigation):
+    result = run_js(**continue_navigation, unsaved=True)
     assert result["dialogs"] == 1
     assert any(r["method"] == "POST" for r in result["requests"])
     assert len(result["moves"]) == 1

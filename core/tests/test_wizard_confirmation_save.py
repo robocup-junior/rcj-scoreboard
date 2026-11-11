@@ -20,10 +20,8 @@ def confirmation(host_client, tournament):
     wizard.go(tournament, wizard.Position("remind"))
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     page = host_client.get(url)
-    attrs = next(
-        f["attrs"]
-        for f in Forms(page.content.decode()).forms
-        if f["inputs"].get("action") == "finish"
+    navigation = next(
+        f for f in Forms(page.content.decode()).forms if f["inputs"].get("action") == "continue"
     )
     response = host_client.post(url, {**VALID, "enabled": "on"}, HTTP_X_REQUESTED_WITH="wizard")
     assert response.status_code == 200
@@ -31,7 +29,8 @@ def confirmation(host_client, tournament):
     assert "Switch on notifications?" in response.content.decode()
     assert not NotificationSettings.objects.get(tournament=tournament).enabled
     return {
-        "moveAttrs": attrs,
+        "moveAttrs": navigation["attrs"],
+        "action": navigation["inputs"]["action"],
         "confirmation": True,
         "confirmationHtml": response.content.decode(),
         "formAction": url,
@@ -39,7 +38,7 @@ def confirmation(host_client, tournament):
     }
 
 
-def test_finish_saves_reminder_rows_before_settings_confirmation_replaces_document(confirmation):
+def test_continue_saves_reminder_rows_before_settings_confirmation_replaces_document(confirmation):
     result = run_js(**confirmation, formDirty=True, reminderDirty=True)
     posts = [r for r in result["requests"] if r["method"] == "POST"]
     assert len(posts) == 2
