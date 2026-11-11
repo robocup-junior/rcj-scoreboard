@@ -18,6 +18,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from core.mail_models import Mailing, OutboundEmail
+from core.models import Team
 from core.notifications.planner import plan_tournament, short_notice_minutes
 
 HORIZON = datetime.timedelta(days=7)
@@ -161,6 +162,9 @@ def planned_rows(
     if conf is None or not conf.enabled:
         return []
     warn = datetime.timedelta(minutes=short_notice_minutes(conf))
+    team_leagues = dict(
+        Team.objects.filter(league__tournament=tournament).values_list("pk", "league_id")
+    )
     rows = []
     groups: dict[tuple, MailRow] = {}
     for plan in plan_tournament(tournament, now, dry_run=True):
@@ -191,6 +195,9 @@ def planned_rows(
                     status_label="Queued",
                     reason=plan.held,
                     team_ids=set(plan.audience_team_ids),
+                    league_ids={
+                        team_leagues[tid] for tid in plan.audience_team_ids if tid in team_leagues
+                    },
                     for_referee=plan.for_referee,
                     urgent=any(s - now <= warn for s in starts),
                     actions=True,
