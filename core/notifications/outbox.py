@@ -378,6 +378,7 @@ def _recipients_of(mailing: Mailing, now):
 def _expand(mailing: Mailing, now) -> int | None:
     """Turn one scheduled Mailing into queued rows. ``None``: left scheduled, not expanded."""
     from core.models import Team
+    from core.notifications.planner import fit_key
 
     with transaction.atomic():
         # The conditional update is the claim: of two passes (or a pass and "Don't send")
@@ -409,7 +410,7 @@ def _expand(mailing: Mailing, now) -> int | None:
             if team is not None:
                 variables = {**_build_variables(team, mailing.tournament), **variables}
             row, was_created = OutboundEmail.objects.get_or_create(
-                dedupe_key=f"mailing:{mailing.pk}:{key[0] or 0}:{email.lower()}",
+                dedupe_key=fit_key(f"mailing:{mailing.pk}:{key[0] or 0}:{email.lower()}"),
                 defaults=dict(
                     tournament=mailing.tournament,
                     mailing=mailing,
