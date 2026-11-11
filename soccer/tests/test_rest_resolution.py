@@ -66,8 +66,9 @@ def test_lists_the_clash_with_options_and_places_nothing(tournament, league):
 
 
 @pytest.mark.parametrize("room_for_rest", [False, True])
+@pytest.mark.parametrize("winners_known", [False, True])
 def test_knockout_final_can_offer_short_rest_without_preceding_its_feeders(
-    tournament, league, room_for_rest
+    tournament, league, room_for_rest, winners_known
 ):
     slot_25(tournament)
     _rest(tournament)
@@ -76,15 +77,25 @@ def test_knockout_final_can_offer_short_rest_without_preceding_its_feeders(
     eligible_referee(league)
     stage = StageFactory(league=league, stage_type="single_elim")
     winners = [TeamFactory(league=league) for _ in range(2)]
+    feeders = []
     for sequence, (field, winner) in enumerate(zip(fields, winners, strict=True), start=1):
-        scheduled_match(
-            stage,
-            sequence=sequence,
-            field=field,
-            home_team=winner,
-            away_team=TeamFactory(league=league),
+        feeders.append(
+            scheduled_match(
+                stage,
+                sequence=sequence,
+                field=field,
+                home_team=winner,
+                away_team=TeamFactory(league=league),
+            )
         )
-    final = pending_match(stage, sequence=3, home_team=winners[0], away_team=winners[1])
+    final = pending_match(
+        stage,
+        sequence=3,
+        home_team=winners[0] if winners_known else None,
+        away_team=winners[1] if winners_known else None,
+        home_placeholder="" if winners_known else f"Winner of {feeders[0].code}",
+        away_placeholder="" if winners_known else f"Winner of {feeders[1].code}",
+    )
 
     report = scheduling.predict_autoplace(stage)
 
@@ -99,8 +110,15 @@ def test_knockout_final_can_offer_short_rest_without_preceding_its_feeders(
         assert unplaced.reason is scheduling.UnplacedReason.TEAM_REST
         [clash] = rest_clashes(stage)
         assert clash.match == final
+        assert clash.options
         assert clash.options[0].start == at(tournament, 9, 25)
-        assert {hit.team for hit in clash.options[0].hits} == set(winners)
+        feeder_end = max(m.scheduled_start + m.duration for m in feeders)
+        assert all(option.start >= feeder_end for option in clash.options)
+        if winners_known:
+            assert {hit.team for hit in clash.options[0].hits} == set(winners)
+        else:
+            assert clash.options[0].hits == []
+            assert "0 min of rest after the preceding matches" in clash.options[0].reasons
     final.refresh_from_db()
     assert final.scheduled_start is None
 

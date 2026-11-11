@@ -150,9 +150,14 @@ def _options_for(match, state, template, standing, n_referees, not_before):
             break
         start, pitch = slot
         hits = _hits(match, start, state, standing)
-        if hits:
+        reasons = _reasons(hits, template)
+        if not_before is not None and start < not_before + rest_gap(match.stage.league):
+            # Winner placeholders have no team occupancy yet, but still need feeder rest.
+            minutes = int((start - not_before).total_seconds() // 60)
+            reasons.append(f"{minutes} min of rest after the preceding matches")
+        if reasons:
             referees = [ref for ref, _role in _pick_referees(match, start, state, n_referees)]
-            found.append(RestOption(start, pitch, hits, referees, _reasons(hits, template)))
+            found.append(RestOption(start, pitch, hits, referees, reasons))
         cursor = start + _NUDGE
         if len(found) >= limit:
             break
