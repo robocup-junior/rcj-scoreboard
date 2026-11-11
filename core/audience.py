@@ -981,17 +981,20 @@ def for_team(audience: dict | None, team_id: int, league_type: str) -> dict:
     slot per team" batch); the referee and volunteer sections and the named people stay."""
     a = audience or empty()
     contact_groups = [
-        sec.get("contacts", DEFAULT_CONTACTS)
+        sec.get("contacts")
         for sec in a.get("sections", ())
         if sec.get("kind") == "teams" and sec.get("discipline") == league_type
     ]
     if a.get("everyone") or league_type in a.get("disciplines", ()):
-        contact_groups.append((a.get("contacts") or {}).get(league_type, DEFAULT_CONTACTS))
-    kinds = (
-        {kind for group in contact_groups for kind in group}
-        if contact_groups
-        else set(DEFAULT_CONTACTS)
-    )
+        contact_groups.append((a.get("contacts") or {}).get(league_type))
+    # Missing contacts means every current kind, as in resolve(); an explicit empty list
+    # or subset stays explicit when narrowing the audience to one team.
+    if not contact_groups:
+        kinds = set(DEFAULT_CONTACTS)
+    elif all(group is not None for group in contact_groups):
+        kinds = {kind for group in contact_groups for kind in group}
+    else:
+        kinds = None
     kept = [dict(sec) for sec in a.get("sections", ()) if sec.get("kind") != "teams"]
     return {
         "everyone": False,
@@ -1003,7 +1006,7 @@ def for_team(audience: dict | None, team_id: int, league_type: str) -> dict:
                 "all": False,
                 "leagues": [],
                 "teams": [team_id],
-                "contacts": [kind for kind in DEFAULT_CONTACTS if kind in kinds],
+                **({"contacts": sorted(kinds)} if kinds is not None else {}),
             },
             *kept,
         ],
