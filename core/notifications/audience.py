@@ -50,6 +50,7 @@ class Audience:
     team_ids: set[int] = field(default_factory=set)
     referee_ids: set[int] = field(default_factory=set)
     follow_team_ids: set[int] = field(default_factory=set)
+    follow_tokens: dict[int, str] = field(default_factory=dict)
     #: ``(kind, id)`` seats from ``AUDIENCE_SOURCES``, e.g. ``("user", 7)``.
     extra_scopes: set[tuple[str, int]] = field(default_factory=set)
 
@@ -109,6 +110,7 @@ def audience(tournament, *, conf=None) -> dict[str, Audience]:
             if aud is None:
                 aud = result[email] = Audience(email, FollowerPrefs(follow.token))
             aud.follow_team_ids.add(follow.team_id)
+            aud.follow_tokens[follow.team_id] = follow.token
     return {email: aud for email, aud in result.items() if aud.reachable}
 
 

@@ -263,12 +263,13 @@ def plan_recipient(
     for key, item in live.items():
         existed = key in states
         st = state_for(item)
-        st.title, st.current_fp = item.title[:TITLE_MAX], item.fp
+        fingerprint = {**item.fp, "_scope": list(item.scope)}
+        st.title, st.current_fp = item.title[:TITLE_MAX], fingerprint
         if is_new:
-            st.notified_fp, st.pending_since = item.fp, None
+            st.notified_fp, st.pending_since = fingerprint, None
         elif not existed:
             st.notified_fp, st.pending_since = None, now
-        elif st.notified_fp == item.fp:
+        elif st.notified_fp == fingerprint:
             st.pending_since = None
         else:
             st.pending_since = st.pending_since or now
@@ -290,8 +291,9 @@ def plan_recipient(
     link = _link_path(ctx, aud, teams_by_id)
     team_ids = set(aud.all_team_ids)
 
-    def make(kind, key, subject, lines, heading, expires=None, item=None, types=None):
+    def make(kind, key, subject, lines, heading, expires=None, item=None, types=None, scopes=()):
         key = fit_key(key)
+        represented = [item.scope] if item is not None else scopes
         payload = {
             "heading": heading,
             "lines": lines,
@@ -299,10 +301,29 @@ def plan_recipient(
             "link_label": "Open your schedule",
             "manage_path": aud.manage_path,
             "recipient_sports": {sport: True for sport in plan.recipient_sports},
+            "scopes": [list(scope) for scope in represented if scope],
             "why": "you follow a team"
             if isinstance(aud.optin, FollowerPrefs)
             else "an organizer added your address to the schedule emails",
         }
+        content_teams = sorted({scope[1] for scope in represented if scope and scope[0] == "team"})
+        if content_teams and (team := teams_by_id.get(content_teams[0])) is not None:
+            payload["link_path"] = reverse(
+                "tournament:team_schedule",
+                kwargs={
+                    "slug": ctx.tournament.slug,
+                    "abbrev": team.league.abbrev,
+                    "team_pk": team.pk,
+                },
+            )
+        if isinstance(aud.optin, FollowerPrefs):
+            stops = [
+                {"team": teams_by_id[tid].name, "path": f"/notify/follow/{aud.follow_tokens[tid]}/"}
+                for tid in content_teams
+                if tid in aud.follow_tokens and tid in teams_by_id
+            ]
+            payload["follow_stops"] = stops
+            payload["manage_path"] = stops[0]["path"] if stops else ""
         if expires:
             payload["expires_at"] = expires.isoformat()
         about = [teams_by_id[tid] for tid in sorted(team_ids) if tid in teams_by_id]
@@ -426,13 +447,21 @@ def plan_recipient(
         ):
             plan.held = "change notices per hour reached: held for the next window"
         else:
-            lines = [_describe_change(st, tz) for st in sorted(pending, key=lambda s: s.item_key)]
+            ordered_pending = sorted(pending, key=lambda s: s.item_key)
+            lines, scopes = [], []
+            for st in ordered_pending:
+                lines.append(_describe_change(st, tz))
+                scope = (st.current_fp or st.notified_fp or {}).get("_scope")
+                if scope is None and st.item_key in items:
+                    scope = items[st.item_key].scope
+                scopes.append(scope)
             make(
                 Kind.CHANGE,
                 f"chg:{ctx.tournament.pk}:{aud.email}:{int(oldest.timestamp())}",
                 "Schedule change" + ("s" if len(lines) > 1 else "") + f" for {ctx.tournament.name}",
                 lines,
                 "Your schedule changed",
+                scopes=scopes,
             )
             for st in pending:
                 if st.current_fp is None:
