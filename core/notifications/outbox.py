@@ -516,7 +516,7 @@ def _expand(mailing: Mailing, now) -> int | None:
                 defaults=dict(
                     tournament=mailing.tournament,
                     mailing=mailing,
-                    kind=Kind.COMPOSE,
+                    kind=mailing.purpose or Kind.COMPOSE,
                     team=team,
                     tracking_token=tracking_token,
                     click_map=click_map,

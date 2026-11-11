@@ -458,7 +458,11 @@ class MailComposeView(_MailScopeMixin, View):
         template = _template_pool(self.tournament).filter(pk=template_id).first()
         if template is None:
             return {}
-        return {"subject": template.subject, "html_body": template.html_body}
+        return {
+            "subject": template.subject,
+            "html_body": template.html_body,
+            "purpose": template.purpose,
+        }
 
     def _context(self, form, *, initial=None, draft=None):
         import json
