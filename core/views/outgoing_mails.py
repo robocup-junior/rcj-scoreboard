@@ -47,11 +47,12 @@ class _OutgoingScope(_MailScopeMixin):
     def scoped_emails(self):
         return self.detail_emails()
 
-    def may_see_row(self, row: upcoming.MailRow) -> bool:
+    def may_see_recipient(self, plan) -> bool:
         if self.staff.everything:
             return True
-        mine = set(self.mail_teams().values_list("pk", flat=True))
-        return bool(row.team_ids & mine) or (row.for_referee and self.sees_referees())
+        return bool(plan.recipient_sports & set(self.mail_sports())) or (
+            plan.for_referee and self.sees_referees()
+        )
 
     def scoped_mailings(self, mailings):
         if self.staff.everything:
@@ -178,8 +179,14 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
         for row in upcoming.mailing_rows(mailings, tz):
             if f.keeps(row):
                 rows.append(row)
-        for row in upcoming.planned_rows(self.tournament, now, tz, horizon_all=f.show_all):
-            if self.may_see_row(row) and f.keeps(row):
+        for row in upcoming.planned_rows(
+            self.tournament,
+            now,
+            tz,
+            horizon_all=f.show_all,
+            may_see_recipient=self.may_see_recipient,
+        ):
+            if f.keeps(row):
                 rows.append(row)
         rows = [r for r in rows if f.keeps_day(r)]
         # Stored rows were limited and scoped in SQL; the rest above in Python.

@@ -7,7 +7,6 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -243,18 +242,7 @@ class _NotificationScopeMixin(_MailScopeMixin):
     soccer. Addresses of visitors who follow a team are for hosts only."""
 
     def visible_deliveries(self):
-        qs = OutboundEmail.objects.filter(
-            tournament=self.tournament, kind__in=OutboundEmail.NOTIFICATION_KINDS
-        )
-        if self.staff.everything:
-            return qs
-        qs = qs.exclude(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
-        # The stored sport outlives the team; a notification about teams of several sports
-        # has no single sport and stays visible through the teams it is still linked to.
-        scope = Q(sport__in=self.mail_sports()) | Q(teams__in=self.mail_teams())
-        if self.sees_referees():
-            scope |= Q(for_referee=True)
-        return qs.filter(scope).distinct()
+        return self.detail_emails().filter(kind__in=OutboundEmail.NOTIFICATION_KINDS)
 
 
 class NotificationLookupView(_NotificationScopeMixin, TemplateView):

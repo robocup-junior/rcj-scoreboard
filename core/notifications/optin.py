@@ -196,7 +196,10 @@ def queue_welcome(optin: NotificationOptIn) -> OutboundEmail | None:
             "for_referee": is_referee,
             "send_after": timezone.now(),
             "subject": f"Schedule emails for {optin.tournament.name}",
-            "payload": welcome_payload(optin, optin.tournament),
+            "payload": {
+                **welcome_payload(optin, optin.tournament),
+                "recipient_sports": {team.league.league_type: True for team in teams},
+            },
         },
     )
     if created and teams:

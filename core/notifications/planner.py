@@ -136,6 +136,8 @@ class RecipientPlan:
     #: The teams this recipient is a contact of and whether they are a referee: what the
     #: Outgoing mails filters (team, league) match a row that is not stored yet against.
     audience_team_ids: set[int] = field(default_factory=set)
+    #: Ordinary contact sports, excluding teams followed only as a visitor.
+    recipient_sports: set[str] = field(default_factory=set)
     for_referee: bool = False
 
 
@@ -234,6 +236,9 @@ def plan_recipient(
         email=aud.email,
         baseline=is_new,
         audience_team_ids=set(aud.all_team_ids),
+        recipient_sports={
+            teams_by_id[tid].league.league_type for tid in aud.team_ids if tid in teams_by_id
+        },
         for_referee=bool(aud.referee_ids),
     )
     items = _recipient_items(ctx, aud)
@@ -293,6 +298,7 @@ def plan_recipient(
             "link_path": link,
             "link_label": "Open your schedule",
             "manage_path": aud.manage_path,
+            "recipient_sports": {sport: True for sport in plan.recipient_sports},
             "why": "you follow a team"
             if isinstance(aud.optin, FollowerPrefs)
             else "an organizer added your address to the schedule emails",

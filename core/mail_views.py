@@ -238,12 +238,23 @@ class _MailScopeMixin(CapabilityRequiredMixin):
         ]
 
     def mail_emails(self):
-        """Mail a committee sees is chosen by the sport stored on the mail, so it stays
-        visible after its team is deleted. Hosts and admins see all of it."""
+        """Keep ordinary recipient grants on sent history; follows grant hosts access only."""
         emails = OutboundEmail.objects.filter(tournament=self.tournament)
         if self.staff.everything:
             return emails
-        return emails.filter(sport__in=self.mail_sports())
+        sports = self.mail_sports()
+        recipient = Q(pk__in=[])
+        for sport in sports:
+            recipient |= Q(**{f"payload__recipient_sports__{sport}": True})
+        if self.sees_referees():
+            recipient |= Q(for_referee=True)
+        notification = (
+            Q(kind__in=OutboundEmail.NOTIFICATION_KINDS)
+            & ~Q(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
+            & recipient
+        )
+        ordinary = ~Q(kind__in=OutboundEmail.NOTIFICATION_KINDS) & Q(sport__in=sports)
+        return emails.filter(ordinary | notification)
 
     def sees_referees(self) -> bool:
         """Referee notifications are read by those who manage soccer referees."""
@@ -252,23 +263,8 @@ class _MailScopeMixin(CapabilityRequiredMixin):
         return self.staff.everything or Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
 
     def detail_emails(self):
-        """What the email detail may open: ``mail_emails`` plus the notifications the
-        notification log lists (through their teams, or as referee mail)."""
-        qs = self.mail_emails()
-        if self.staff.everything:
-            return qs
-        # A notification about teams of several sports has no single sport; the notification
-        # log lists it through its teams, so the detail opens the same way.
-        linked = Q(teams__in=self.mail_teams())
-        if self.sees_referees():
-            linked |= Q(for_referee=True)
-        extra = OutboundEmail.objects.filter(
-            tournament=self.tournament, kind__in=OutboundEmail.NOTIFICATION_KINDS
-        ).exclude(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
-        extra = extra.filter(linked)
-        return OutboundEmail.objects.filter(
-            Q(pk__in=qs.values("pk")) | Q(pk__in=extra.values("pk"))
-        )
+        """Use the same recipient boundary for the table, details and row actions."""
+        return self.mail_emails()
 
 
 # ---------------------------------------------------------------------------

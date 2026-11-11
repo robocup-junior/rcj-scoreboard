@@ -153,7 +153,9 @@ def mailing_rows(mailings, tz) -> list[MailRow]:
     return rows
 
 
-def planned_rows(tournament, now, tz, *, horizon_all: bool) -> list[MailRow]:
+def planned_rows(
+    tournament, now, tz, *, horizon_all: bool, may_see_recipient=None
+) -> list[MailRow]:
     """Held change notices and future reminders, from the planner's dry run."""
     conf = getattr(tournament, "notification_settings", None)
     if conf is None or not conf.enabled:
@@ -162,6 +164,8 @@ def planned_rows(tournament, now, tz, *, horizon_all: bool) -> list[MailRow]:
     rows = []
     groups: dict[tuple, MailRow] = {}
     for plan in plan_tournament(tournament, now, dry_run=True):
+        if may_see_recipient is not None and not may_see_recipient(plan):
+            continue
         pending = [st for st in plan.save if st.pending_since]
         if pending and (plan.held_until or plan.held):
             when = plan.held_until or now
