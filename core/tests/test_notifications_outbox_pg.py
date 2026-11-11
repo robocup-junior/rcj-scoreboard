@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
 from core.notifications import optin, outbox
-from core.tests.factories import TournamentFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -23,8 +23,10 @@ def test_parallel_drains_send_each_delivery_once():
     with override_settings(PUBLIC_BASE_URL="https://x.example.test", NOTIFY_SEND_PER_MINUTE=100):
         tournament = TournamentFactory()
         NotificationSettings.objects.create(tournament=tournament, enabled=True)
+        team = TeamFactory(league=LeagueFactory(tournament=tournament))
         for i in range(12):
-            # The send step drops mail to an address without an active opt-in (V2-4).
+            # Each delivery has both active consent and a current audience role.
+            team.contacts.create(email=f"p{i}@example.test", kind="mentor")
             optin.record_optin(tournament, f"p{i}@example.test", source="host")
             OutboundEmail.objects.create(
                 tournament=tournament,
@@ -32,7 +34,7 @@ def test_parallel_drains_send_each_delivery_once():
                 kind="reminder",
                 subject="s",
                 send_after=timezone.now(),
-                payload={"heading": "s"},
+                payload={"heading": "s", "lines": ["Match reminder"]},
             )
         barrier = threading.Barrier(2)
 

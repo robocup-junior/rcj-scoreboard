@@ -306,6 +306,19 @@ def plan_recipient(
             if isinstance(aud.optin, FollowerPrefs)
             else "an organizer added your address to the schedule emails",
         }
+        line_scopes = [item.scope] * len(lines) if item is not None else scopes
+        payload["parts"] = [
+            {
+                "type": Kind.CHANGE
+                if kind == Kind.REMINDER and index and Kind.CHANGE in (types or [])
+                else kind,
+                "line": line,
+                "scope": list(scope) if scope else None,
+            }
+            for index, (line, scope) in enumerate(zip(lines, line_scopes, strict=True))
+        ]
+        if item is not None:
+            payload["item_fp"] = item.fp
         content_teams = sorted({scope[1] for scope in represented if scope and scope[0] == "team"})
         if content_teams and (team := teams_by_id.get(content_teams[0])) is not None:
             payload["link_path"] = reverse(

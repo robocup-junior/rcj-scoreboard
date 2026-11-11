@@ -26,6 +26,7 @@ from django.conf import settings
 from django.core.mail import get_connection
 from django.db import transaction
 from django.db.models import F
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -36,9 +37,11 @@ from core.models import (
     NotificationOptIn,
     NotificationSettings,
     OutboundEmail,
-    TeamFollow,
+    Team,
     Tournament,
 )
+from core.notifications.audience import FollowerPrefs, audience
+from core.notifications.items import all_items
 from core.notifications.render import BaseUrlMissing, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
@@ -158,34 +161,111 @@ def _drop_reason(delivery: OutboundEmail, now) -> str:
         return "Notifications are switched off for this tournament."
     if delivery.kind == Kind.FOLLOW_CONFIRM and not conf.public_follow_enabled:
         return "Following teams is switched off for this tournament."
-    if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE) and not _still_consenting(
-        delivery, conf
-    ):
-        return "The recipient has opted out or stopped following."
     expires = (delivery.payload or {}).get("expires_at")
     if expires and (when := parse_datetime(expires)) and when <= now:
         return "Too late: the item has already started."
+    if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE):
+        recipient = audience(tournament, conf=conf).get((delivery.to_email or "").strip().lower())
+        if recipient is None:
+            return "The recipient has opted out or no longer has a notification role."
+        if delivery.kind == Kind.WELCOME:
+            if not isinstance(recipient.optin, NotificationOptIn) or not (
+                recipient.team_ids or recipient.referee_ids or recipient.extra_scopes
+            ):
+                return "The recipient no longer has a personal notification role."
+        else:
+            item = None
+            if delivery.item_key and (
+                delivery.kind == Kind.REMINDER or "item_fp" in delivery.payload
+            ):
+                item = next((i for i in all_items(tournament) if i.key == delivery.item_key), None)
+                if item is None or item.cancelled or item.finished:
+                    return "The reminder's item is no longer on the schedule."
+                if "item_fp" in delivery.payload and delivery.payload["item_fp"] != item.fp:
+                    return "The reminder's schedule has changed."
+                expiry = parse_datetime((delivery.payload or {}).get("expires_at", ""))
+                if expiry is not None and item.start != expiry:
+                    return "The reminder's start time has changed."
+            if not _keep_current_content(delivery, conf, recipient, item):
+                return (
+                    "The message types are switched off or their notification roles were removed."
+                )
     return ""
 
 
-def _still_consenting(delivery: OutboundEmail, conf) -> bool:
-    """Consent is checked again at send time: mail queued before an opt-out must not go out."""
-    email = (delivery.to_email or "").strip()
-    if NotificationOptIn.objects.filter(
-        tournament_id=delivery.tournament_id,
-        email__iexact=email,
-        channel="email",
-        opted_out_at__isnull=True,
-    ).exists():
-        return True
-    if delivery.kind == Kind.WELCOME or not conf.public_follow_enabled:
+def _scope_is_current(recipient, scope) -> bool:
+    if scope is None:
+        # Legacy ordinary rows did not record scopes. Never guess a follower's team.
+        return not isinstance(recipient.optin, FollowerPrefs)
+    kind, pk = scope
+    return (
+        (kind, pk) in recipient.extra_scopes
+        or (kind == "team" and pk in recipient.all_team_ids)
+        or (kind == "referee" and pk in recipient.referee_ids)
+    )
+
+
+def _keep_current_content(delivery, conf, recipient, item) -> bool:
+    """Retain only content still enabled and covered by the recipient's current roles."""
+    allowed = set()
+    if conf.reminders_enabled and recipient.optin.reminders:
+        allowed.add(Kind.REMINDER)
+    if conf.changes_enabled and recipient.optin.changes:
+        allowed.add(Kind.CHANGE)
+    payload = dict(delivery.payload or {})
+    parts = payload.get("parts")
+    if parts is None:
+        # Earlier combined rows stored the reminder first, followed by change text.
+        parts = []
+        lines = payload.get("lines", [])
+        scopes = payload.get("scopes", [])
+        for index, line in enumerate(lines):
+            kind = (
+                Kind.CHANGE
+                if delivery.kind == Kind.REMINDER and index and Kind.CHANGE in delivery.types
+                else delivery.kind
+            )
+            scope = (
+                item.scope if item is not None else (scopes[index] if index < len(scopes) else None)
+            )
+            parts.append({"type": kind, "line": line, "scope": scope})
+    kept = [p for p in parts if p["type"] in allowed and _scope_is_current(recipient, p["scope"])]
+    if not kept:
         return False
-    return TeamFollow.objects.filter(
-        tournament_id=delivery.tournament_id,
-        email__iexact=email,
-        confirmed_at__isnull=False,
-        unsubscribed_at__isnull=True,
-    ).exists()
+    delivery.types = [
+        kind for kind in (Kind.REMINDER, Kind.CHANGE) if any(p["type"] == kind for p in kept)
+    ]
+    delivery.kind = delivery.types[0]
+    payload["parts"] = kept
+    payload["lines"] = [p["line"] for p in kept]
+    payload["scopes"] = [p["scope"] for p in kept if p["scope"] is not None]
+    if delivery.kind == Kind.CHANGE:
+        delivery.subject = (
+            "Schedule change" + ("s" if len(kept) > 1 else "") + f" for {delivery.tournament.name}"
+        )
+        payload["heading"] = "Your schedule changed"
+    team_ids = sorted({p["scope"][1] for p in kept if p["scope"] and p["scope"][0] == "team"})
+    teams = {t.pk: t for t in Team.objects.filter(pk__in=team_ids).select_related("league")}
+    if team_ids and (team := teams.get(team_ids[0])) is not None:
+        payload["link_path"] = reverse(
+            "tournament:team_schedule",
+            kwargs={
+                "slug": delivery.tournament.slug,
+                "abbrev": team.league.abbrev,
+                "team_pk": team.pk,
+            },
+        )
+    if isinstance(recipient.optin, FollowerPrefs):
+        stops = [
+            {"team": teams[tid].name, "path": f"/notify/follow/{recipient.follow_tokens[tid]}/"}
+            for tid in team_ids
+            if tid in recipient.follow_tokens and tid in teams
+        ]
+        if not stops:
+            return False
+        payload["follow_stops"], payload["manage_path"] = stops, stops[0]["path"]
+    delivery.payload = payload
+    return True
 
 
 def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
@@ -200,6 +280,7 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
         return
     headers = None
     if _is_notification(mail):
+        _finish(mail, kind=mail.kind, types=mail.types, subject=mail.subject, payload=mail.payload)
         try:
             rendered = render_delivery(mail, tracking_token=mail.tracking_token)
         except BaseUrlMissing:
