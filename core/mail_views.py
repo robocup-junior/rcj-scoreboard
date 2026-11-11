@@ -386,11 +386,12 @@ class MailComposeView(_MailScopeMixin, View):
         discipline, so the shared tree can tick them."""
         from core.models import Team
 
+        team_ids = list(team_ids)
         by_discipline: dict[str, dict] = {}
-        if league is not None:
+        if league is not None and not team_ids:
             by_discipline[league.league_type] = {"leagues": [league.pk], "teams": []}
         for team in Team.objects.filter(
-            pk__in=list(team_ids), league__tournament=self.tournament
+            pk__in=team_ids, league__tournament=self.tournament
         ).select_related("league"):
             section = by_discipline.setdefault(
                 team.league.league_type, {"leagues": [], "teams": []}
