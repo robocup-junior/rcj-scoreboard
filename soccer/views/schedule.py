@@ -123,6 +123,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         needs_confirm=False,
         confirm_kinds=frozenset(),
         level=None,
+        resolved_placement=None,
     ):
         match = self.get_match()
         return render(
@@ -137,6 +138,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 schedule_confirm_kinds=sorted(confirm_kinds),
                 schedule_level=level,
                 schedule_checked=checked,
+                resolved_placement=resolved_placement,
                 saved_end=(match.scheduled_start + effective_match_duration(match))
                 if match.scheduled_start
                 else None,
@@ -163,6 +165,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         needs_confirm = False
         confirm_kinds = frozenset()
         level = None
+        resolved_placement = None
         if request.POST.get("action") == "resolve" and not preview:
             # Resolve submits only its action/version, not the editing fields.
             # Keep the persisted schedule visible if automatic placement fails.
@@ -175,9 +178,16 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 errors = ["Managing referee assignments is required to resolve automatically."]
             else:
                 try:
-                    resolve_match(self.get_match(), version=version, actor=request.user)
+                    resolve_match(
+                        self.get_match(),
+                        version=version,
+                        actor=request.user,
+                        confirmed_kinds=_confirmed_kinds(request.POST),
+                    )
                 except ScheduleChangeError as exc:
-                    errors, stale = exc.errors, exc.stale
+                    errors, stale, needs_confirm = exc.errors, exc.stale, exc.needs_confirm
+                    confirm_kinds, level = exc.confirm_kinds, exc.level
+                    resolved_placement = exc.proposed_placement
         elif form.is_valid():
             try:
                 change_schedule(
@@ -242,6 +252,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 needs_confirm=needs_confirm,
                 confirm_kinds=confirm_kinds,
                 level=level,
+                resolved_placement=resolved_placement,
             )
         messages.success(request, f"Schedule updated for {self.get_match().code}.")
         return redirect(safe_next_url(request) or stage_schedule_url(self.get_match().stage))

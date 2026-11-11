@@ -372,6 +372,14 @@ class Match(models.Model):
             from soccer.match_numbers import next_number
 
             self.number = next_number(self.stage.league.tournament_id)
+        else:
+            from soccer.models.schedule import ScheduleTemplate
+
+            tournament_id = self.stage.league.tournament_id
+            ScheduleTemplate.objects.get_or_create(tournament_id=tournament_id)
+            ScheduleTemplate.objects.filter(
+                tournament_id=tournament_id, last_match_number__lt=self.number
+            ).update(last_match_number=self.number)
 
     def _validation_errors(self):
         """``{field: [messages]}``; lists so several problems on one field accumulate."""

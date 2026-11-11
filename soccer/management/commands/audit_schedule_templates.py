@@ -4,6 +4,7 @@ from auditlog.models import LogEntry
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk, not_yet_logged
 from core.models import Tournament
 from soccer.models import ScheduleTemplate
@@ -40,6 +41,15 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS("No orphans — all tournaments have a template."))
         elif repair:
             with audit_context(additional_data={"source": "cli"}), transaction.atomic():
+                repair_ids = []
+                for pk in orphan_ids:
+                    try:
+                        lock_tournament(pk, refuse_archived=not force)
+                    except TournamentArchived as exc:
+                        skipped.append((pk, exc.tournament.slug))
+                    else:
+                        repair_ids.append(pk)
+                orphan_ids = repair_ids
                 # ignore_conflicts: a concurrent signal-path insert must not raise; the
                 # post-run count is the authoritative answer.
                 ScheduleTemplate.objects.bulk_create(

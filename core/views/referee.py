@@ -311,16 +311,17 @@ class _RefereeFormMixin(
                 form.save_initial_availability(self.object)
                 form.record_notification_choice(self.object)
                 if self.object.user_id not in (None, before):
-                    # An existing account was linked just now: it gets the default roles the
-                    # person saving may grant, as on the other add forms. After the conflict
-                    # sync, so a confirm-only post (which raises there) grants nothing, and
-                    # inside the block, so a failed save leaves neither the link nor the grants.
+                    # An existing account was linked just now: it gets the non-committee
+                    # defaults the person saving may grant; this form offers no role choice.
+                    # Grant after conflict sync so a confirm-only post grants nothing, and
+                    # inside the block so a failed save leaves neither link nor grants.
                     grant_default_roles(
                         self.request,
                         self.tournament,
                         self.object.user,
                         actor=self.request.user,
                         granted_by=self.request.user,
+                        skip_committee=True,
                     )
         except UnassignNeedsConfirmation as exc:
             # Nothing was saved: show the matches and ask before unassigning.

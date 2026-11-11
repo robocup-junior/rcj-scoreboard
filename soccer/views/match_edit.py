@@ -122,11 +122,22 @@ class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()
-        target = reverse(
-            "soccer:match_edit", kwargs={"slug": self.tournament.slug, "number": match.number}
-        ).removesuffix("edit/")
+        rest = kwargs.get("rest", "")
+        if rest == "entry-row/":
+            target = reverse(
+                "soccer:match_entry_row",
+                kwargs={"slug": self.tournament.slug, "ref": str(match.number)},
+            )
+        else:
+            target = (
+                reverse(
+                    "soccer:match_edit",
+                    kwargs={"slug": self.tournament.slug, "number": match.number},
+                ).removesuffix("edit/")
+                + rest
+            )
         query = request.META.get("QUERY_STRING", "")
-        url = f"{target}{kwargs.get('rest', '')}" + (f"?{query}" if query else "")
+        url = target + (f"?{query}" if query else "")
         response = HttpResponsePermanentRedirect(url)
         response.status_code = 308
         return response

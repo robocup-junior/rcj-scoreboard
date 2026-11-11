@@ -750,3 +750,26 @@ class TestSeedingStaleForm:
         )
         ok = host_client.post(url, {"entries_token": fresh.group(1), f"seed-{entry.pk}": 3})
         assert ok.url == _url(target, "soccer:advance_pairings")
+
+
+def test_one_click_rechecks_readiness_after_the_saved_source_is_reopened(
+    host_client, host, advanceable
+):
+    from soccer.services.match_reopen import reopen_match
+
+    target = advanceable()
+    source = target.soccer_config.seed_source_stage
+    assert _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4").status_code == 302
+    selected = list(target.entries.values_list("team_id", flat=True))
+    source_match = source.matches.filter(status=Match.Status.COMPLETED, is_bye=False).first()
+    assert reopen_match(match=source_match, actor=host, submitted_version=source_match.version).ok
+    assert not advance_state(target).is_eligible
+
+    response = host_client.post(
+        _url(target, "soccer:advance_confirm"), {"selection": "1", "advance": selected}
+    )
+
+    assert response.status_code == 302
+    assert not target.matches.exists()
+    assert not target.entries.filter(frozen_at__isnull=False).exists()
+    assert set(target.entries.values_list("team_id", flat=True)) == set(selected)

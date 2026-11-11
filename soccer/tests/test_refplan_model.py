@@ -261,7 +261,7 @@ def test_a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time():
                 referees=refs,
                 allowed=allowed,
                 workers=1,
-                deterministic_limit=0.2,  # far too little to prove optimality
+                deterministic_limit=1.0,  # allow presolve and a feasible plan on supported wheels
                 time_limit=BACKSTOP_SECONDS,
             )
         )
