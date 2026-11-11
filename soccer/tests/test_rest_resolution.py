@@ -191,6 +191,39 @@ def test_nothing_is_placed_without_the_confirmation(client, host, tournament, le
     assert second.scheduled_start is None
 
 
+def test_short_notice_on_an_offered_rest_option_can_be_confirmed(
+    client, host, tournament, league, monkeypatch
+):
+    from soccer import schedule_changes
+
+    stage, _, second = _clash(tournament, league)
+    option = rest_clashes(stage)[0].options[0]
+    monkeypatch.setattr(
+        schedule_changes.timezone, "now", lambda: option.start - datetime.timedelta(minutes=10)
+    )
+    client.force_login(host)
+    body = {
+        "match": second.pk,
+        "version": second.version,
+        "start": option.start.isoformat(),
+        "field": option.field.pk,
+        "confirm": "1",
+    }
+
+    refused = client.post(_url(stage), body)
+
+    assert refused.status_code == 400
+    assert b'name="confirm_kinds" value="short_notice"' in refused.content
+    second.refresh_from_db()
+    assert second.scheduled_start is None
+    accepted = client.post(
+        _url(stage), {**body, "confirm_blocked": "1", "confirm_kinds": ["short_notice"]}
+    )
+    assert accepted.status_code == 302
+    second.refresh_from_db()
+    assert second.scheduled_start == option.start
+
+
 def test_a_stale_version_is_refused(client, host, tournament, league):
     stage, _, second = _clash(tournament, league)
     [clash] = rest_clashes(stage)

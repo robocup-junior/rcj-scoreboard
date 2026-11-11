@@ -58,7 +58,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             for problem in schedule_problems.detect(self.tournament, self.stage)
         ]
 
-    def render_page(self, *, errors=(), status=200):
+    def render_page(self, *, errors=(), status=200, confirmation=None, confirm_match_id=None):
         error = ""
         clashes = []
         try:
@@ -76,6 +76,8 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
                 problems=self.stage_problems(),
                 clash_error=error,
                 clash_errors=errors,
+                confirmation=confirmation,
+                confirm_match_id=confirm_match_id,
                 template=template,
                 rest_minutes=template.rest_threshold_minutes if template else None,
                 tz_name=self.tournament.timezone,
@@ -150,9 +152,15 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
                 [ScheduleChange(match, version, start, pitch, kept + fill, pin_referees=False)],
                 actor=request.user,
                 accepted_problems=accepted,
+                confirmed_kinds=registry.confirmed_from_post(request.POST),
             )
         except ScheduleChangeError as exc:
-            return self.render_page(errors=exc.errors, status=409 if exc.stale else 400)
+            return self.render_page(
+                errors=exc.errors,
+                status=409 if exc.stale else 400,
+                confirmation=exc,
+                confirm_match_id=match.pk,
+            )
         except ValueError as exc:
             return self.render_page(errors=[str(exc)], status=400)
         for ref in unavailable:
