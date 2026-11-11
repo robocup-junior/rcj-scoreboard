@@ -1001,8 +1001,12 @@ def swap_match_slots(
             )
     return change_schedule(
         [
-            ScheduleChange(a, a.version, b.scheduled_start, b.field, duration=b.duration),
-            ScheduleChange(b, b.version, a.scheduled_start, a.field, duration=a.duration),
+            ScheduleChange(
+                a, a.version, b.scheduled_start, b.field, duration=effective_match_duration(b)
+            ),
+            ScheduleChange(
+                b, b.version, a.scheduled_start, a.field, duration=effective_match_duration(a)
+            ),
         ],
         actor=actor,
         persist=persist,
