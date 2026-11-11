@@ -578,6 +578,15 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
     return plans
 
 
+def _fresh_deliveries(wanted):
+    taken = set(
+        OutboundEmail.objects.filter(dedupe_key__in=[d.dedupe_key for d in wanted]).values_list(
+            "dedupe_key", flat=True
+        )
+    )
+    return [d for d in wanted if d.dedupe_key not in taken]
+
+
 def _write(tournament, plans, known, now) -> None:
     NotificationRecipientState.objects.bulk_create(
         [
@@ -613,12 +622,7 @@ def _write(tournament, plans, known, now) -> None:
     wanted = [d for p in plans for d in p.deliveries]
     if not wanted:
         return
-    taken = set(
-        OutboundEmail.objects.filter(dedupe_key__in=[d.dedupe_key for d in wanted]).values_list(
-            "dedupe_key", flat=True
-        )
-    )
-    fresh = [d for d in wanted if d.dedupe_key not in taken]
+    fresh = _fresh_deliveries(wanted)
     try:
         with transaction.atomic():
             created = OutboundEmail.objects.bulk_create(fresh)
@@ -649,12 +653,7 @@ class PlanningFailed(Exception):
     """Raised after every tournament was tried, so the heartbeat records the failure."""
 
 
-def plan_all(now=None) -> int:
-    """The pass's planner: every enabled, unarchived tournament within its dates (one day of
-    slack either side). Returns the number of deliveries queued."""
-    now = now or timezone.now()
-    queued = 0
-    failed: list[str] = []
+def _pass_tournaments(now):
     candidates = Tournament.objects.filter(
         is_archived=False, notification_settings__enabled=True
     ).select_related("notification_settings")
@@ -663,6 +662,32 @@ def plan_all(now=None) -> int:
         slack = datetime.timedelta(days=1)
         if not (tournament.start_date - slack <= today <= tournament.end_date + slack):
             continue
+        yield tournament
+
+
+def preview_all(now) -> tuple[list[OutboundEmail], str]:
+    """Due notifications the built-in planner would queue, without changing any state."""
+    wanted, failed = [], []
+    for tournament in _pass_tournaments(now):
+        try:
+            wanted.extend(
+                d for p in plan_tournament(tournament, now, dry_run=True) for d in p.deliveries
+            )
+        except Exception:
+            logger.exception("Previewing notifications for %s failed", tournament.slug)
+            failed.append(tournament.slug)
+    return _fresh_deliveries(wanted), (
+        "planning failed for: " + ", ".join(failed) if failed else ""
+    )
+
+
+def plan_all(now=None) -> int:
+    """The pass's planner: every enabled, unarchived tournament within its dates (one day of
+    slack either side). Returns the number of deliveries queued."""
+    now = now or timezone.now()
+    queued = 0
+    failed: list[str] = []
+    for tournament in _pass_tournaments(now):
         try:
             queued += sum(len(p.deliveries) for p in plan_tournament(tournament, now))
         except Exception:

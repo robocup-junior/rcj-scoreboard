@@ -178,7 +178,9 @@ House style matches `rcj-slot-manager`.
   `NOTIFY_*` and `FOLLOW_EMAILS_PER_HOUR` limits are in `.env.portainer.example`.
   `send_due_notifications --check` exits 1 when no pass ran in the last
   `NOTIFIER_STALE_SECONDS` (180), for use as a healthcheck; `--dry-run` writes and sends
-  nothing. Delivery is at-least-once: a crash between the SMTP send and the status update
+  nothing. Its forecast includes newly due notifications and the existing queue under current
+  send limits. Due scheduled mailings are not expanded, and the command warns when they are
+  omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
 - **Database** lives in the `postgres_data` volume. Backups (nightly

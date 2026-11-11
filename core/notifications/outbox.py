@@ -19,13 +19,14 @@ settings). Retries wait 2, 10 and 30 minutes, then the row ends as ``error``.
 
 import datetime
 import logging
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.mail import get_connection
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -71,6 +72,7 @@ class DrainResult:
     blocked: str = ""
     #: Dry run only: ids that would be attempted.
     would_send: list[int] = field(default_factory=list)
+    would_send_new: int = 0
 
 
 def _retry_delay(attempts: int) -> datetime.timedelta:
@@ -102,7 +104,7 @@ def _requeue_stale(now) -> int:
     )
 
 
-def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
+def _claim(now, *, dry_run: bool, planned=()) -> tuple[list[OutboundEmail], str]:
     # ``sent_at`` is only set once a mail went out, whatever happened to it afterwards
     # (opened, clicked), so the windows count those too.
     minute_left = (
@@ -130,10 +132,37 @@ def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
             .filter(status=Status.QUEUED, send_after__lte=now)
             .order_by("send_after", "id")
         )
+        if dry_run:
+            due = (
+                _outbox()
+                .filter(
+                    Q(status=Status.QUEUED)
+                    | Q(
+                        status=Status.SENDING,
+                        claimed_at__lt=now - CLAIM_TTL,
+                        attempts__lt=MAX_ATTEMPTS,
+                    ),
+                    send_after__lte=now,
+                )
+                .order_by("send_after", "id")
+            )
         if fuse_left <= 0:  # spent: fused rows must not crowd out welcome/confirm mail
             due = due.exclude(kind__in=OutboundEmail.FUSED_KINDS)
         claimed: list[OutboundEmail] = []
-        for delivery in due[: minute_left + 50]:
+        candidates = due[: minute_left + 50]
+        if dry_run:
+            candidates = sorted(
+                [
+                    *candidates,
+                    *(
+                        d
+                        for d in planned
+                        if fuse_left > 0 or d.kind not in OutboundEmail.FUSED_KINDS
+                    ),
+                ],
+                key=lambda d: (d.send_after, d.pk is None, d.pk or 0),
+            )[: minute_left + 50]
+        for delivery in candidates:
             if len(claimed) >= minute_left:
                 break
             if delivery.kind in OutboundEmail.FUSED_KINDS:
@@ -486,7 +515,7 @@ def expand_due_mailings(now=None) -> int:
     return total
 
 
-def drain(now=None, *, dry_run: bool = False) -> DrainResult:
+def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
     """Send what is due. Safe to call from several processes at once."""
     now = now or timezone.now()
     result = DrainResult()
@@ -501,10 +530,12 @@ def drain(now=None, *, dry_run: bool = False) -> DrainResult:
         return result
     if not dry_run:
         result.requeued_stale = _requeue_stale(now)
-    claimed, blocked = _claim(now, dry_run=dry_run)
+    claimed, blocked = _claim(now, dry_run=dry_run, planned=planned)
     result.blocked = blocked
     if dry_run:
-        result.would_send = [d.pk for d in claimed]
+        eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now)]
+        result.would_send = [d.pk for d in eligible if d.pk is not None]
+        result.would_send_new = sum(d.pk is None for d in eligible)
         return result
     if not claimed:
         return result
