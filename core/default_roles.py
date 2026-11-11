@@ -129,9 +129,9 @@ def stored_login_roles(actor, tournament, *, posted, previous, email_changed) ->
     """The roles to store on a referee for the later grant at first login.
 
     ``posted`` is the ticked keys, or None when the post carried no tick list; ``previous`` is
-    what is stored now. Clamp the list to what the saving ``actor`` may give; login also
-    checks the known creator's current authority. None is stored only when ``actor`` may give
-    everything (the whole default set is then theirs to give). Roles another host set that ``actor``
+    what is stored now. Clamp explicit choices to what the saving ``actor`` may give.
+    None keeps the legacy default path, which checks the known creator's current authority.
+    It is stored only when ``actor`` may give everything. Roles another host set that ``actor``
     cannot give stay only while the login email is unchanged: they belonged to that person.
     """
     if actor is None:

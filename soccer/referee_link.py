@@ -14,10 +14,10 @@ def link_referees(user, request=None) -> int:
     Called when the person logs in (the magic link proves they own the address). A
     tournament that already has a referee on this account keeps that one.
 
-    A new link counts as host-added (#413). Explicit ``Referee.login_roles`` choices narrow
-    the roles the known creator may currently grant; without a stored choice, only their
-    non-committee defaults apply. Without a known creation actor, only the account is linked.
-    One automatic mail is sent when ``request`` is given; archived tournaments get no grants.
+    A new link counts as host-added (#413). Explicit ``Referee.login_roles`` choices were
+    validated when saved and are granted as configured. Without a stored choice, only the
+    known creator's current non-committee defaults apply. Without that actor, only the account
+    is linked. One automatic mail is sent when ``request`` is given; archives get no grants.
     """
     email = (user.email or "").strip()
     if not email:
@@ -38,19 +38,22 @@ def link_referees(user, request=None) -> int:
             continue
         linked += 1
         fill_if_blank(referee)  # a blank only; a number a host entered is asked about
-        created = (
-            LogEntry.objects.get_for_object(referee)
-            .filter(action=LogEntry.Action.CREATE)
-            .select_related("actor")
-            .first()
-        )
-        if created is None or created.actor is None:
-            continue
+        actor = None
+        if referee.login_roles is None:
+            created = (
+                LogEntry.objects.get_for_object(referee)
+                .filter(action=LogEntry.Action.CREATE)
+                .select_related("actor")
+                .first()
+            )
+            if created is None or created.actor is None:
+                continue
+            actor = created.actor
         grant_default_roles(
             request,
             referee.tournament,
             user,
-            actor=created.actor,
+            actor=actor,
             added_by=HOST_ADDED,
             reason="referee sign-in link",
             keys=referee.login_roles,

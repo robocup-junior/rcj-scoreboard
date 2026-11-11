@@ -344,7 +344,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         return role_ticks(self._tournament, self.recorded_by, ticked=ticked)
 
     def _stored_login_roles(self, email):
-        """Store choices that narrow the known creator's current grants at first login."""
+        """Store explicit login choices or keep the legacy default path."""
         return stored_login_roles(
             self.recorded_by,
             self._tournament,
