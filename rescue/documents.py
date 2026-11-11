@@ -1256,7 +1256,17 @@ def render_version_blocks(config, document, version):
     points at the live row of its question (that is what the review download URL takes);
     ``DocumentFileServeView`` swaps in the version's storage object for ``?version=<pk>``."""
     live = {f.question_id: f for f in document.files.all()}
+
+    def kept_file(qid, entry):
+        if entry is None:
+            return None
+        return {
+            "pk": live[qid].pk if qid in live else None,
+            "original_name": entry["original_name"],
+        }
+
     blocks = []
+    shown_answers, shown_files = set(), set()
     for block in config.blocks:
         questions = []
         for question in block.get("questions", []):
@@ -1265,17 +1275,40 @@ def render_version_blocks(config, document, version):
             rendered = {
                 **question,
                 "answer": version.answers.get(qid, ""),
-                "file": (
-                    {"pk": live[qid].pk, "original_name": entry["original_name"]}
-                    if entry and qid in live
-                    else None
-                ),
+                "file": kept_file(qid, entry),
                 "errors": [],
             }
             if question.get("type") == "choice":
                 rendered["picked_labels"] = choice_labels(question, rendered["answer"])
+            if question.get("type") in DOCUMENT_FILE_QUESTION_TYPES:
+                shown_files.add(qid)
+            elif question.get("type") != "explanationOnly":
+                shown_answers.add(qid)
             questions.append(rendered)
         blocks.append({**block, "questions": questions})
+    # Versions predate form snapshots: retain the stored IDs and values, without
+    # presenting a current or invented label as the removed question's old wording.
+    remaining = [
+        {
+            "question_id": qid,
+            "title": qid,
+            "type": "saved",
+            "answer": json.dumps(version.answers[qid], ensure_ascii=False, indent=2),
+        }
+        for qid in sorted(set(version.answers) - shown_answers)
+    ]
+    remaining += [
+        {
+            "question_id": entry["question_id"],
+            "title": entry["question_id"],
+            "type": "file",
+            "file": kept_file(entry["question_id"], entry),
+        }
+        for entry in version.files
+        if entry["question_id"] not in shown_files
+    ]
+    if remaining:
+        blocks.append({"title": "Saved content outside the current form", "questions": remaining})
     return blocks
 
 
