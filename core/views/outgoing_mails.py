@@ -278,13 +278,14 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             return ("mailing", mailing) if mailing else None
         if key.startswith("held-"):
             email = key[5:].strip().lower()
-            if (
-                not self.staff.everything
-                and not Team.objects.filter(
-                    pk__in=self.mail_teams(), contacts__email__iexact=email
-                ).exists()
-            ):
-                return None
+            if not self.staff.everything:
+                recipient = audience(self.tournament).get(email)
+                if recipient is None:
+                    return None
+                contact = self.mail_teams().filter(pk__in=recipient.team_ids).exists()
+                referee = bool(recipient.referee_ids) and self.sees_referees()
+                if not contact and not referee:
+                    return None
             states = NotifiedItemState.objects.filter(
                 tournament=self.tournament,
                 email=email,
