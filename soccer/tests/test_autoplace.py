@@ -1057,3 +1057,24 @@ def test_a_referee_who_would_lose_a_short_lunch_gap_is_picked_last(tournament, l
     assert match.scheduled_start == at(tournament, 12, 10)
     assigned = list(MatchReferee.objects.filter(match=match).values_list("referee", flat=True))
     assert assigned == [already_without_lunch.pk] and has_lunch_gap.pk not in assigned
+
+
+@pytest.mark.parametrize("tz_name", ["Europe/Bratislava", "America/New_York"])
+def test_retained_referee_window_keeps_the_tournament_local_grid(tournament, league, tz_name):
+    tournament.timezone = tz_name
+    tournament.start_date = tournament.end_date = datetime.date(2027, 7, 15)
+    tournament.save()
+    slot_25(tournament)
+    open_field(tournament, start=datetime.time(9), end=datetime.time(10))
+    ref = eligible_referee(league, starts_at=at(tournament, 9, 10), ends_at=at(tournament, 10))
+    stage = StageFactory(league=league, stage_type="swiss")
+    round_ = StageRound.objects.create(stage=stage, index=2)
+    match = pending_match(stage, stage_round=round_, home_team=None, away_team=None)
+    assign_referee(match, ref)
+
+    for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
+        report = run(stage)
+        assert report.unplaced == []
+        assert report.placed[0].start == at(tournament, 9, 25)
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 25)

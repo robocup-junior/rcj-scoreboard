@@ -477,7 +477,10 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
     for rank, (pitch, windows) in enumerate(state.eligible_fields):
         for ref in referees:
             windows = [
-                (max(ws, rs), min(we, re))
+                (
+                    max(ws, rs).astimezone(ws.tzinfo),
+                    min(we, re).astimezone(ws.tzinfo),
+                )
                 for ws, we in windows
                 for rs, re in state.ref_availability.get(ref.pk, ())
                 if max(ws, rs) < min(we, re)
