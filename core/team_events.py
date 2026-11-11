@@ -347,7 +347,7 @@ def scope_league_ids_of_data(tournament, data: dict) -> set[int]:
 # --- Busy time -------------------------------------------------------------------------
 
 
-def _blocking(tournament, start, end):
+def _blocking(tournament, start, end, *, include_try=True):
     """Scheduled events that keep teams, tables and people busy. "Info only" events and the
     venue-level kinds (read by ``venue_events``) never do."""
     qs = (
@@ -359,11 +359,13 @@ def _blocking(tournament, start, end):
         qs = qs.filter(ends_at__gt=start)
     if end is not None:
         qs = qs.filter(starts_at__lt=end)
+    if not include_try:
+        qs = qs.exclude(scheduling="try")
     return qs
 
 
 def team_event_spans(
-    tournament, team_ids: Iterable[int] | None = None, *, start=None, end=None
+    tournament, team_ids: Iterable[int] | None = None, *, start=None, end=None, include_try=True
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
     """``{team id: [(start, end, event name), ...]}``: scheduled events keep a team busy.
 
@@ -371,7 +373,11 @@ def team_event_spans(
     number of queries however many events there are.
     """
     wanted = None if team_ids is None else set(team_ids)
-    events = list(_blocking(tournament, start, end).prefetch_related("teams", "leagues"))
+    events = list(
+        _blocking(tournament, start, end, include_try=include_try).prefetch_related(
+            "teams", "leagues"
+        )
+    )
     members = audiences(events)
     spans: dict[int, list] = defaultdict(list)
     for event in events:
@@ -384,7 +390,7 @@ def team_event_spans(
 
 
 def staff_event_spans(
-    tournament, referee_ids: Iterable[int] | None = None, *, start=None, end=None
+    tournament, referee_ids: Iterable[int] | None = None, *, start=None, end=None, include_try=True
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
     """``{referee id: [(start, end, event name), ...]}``: scheduled events a referee is part of.
 
@@ -394,7 +400,7 @@ def staff_event_spans(
     """
     wanted = None if referee_ids is None else set(referee_ids)
     events = list(
-        _blocking(tournament, start, end).prefetch_related(
+        _blocking(tournament, start, end, include_try=include_try).prefetch_related(
             "teams", "leagues", "staff_referees", "staff_users"
         )
     )
@@ -410,10 +416,10 @@ def staff_event_spans(
 
 
 def field_event_spans(
-    tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None
+    tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None, include_try=True
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
     """``{field id: [(start, end, event name), ...]}``: tables held by a scheduled event."""
-    qs = _blocking(tournament, start, end).filter(fields__isnull=False)
+    qs = _blocking(tournament, start, end, include_try=include_try).filter(fields__isnull=False)
     if field_ids is not None:
         qs = qs.filter(fields__in=list(field_ids))
     spans: dict[int, list] = defaultdict(list)
