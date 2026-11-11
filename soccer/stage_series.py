@@ -12,9 +12,8 @@ Nothing here is a new kind of stage. The services that already exist do the work
 * **a group phase is one round-robin stage whose entries carry a ``group`` number.** The
   round-robin generator already plays a double or single round robin inside each group. The
   group count is remembered in the wizard state (``core.wizard.series_meta``) until teams exist;
-* "top K of each group" is carried by ``takes_to_place = K x groups`` on the receiving stage,
-  and ``soccer.services.auto_seed.source_ranking`` ranks a grouped stage by place in its group
-  first, so "places 1..K x groups" are exactly the top K of every group;
+* "top K of each group" is carried by ``takes_to_place = K x groups`` and receiving intake
+  metadata; auto-seeding uses group-first order for it and overall standings for best N;
 * fixtures: round-robin and Swiss round 1 come from ``soccer.fixtures.generate_fixtures`` for the
   league's first stage when it has teams; a knockout gets its bracket slots from
   ``plan_single_elim``. Later non-knockout stages are filled from their source once it is played.
@@ -38,7 +37,7 @@ from core.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry
 from soccer.fixtures import generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.fixtures.single_elim import plan_single_elim
+from soccer.fixtures.single_elim import is_planned_row, plan_single_elim
 from soccer.intake import capacity as intake_capacity
 from soccer.models import (
     SOCCER_LEAGUE_APP,
@@ -421,12 +420,14 @@ def _edit(stage: Stage, row: Row, source, taken, result: Result) -> None:
         if getattr(config, key) != value:
             setattr(config, key, value)
             changes.append(key)
-    if source is not None and config.seed_source_stage_id != source.pk:
-        config.seed_source_stage = source
-        changes.append("seed_source_stage")
-    if config.takes_to_place != taken:
-        config.takes_to_place = taken
-        changes.append("takes_to_place")
+    # The series has no controls for a consolation's chosen source or full place range.
+    if config.takes_from_place == 1 and not config.takes_left_out:
+        if source is not None and config.seed_source_stage_id != source.pk:
+            config.seed_source_stage = source
+            changes.append("seed_source_stage")
+        if config.takes_to_place != taken:
+            config.takes_to_place = taken
+            changes.append("takes_to_place")
     if changes:
         config.save(update_fields=changes)
 
@@ -471,8 +472,11 @@ def snake_groups(teams: list, count: int) -> list[tuple[object, int]]:
 
 def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -> None:
     """The league's teams into the first stage (in groups for a group phase), then its fixtures,
-    unless the stage already has entries or fixtures."""
-    if first.entries.exists() or first.matches.exists():
+    unless the stage already has entries or populated fixtures."""
+    if first.entries.exists():
+        return
+    matches = list(first.matches.all())
+    if matches and (row.kind != KNOCKOUT or not all(is_planned_row(m) for m in matches)):
         return
     teams = team_order(league)
     if not teams:
