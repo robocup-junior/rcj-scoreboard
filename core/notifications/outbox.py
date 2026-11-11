@@ -330,10 +330,14 @@ def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None
                 mail.kind == Kind.REMINDER
                 and mail.sent_at is None
                 and mail.payload.get("expires_at")
-                and reason == "The reminder's start time has changed."
+                and reason
+                in (
+                    "The reminder's start time has changed.",
+                    "The reminder's item is no longer on the schedule.",
+                )
             ):
-                # Queuing consumes reminder points. A discarded, unsent start must be
-                # eligible again if restored, without resetting a newer start's points.
+                # Queuing consumes reminder points. A discarded, unsent item or start
+                # must be eligible if restored, without resetting a newer start's points.
                 NotifiedItemState.objects.filter(
                     tournament_id=mail.tournament_id,
                     email__iexact=mail.to_email,
