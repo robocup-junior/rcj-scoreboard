@@ -101,6 +101,12 @@
   function syncUrl() {
     if (STAGE != null) return; // an embed keeps its state to itself; the page owns the URL
     const p = new URLSearchParams();
+    if (D.personMode) {
+      const current = new URLSearchParams(location.search);
+      for (const key of ['mode', 'league', 'experience', 'q', 'referee']) {
+        for (const value of current.getAll(key)) p.append(key, value);
+      }
+    }
     p.set('view', S.view);
     if (S.level === 'blocks') p.set('detail', 'blocks');
     if (S.day !== 'tour') p.set('day', S.day);
@@ -194,8 +200,13 @@
   }
   async function reload() {
     try {
-      const r = await fetch(D.urls.data, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      if (r.ok) D = await r.json();
+      const url = new URL(D.urls.data, location.href);
+      url.searchParams.set('next', location.pathname + location.search);
+      const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      if (r.ok) {
+        D = await r.json();
+        if (typeof D.list_html === 'string') $('[data-list-host]').innerHTML = D.list_html;
+      }
     } catch (e) { /* keep what we have */ }
     index();
     for (const k of [...S.sel]) if (!MATCH[k] && !(k.startsWith('event:') && EVENT[k.slice(6)])) S.sel.delete(k);
@@ -1078,7 +1089,7 @@
           button: j.strong ? 'Move them anyway (red)' : 'Move them anyway',
         });
         if (!res.ok) return false;
-        confirm = { shift: true, strong: !!j.strong };
+        confirm = { shift: true, strong: !!j.strong, token: j.token };
         continue;
       }
       toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
@@ -1159,7 +1170,8 @@
     for (const day of $$('[data-list-day]')) {
       const rows = $$('[data-item]', day);
       const shown = rows.filter((r) => !r.hidden).length;
-      day.hidden = rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length > 0;
+      day.hidden = (S.day !== 'tour' && day.dataset.listDay !== S.day)
+        || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length > 0);
     }
   }
   function counts() {

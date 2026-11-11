@@ -60,6 +60,22 @@ def test_non_finite_or_huge_ranking_points_are_refused(client, host, league, pos
     assert (league.tournament.award_scoring or {}) == before
 
 
+@pytest.mark.parametrize("criterion", ["interview", "sportsmanship", "community"])
+@pytest.mark.parametrize("maximum", ["1000", "1000.01", "5000"])
+def test_criterion_maximum_obeys_the_same_point_limit(client, host, league, criterion, maximum):
+    before = dict(league.tournament.award_scoring or {})
+    response = client.post(
+        _settings_url(league),
+        {"top_points": "10", "base": "10", f"max_{criterion}": maximum},
+    )
+    assert response.status_code == 302
+    league.tournament.refresh_from_db()
+    if maximum == "1000":
+        assert league.tournament.award_scoring["maxima"][criterion] == 1000
+    else:
+        assert (league.tournament.award_scoring or {}) == before
+
+
 # V4-11 -----------------------------------------------------------------------------------
 
 

@@ -9,6 +9,7 @@ import zoneinfo
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -27,6 +28,7 @@ from core.actions import (
     stage_type_label,
     stage_url,
 )
+from core.audit import log_change
 from core.hours import TournamentHours, tournament_days
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
@@ -35,6 +37,7 @@ from core.roles import Cap
 from soccer import warnings as registry
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, MatchReferee, Referee, ScheduleTemplate, SoccerStageConfig
+from soccer.schedule_changes import ScheduleChangeError, rest_minutes
 from soccer.scheduling import (
     UnplacedReason,
     _lock_tournament_rows,
@@ -545,6 +548,46 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                     actor=request.user,
                     round_index=self.build_plan().selected_round,
                 )
+                lines = [
+                    f"{p.match.code}: "
+                    f"{registry.sentence(registry.SHORT_NOTICE, minutes=rest_minutes(p.match))}"
+                    for p in result.short_notice
+                ]
+                if lines and registry.SHORT_NOTICE not in registry.confirmed_from_post(
+                    request.POST
+                ):
+                    raise ScheduleChangeError(
+                        lines,
+                        needs_confirm=True,
+                        confirm_kinds={registry.SHORT_NOTICE},
+                        level=registry.AMBER,
+                    )
+                for placement in result.short_notice:
+                    log_change(
+                        placement.match,
+                        action=LogEntry.Action.UPDATE,
+                        actor=request.user,
+                        changes={"confirmed_short_notice": ["", str(placement.start)]},
+                    )
+        except ScheduleChangeError as exc:
+            # Leaving the transaction rolls back the whole fill/reset before asking.
+            plan = self.build_plan()
+            ctx = ImportanceContext()
+            plan.proposed_placed = [
+                _proposed_row(p, self.tournament.timezone, ctx) for p in result.placed
+            ]
+            plan.proposed_unplaced = [_unplaced_row(u) for u in result.unplaced]
+            return self.render_to_response(
+                self.get_context_data(
+                    plan=plan,
+                    autoplace_confirm={
+                        "lines": exc.errors,
+                        "kinds": sorted(exc.confirm_kinds),
+                        "level": exc.level,
+                        "action": ACTION_RESET if reset else "fill",
+                    },
+                )
+            )
         except ValueError as exc:
             return self.render_error(str(exc))
         tz_name = self.stage.league.tournament.timezone

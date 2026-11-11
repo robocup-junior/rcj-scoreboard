@@ -145,7 +145,7 @@ class TestConfirm:
         assert target.entries.count() == 4
 
     def test_generator_failure_keeps_seeded_entries(self, host_client, advanceable, monkeypatch):
-        def boom(stage, *, actor=None, fingerprint=None, edits=None):
+        def boom(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
             raise FixtureGenerationError("synthetic generator failure")
 
         monkeypatch.setattr("soccer.views.advance.generate_fixtures", boom)
@@ -470,6 +470,46 @@ class TestPlannedBracket:
         assert not semi.is_pairing_pending
         final = Match.objects.get(stage=target, code__endswith=":F")
         assert final.is_pairing_pending
+
+    def test_one_click_fill_requires_red_confirmation_for_a_team_overlap(
+        self, host_client, advanceable, tournament, league
+    ):
+        target = self._setup(host_client, advanceable, tournament)
+        source = target.soccer_config.seed_source_stage
+        team = source.entries.order_by("seed").first().team
+        start = timezone.make_aware(dt.datetime.combine(tournament.start_date, dt.time(9)))
+        planned = target.matches.order_by("sequence").first()
+        planned.scheduled_start = start
+        planned.field = tournament.fields.first()
+        planned.save()
+        other = StageFactory(league=league, order=target.order + 1)
+        MatchFactory(
+            stage=other,
+            home_team=team,
+            scheduled_start=start,
+            field=FieldFactory(tournament=tournament),
+        )
+        template = tournament.schedule_template
+        template.rest_threshold_minutes = 0
+        template.save()
+
+        refused = _advance(host_client, target)
+
+        assert refused.status_code == 200
+        assert b'name="confirm_red"' in refused.content
+        planned.refresh_from_db()
+        assert planned.home_team_id is None
+        amber = _advance(host_client, target, confirm_blocked="1", confirm_kinds=["team_overlap"])
+        assert amber.status_code == 200
+        accepted = _advance(host_client, target, confirm_red="1", confirm_kinds=["team_overlap"])
+        assert accepted.status_code == 302
+        planned.refresh_from_db()
+        assert planned.home_team_id is not None
+        assert LogEntry.objects.filter(
+            content_type__model="match",
+            object_pk=str(planned.pk),
+            changes__has_key="confirmed_team_overlap",
+        ).exists()
 
     def test_a_short_supply_fills_what_it_can_of_the_planned_rows(
         self, host_client, advanceable, tournament

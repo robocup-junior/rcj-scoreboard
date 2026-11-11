@@ -794,7 +794,7 @@ def test_a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_cl
     assert "→" in j["head"]
     w.o.refresh_from_db()
     assert w.o.scheduled_start == at(w.t, 9)  # nothing written yet
-    r = post(host_client, url, {**body, "confirm": {"shift": True}})
+    r = post(host_client, url, {**body, "confirm": {"shift": True, "token": j["token"]}})
     assert r.status_code == 200, r.content
     w.o.refresh_from_db()
     w.x.refresh_from_db()
@@ -814,7 +814,11 @@ def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
     body = shift_body(w, [w.m], 50)
     asked = post(host_client, url, {**body, "confirm": {"shift": True}})
     assert asked.status_code == 409 and asked.json()["strong"]
-    ok = post(host_client, url, {**body, "confirm": {"shift": True, "strong": True}})
+    ok = post(
+        host_client,
+        url,
+        {**body, "confirm": {"shift": True, "strong": True, "token": asked.json()["token"]}},
+    )
     assert ok.status_code == 200
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9, 50)

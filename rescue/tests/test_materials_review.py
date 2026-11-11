@@ -1,5 +1,7 @@
 """#402 PR6: the soccer review flow, the level picker and reviewer conflicts."""
 
+import re
+
 import pytest
 from auditlog.models import LogEntry
 from django.db import connection
@@ -353,3 +355,113 @@ def test_bad_levels_are_refused():
     dup = [{"label": "A", "points": 1}, {"label": "B", "points": 1}]
     assert validate_review_blocks_payload(block(levels=dup))
     assert validate_review_blocks_payload(block(bonus="yes"))
+
+
+def _host_assignment(client, world, *, confirm=False):
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
+    client.force_login(host)
+    reviewer = DocumentReviewer.objects.get(user=world["reviewer"], league=world["league"])
+    data = {
+        "action": "add",
+        "review_block": world["config"].review_blocks.first().pk,
+        "reviewer": reviewer.pk,
+        "team": world["team"].pk,
+    }
+    if confirm:
+        data["confirm_conflict"] = "1"
+    return host, client.post(_url(world, "assignments"), data)
+
+
+def test_confirmed_conflict_assignment_remains_in_queue_with_review_action(client, world):
+    world["team"].contacts.create(email=world["reviewer"].email, kind="mentor")
+    other = TeamFactory(league=world["league"], name="Unconfirmed Bravo")
+    other.contacts.create(email=world["reviewer"].email, kind="mentor")
+    TeamDocument.objects.create(profile=get_or_create_team_profile(other), config=world["config"])
+    _host_assignment(client, world, confirm=True)
+    assert ReviewAssignment.objects.get().conflict_confirmed
+    client.force_login(world["reviewer"])
+    team_url = _url(world, "team", team_pk=world["team"].pk)
+    assert client.get(team_url).status_code == 200
+    response = client.get(_url(world, "queue"))
+    assert response.status_code == 200
+    assert world["team"].name in response.content.decode()
+    assert f'href="{team_url}"' in response.content.decode()
+    assert other.name not in response.content.decode()
+
+
+def test_confirming_existing_assignment_persists_and_audits_only_the_change(client, world):
+    _host_assignment(client, world)
+    assignment = ReviewAssignment.objects.get()
+    assert not assignment.conflict_confirmed
+    world["team"].contacts.create(email=world["reviewer"].email, kind="mentor")
+    client.force_login(world["reviewer"])
+    assert client.get(_url(world, "team", team_pk=world["team"].pk)).status_code == 403
+    _host_assignment(client, world)
+    assignment.refresh_from_db()
+    assert not assignment.conflict_confirmed
+    host, response = _host_assignment(client, world, confirm=True)
+    assert response.status_code == 302
+    assignment.refresh_from_db()
+    assert assignment.conflict_confirmed
+    entries = LogEntry.objects.filter(
+        content_type__model="reviewassignment",
+        object_pk=str(assignment.pk),
+        action=LogEntry.Action.UPDATE,
+    )
+    entry = entries.get()
+    assert entry.actor == host
+    assert entry.changes_dict["conflict_confirmed"] == ["False", "True"]
+    assert entry.additional_data["conflict_confirmed"] == {"reviewer": world["reviewer"].email}
+    _host_assignment(client, world, confirm=True)
+    assert entries.count() == 1
+    assert ReviewAssignment.objects.count() == 1
+    client.force_login(world["reviewer"])
+    assert client.get(_url(world, "team", team_pk=world["team"].pk)).status_code == 200
+
+
+def _float_level_question(world):
+    question = world["config"].review_blocks.first().questions.first()
+    question.levels = [{**level, "points": float(level["points"])} for level in question.levels]
+    question.save(update_fields=["levels"])
+    return question
+
+
+def test_rendered_integral_float_level_can_be_submitted(client, world):
+    question = _float_level_question(world)
+    client.force_login(world["reviewer"])
+    url = _url(world, "team", team_pk=world["team"].pk)
+    html = client.get(url).content.decode()
+    values = re.findall(rf'name="{question.pk}" value="([^"]*)"', html)
+    rendered = next(value for value in values if value and float(value) == 3)
+    response = client.post(
+        url, {**_scores(world, 3), str(question.pk): rendered, "action": "submit"}
+    )
+    assert response.status_code == 302
+    assert rendered == "3"
+    assert DocumentReview.objects.get(document=world["document"]).scores[str(question.pk)] == 3
+
+
+def test_saved_integer_score_is_checked_for_integral_float_level(client, world):
+    question = _float_level_question(world)
+    DocumentReview.objects.create(
+        document=world["document"], reviewer=world["reviewer"], scores={str(question.pk): 3}
+    )
+    client.force_login(world["reviewer"])
+    html = client.get(_url(world, "team", team_pk=world["team"].pk)).content.decode()
+    assert re.search(rf'name="{question.pk}" value="3" checked', html)
+
+
+def test_level_picker_shows_seeded_criteria_and_escapes_custom_plain_text(client, world):
+    question = world["config"].review_blocks.first().questions.first()
+    criteria = [level["description"] for level in question.levels]
+    client.force_login(world["reviewer"])
+    url = _url(world, "team", team_pk=world["team"].pk)
+    html = client.get(url).content.decode()
+    for description in criteria:
+        assert description in html
+    question.levels[0]["description"] = '<script>alert("criteria")</script>\nRead the diagram.'
+    question.save(update_fields=["levels"])
+    html = client.get(url).content.decode()
+    assert '<script>alert("criteria")</script>' not in html
+    assert "&lt;script&gt;" in html and "Read the diagram." in html

@@ -145,8 +145,9 @@ def test_v1_13_a_second_advance_post_keeps_the_first_report(host_client, advance
     assert b"Generated" in page.content or b"match" in page.content
 
 
-def test_v1_15_the_teams_step_keeps_the_sources_planned_swiss_rounds_until_generate(
-    host_client, league
+@pytest.mark.parametrize("one_click", [False, True])
+def test_v1_15_source_planned_swiss_rounds_are_kept_until_generation(
+    host_client, league, one_click
 ):
     from soccer.fixtures import generate_swiss_round
     from soccer.tests.factories import make_soccer_stage
@@ -164,16 +165,18 @@ def test_v1_15_the_teams_step_keeps_the_sources_planned_swiss_rounds_until_gener
     SoccerStageConfigFactory(stage=target, se_bracket_size=2, seed_source_stage=source)
     ids = [t.pk for t in Team.objects.filter(league=source.league).order_by("start_number")[:2]]
 
-    host_client.post(
-        _url(target, "soccer:advance_teams"),
+    response = host_client.post(
+        _url(target, "soccer:advance_confirm" if one_click else "soccer:advance_teams"),
         {"selection": "1", "advance": ids, "confirm_replace": "1"},
     )
 
+    assert response.status_code == 302
     assert target.entries.count() == 2
-    assert planned.count() == 4  # still planned: the host may leave the wizard here
+    if not one_click:
+        assert planned.count() == 4  # still planned: the host may leave the wizard here
 
-    html = host_client.get(_url(target, "soccer:advance_generate")).content.decode()
-    host_client.post(_url(target, "soccer:advance_generate"), _hidden(html))
+        html = host_client.get(_url(target, "soccer:advance_generate")).content.decode()
+        host_client.post(_url(target, "soccer:advance_generate"), _hidden(html))
 
     assert Match.objects.filter(stage=target).exists()
     assert not Match.objects.filter(stage=source, stage_round__paired_at__isnull=True).exists()
@@ -261,6 +264,37 @@ class TestFillingAPlannedRowChecksItsTeams:
         round_ = generate_swiss_round(stage, keep_planned=True)
 
         assert round_.paired_at is not None
+
+    def test_new_short_notice_warning_keeps_the_previous_red_confirmation(
+        self, host_client, league, monkeypatch
+    ):
+        import datetime
+        import re
+        from types import SimpleNamespace
+
+        from soccer.fixtures import fill_checks
+
+        stage, planned = self._world(league)
+        template = league.tournament.schedule_template
+        template.rest_threshold_minutes = 30
+        template.save()
+        now = [planned[0].scheduled_start - datetime.timedelta(minutes=31)]
+        monkeypatch.setattr(fill_checks, "timezone", SimpleNamespace(now=lambda: now[0]))
+        first = self._post(host_client, stage)
+        assert first.status_code == 200
+        first_kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', first.content.decode())
+        assert "team_overlap" in first_kinds and "short_notice" not in first_kinds
+
+        now[0] += datetime.timedelta(minutes=2)
+        second = self._post(host_client, stage, confirm_red="1", confirm_kinds=first_kinds)
+        second_kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', second.content.decode())
+
+        assert second.status_code == 200
+        assert set(first_kinds) | {"short_notice"} <= set(second_kinds)
+        assert b'name="confirm_red"' in second.content
+        accepted = self._post(host_client, stage, confirm_red="1", confirm_kinds=second_kinds)
+        assert accepted.status_code == 302
+        assert StageRound.objects.get(stage=stage, index=2).paired_at is not None
 
 
 def test_v1_18_the_indexed_conflict_map_equals_comparing_every_pair(league):

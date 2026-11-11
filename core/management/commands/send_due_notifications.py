@@ -20,7 +20,11 @@ class Command(BaseCommand):
     help = "Plan due notifications and send the queued ones (one pass; idempotent)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--dry-run", action="store_true", help="Write nothing, send nothing.")
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Preview notifications and queued mail without writes or sends.",
+        )
         parser.add_argument(
             "--check",
             action="store_true",
@@ -41,7 +45,14 @@ class Command(BaseCommand):
         result = run_pass(dry_run=options["dry_run"])
         drained = result.drain
         if options["dry_run"]:
-            self.stdout.write(f"Would send {len(drained.would_send)} notification(s).")
+            self.stdout.write(
+                f"Would send {len(drained.would_send) + drained.would_send_new} notification(s)."
+            )
+            if result.scheduled_mailings_omitted:
+                self.stderr.write(
+                    f"{result.scheduled_mailings_omitted} due scheduled mailing(s) not forecast. "
+                    "Dry-run does not expand scheduled mailings."
+                )
         else:
             self.stdout.write(
                 f"sent={drained.sent} retried={drained.retried} failed={drained.failed} "

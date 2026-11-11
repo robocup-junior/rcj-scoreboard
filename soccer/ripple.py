@@ -25,14 +25,16 @@ from soccer.models import Match
 from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
+    _block_label,
     _fresh_changes,
     blocked_overlaps,
-    event_overlap_labels,
     off_grid_label,
     placement_problems,
     rest_shortfalls,
     short_notice,
     short_notice_minutes,
+    soft_blocked_overlaps,
+    team_event_overlaps,
 )
 from soccer.scheduling import _build_preload, effective_match_duration, rest_gap
 
@@ -163,6 +165,7 @@ def _dump(ripple, tournament_pk):
                 for m in ripple.moves
             ],
             "accepted": accepted,
+            "warnings": sorted({(c.match.pk, c.kind, c.message) for c in ripple.collisions}),
             "confirm_grid": ripple.has_off_grid,
             "watched": sorted(watched.items()),
         },
@@ -222,8 +225,22 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         for kind in sorted(problems | set(by_kind)):
             for other in by_kind.get(kind) or [None]:
                 ripple.collisions.append(Collision(match, kind, _label(kind, other), other))
-        for label in event_overlap_labels(placement, state, tz):
-            ripple.collisions.append(Collision(match, kinds.TEAM_EVENT_OVERLAP, label))
+        for label in team_event_overlaps(placement, state, tz):
+            ripple.collisions.append(
+                Collision(
+                    match,
+                    kinds.TEAM_EVENT_OVERLAP,
+                    registry.sentence(kinds.TEAM_EVENT_OVERLAP, what=label),
+                )
+            )
+        for block in soft_blocked_overlaps(placement, state):
+            ripple.collisions.append(
+                Collision(
+                    match,
+                    registry.SOFT_BLOCK,
+                    registry.sentence(registry.SOFT_BLOCK, label=_block_label(block, tz)),
+                )
+            )
         if match.is_played:
             ripple.collisions.append(
                 Collision(match, registry.PLAYED_MATCH, registry.sentence(registry.PLAYED_MATCH))
