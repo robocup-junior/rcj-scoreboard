@@ -442,6 +442,25 @@ def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, s
     assert token.consumed_at is not None
 
 
+def test_recovery_still_records_a_committed_result_after_archive(
+    submit, match, token, scorer, monkeypatch
+):
+    _complete(match, scorer)
+    real_recover = MatchResultAPIView._recover_after_cas_miss
+
+    def archive_before_recovery(self, tok, current, sub):
+        _archive(current)
+        return real_recover(self, tok, current, sub)
+
+    monkeypatch.setattr(MatchResultAPIView, "_recover_after_cas_miss", archive_before_recovery)
+    response = submit()
+    assert response.status_code == 200
+    assert response.json()["propagation_failed"] is True
+    token.refresh_from_db()
+    assert token.consumed_at is not None
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
 def test_cas_miss_rechecks_a_concurrent_same_key_winner(submit, token, monkeypatch):
     def lose_to_different_payload(**kwargs):
         _store(token, _request_hash(9, 9, ""))
@@ -826,6 +845,66 @@ class TestRevocationLocks:
         assert (submitted, revoked) == ([200], [302])
         match.refresh_from_db()
         assert match.status == Match.Status.COMPLETED
+        token.refresh_from_db()
+        assert token.consumed_at is not None
+        assert token.revoked_at is not None
+
+    def test_recovery_and_revocation_do_not_deadlock(
+        self, submit, match, token, scorer, monkeypatch
+    ):
+        _complete(match, scorer)
+        at_propagation, tournament_locked = threading.Event(), threading.Event()
+        real_propagate = api_views.resolve_downstream_placeholders_best_effort
+        real_lock = match_edit._lock_league_for_tokens
+
+        def gated_propagate(*args, **kwargs):
+            at_propagation.set()
+            # Before the fix, revoke can take the tournament while recovery holds
+            # the token. With consistent ordering it waits until recovery finishes.
+            tournament_locked.wait(timeout=5)
+            return real_propagate(*args, **kwargs)
+
+        def signal_tournament_locked(*args, **kwargs):
+            result = real_lock(*args, **kwargs)
+            tournament_locked.set()
+            return result
+
+        monkeypatch.setattr(
+            api_views, "resolve_downstream_placeholders_best_effort", gated_propagate
+        )
+        monkeypatch.setattr(match_edit, "_lock_league_for_tokens", signal_tournament_locked)
+        host = Client()
+        host.force_login(UserFactory(is_superuser=True))
+        url = reverse(
+            "soccer:match_referee_app_revoke",
+            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        )
+        responses, errors = [], []
+
+        def recover():
+            try:
+                responses.append(submit())
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=recover)
+        thread.start()
+        try:
+            assert at_propagation.wait(timeout=30)
+            try:
+                revoke = host.post(url)
+            except Exception as exc:
+                errors.append(exc)
+        finally:
+            thread.join(timeout=30)
+        assert not thread.is_alive()
+        assert errors == []
+        assert revoke.status_code == 302
+        assert len(responses) == 1
+        assert responses[0].status_code == 200
+        assert responses[0].json()["propagation_failed"] is False
         token.refresh_from_db()
         assert token.consumed_at is not None
         assert token.revoked_at is not None

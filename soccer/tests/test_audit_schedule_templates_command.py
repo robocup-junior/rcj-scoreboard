@@ -1,9 +1,13 @@
+import threading
+import time
 from io import StringIO
 from unittest.mock import patch
 
 import pytest
 from django.core.management import call_command
+from django.db import connection, transaction
 
+from core.models import Tournament
 from core.tests.factories import TournamentFactory
 from soccer.models import ScheduleTemplate
 
@@ -110,3 +114,54 @@ def test_repair_force_writes_to_archived_tournaments():
 def test_a_plain_report_still_lists_archived_orphans():
     _archived_orphan()
     assert "Found 2 tournament(s)" in _audit()
+
+
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="needs PostgreSQL row locks")
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("force", [False, True])
+def test_repair_rechecks_archive_after_waiting_for_the_tournament_lock(force):
+    [orphan] = _orphans(1)
+    state = {}
+    done = threading.Event()
+
+    def repair():
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                state["pid"] = cursor.fetchone()[0]
+            state["output"] = _audit("--repair", *(["--force"] if force else []))
+        except Exception as exc:
+            state["error"] = exc
+        finally:
+            done.set()
+            connection.close()
+
+    thread = threading.Thread(target=repair, daemon=True)
+    blocked = False
+    with transaction.atomic():
+        locked = Tournament.objects.select_for_update().get(pk=orphan.pk)
+        locked.is_archived = True
+        locked.save(update_fields=["is_archived", "updated_at"])
+        thread.start()
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not done.is_set():
+            if (pid := state.get("pid")) is not None:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT count(*) FROM pg_locks WHERE pid = %s AND NOT granted", [pid]
+                    )
+                    blocked = bool(cursor.fetchone()[0])
+                if blocked:
+                    break
+            time.sleep(0.05)
+    thread.join(timeout=30)
+
+    assert not thread.is_alive(), "The repair command did not finish"
+    assert "error" not in state, state
+    assert blocked, "The repair did not wait for the archive transaction"
+    orphan.refresh_from_db()
+    assert orphan.is_archived
+    assert ScheduleTemplate.objects.filter(tournament=orphan).exists() is force
+    if not force:
+        assert "Skipped 1 archived tournament(s)" in state["output"]
+        assert orphan.slug in state["output"]

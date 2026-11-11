@@ -32,8 +32,8 @@ def default_role_keys_for(tournament, actor=None, *, added_by=HOST_ADDED) -> lis
 
     Only roles ``actor`` may grant: a committee member never hands out the other
     sport's roles or a committee role. Without an actor the whole default set applies,
-    committee roles included: the automatic grants (a referee's login linking) follow a
-    host's entry, and the tournament's default-roles setting is the control.
+    committee roles included. Referee links supply the creator or saving actor and
+    exclude committee roles because the referee form offers no role choice.
     ``added_by=SELF_ADDED`` yields nothing when the tournament switched that off.
     """
     if added_by == SELF_ADDED and not tournament.default_roles_for_self_added:
@@ -58,13 +58,14 @@ def grant_default_roles(
 ) -> list[str]:
     """Give ``person`` the default roles and mail them once; returns the keys newly granted.
 
-    For grants with no role form: a referee's login being linked, at login (no ``actor``:
-    the full default set) or on the referee form (``actor`` is who saved it: only what
-    they may grant). ``granted_by`` is recorded on each grant. An inactive account or an
-    archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
+    For grants with no role form: referee links pass their creator at login or the saving
+    actor on the referee form, and use ``skip_committee=True`` to grant only non-committee
+    defaults that actor may grant. ``granted_by`` is recorded on each grant. An inactive
+    account or an archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
     the audit entries (``additional_data["reason"]``): grants with no signed-in actor need
     it to explain themselves in the Activity log. ``skip_committee`` leaves committee roles
-    out: a login link may grant no more than the person who typed the address could.
+    out when the caller offers no explicit role choice. Without ``granted_by`` the mail
+    says the roles came automatically: ``actor`` only limits which roles are granted.
     """
     if not person.is_active or tournament.is_archived:
         return []
@@ -79,6 +80,6 @@ def grant_default_roles(
             person,
             tournament,
             [ROLES[key].label for key in newly],
-            automatic=actor is None,
+            automatic=granted_by is None,
         )
     return newly

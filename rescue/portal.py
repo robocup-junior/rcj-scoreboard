@@ -6,6 +6,7 @@ It never returns a team's reusable private token to a contact's account.
 
 import secrets
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -16,6 +17,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
 from core.archive import lock_tournament
+from core.audit import REDACTED, log_change
 from core.mixins import CapabilityRequiredMixin, archive_lock
 from core.models import League, Team, Tournament
 from core.roles import Cap, Sport
@@ -233,6 +235,12 @@ class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
             profile = RescueTeamProfile.objects.select_for_update().get(pk=profile.pk)
             profile.access_token = secrets.token_urlsafe(32)
             profile.save(update_fields=["access_token"])
+            log_change(
+                profile,
+                action=LogEntry.Action.UPDATE,
+                actor=request.user,
+                changes={"access_token": [REDACTED, REDACTED]},
+            )
         messages.success(request, "Private link regenerated. Previous links no longer work.")
         return redirect(
             "tournament:team_edit", slug=self.tournament.slug, abbrev=team.league.abbrev, pk=team.pk
