@@ -130,9 +130,17 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
 
 
 def mailing_rows(mailings, tz) -> list[MailRow]:
+    mailings = list(mailings)
+    recipient_team_ids = {
+        r["team_id"] for mailing in mailings for r in mailing.fixed_recipients if r.get("team_id")
+    }
+    team_leagues = dict(
+        Team.objects.filter(pk__in=recipient_team_ids).values_list("pk", "league_id")
+    )
     rows = []
     for mailing in mailings:
         who = mailing.who
+        team_ids = {r["team_id"] for r in mailing.fixed_recipients if r.get("team_id")}
         rows.append(
             MailRow(
                 source=MAILING,
@@ -147,7 +155,8 @@ def mailing_rows(mailings, tz) -> list[MailRow]:
                 status=OutboundEmail.Status.QUEUED,
                 status_label="Queued",
                 reason=f"scheduled {_fmt(mailing.send_at, tz)} · {who}",
-                team_ids={r["team_id"] for r in mailing.fixed_recipients if r.get("team_id")},
+                team_ids=team_ids,
+                league_ids={team_leagues[tid] for tid in team_ids if tid in team_leagues},
                 actions=True,
             )
         )
