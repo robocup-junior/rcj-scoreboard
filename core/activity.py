@@ -97,6 +97,7 @@ SOURCE_LABELS = {
     "import": "Import",
     "cli": "Command line",
     "portal": "Portal link",
+    "ical": "Calendar feed",
     "system": "System",
 }
 UNINDEXED_CACHE_SECONDS = 60
@@ -173,12 +174,20 @@ class ActivityFilter:
 
             return clean
 
-        def numbered_list(exists_all: Callable[[list[int]], set[int]]):
-            """A comma list of ids; those not of this tournament drop."""
+        def numbered_list(exists_all: Callable[[list[int]], set[int]], key: str):
+            """A comma list of live or retained historical ids from this tournament."""
 
             def clean(raw):
                 numbers = [n for t in raw.split(",") if (n := _int_or_none(t.strip())) is not None]
                 known = exists_all(numbers) if numbers else set()
+                missing = set(numbers) - known
+                if missing:
+                    historical = entries.filter(
+                        reduce(or_, (involves_q(key, n) for n in missing))
+                    ).values_list(f"additional_data__involves__{key}", flat=True)
+                    for ids in historical:
+                        if isinstance(ids, list):
+                            known.update(missing.intersection(ids))
                 kept = sorted({n for n in numbers if n in known})
                 return ",".join(map(str, kept)) or None
 
@@ -203,20 +212,24 @@ class ActivityFilter:
             "from": day,
             "to": day,
             "league": numbered_list(
-                lambda ns: set(tournament.leagues.filter(pk__in=ns).values_list("pk", flat=True))
+                lambda ns: set(tournament.leagues.filter(pk__in=ns).values_list("pk", flat=True)),
+                "league_ids",
             ),
             "team": numbered_list(
                 lambda ns: set(
                     Team.objects.filter(league__tournament=tournament, pk__in=ns).values_list(
                         "pk", flat=True
                     )
-                )
+                ),
+                "team_ids",
             ),
             "referee": numbered_list(
-                lambda ns: set(tournament.referees.filter(pk__in=ns).values_list("pk", flat=True))
+                lambda ns: set(tournament.referees.filter(pk__in=ns).values_list("pk", flat=True)),
+                "referee_ids",
             ),
             "field": numbered_list(
-                lambda ns: set(tournament.fields.filter(pk__in=ns).values_list("pk", flat=True))
+                lambda ns: set(tournament.fields.filter(pk__in=ns).values_list("pk", flat=True)),
+                "field_ids",
             ),
             "match": match_code,
             "source": choice(SOURCES),

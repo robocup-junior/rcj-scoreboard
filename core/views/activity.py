@@ -130,6 +130,26 @@ class ActivityListView(_ActivityMixin, ListView):
             "referees": [(r.pk, str(r)) for r in choices["referees"]],
             "fields": [(f.pk, f.name) for f in choices["fields"]],
         }
+        live = {
+            "leagues": {x.pk for x in choices["leagues"]},
+            "teams": {t.pk for _, teams in choices["teams"] for t in teams},
+            "referees": {x.pk for x in choices["referees"]},
+            "fields": {x.pk for x in choices["fields"]},
+        }
+        for name, selected in (
+            ("leagues", flt.leagues),
+            ("teams", flt.teams),
+            ("referees", flt.referees),
+            ("fields", flt.fields),
+        ):
+            deleted = [
+                (pk, f"Deleted {name[:-1]} ({pk})") for pk in selected if pk not in live[name]
+            ]
+            if deleted:
+                if name == "teams":
+                    pick[name].append(("Deleted teams", deleted))
+                else:
+                    pick[name].extend(deleted)
         ctx.update(
             pick=pick,
             rows=rows,
@@ -174,7 +194,11 @@ class ActivityListView(_ActivityMixin, ListView):
                 active[name] = (label, texts.get(value, str(value)), raw[name])
         for name, (label, texts, values) in multi.items():
             if values:
-                active[name] = (label, [(str(v), texts.get(v, str(v))) for v in values], raw[name])
+                active[name] = (
+                    label,
+                    [(str(v), texts.get(v, f"Deleted {label.lower()} ({v})")) for v in values],
+                    raw[name],
+                )
         if flt.date_from:
             active["from"] = ("From", str(flt.date_from), raw["from"])
         if flt.date_to:
