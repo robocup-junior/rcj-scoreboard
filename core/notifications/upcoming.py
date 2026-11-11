@@ -165,6 +165,9 @@ def planned_rows(
     team_leagues = dict(
         Team.objects.filter(league__tournament=tournament).values_list("pk", "league_id")
     )
+    referee_leagues = set(
+        tournament.leagues.filter(league_type="soccer").values_list("pk", flat=True)
+    )
     rows = []
     groups: dict[tuple, MailRow] = {}
     for plan in plan_tournament(tournament, now, dry_run=True):
@@ -197,7 +200,8 @@ def planned_rows(
                     team_ids=set(plan.audience_team_ids),
                     league_ids={
                         team_leagues[tid] for tid in plan.audience_team_ids if tid in team_leagues
-                    },
+                    }
+                    | (referee_leagues if plan.for_referee else set()),
                     for_referee=plan.for_referee,
                     urgent=any(s - now <= warn for s in starts),
                     actions=True,
