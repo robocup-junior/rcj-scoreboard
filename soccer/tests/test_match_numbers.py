@@ -107,6 +107,16 @@ def test_the_entry_row_popup_takes_a_number_or_a_code(stage, host_client):
         assert host_client.get(url).status_code == 200
 
 
+def test_the_entry_row_popup_rejects_a_bye_code(stage, host_client):
+    bye = MatchFactory(stage=stage, is_bye=True, away_team=None)
+    url = reverse(
+        "soccer:match_entry_row",
+        kwargs={"slug": stage.league.tournament.slug, "ref": bye.code},
+    )
+
+    assert host_client.get(url).status_code == 404
+
+
 def test_the_legacy_entry_row_url_redirects_to_the_supported_popup(stage, host_client):
     match = MatchFactory(stage=stage)
     slug = stage.league.tournament.slug
