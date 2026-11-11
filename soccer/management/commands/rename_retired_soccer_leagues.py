@@ -105,7 +105,7 @@ class Command(BaseCommand):
                     # Nothing was recorded, so the points can use the new league's checklist.
                     checklist_name = f"{entry.name} checklist"
                     checklist = InspectionChecklist.objects.filter(
-                        tournament_id=league.tournament_id, name=checklist_name
+                        tournament_id=league.tournament_id, name=checklist_name, archived=False
                     ).first() or seed_checklist(
                         league.tournament, entry.inspection_category, checklist_name
                     )
