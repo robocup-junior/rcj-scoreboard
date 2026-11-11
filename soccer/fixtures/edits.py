@@ -254,8 +254,8 @@ def commit_review(stage, review_: EditReview, edits, fingerprint, confirmed_kind
     problems = []
     if confirmed_kinds is not None:
         problems = fill_problems(stage, review_.proposal)
-        if open_problems := [p for p in problems if p.kind not in confirmed_kinds]:
-            raise FillNeedsConfirmation(open_problems)
+        if any(p.kind not in confirmed_kinds for p in problems):
+            raise FillNeedsConfirmation(problems)
     with edit_audit_context(stage, review_):
         if edits:
             apply_entry_edits(stage, review_)

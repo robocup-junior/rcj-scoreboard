@@ -265,6 +265,37 @@ class TestFillingAPlannedRowChecksItsTeams:
 
         assert round_.paired_at is not None
 
+    def test_new_short_notice_warning_keeps_the_previous_red_confirmation(
+        self, host_client, league, monkeypatch
+    ):
+        import datetime
+        import re
+        from types import SimpleNamespace
+
+        from soccer.fixtures import fill_checks
+
+        stage, planned = self._world(league)
+        template = league.tournament.schedule_template
+        template.rest_threshold_minutes = 30
+        template.save()
+        now = [planned[0].scheduled_start - datetime.timedelta(minutes=31)]
+        monkeypatch.setattr(fill_checks, "timezone", SimpleNamespace(now=lambda: now[0]))
+        first = self._post(host_client, stage)
+        assert first.status_code == 200
+        first_kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', first.content.decode())
+        assert "team_overlap" in first_kinds and "short_notice" not in first_kinds
+
+        now[0] += datetime.timedelta(minutes=2)
+        second = self._post(host_client, stage, confirm_red="1", confirm_kinds=first_kinds)
+        second_kinds = re.findall(r'name="confirm_kinds" value="([^"]+)"', second.content.decode())
+
+        assert second.status_code == 200
+        assert set(first_kinds) | {"short_notice"} <= set(second_kinds)
+        assert b'name="confirm_red"' in second.content
+        accepted = self._post(host_client, stage, confirm_red="1", confirm_kinds=second_kinds)
+        assert accepted.status_code == 302
+        assert StageRound.objects.get(stage=stage, index=2).paired_at is not None
+
 
 def test_v1_18_the_indexed_conflict_map_equals_comparing_every_pair(league):
     from core.tests.factories import TeamFactory
