@@ -521,7 +521,8 @@ def handin_mail_status(league) -> dict:
         tournament_id=league.tournament_id,
         kind=OutboundEmail.Kind.HANDIN_LINK,
         team__league=league,
-    ).exclude(status=OutboundEmail.Status.ERROR)
+        status__in=OutboundEmail.DELIVERED_STATUSES,
+    )
     sent_to = set(rows.values_list("team_id", flat=True))
     last = rows.order_by("-created_at").first()
     new = [

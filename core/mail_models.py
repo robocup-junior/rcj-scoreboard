@@ -130,6 +130,8 @@ class OutboundEmail(models.Model):
     #: Kinds the runaway fuse (``NOTIFY_EMAILS_PER_HOUR``) counts. Welcome mail follows a
     #: host's recorded consent and follow confirmations have their own limit.
     FUSED_KINDS = (Kind.REMINDER, Kind.CHANGE)
+    #: Delivery succeeded even if the recipient has since opened or clicked it.
+    DELIVERED_STATUSES = (Status.SENT, Status.OPENED, Status.CLICKED)
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="outbound_emails"
