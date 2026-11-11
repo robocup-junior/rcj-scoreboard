@@ -268,6 +268,16 @@ def test_match_code_links_to_edit_only_for_scorers(
     assert (edit in get_html(client_for(role), schedule_url(public_tournament))) is linked
 
 
+@pytest.mark.parametrize(
+    ("role", "shown"), [("anon", False), ("viewer", False), ("scorer", False), ("host", True)]
+)
+def test_schedule_settings_button_only_for_tournament_settings(
+    client_for, public_tournament, role, shown
+):
+    settings_url = reverse("tournament:schedule_settings", kwargs={"slug": public_tournament.slug})
+    assert (settings_url in get_html(client_for(role), schedule_url(public_tournament))) is shown
+
+
 def test_query_count_does_not_grow_per_match(client, auckland, stage):
     def add_match(i):
         field = FieldFactory(tournament=auckland)

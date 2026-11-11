@@ -17,6 +17,9 @@
 {% endblock %}
 
 {% block tournament_actions %}
+  {% if "tournament.settings" in caps %}
+    <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}?next={{ request.get_full_path|urlencode }}">Schedule settings</a>
+  {% endif %}
   <button type="button" class="btn" onclick="window.print()">Print</button>
 {% endblock %}
 
