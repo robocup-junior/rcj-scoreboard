@@ -11,6 +11,7 @@ from __future__ import annotations
 from django.db import transaction
 
 from core.models import League
+from core.roles import Cap
 from soccer.inspection_criteria import BATTERY, BOOL, CHOICE, NUMBER, TEMPLATES
 from soccer.models import (
     InspectionChecklist,
@@ -259,6 +260,18 @@ def move_item(item, direction: int) -> None:
         if other.position != position:
             other.position = position
             other.save(update_fields=["position"])
+
+
+def can_change(checklist: InspectionChecklist, staff) -> bool:
+    """Unused lists keep generic setup access; used lists need every attached league's access.
+
+    Inactive points count too: archiving switches those points along with active ones.
+    The checklist's league type is classification, not ownership.
+    """
+    leagues = list(League.objects.filter(inspection_points__checklist=checklist).distinct())
+    if not leagues:
+        return Cap.LEAGUE_CONFIGURE in staff.caps()
+    return all(Cap.LEAGUE_CONFIGURE in staff.caps(league) for league in leagues)
 
 
 def used_by(checklist: InspectionChecklist) -> list[str]:

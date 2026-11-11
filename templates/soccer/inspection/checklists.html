@@ -33,10 +33,10 @@
           <td>{{ row.item_count }}</td>
           <td>{% if row.latest %}v{{ row.latest }}{% else %}<span class="text-muted">never recorded</span>{% endif %}</td>
           <td class="text-nowrap">
-            <a class="btn btn-outline-secondary btn-sm" href="{% url 'soccer:inspection_checklist_edit' slug=tournament.slug pk=row.pk %}">Edit</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'soccer:inspection_checklist_edit' slug=tournament.slug pk=row.pk %}">{% if row.can_change %}Edit{% else %}View{% endif %}</a>
             <a class="btn btn-outline-secondary btn-sm" href="{{ row.assign_url }}">Assign this checklist</a>
             <form method="post" class="d-inline" action="{% url 'soccer:inspection_checklist_copy' slug=tournament.slug pk=row.pk %}">{% csrf_token %}<button type="submit" class="btn btn-outline-secondary btn-sm">Copy</button></form>
-            <a class="btn btn-outline-danger btn-sm" href="{% url 'soccer:inspection_checklist_delete' slug=tournament.slug pk=row.pk %}">Delete</a>
+            {% if row.can_change %}<a class="btn btn-outline-danger btn-sm" href="{% url 'soccer:inspection_checklist_delete' slug=tournament.slug pk=row.pk %}">Delete</a>{% endif %}
           </td>
         </tr>
       {% endfor %}
