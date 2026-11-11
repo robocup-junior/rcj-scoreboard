@@ -72,11 +72,6 @@
     <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Organizers and admins can record why on the referee's page.{% endif %}</p>
     {% include "referee/_unassign_confirm.html" %}
     {% if form.conflict_teams.field.choices %}
-      <div class="setup-conflict-search">
-        <label class="form-label" for="referee-conflict-search">Find a team or school</label>
-        <input type="search" id="referee-conflict-search" class="form-control" autocomplete="off" aria-describedby="referee-conflict-count" placeholder="Type to filter">
-        <p id="referee-conflict-count" class="setup-note" aria-live="polite" hidden></p>
-      </div>
       <div class="setup-leagues setup-conflicts" data-conflict-list>{{ form.conflict_teams }}</div>
     {% else %}
       <p class="setup-note">This tournament has no soccer teams yet. Conflicts can be added later.</p>
@@ -115,5 +110,4 @@
 {% block form_after %}
 {% if referee %}{% include "referee/_page_extras.html" %}{% endif %}
 <script src="{% static 'js/referee_setup.js' %}" defer></script>
-<script src="{% static 'js/referee_conflict_filter.js' %}" defer></script>
 {% endblock %}
