@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import zoneinfo
+from copy import copy
 from dataclasses import dataclass
 
 from auditlog.models import LogEntry
@@ -18,16 +19,21 @@ from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
 from soccer.scheduling import (
+    _RESULT_ORDERED_STAGE_TYPES,
     PlannedPlacement,
     Unplaced,
     _attempt_match,
     _build_preload,
     _day_blocks,
+    _dependency_floor,
     _grid_for,
     _lock_tournament_rows,
     _overlaps,
     _ref_eligible_for_slot,
+    _stage_team_ends,
+    _unscheduled_source_matches,
     _validate_inputs,
+    _waits_for,
     effective_match_duration,
     field_slot_blockers,
     referees_per_match_for,
@@ -35,6 +41,7 @@ from soccer.scheduling import (
     short_notice_gap,
 )
 from soccer.warnings import (
+    BEFORE_FEEDERS,
     BLOCKED_PERIOD,
     FIELD_OVERLAP,
     OFF_GRID,
@@ -66,12 +73,14 @@ class ScheduleChangeError(Exception):
         needs_confirm=False,
         confirm_kinds=frozenset(),
         level=None,
+        proposed_placement=None,
     ):
         self.errors = errors
         self.stale = stale
         self.needs_confirm = needs_confirm
         self.confirm_kinds = frozenset(confirm_kinds)
         self.level = level
+        self.proposed_placement = proposed_placement
         super().__init__(" ".join(errors))
 
 
@@ -362,6 +371,27 @@ def _block_label(block, tz):
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
 
 
+def _feeder_warnings(placements, state) -> dict[int, set[str]]:
+    """Check feeder order after every proposed move, without changing the audit before-values."""
+    from soccer.schedule_problems import _before_feeders
+
+    moved = {p.match.pk for p in placements if slot_changes(p)}
+    projected = list(state.fixed_matches)
+    for placement in placements:
+        match = copy(placement.match)
+        match.scheduled_start, match.field = placement.start, placement.field
+        projected.append(match)
+    found: dict[int, set[str]] = {}
+    for problem in _before_feeders(projected):
+        involved = {problem.match.pk, problem.other.pk} & moved
+        message = (
+            f"{problem.match.code} ({problem.other.code}): {registry.sentence(BEFORE_FEEDERS)}"
+        )
+        for pk in involved:
+            found.setdefault(pk, set()).add(message)
+    return found
+
+
 def _apply_changes(
     changes,
     *,
@@ -404,6 +434,7 @@ def _apply_changes(
         state.add_placement(placement)
     if errors:
         raise ScheduleChangeError(errors)
+    feeder_confirmed = _feeder_warnings(placements, state)
     # Blocked time warns and allows: the host confirms, and the confirmation is logged.
     tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
     confirmed = {}
@@ -431,13 +462,18 @@ def _apply_changes(
     }
     open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
     open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
+    open_feeders = {
+        pk: messages
+        for pk, messages in feeder_confirmed.items()
+        if not _accepted(BEFORE_FEEDERS, pk)
+    }
     open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
     open_double = (
         {}
         if TEAM_OVERLAP in confirmed_kinds
         else {pk: sorted(set(found)) for pk, found in double_booked.items()}
     )
-    if open_blocked or open_rest or open_grid or open_double or open_soon:
+    if open_blocked or open_rest or open_grid or open_double or open_soon or open_feeders:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
             [f"{by_pk[pk].code}: {line}" for pk, lines in open_double.items() for line in lines]
@@ -456,6 +492,7 @@ def _apply_changes(
                 for pk in sorted(open_soon)
             ]
             + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
+            + sorted({message for messages in open_feeders.values() for message in messages})
         )
         shown = {
             kind
@@ -464,7 +501,8 @@ def _apply_changes(
                 (TEAM_REST, open_rest),
                 (OFF_GRID, open_grid),
                 (registry.SHORT_NOTICE, open_soon),
-                (TEAM_OVERLAP, open_double),
+                (TEAM_OVERLAP, double_booked),
+                (BEFORE_FEEDERS, open_feeders),
             )
             if found
         }
@@ -519,6 +557,11 @@ def _apply_changes(
                 slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             if match.pk in double_booked:
                 slot_change["confirmed_team_overlap"] = ["", " ".join(double_booked[match.pk])]
+            if match.pk in feeder_confirmed:
+                slot_change["confirmed_before_feeders"] = [
+                    "",
+                    " ".join(sorted(feeder_confirmed[match.pk])),
+                ]
             if match.pk in flagged:
                 slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
             previous = getattr(match, "previous_duration", match.duration)
@@ -602,7 +645,7 @@ def change_schedule(
         return _apply_changes(changes, persist=True, **kwargs)
 
 
-def resolve_match(match, *, version, actor=None):
+def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
     """Auto-place exactly this match, preserving all other fixtures and assignments."""
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(match.stage)
@@ -623,24 +666,44 @@ def resolve_match(match, *, version, actor=None):
             _validate_inputs(match.stage, count)
         except ValueError as exc:
             raise ScheduleChangeError([str(exc)]) from exc
+        not_before = None
+        if match.stage.stage_type in _RESULT_ORDERED_STAGE_TYPES:
+            unscheduled = (
+                Match.objects.filter(
+                    stage=match.stage,
+                    status=Match.Status.SCHEDULED,
+                    scheduled_start__isnull=True,
+                    is_bye=False,
+                )
+                .exclude(pk=match.pk)
+                .select_related("stage_round")
+            )
+            waits = _waits_for(match, unscheduled, _unscheduled_source_matches(match.stage))
+            if waits is not None:
+                raise ScheduleChangeError(
+                    [f"No automatic scheduling found: waits for {waits} to be scheduled."]
+                )
+            not_before = _dependency_floor(match, _stage_team_ends(match.stage))
         state = _build_preload(match.stage, exclude_match_ids=[match.pk])
-        result = _attempt_match(match, state, count)
+        result = _attempt_match(match, state, count, not_before=not_before)
         if isinstance(result, Unplaced):
             raise ScheduleChangeError(
                 [f"No automatic scheduling found: {result.reason.value.replace('_', ' ')}."]
             )
-        return _apply_changes(
-            [
-                ScheduleChange(
-                    match,
-                    version,
-                    result.start,
-                    result.field,
-                    [ref for ref, _ in result.assignments],
-                )
-            ],
-            persist=True,
+        change = ScheduleChange(
+            match,
+            version,
+            result.start,
+            result.field,
+            [ref for ref, _ in result.assignments],
+            pin_referees=False,
         )
+        try:
+            return _apply_changes([change], persist=True, confirmed_kinds=confirmed_kinds)
+        except ScheduleChangeError as exc:
+            if exc.needs_confirm:
+                exc.proposed_placement = result
+            raise
 
 
 def overlapping_matches(placement):

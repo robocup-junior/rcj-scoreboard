@@ -1,5 +1,16 @@
 {% extends "stage/action_confirm.html" %}
 
+{% block above_summary %}
+  {% if autoplace_confirm %}
+    {% include "soccer/_warning_confirm.html" with part="banner" errors=autoplace_confirm.lines needs_confirm=True level=autoplace_confirm.level verb_phrase="schedule" change_phrase="Change the schedule settings" %}
+    <form method="post" action="{{ post_url }}" class="inline-actions" style="margin:0 0 14px">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="{{ autoplace_confirm.action }}">
+      {% include "soccer/_warning_confirm.html" with part="buttons" kinds=autoplace_confirm.kinds level=autoplace_confirm.level verb="Schedule" primary=True %}
+    </form>
+  {% endif %}
+{% endblock %}
+
 {% block before_preconditions %}
   {# Today's rule is one number; #382 turns it into a minimum with more referees on higher-ranked matches. #}
   <div class="panel" id="referee-staffing">

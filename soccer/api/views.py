@@ -391,6 +391,9 @@ class MatchResultAPIView(View):
         current = Match.objects.get(pk=match.pk)
         if sub.matches_row(current, token.created_by_id):
             with transaction.atomic():
+                # Match revoke's tournament -> token order before propagation. This
+                # result already committed, so an archive must not refuse its reply.
+                lock_tournament(current.stage.league.tournament_id, refuse_archived=False)
                 locked = _lock_token(token)
                 if locked.revoked_at is not None:
                     raise _TokenRefused

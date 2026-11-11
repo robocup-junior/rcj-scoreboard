@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 
 from auditlog.models import LogEntry
+from django.core.validators import MaxValueValidator
 from django.db import transaction
 from django.db.models import Q
 
@@ -66,7 +67,11 @@ from soccer.services.match_writes import (
 )
 
 REPLAY_MARKER = "replay_catigoal"
-MAX_REFEREES_PER_MATCH = 3  # SoccerStageConfig / ScheduleTemplate limit
+MAX_REFEREES_PER_MATCH = min(
+    validator.limit_value
+    for validator in SoccerStageConfig._meta.get_field("referees_per_match").validators
+    if isinstance(validator, MaxValueValidator)
+)
 
 
 class ReplayError(ValueError):

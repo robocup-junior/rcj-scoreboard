@@ -4,9 +4,11 @@ import threading
 import time
 import zoneinfo
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.db import connection, transaction
 from django.urls import reverse
@@ -19,11 +21,13 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
+from soccer import warnings as registry
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageConfig
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
+    MatchRefereeFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
@@ -291,6 +295,75 @@ def _place_all(stage):
 
 
 class TestPost:
+    @pytest.mark.parametrize("reset", [False, True])
+    def test_short_notice_requires_the_displayed_confirmation(
+        self, host_client, ready_stage, monkeypatch, reset
+    ):
+        from soccer import schedule_changes
+
+        tournament = ready_stage.league.tournament
+        template = tournament.schedule_template
+        template.referees_per_match = 0
+        template.save(update_fields=["referees_per_match"])
+        start = datetime.datetime.combine(
+            tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+        )
+        monkeypatch.setattr(
+            schedule_changes,
+            "timezone",
+            SimpleNamespace(now=lambda: start - datetime.timedelta(minutes=10)),
+        )
+        match = Match.objects.get(stage=ready_stage)
+        if reset:
+            match.scheduled_start = start + datetime.timedelta(hours=2)
+            match.field = tournament.fields.get()
+            match.save()
+            MatchRefereeFactory(match=match, referee=Referee.objects.get())
+        before = (match.scheduled_start, match.field_id, match.version)
+        assignments = list(match.match_referees.values_list("pk", flat=True))
+        audit_count = LogEntry.objects.get_for_object(match).count()
+        data = {"action": "reset"} if reset else {}
+
+        refused = host_client.post(_url(ready_stage), data)
+
+        assert refused.status_code == 200
+        confirm = refused.context["autoplace_confirm"]
+        assert confirm["kinds"] == [registry.SHORT_NOTICE]
+        assert confirm["level"] == registry.AMBER
+        html = refused.content.decode()
+        assert "less than 30 minutes from now" in html
+        assert 'data-confirm-level="amber"' in html and "Schedule anyway" in html
+        assert f'name="confirm_kinds" value="{registry.SHORT_NOTICE}"' in html
+        assert refused.context["plan"].proposed_placed[0].start_iso == start.isoformat(
+            timespec="minutes"
+        )
+        match.refresh_from_db()
+        assert (match.scheduled_start, match.field_id, match.version) == before
+        assert list(match.match_referees.values_list("pk", flat=True)) == assignments
+        assert LogEntry.objects.get_for_object(match).count() == audit_count
+        assert f"autoplace_report_{ready_stage.pk}" not in host_client.session
+        # A bare amber button without the displayed kinds accepts nothing.
+        unconfirmed = host_client.post(_url(ready_stage), {**data, "confirm_blocked": "1"})
+        assert unconfirmed.status_code == 200
+        match.refresh_from_db()
+        assert (match.scheduled_start, match.field_id, match.version) == before
+
+        accepted = host_client.post(
+            _url(ready_stage),
+            {**data, "confirm_blocked": "1", "confirm_kinds": confirm["kinds"]},
+        )
+
+        assert accepted.status_code == 302 and accepted.url == _progress_url(ready_stage)
+        match.refresh_from_db()
+        assert match.scheduled_start == start
+        assert match.field_id == tournament.fields.get().pk
+        assert not match.match_referees.exists()
+        assert host_client.session[f"autoplace_report_{ready_stage.pk}"]["reset"] is reset
+        assert any(
+            entry.changes.get("confirmed_short_notice") == ["", str(start)]
+            for entry in LogEntry.objects.get_for_object(match)
+        )
+
     def test_places_and_lands_on_progress_with_times(self, host_client, ready_stage):
         resp = host_client.post(_url(ready_stage))
         assert resp.url == _progress_url(ready_stage)
