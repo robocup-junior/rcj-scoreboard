@@ -316,7 +316,24 @@ def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
 
 def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None:
     if reason := _drop_reason(mail, now):
-        _finish(mail, status=Status.DROPPED, reason=reason)
+        fields = {"status": Status.DROPPED, "reason": reason}
+        with transaction.atomic():
+            if (
+                mail.kind == Kind.REMINDER
+                and mail.sent_at is None
+                and mail.payload.get("expires_at")
+                and reason == "The reminder's start time has changed."
+            ):
+                # Queuing consumes reminder points. A discarded, unsent start must be
+                # eligible again if restored, without resetting a newer start's points.
+                NotifiedItemState.objects.filter(
+                    tournament_id=mail.tournament_id,
+                    email__iexact=mail.to_email,
+                    item_key=mail.item_key,
+                    reminded_points__start=mail.payload["expires_at"],
+                ).update(reminded_for=None, reminded_points={})
+                fields["dedupe_key"] = None
+            _finish(mail, **fields)
         result.dropped += 1
         return
     headers = None
