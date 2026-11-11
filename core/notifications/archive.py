@@ -20,6 +20,21 @@ from core.models import (
 )
 
 
+def redact_action_addresses(mails, email: str) -> None:
+    """Remove a visitor address from these mail actions while retaining the action trail."""
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(OutboundEmail),
+        object_id__in=mails.values("pk"),
+    )
+    for entry in entries:
+        changes = dict(entry.changes or {})
+        if "to_email" in changes:
+            changes["to_email"] = [redact_for_audit(value) for value in changes["to_email"]]
+        LogEntry.objects.filter(pk=entry.pk).update(
+            changes=changes, object_repr=entry.object_repr.replace(email, REDACTED)
+        )
+
+
 def purge_for_archive(tournament) -> dict:
     dropped = OutboundEmail.objects.filter(
         tournament=tournament,
@@ -56,17 +71,7 @@ def purge_for_archive(tournament) -> dict:
             kind__in=OutboundEmail.NOTIFICATION_KINDS,
             to_email__iexact=email,
         )
-        entries = LogEntry.objects.filter(
-            content_type=ContentType.objects.get_for_model(OutboundEmail),
-            object_id__in=mails.values("pk"),
-        )
-        for entry in entries:
-            changes = dict(entry.changes or {})
-            if "to_email" in changes:
-                changes["to_email"] = [redact_for_audit(value) for value in changes["to_email"]]
-            LogEntry.objects.filter(pk=entry.pk).update(
-                changes=changes, object_repr=entry.object_repr.replace(email, REDACTED)
-            )
+        redact_action_addresses(mails, email)
         mails.update(to_email="", dedupe_key=None)
     follows = TeamFollow.objects.filter(tournament=tournament).delete()[0]
     NotifiedItemState.objects.filter(tournament=tournament).delete()

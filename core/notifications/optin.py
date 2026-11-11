@@ -20,6 +20,7 @@ from core.models import (
     Team,
     TeamContact,
 )
+from core.notifications.archive import redact_action_addresses
 
 Source = NotificationOptIn.Source
 
@@ -79,12 +80,19 @@ def forget_pending_for_address(tournament_id, email, *, channel="email") -> None
     NotificationRecipientState.objects.filter(
         tournament_id=tournament_id, email__iexact=email, channel=channel
     ).delete()
-    OutboundEmail.objects.filter(
+    queued = OutboundEmail.objects.filter(
         tournament_id=tournament_id,
         to_email__iexact=email,
         kind__in=[OutboundEmail.Kind.REMINDER, OutboundEmail.Kind.CHANGE],
         status=OutboundEmail.Status.QUEUED,
-    ).delete()
+    )
+    if not NotificationOptIn.objects.filter(
+        tournament_id=tournament_id, email__iexact=email
+    ).exists():
+        # Their audit entries outlive these rows. Keep the same visitor/ordinary
+        # retention boundary as archive, including withdrawn ordinary consent.
+        redact_action_addresses(queued, email)
+    queued.delete()
 
 
 def opt_out(optin: NotificationOptIn) -> bool:
