@@ -15,7 +15,8 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Case, Q, When
+from django.db.models.functions import Coalesce
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -114,6 +115,24 @@ class Filters:
             qs = qs.filter(status__in=self.status)
         if self.q:
             qs = qs.filter(Q(to_email__icontains=self.q) | Q(subject__icontains=self.q))
+        if self.days:
+            qs = qs.alias(
+                outgoing_when=Case(
+                    When(
+                        status__in=[Status.QUEUED, Status.SENDING],
+                        then=Coalesce("send_after", "created_at"),
+                    ),
+                    default=Coalesce("sent_at", "created_at"),
+                )
+            )
+            spans = []
+            for day in sorted(self.days):
+                start = datetime.datetime.combine(day, datetime.time.min, tzinfo=self.tz)
+                end = datetime.datetime.combine(
+                    day + datetime.timedelta(days=1), datetime.time.min, tzinfo=self.tz
+                )
+                spans.append(Q(outgoing_when__gte=start, outgoing_when__lt=end))
+            qs = qs.filter(reduce(or_, spans))
         return qs.distinct()
 
     def keeps(self, row: upcoming.MailRow) -> bool:
