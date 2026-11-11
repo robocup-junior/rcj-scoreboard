@@ -146,7 +146,10 @@ def _contact_teams_and_referee(optin: NotificationOptIn):
     )
     is_referee = (
         Referee.objects.filter(tournament_id=optin.tournament_id, active=True)
-        .filter(Q(user__email__iexact=optin.email) | Q(login_email__iexact=optin.email))
+        .filter(
+            Q(user__email__iexact=optin.email)
+            | ((Q(user__isnull=True) | Q(user__email="")) & Q(login_email__iexact=optin.email))
+        )
         .exists()
     )
     return teams, is_referee
