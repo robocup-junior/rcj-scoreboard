@@ -272,6 +272,21 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             if self.sees_referees()
             else []
         )
+        follows = (
+            TeamFollow.objects.filter(
+                tournament=self.tournament,
+                email__iexact=email,
+                confirmed_at__isnull=False,
+                unsubscribed_at__isnull=True,
+            )
+            .select_related("team")
+            .order_by("pk")
+            if self.staff.everything
+            else []
+        )
+        recipient = (
+            audience(self.tournament, conf=conf).get(email) if self.staff.everything else None
+        )
         can_view_consent = self.staff.everything or bool(teams) or bool(referees)
         optin = None
         if can_view_consent:
@@ -281,14 +296,22 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         reasons = []
         if conf is None or not conf.enabled:
             reasons.append("Notifications are switched off for this tournament.")
-        if not teams and not referees:
+        if not teams and not referees and not follows:
             reasons.append(
                 "This address is not a team contact or an active referee sign-in in this "
                 "tournament (a removed contact or inactive referee stops getting messages)."
             )
-        if can_view_consent and optin is None:
+        if (
+            follows
+            and conf is not None
+            and conf.enabled
+            and not conf.public_follow_enabled
+            and recipient is None
+        ):
+            reasons.append("Public team following is switched off for this tournament.")
+        if can_view_consent and optin is None and not follows:
             reasons.append("They have not opted in: nobody recorded their consent.")
-        elif optin is not None and not optin.active:
+        elif optin is not None and not optin.active and not follows:
             reasons.append(f"They opted out on {optin.opted_out_at:%Y-%m-%d %H:%M}.")
         rows, held = [], ""
         if not reasons:
@@ -308,7 +331,9 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         ctx.update(
             teams=teams,
             referees=referees,
+            follows=follows,
             optin=optin,
+            preferences=recipient.optin if recipient else optin,
             can_view_consent=can_view_consent,
             reasons=reasons,
             rows=rows,
