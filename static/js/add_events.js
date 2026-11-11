@@ -93,7 +93,10 @@
   for (const n of ['name', 'kind', 'length', 'instances', 'place']) if (field(n)) field(n).addEventListener('input', () => { syncMode(); schedule(); });
   if (field('kind')) field('kind').addEventListener('change', () => { syncMode(); schedule(); });
   for (const n of ['when', 'scheduling']) $$('[name="' + n + '"]').forEach((e) => e.addEventListener('change', () => { syncMode(); schedule(); }));
-  field('tables').addEventListener('change', () => { skip.clear(); schedule(); });
+  field('tables').addEventListener('change', () => {
+    if (edit && cal()) cal().setProposed(cal().proposed().map((p) => ({ ...p, tables: vals('tables').map(Number) })));
+    skip.clear(); schedule();
+  });
   const tree = $('[data-audience-tree]');
   if (tree) for (const ev of ['change', 'picklist:change']) tree.addEventListener(ev, () => { skip.clear(); schedule(); });
   const placeBtn = $('[data-place]'); if (placeBtn) placeBtn.addEventListener('click', () => { useDrag = false; place(); });
