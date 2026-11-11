@@ -393,6 +393,8 @@ class AdvanceConfirmView(
             # A second click (or a retried request) after the first one went through: keep
             # its report, do not replace it with "already has fixtures".
             return redirect(self.url("soccer:advance_report"))
+        if not preflight.is_eligible:
+            return self._fail(report, "seed", preflight.reason_copy)
 
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         # The host's ticks decide who advances; a POST without the pick list takes the
