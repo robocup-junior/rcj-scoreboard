@@ -151,14 +151,17 @@ def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
     return claimed, blocked
 
 
-def _drop_reason(delivery: OutboundEmail, now) -> str:
-    """Why a claimed row must not be sent after all, or ``""``. Read fresh at send time."""
-    tournament = Tournament.objects.get(pk=delivery.tournament_id)
+def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, items=None) -> str:
+    """Check fresh delivery state, or an explicit read-only preview configuration."""
+    tournament = (
+        conf.tournament if conf is not None else Tournament.objects.get(pk=delivery.tournament_id)
+    )
     if tournament.is_archived:
         return "Tournament archived."
     if not _is_notification(delivery):
         return ""  # composed mail follows the host's send, not the notification switches
-    conf = NotificationSettings.objects.filter(tournament=tournament).first()
+    if conf is None:
+        conf = NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None or not conf.enabled:
         return "Notifications are switched off for this tournament."
     if delivery.kind == Kind.FOLLOW_CONFIRM and not conf.public_follow_enabled:
@@ -167,7 +170,9 @@ def _drop_reason(delivery: OutboundEmail, now) -> str:
     if expires and (when := parse_datetime(expires)) and when <= now:
         return "Too late: the item has already started."
     if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE):
-        recipient = audience(tournament, conf=conf).get((delivery.to_email or "").strip().lower())
+        if recipients is None:
+            recipients = audience(tournament, conf=conf)
+        recipient = recipients.get((delivery.to_email or "").strip().lower())
         if recipient is None:
             return "The recipient has opted out or no longer has a notification role."
         if delivery.kind == Kind.WELCOME:
@@ -180,7 +185,13 @@ def _drop_reason(delivery: OutboundEmail, now) -> str:
             if delivery.item_key and (
                 delivery.kind == Kind.REMINDER or "item_fp" in delivery.payload
             ):
-                item = next((i for i in all_items(tournament) if i.key == delivery.item_key), None)
+                item = (
+                    items.get(delivery.item_key)
+                    if items is not None
+                    else next(
+                        (i for i in all_items(tournament) if i.key == delivery.item_key), None
+                    )
+                )
                 if item is None or item.cancelled or item.finished:
                     return "The reminder's item is no longer on the schedule."
                 expiry = parse_datetime((delivery.payload or {}).get("expires_at", ""))
