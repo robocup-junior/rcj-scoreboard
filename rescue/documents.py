@@ -1261,7 +1261,17 @@ def render_version_blocks(config, document, version):
     points at the live row of its question (that is what the review download URL takes);
     ``DocumentFileServeView`` swaps in the version's storage object for ``?version=<pk>``."""
     live = {f.question_id: f for f in document.files.all()}
+
+    def kept_file(qid, entry):
+        if entry is None:
+            return None
+        return {
+            "pk": live[qid].pk if qid in live else None,
+            "original_name": entry["original_name"],
+        }
+
     blocks = []
+    shown_answers, shown_files = set(), set()
     for block in config.blocks:
         questions = []
         for question in block.get("questions", []):
@@ -1270,17 +1280,51 @@ def render_version_blocks(config, document, version):
             rendered = {
                 **question,
                 "answer": version.answers.get(qid, ""),
-                "file": (
-                    {"pk": live[qid].pk, "original_name": entry["original_name"]}
-                    if entry and qid in live
-                    else None
-                ),
+                "file": kept_file(qid, entry),
                 "errors": [],
             }
             if question.get("type") == "choice":
                 rendered["picked_labels"] = choice_labels(question, rendered["answer"])
+            elif (
+                question.get("type") == "select"
+                and rendered["answer"]
+                and not any(
+                    option.get("key") == rendered["answer"]
+                    for option in question.get("options", ())
+                )
+            ):
+                # The saved option label is unknown; retain its actual key safely.
+                rendered["type"], rendered["title"] = "saved", qid
+                rendered["answer"] = json.dumps(rendered["answer"], ensure_ascii=False)
+            if question.get("type") in DOCUMENT_FILE_QUESTION_TYPES:
+                shown_files.add(qid)
+            elif question.get("type") != "explanationOnly":
+                shown_answers.add(qid)
             questions.append(rendered)
         blocks.append({**block, "questions": questions})
+    # Versions predate form snapshots: retain the stored IDs and values, without
+    # presenting a current or invented label as the removed question's old wording.
+    remaining = [
+        {
+            "question_id": qid,
+            "title": qid,
+            "type": "saved",
+            "answer": json.dumps(version.answers[qid], ensure_ascii=False, indent=2),
+        }
+        for qid in sorted(set(version.answers) - shown_answers)
+    ]
+    remaining += [
+        {
+            "question_id": entry["question_id"],
+            "title": entry["question_id"],
+            "type": "file",
+            "file": kept_file(entry["question_id"], entry),
+        }
+        for entry in version.files
+        if entry["question_id"] not in shown_files
+    ]
+    if remaining:
+        blocks.append({"title": "Saved content outside the current form", "questions": remaining})
     return blocks
 
 
@@ -1629,9 +1673,12 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
             staff = self.staff_can(Cap.DOCS_CONFIGURE)
-            if document.submitted_at and not document.versions.exists():
-                # A hand-in saved before versions were kept: keep it as the first version.
-                document.record_version(late=document.late, at=document.submitted_at)
+            if (
+                document.submitted_at or document.answers or document.files.exists()
+            ) and not document.versions.exists():
+                # Migrated Rescue content can lack a submission timestamp. Preserve it
+                # before replacement, using this save time when its original time is unknown.
+                document.record_version(late=document.late, at=document.submitted_at or now)
             # A hand-in after the deadline is accepted (``accept_late``) and marked late,
             # with the host's penalty if any. Staff edits are never marked late.
             if not staff and document.is_late(config, at=now):

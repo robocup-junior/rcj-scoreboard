@@ -250,6 +250,8 @@ class TeamEvent(models.Model):
     #: Snapshot key -> words, for the "changed since" text.
     SNAPSHOT_LABELS = {
         "name": "name",
+        "kind": "category",
+        "categories": "category",
         "start": "start",
         "end": "end",
         "place": "place",
@@ -391,6 +393,8 @@ class TeamEvent(models.Model):
         }
         return {
             "name": self.name,
+            "kind": self.kind,
+            "categories": list(self.categories or [self.kind]),
             "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
             "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
             "place": self.place,
@@ -524,13 +528,45 @@ def _sweep_emptied_events(final: bool):
     pks = getattr(_pending, "pks", None)
     if not pks:
         return
+    from core import audience as audience_module
+    from core.models import User
+
     keep = set()
+    directories = {}
     for event in TeamEvent.objects.filter(pk__in=pks).prefetch_related("leagues", "teams"):
         if event.disciplines:
             continue
+        remaining = None
         if not (event.leagues.all() or event.teams.all()):  # its scope columns went with the rows
-            event.delete()
-        elif not final and event.leagues.all():
+            if event.audience:
+                if event.tournament_id not in directories:
+                    directories[event.tournament_id] = audience_module.Directory(event.tournament)
+                remaining = audience_module.from_values(
+                    audience_module.to_values(event.audience),
+                    directory=directories[event.tournament_id],
+                )
+                # Existing assignments survive role revocation even when the account
+                # would no longer appear in the picker for a new assignment.
+                remaining["people"] = list(
+                    User.objects.filter(pk__in=event.audience.get("people", ())).values_list(
+                        "pk", flat=True
+                    )
+                )
+            if not remaining or not (
+                remaining["everyone"]
+                or remaining["disciplines"]
+                or remaining["sections"]
+                or remaining["people"]
+            ):
+                event.delete()
+                continue
+        if not final and (
+            event.leagues.all()
+            or any(
+                sec.get("leagues") or (sec.get("all") and sec.get("discipline") is not None)
+                for sec in (remaining or {}).get("sections", ())
+            )
+        ):
             keep.add(event.pk)
     _pending.pks = keep
 

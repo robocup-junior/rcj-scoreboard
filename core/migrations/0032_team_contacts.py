@@ -14,7 +14,13 @@ def migrate_contacts(apps, schema_editor):
     Contact = apps.get_model("core", "TeamContact")
     alias = schema_editor.connection.alias
     max_length = Contact._meta.get_field("email").max_length
-    pattern = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}")
+    # Never validate a substring cut from a longer address (including Unicode);
+# a sentence-ending period after the address is fine.
+    pattern = re.compile(
+        r"(?<![\w.!#$%&'*+/=?^`{|}~@-])"
+        r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}"
+        r"(?![\w!#$%&'*+/=?^`{|}~@-]|\.[\w.!#$%&'*+/=?^`{|}~@-])"
+    )
     for team in Team.objects.using(alias).all().iterator():
         candidates = [(team.mentor_email, team.mentor_name, "mentor")]
         candidates.extend((email, "", "member") for email in pattern.findall(team.members))

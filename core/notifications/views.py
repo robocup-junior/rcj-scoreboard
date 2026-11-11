@@ -42,7 +42,7 @@ from core.models import (
     TeamFollow,
 )
 from core.notifications import optin as optins
-from core.notifications.audience import enable_counts, follows_on, has_extra_role
+from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
 from core.notifications.preview import Preview, preview
 from core.ratelimit import client_ip
@@ -89,7 +89,7 @@ class NotificationSettingsView(
         )
         counts = None
         if turning_on or referees_on:
-            counts = enable_counts(self.tournament)
+            counts = enable_counts(self.tournament, conf=conf)
             counts["unactivated"] = (
                 len(optins.new_unactivated_referee_emails(self.tournament)) if referees_on else 0
             )
@@ -276,18 +276,7 @@ class _NotificationScopeMixin(_MailScopeMixin):
     soccer. Addresses of visitors who follow a team are for hosts only."""
 
     def visible_deliveries(self):
-        qs = OutboundEmail.objects.filter(
-            tournament=self.tournament, kind__in=OutboundEmail.NOTIFICATION_KINDS
-        )
-        if self.staff.everything:
-            return qs
-        qs = qs.exclude(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
-        # The stored sport outlives the team; a notification about teams of several sports
-        # has no single sport and stays visible through the teams it is still linked to.
-        scope = Q(sport__in=self.mail_sports()) | Q(teams__in=self.mail_teams())
-        if self.sees_referees():
-            scope |= Q(for_referee=True)
-        return qs.filter(scope).distinct()
+        return self.detail_emails().filter(kind__in=OutboundEmail.NOTIFICATION_KINDS)
 
 
 class NotificationLookupView(_NotificationScopeMixin, TemplateView):
@@ -309,25 +298,53 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             return ctx
         teams = self.mail_teams().filter(contacts__email__iexact=email).distinct()
         referees = (
-            self.tournament.referees.filter(user__email__iexact=email)
+            self.tournament.referees.filter(active=True).filter(
+                Q(user__email__iexact=email)
+                | ((Q(user__isnull=True) | Q(user__email="")) & Q(login_email__iexact=email))
+            )
             if self.sees_referees()
             else []
         )
-        optin = NotificationOptIn.objects.filter(
-            tournament=self.tournament, email__iexact=email, channel="email"
-        ).first()
+        follows = (
+            TeamFollow.objects.filter(
+                tournament=self.tournament,
+                email__iexact=email,
+                confirmed_at__isnull=False,
+                unsubscribed_at__isnull=True,
+            )
+            .select_related("team")
+            .order_by("pk")
+            if self.staff.everything
+            else []
+        )
+        recipient = (
+            audience(self.tournament, conf=conf).get(email) if self.staff.everything else None
+        )
+        can_view_consent = self.staff.everything or bool(teams) or bool(referees)
+        optin = None
+        if can_view_consent:
+            optin = NotificationOptIn.objects.filter(
+                tournament=self.tournament, email__iexact=email, channel="email"
+            ).first()
         reasons = []
         if conf is None or not conf.enabled:
             reasons.append("Notifications are switched off for this tournament.")
-        if not teams and not referees:
+        if not teams and not referees and not follows:
             reasons.append(
-                "This address is not a team contact or a referee sign-in in this tournament "
-                "(a removed contact stops getting messages; a referee without a linked sign-in gets "
-                "nothing until they sign in once)."
+                "This address is not a team contact or an active referee sign-in in this "
+                "tournament (a removed contact or inactive referee stops getting messages)."
             )
-        if optin is None:
+        if (
+            follows
+            and conf is not None
+            and conf.enabled
+            and not conf.public_follow_enabled
+            and recipient is None
+        ):
+            reasons.append("Public team following is switched off for this tournament.")
+        if can_view_consent and optin is None and not follows:
             reasons.append("They have not opted in: nobody recorded their consent.")
-        elif not optin.active:
+        elif optin is not None and not optin.active and not follows:
             reasons.append(f"They opted out on {optin.opted_out_at:%Y-%m-%d %H:%M}.")
         rows, held = [], ""
         if not reasons:
@@ -347,7 +364,10 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         ctx.update(
             teams=teams,
             referees=referees,
+            follows=follows,
             optin=optin,
+            preferences=recipient.optin if recipient else optin,
+            can_view_consent=can_view_consent,
             reasons=reasons,
             rows=rows,
             held=held,
@@ -485,9 +505,12 @@ class NotifyConfirmView(View):
                 request, self.template_name, {"follow": follow, "refused": True}, status=423
             )
         if follow.confirmed_at is None:  # an old link after unsubscribing must not re-subscribe
+            was_reachable = follow.email.lower() in audience(follow.tournament)
             follow.confirmed_at = timezone.now()
             follow.record("confirmed")
             follow.save()
+            if not was_reachable:
+                optins.forget_pending_for_address(follow.tournament_id, follow.email)
         return render(request, self.template_name, {"follow": follow, "done": True})
 
 

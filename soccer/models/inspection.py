@@ -694,7 +694,7 @@ class InspectionMeasurement(models.Model):
     inspection = models.ForeignKey(
         Inspection, on_delete=models.CASCADE, related_name="measurements"
     )
-    criterion_key = models.CharField(max_length=40)
+    criterion_key = models.CharField(max_length=64)
     value_number = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     value_bool = models.BooleanField(null=True, blank=True)
     # A CHOICE criterion's answer (e.g. the kicker: yes / no / none).

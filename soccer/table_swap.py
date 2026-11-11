@@ -25,8 +25,9 @@ from django.db import transaction
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import log_change
 from core.availability import AVAILABLE, UNAVAILABLE, diff, paint
+from core.hours import TournamentHours, tournament_days
 from soccer.fixtures.common import actor_context
-from soccer.models import FieldAvailability, Match
+from soccer.models import FieldAvailability, FieldHoursDay, Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
 
 #: How X's playing times from the cut-over on are treated.
@@ -105,35 +106,42 @@ def transfer_availability(source, target, since, mode, tz) -> list[str]:
         return []
     local = since.astimezone(tz)
     cut = local.time().replace(second=0, microsecond=0)
+    hours = TournamentHours(source.tournament, [source, target])
     source_rows = list(FieldAvailability.objects.filter(field=source, date__gte=local.date()))
     target_rows = list(FieldAvailability.objects.filter(field=target, date__gte=local.date()))
     by_day: dict[datetime.date, list] = {}
     for row in source_rows:
         by_day.setdefault(row.date, []).append(row)
+    # Defaults are real hours too, even when no availability row has been written yet.
+    days = set(tournament_days(source.tournament)) | hours.decided_days(source)
     notes = []
-    for day in sorted(by_day):
+    for day in sorted(day for day in days if day >= local.date()):
         day_start = cut if day == local.date() else datetime.time.min
         pieces = [
-            (max(row.starts_at, day_start), row.ends_at)
-            for row in by_day[day]
-            if row.ends_at > day_start
+            (max(start, day_start), end)
+            for start, end in hours.windows(source, day)
+            if end > day_start
         ]
-        if not pieces:
-            continue
-        mine = [row for row in target_rows if row.date == day]
-        windows = [(row.starts_at, row.ends_at) for row in mine]
-        for start, end in pieces:
-            windows = paint(windows, start=start, end=end, mode=AVAILABLE)
-        _apply_windows(mine, windows, field_obj=target, day=day)
+        if pieces:
+            mine = [row for row in target_rows if row.date == day]
+            windows = hours.windows(target, day)
+            for start, end in pieces:
+                windows = paint(windows, start=start, end=end, mode=AVAILABLE)
+            FieldHoursDay.objects.get_or_create(field=target, date=day)
+            _apply_windows(mine, windows, field_obj=target, day=day)
         if mode == AVAILABILITY_MOVE:
-            rows = by_day[day]
+            rows = by_day.get(day, [])
             kept = paint(
-                [(row.starts_at, row.ends_at) for row in rows],
+                hours.windows(source, day),
                 start=day_start,
                 end=datetime.time.max,
                 mode=UNAVAILABLE,
             )
+            # An empty decided day stays closed instead of falling back to live defaults.
+            FieldHoursDay.objects.get_or_create(field=source, date=day)
             _apply_windows(rows, kept, field_obj=source, day=day)
+        if not pieces:
+            continue
         notes.append(
             f"{day:%a %d %b}: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in sorted(pieces))
         )

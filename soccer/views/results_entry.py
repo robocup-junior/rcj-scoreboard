@@ -382,7 +382,7 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
                 self.kwargs["ref"],
                 Match.objects.select_related(*self.match_select_related),
             )
-            if match is None:
+            if match is None or match.number is None:
                 raise Http404("No such match.")
             self._match_cache = match
         return self._match_cache

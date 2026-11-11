@@ -89,39 +89,52 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
         if not fresh:
             return outcome
 
-        accepted = [m.pk for m in fresh]
-        state = _build_preload(fresh[0].stage, exclude_match_ids=accepted)
         referees = {
             r.pk: r
             for r in Referee.objects.filter(
-                pk__in={a["referee"] for m in accepted for a in plan[str(m)]["add"]}
+                pk__in={a["referee"] for m in fresh for a in plan[str(m.pk)]["add"]}
             )
         }
-        # What stays on the accepted matches keeps the referee busy for the checks below.
-        for match in fresh:
-            gone = set(plan[str(match.pk)]["remove"])
-            for row in rows.get(match.pk, []):
-                if row.referee_id not in gone:
-                    state.ref_occupancy.setdefault(row.referee_id, []).append(_span(match))
+        # Refusing a replacement keeps the original assignment. Recheck the remaining
+        # moves against those retained assignments, including moves checked earlier.
+        while fresh:
+            state = _build_preload(fresh[0].stage, exclude_match_ids=[m.pk for m in fresh])
+            for match in fresh:
+                gone = set(plan[str(match.pk)]["remove"])
+                for row in rows.get(match.pk, []):
+                    if row.referee_id not in gone:
+                        state.ref_occupancy.setdefault(row.referee_id, []).append(_span(match))
+
+            accepted = []
+            for match in fresh:
+                entry = plan[str(match.pk)]
+                duration = effective_match_duration(match)
+                additions = [referees.get(add["referee"]) for add in entry["add"]]
+                if any(
+                    referee is None
+                    or not _ref_eligible_for_slot(
+                        referee, match, match.scheduled_start, duration, state
+                    )
+                    for referee in additions
+                ):
+                    outcome.refused.append(
+                        (
+                            entry["code"],
+                            "A referee is no longer free or allowed for it. Re-run the plan.",
+                        )
+                    )
+                    continue
+                # Reserve additions only after the whole match passes its checks.
+                for add in entry["add"]:
+                    state.ref_occupancy.setdefault(add["referee"], []).append(_span(match))
+                accepted.append(match)
+            if len(accepted) == len(fresh):
+                break
+            fresh = accepted
 
         to_delete, to_create = [], []
         for match in fresh:
             entry = plan[str(match.pk)]
-            span = _span(match)
-            duration = effective_match_duration(match)
-            problem = None
-            for add in entry["add"]:
-                referee = referees.get(add["referee"])
-                if referee is None or not _ref_eligible_for_slot(
-                    referee, match, match.scheduled_start, duration, state
-                ):
-                    problem = "A referee is no longer free or allowed for it. Re-run the plan."
-                    break
-                # Two accepted matches must not double-book the same new referee.
-                state.ref_occupancy.setdefault(referee.pk, []).append(span)
-            if problem:
-                outcome.refused.append((entry["code"], problem))
-                continue
             gone = set(entry["remove"])
             to_delete += [r for r in rows.get(match.pk, []) if r.referee_id in gone]
             to_create += [

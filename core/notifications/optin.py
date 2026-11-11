@@ -20,6 +20,7 @@ from core.models import (
     Team,
     TeamContact,
 )
+from core.notifications.archive import redact_action_addresses
 
 Source = NotificationOptIn.Source
 
@@ -68,19 +69,30 @@ def forget_pending(optin: NotificationOptIn) -> None:
     """On opting in again: drop what the planner was tracking for this address and the
     reminders and change notices not yet sent. The address is then baselined from the
     schedule as it is now, not told about everything that changed while it was opted out."""
-    email = optin.email
+    forget_pending_for_address(optin.tournament_id, optin.email, channel=optin.channel)
+
+
+def forget_pending_for_address(tournament_id, email, *, channel="email") -> None:
+    """Discard obsolete planner state and unsent notices when an address rejoins."""
     NotifiedItemState.objects.filter(
-        tournament_id=optin.tournament_id, email__iexact=email, channel=optin.channel
+        tournament_id=tournament_id, email__iexact=email, channel=channel
     ).delete()
     NotificationRecipientState.objects.filter(
-        tournament_id=optin.tournament_id, email__iexact=email, channel=optin.channel
+        tournament_id=tournament_id, email__iexact=email, channel=channel
     ).delete()
-    OutboundEmail.objects.filter(
-        tournament_id=optin.tournament_id,
+    queued = OutboundEmail.objects.filter(
+        tournament_id=tournament_id,
         to_email__iexact=email,
         kind__in=[OutboundEmail.Kind.REMINDER, OutboundEmail.Kind.CHANGE],
         status=OutboundEmail.Status.QUEUED,
-    ).delete()
+    )
+    if not NotificationOptIn.objects.filter(
+        tournament_id=tournament_id, email__iexact=email
+    ).exists():
+        # Their audit entries outlive these rows. Keep the same visitor/ordinary
+        # retention boundary as archive, including withdrawn ordinary consent.
+        redact_action_addresses(queued, email)
+    queued.delete()
 
 
 def opt_out(optin: NotificationOptIn) -> bool:
@@ -198,7 +210,10 @@ def _contact_teams_and_referee(optin: NotificationOptIn):
     )
     is_referee = (
         Referee.objects.filter(tournament_id=optin.tournament_id, active=True)
-        .filter(Q(user__email__iexact=optin.email) | Q(login_email__iexact=optin.email))
+        .filter(
+            Q(user__email__iexact=optin.email)
+            | ((Q(user__isnull=True) | Q(user__email="")) & Q(login_email__iexact=optin.email))
+        )
         .exists()
     )
     return teams, is_referee
@@ -252,7 +267,10 @@ def queue_welcome(optin: NotificationOptIn) -> OutboundEmail | None:
             "for_referee": is_referee,
             "send_after": timezone.now(),
             "subject": f"Schedule emails for {optin.tournament.name}",
-            "payload": welcome_payload(optin, optin.tournament),
+            "payload": {
+                **welcome_payload(optin, optin.tournament),
+                "recipient_sports": {team.league.league_type: True for team in teams},
+            },
         },
     )
     if created and teams:

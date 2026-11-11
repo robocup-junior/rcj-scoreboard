@@ -5,6 +5,8 @@
 {% block tournament_content %}
 {% if error %}<div class="alert alert-danger" role="alert" data-error>{{ error }}</div>{% endif %}
 <p class="text-muted">{% if users|length > 1 %}Changes reach {{ users|join:", " }}. {% elif users %}Used by {{ users.0 }}. {% else %}Used by no league. {% endif %}Inspections already recorded keep the checklist as it was; the next one uses what you save here.</p>
+{% if not can_change %}<p class="text-muted">You can read and copy this checklist. Changing it requires permission to configure every league using it.</p>{% endif %}
+<fieldset class="border-0 p-0 m-0"{% if not can_change %} disabled{% endif %}>
 <form method="post" class="d-flex gap-2 mb-3">
   {% csrf_token %}<input type="hidden" name="action" value="rename">
   <input type="text" name="name" class="form-control w-auto" value="{{ checklist.name }}" maxlength="100" aria-label="Name">
@@ -45,4 +47,5 @@
   <input type="text" name="unit" class="form-control w-auto" style="width:5rem" placeholder="Unit" aria-label="Unit of the new item">
   <button type="submit" class="btn btn-primary btn-sm">Add item</button>
 </form>
+</fieldset>
 {% endblock %}

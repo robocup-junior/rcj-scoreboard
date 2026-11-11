@@ -1,5 +1,6 @@
+{% load tz %}
 <tr{% if r.future %} class="outgoing-future"{% endif %}>
-  <td>{{ r.when|date:"D d M H:i" }}</td>
+  <td>{% timezone tz_name %}{{ r.when|date:"D d M H:i" }}{% endtimezone %}</td>
   <td class="stack-title">
     {% if r.to|length > 1 %}
       <details><summary>{{ r.to|length }} addresses</summary>{% for a in r.to %}<div>{{ a }}</div>{% endfor %}</details>

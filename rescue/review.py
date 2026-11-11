@@ -687,7 +687,7 @@ class RescueReviewAssignmentView(
                 "; ".join(unconfirmed) + ". Tick the confirmation to assign them anyway.",
             )
             return self._redirect(league)
-        created_count = existing = 0
+        created_count = existing = confirmations_added = 0
         for reviewer in reviewers:
             for team in teams:
                 confirmed = team is not None and (reviewer.pk, team.pk) in confirmed_pairs
@@ -698,12 +698,19 @@ class RescueReviewAssignmentView(
                     else None
                 ):
                     for block in blocks:
-                        _assignment, created = ReviewAssignment.objects.get_or_create(
+                        assignment, created = ReviewAssignment.objects.get_or_create(
                             review_block=block,
                             reviewer=reviewer,
                             team=team,
                             defaults={"conflict_confirmed": confirmed},
                         )
+                        confirmation_added = (
+                            confirmed and not created and not assignment.conflict_confirmed
+                        )
+                        if confirmation_added:
+                            assignment.conflict_confirmed = True
+                            assignment.save(update_fields=["conflict_confirmed"])
+                            confirmations_added += 1
                         created_count += created
                         existing += not created
         if created_count == 1 and not existing:
@@ -727,10 +734,18 @@ class RescueReviewAssignmentView(
                         f"{skipped} team(s) are left out for {reviewer.user.email} because of "
                         "a conflict of interest.",
                     )
-        if existing == 1 and not created_count:
+        if confirmations_added:
+            messages.success(
+                request,
+                "Conflict confirmed for the existing assignment."
+                if confirmations_added == 1
+                else f"Conflicts confirmed for {confirmations_added} existing assignments.",
+            )
+        unchanged = existing - confirmations_added
+        if unchanged == 1 and not created_count:
             messages.info(request, "That assignment already exists.")
-        elif existing:
-            messages.info(request, f"{existing} assignment(s) already existed.")
+        elif unchanged:
+            messages.info(request, f"{unchanged} assignment(s) already existed.")
         return self._redirect(league)
 
     def _remove(self, request, league):
@@ -1161,6 +1176,15 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
         }
         is_host = self.can_configure_docs()
         conflicts = _conflicts(request.user, league)
+        if conflicts:
+            confirmed_ids = set(
+                _material_assignments(league)
+                .filter(reviewer__user=request.user, conflict_confirmed=True)
+                .values_list("team_id", flat=True)
+            )
+            conflicts = {
+                pk: reasons for pk, reasons in conflicts.items() if pk not in confirmed_ids
+            }
         rows = [
             {
                 "team": document.profile.team,
@@ -1169,7 +1193,8 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
                 "conflict": conflicts.get(document.profile.team_id),
             }
             for document in documents
-            # A reviewer never sees a team they are conflicted with; a host sees it, marked.
+            # Confirmed team assignments lift conflicts, as they do on the scoring form.
+            # Other conflicts are hidden from reviewers and marked for hosts.
             if is_host or document.profile.team_id not in conflicts
         ]
         assigned_ids = None if is_host else _assigned_block_ids(request.user, league)

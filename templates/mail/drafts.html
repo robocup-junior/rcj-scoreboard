@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block page_title %}Drafts · {% endblock %}
 {% block tournament_heading %}Drafts{% endblock %}
@@ -20,7 +21,7 @@
         <tr>
           <td class="stack-title">{{ d.subject }}</td>
           <td>{{ d.who }}</td>
-          <td>{{ d.updated_at|date:"D d M H:i" }} by {% firstof d.created_by.get_full_name d.created_by.email "someone" %}</td>
+          <td>{% timezone tz_name %}{{ d.updated_at|date:"D d M H:i" }}{% endtimezone %} by {% firstof d.created_by.get_full_name d.created_by.email "someone" %}</td>
           <td style="text-align:right">
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?draft={{ d.pk }}">Open</a>
             <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:mail_draft_delete' slug=tournament.slug pk=d.pk %}">Delete</a>

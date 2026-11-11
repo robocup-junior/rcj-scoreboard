@@ -27,6 +27,7 @@ def world(client):
             kind="reminder",
             subject=f"for {team.name}",
             status="sent",
+            payload={"recipient_sports": {team.league.league_type: True}},
         )
         d.teams.add(team)
         d.sport, d.team_name = OutboundEmail.sport_and_name([team])
@@ -146,6 +147,7 @@ def test_a_notification_about_teams_of_several_sports_opens_for_each_committee(c
         kind="reminder",
         subject="for both sports",
         status="sent",
+        payload={"recipient_sports": {"soccer": True, "rescue": True}},
     )
     mixed.teams.add(world.soccer, world.rescue)
     mixed.sport, mixed.team_name = OutboundEmail.sport_and_name([world.soccer, world.rescue])

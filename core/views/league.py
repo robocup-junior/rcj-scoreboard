@@ -65,7 +65,7 @@ def format_suggestion_inputs(league) -> dict:
     minutes because auto-placement starts matches on the minute.
     """
     tournament = league.tournament
-    fields = list(Field.usable_by(league))
+    fields = list(Field.usable_by(league).filter(is_test=False))
     hours = TournamentHours(tournament, fields)
     minutes_by_field = Counter()
     for field in fields:

@@ -596,8 +596,10 @@ class TeamEventDeleteView(_EventConfirmView):
 
 
 def _publishable(event) -> bool:
-    """Somewhere (a place or a table) and not cancelled (the service checks the same)."""
-    return bool(event.is_venue or event.place or event.field_ids) and not event.is_cancelled
+    """A placed event, including cancellation of an event people have already seen."""
+    return bool(event.is_venue or event.place or event.field_ids) and (
+        not event.is_cancelled or event.published_at is not None
+    )
 
 
 class TeamEventPublishView(_EventAccessMixin, TemplateView):

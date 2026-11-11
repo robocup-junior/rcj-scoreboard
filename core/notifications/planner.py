@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -139,6 +140,8 @@ class RecipientPlan:
     #: The teams this recipient is a contact of and whether they are a referee: what the
     #: Outgoing mails filters (team, league) match a row that is not stored yet against.
     audience_team_ids: set[int] = field(default_factory=set)
+    #: Ordinary contact sports, excluding teams followed only as a visitor.
+    recipient_sports: set[str] = field(default_factory=set)
     for_referee: bool = False
 
 
@@ -242,6 +245,9 @@ def plan_recipient(
         email=aud.email,
         baseline=is_new,
         audience_team_ids=set(aud.all_team_ids),
+        recipient_sports={
+            teams_by_id[tid].league.league_type for tid in aud.team_ids if tid in teams_by_id
+        },
         for_referee=bool(aud.referee_ids),
     )
     items = _recipient_items(ctx, aud)
@@ -266,12 +272,13 @@ def plan_recipient(
     for key, item in live.items():
         existed = key in states
         st = state_for(item)
-        st.title, st.current_fp = item.title[:TITLE_MAX], item.fp
+        fingerprint = {**item.fp, "_scope": list(item.scope)}
+        st.title, st.current_fp = item.title[:TITLE_MAX], fingerprint
         if is_new:
-            st.notified_fp, st.pending_since = item.fp, None
+            st.notified_fp, st.pending_since = fingerprint, None
         elif not existed:
             st.notified_fp, st.pending_since = None, now
-        elif st.notified_fp == item.fp:
+        elif st.notified_fp == fingerprint:
             st.pending_since = None
         else:
             st.pending_since = st.pending_since or now
@@ -293,18 +300,52 @@ def plan_recipient(
     link = _link_path(ctx, aud, teams_by_id)
     team_ids = set(aud.all_team_ids)
 
-    def make(kind, key, subject, lines, heading, expires=None, item=None, types=None):
+    def make(kind, key, subject, lines, heading, expires=None, item=None, types=None, scopes=()):
         key = fit_key(key)
+        represented = [item.scope] if item is not None else scopes
         payload = {
             "heading": heading,
             "lines": lines,
             "link_path": link,
             "link_label": "Open your schedule",
             "manage_path": aud.manage_path,
+            "recipient_sports": {sport: True for sport in plan.recipient_sports},
+            "scopes": [list(scope) for scope in represented if scope],
             "why": "you follow a team"
             if isinstance(aud.optin, FollowerPrefs)
             else "an organizer added your address to the schedule emails",
         }
+        line_scopes = [item.scope] * len(lines) if item is not None else scopes
+        payload["parts"] = [
+            {
+                "type": Kind.CHANGE
+                if kind == Kind.REMINDER and index and Kind.CHANGE in (types or [])
+                else kind,
+                "line": line,
+                "scope": list(scope) if scope else None,
+            }
+            for index, (line, scope) in enumerate(zip(lines, line_scopes, strict=True))
+        ]
+        if item is not None:
+            payload["item_fp"] = item.fp
+        content_teams = sorted({scope[1] for scope in represented if scope and scope[0] == "team"})
+        if content_teams and (team := teams_by_id.get(content_teams[0])) is not None:
+            payload["link_path"] = reverse(
+                "tournament:team_schedule",
+                kwargs={
+                    "slug": ctx.tournament.slug,
+                    "abbrev": team.league.abbrev,
+                    "team_pk": team.pk,
+                },
+            )
+        if isinstance(aud.optin, FollowerPrefs):
+            stops = [
+                {"team": teams_by_id[tid].name, "path": f"/notify/follow/{aud.follow_tokens[tid]}/"}
+                for tid in content_teams
+                if tid in aud.follow_tokens and tid in teams_by_id
+            ]
+            payload["follow_stops"] = stops
+            payload["manage_path"] = stops[0]["path"] if stops else ""
         if expires:
             payload["expires_at"] = expires.isoformat()
         about = [teams_by_id[tid] for tid in sorted(team_ids) if tid in teams_by_id]
@@ -381,12 +422,13 @@ def plan_recipient(
             lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
             subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
         types = [Kind.REMINDER]
-        if st.pending_since:
+        change_from = st.notified_fp
+        if st.pending_since and want_changes:
             lines.append("Changed since your last notice: " + _describe_change(st, tz))
             st.notified_fp, st.pending_since = st.current_fp, None
             types.append(Kind.CHANGE)  # a reminder that also tells about a change is both
         suffix = f":{chosen_key}"
-        make(
+        delivery = make(
             Kind.REMINDER,
             f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}{suffix}",
             subject,
@@ -396,6 +438,8 @@ def plan_recipient(
             item=item,
             types=types,
         )
+        if Kind.CHANGE in types:
+            delivery.payload["change_from"] = change_from
         sent |= {k for k, _ in due}
         st.reminded_points = {"start": stamp, "sent": sorted(sent)}
         st.reminded_for = item.start
@@ -434,13 +478,21 @@ def plan_recipient(
         ):
             plan.held = "change notices per hour reached: held for the next window"
         else:
-            lines = [_describe_change(st, tz) for st in sorted(pending, key=lambda s: s.item_key)]
+            ordered_pending = sorted(pending, key=lambda s: s.item_key)
+            lines, scopes = [], []
+            for st in ordered_pending:
+                lines.append(_describe_change(st, tz))
+                scope = (st.current_fp or st.notified_fp or {}).get("_scope")
+                if scope is None and st.item_key in items:
+                    scope = items[st.item_key].scope
+                scopes.append(scope)
             make(
                 Kind.CHANGE,
                 f"chg:{ctx.tournament.pk}:{aud.email}:{int(oldest.timestamp())}",
                 "Schedule change" + ("s" if len(lines) > 1 else "") + f" for {ctx.tournament.name}",
                 lines,
                 "Your schedule changed",
+                scopes=scopes,
             )
             for st in pending:
                 if st.current_fp is None:
@@ -459,12 +511,17 @@ def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
     items: dict[tuple[str, int], list[Item]] = {}
     for item in all_items(tournament):
         items.setdefault(item.scope, []).append(item)
-    recent = OutboundEmail.objects.filter(
-        tournament=tournament,
-        kind=Kind.CHANGE,
-        status__in=["queued", "sending", "sent"],
-        created_at__gt=now - CAP_WINDOW,
-    ).values_list("to_email", flat=True)
+    recent = (
+        OutboundEmail.objects.filter(
+            tournament=tournament,
+            kind=Kind.CHANGE,
+        )
+        .filter(
+            Q(sent_at__gt=now - CAP_WINDOW)
+            | Q(status__in=["queued", "sending"], created_at__gt=now - CAP_WINDOW)
+        )
+        .values_list("to_email", flat=True)
+    )
     counts: dict[str, int] = {}
     for email in recent:
         counts[email] = counts.get(email, 0) + 1
@@ -475,7 +532,7 @@ def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
         items,
         counts,
         with_upcoming,
-        reminders.load_rules(tournament),
+        reminders.load_rules(tournament, include_seed=conf._state.adding),
     )
 
 
@@ -487,6 +544,8 @@ def plan_tournament(
     ``dedupe_key``. A dry run may be given the settings to plan under (``conf``, unsaved)."""
     now = now or timezone.now()
     if dry_run:
+        if tournament.is_archived:
+            return []
         return _run(tournament, now, only_email, write=False, conf=conf)
     try:
         with transaction.atomic():
@@ -507,7 +566,7 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
     conf = conf or NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None:
         return []
-    reach = audience(tournament)
+    reach = audience(tournament, conf=conf)
     if only_email is not None:
         reach = {e: a for e, a in reach.items() if e == only_email.strip().lower()}
     if not reach:
@@ -532,6 +591,15 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
     if write:
         _write(tournament, plans, known, now)
     return plans
+
+
+def _fresh_deliveries(wanted):
+    taken = set(
+        OutboundEmail.objects.filter(dedupe_key__in=[d.dedupe_key for d in wanted]).values_list(
+            "dedupe_key", flat=True
+        )
+    )
+    return [d for d in wanted if d.dedupe_key not in taken]
 
 
 def _write(tournament, plans, known, now) -> None:
@@ -569,12 +637,7 @@ def _write(tournament, plans, known, now) -> None:
     wanted = [d for p in plans for d in p.deliveries]
     if not wanted:
         return
-    taken = set(
-        OutboundEmail.objects.filter(dedupe_key__in=[d.dedupe_key for d in wanted]).values_list(
-            "dedupe_key", flat=True
-        )
-    )
-    fresh = [d for d in wanted if d.dedupe_key not in taken]
+    fresh = _fresh_deliveries(wanted)
     try:
         with transaction.atomic():
             created = OutboundEmail.objects.bulk_create(fresh)
@@ -605,12 +668,7 @@ class PlanningFailed(Exception):
     """Raised after every tournament was tried, so the heartbeat records the failure."""
 
 
-def plan_all(now=None) -> int:
-    """The pass's planner: every enabled, unarchived tournament within its dates (one day of
-    slack either side). Returns the number of deliveries queued."""
-    now = now or timezone.now()
-    queued = 0
-    failed: list[str] = []
+def _pass_tournaments(now):
     candidates = Tournament.objects.filter(
         is_archived=False, notification_settings__enabled=True
     ).select_related("notification_settings")
@@ -619,6 +677,32 @@ def plan_all(now=None) -> int:
         slack = datetime.timedelta(days=1)
         if not (tournament.start_date - slack <= today <= tournament.end_date + slack):
             continue
+        yield tournament
+
+
+def preview_all(now) -> tuple[list[OutboundEmail], str]:
+    """Due notifications the built-in planner would queue, without changing any state."""
+    wanted, failed = [], []
+    for tournament in _pass_tournaments(now):
+        try:
+            wanted.extend(
+                d for p in plan_tournament(tournament, now, dry_run=True) for d in p.deliveries
+            )
+        except Exception:
+            logger.exception("Previewing notifications for %s failed", tournament.slug)
+            failed.append(tournament.slug)
+    return _fresh_deliveries(wanted), (
+        "planning failed for: " + ", ".join(failed) if failed else ""
+    )
+
+
+def plan_all(now=None) -> int:
+    """The pass's planner: every enabled, unarchived tournament within its dates (one day of
+    slack either side). Returns the number of deliveries queued."""
+    now = now or timezone.now()
+    queued = 0
+    failed: list[str] = []
+    for tournament in _pass_tournaments(now):
         try:
             optins.enroll_unactivated_referees(tournament)  # no-op unless the setting is on
             queued += sum(len(p.deliveries) for p in plan_tournament(tournament, now))

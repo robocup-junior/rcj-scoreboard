@@ -10,7 +10,7 @@
 
 {% block tournament_content %}
 <div style="max-width:720px">
-  <h2 class="h4 mb-3">Volunteer as a referee</h2>
+  <h2 class="h4 mb-3">Volunteer{% if not volunteer_request or volunteer_request.referee %} as a referee{% endif %}</h2>
 
   {% if rate_limited %}
     <p>
@@ -31,10 +31,15 @@
         {% if volunteer_request.status == "approved" %}
           <p>
             The organizers approved your request on
-            {{ volunteer_request.decided_at|date:"Y-m-d" }}. You are on the
-            referee list of {{ tournament.name }}.
+            {{ volunteer_request.decided_at|date:"Y-m-d" }}.
+            {% if volunteer_request.referee %}You are on the
+            referee list of {{ tournament.name }}.{% else %}You are now a volunteer at {{ tournament.name }}.{% endif %}
           </p>
+          {% if volunteer_request.referee %}
           <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">My matches →</a>
+          {% else %}
+          <a class="btn btn-primary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">Tournament overview →</a>
+          {% endif %}
         {% else %}
           <p class="mb-2">
             Sent {{ volunteer_request.created_at|date:"Y-m-d H:i" }}. The organizers

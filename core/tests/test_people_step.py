@@ -340,10 +340,10 @@ def test_a_committee_changing_the_login_email_does_not_pass_on_a_hosts_roles(
     assert not {"soccer.committee", "rescue.committee"} & set(referee.login_roles or ())
 
 
-def test_referee_form_without_ticks_keeps_the_default(host_client, tournament):
+def test_referee_form_without_ticks_keeps_non_committee_defaults(host_client, tournament):
     user = UserFactory(email="ada@example.test")
     _referee_post(host_client, tournament, email="ada@example.test")
-    assert _held(tournament, user) == ALL
+    assert _held(tournament, user) == {key for key in ALL if not ROLES[key].committee}
 
 
 # -- referee CSV import ------------------------------------------------------------------

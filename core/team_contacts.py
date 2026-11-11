@@ -8,7 +8,13 @@ from django.utils.timezone import now
 
 from core.models import Team, TeamContact, normalize_discord, normalize_phone
 
-_EMAIL_RE = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}")
+# Never validate a substring cut from a longer address (including Unicode);
+# a sentence-ending period after the address is fine.
+_EMAIL_RE = re.compile(
+    r"(?<![\w.!#$%&'*+/=?^`{|}~@-])"
+    r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}"
+    r"(?![\w!#$%&'*+/=?^`{|}~@-]|\.[\w.!#$%&'*+/=?^`{|}~@-])"
+)
 
 
 def legacy_contacts(mentor_email, mentor_name="", members=""):

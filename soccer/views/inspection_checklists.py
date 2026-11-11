@@ -5,6 +5,7 @@ or deleting never changes a record (deleting only hides the checklist)."""
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Max
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
@@ -42,6 +43,12 @@ class _Base(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
             InspectionChecklist, pk=self.kwargs["pk"], tournament=self.tournament, archived=False
         )
 
+    def require_change(self, checklist):
+        if not lists.can_change(checklist, self.staff):
+            raise PermissionDenied(
+                "Changing this checklist requires permission to configure every league using it."
+            )
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["list_url"] = self.list_url()
@@ -68,6 +75,7 @@ class ChecklistListView(_Base):
         groups: dict[str, list] = {}
         for row in rows:
             row.users = lists.used_by(row)
+            row.can_change = lists.can_change(row, self.staff)
             row.all_leagues = bool(leagues) and len(row.users) == len(leagues)
             row.assign_url = (
                 reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
@@ -154,6 +162,7 @@ class ChecklistEditView(_Base):
         checklist = self.checklist()
         ctx.update(
             checklist=checklist,
+            can_change=lists.can_change(checklist, self.staff),
             items=list(checklist.items.order_by("position", "pk")),
             users=lists.used_by(checklist),
             addable=lists.ADDABLE_KINDS,
@@ -166,6 +175,7 @@ class ChecklistEditView(_Base):
 
     def locked_post(self, request, *args, **kwargs):
         checklist = self.checklist()
+        self.require_change(checklist)
         post = request.POST
         action = post.get("action", "")
         try:
@@ -243,6 +253,7 @@ class ChecklistDeleteView(_Base):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         checklist = self.checklist()
+        self.require_change(checklist)
         point_rows = list(
             InspectionPoint.objects.filter(checklist=checklist, active=True).select_related(
                 "league"
@@ -265,6 +276,7 @@ class ChecklistDeleteView(_Base):
 
     def locked_post(self, request, *args, **kwargs):
         checklist = self.checklist()
+        self.require_change(checklist)
         replacement = None
         raw = request.POST.get("replacement", "")
         if raw:

@@ -501,11 +501,18 @@ def create_blank_item(league, name, tournament=None):
 
 
 def team_deadline_text(team, tournament) -> str:
-    """``${deadline}`` of the hand-in mails: the earliest deadline of the team's league's items
-    that are on, in the zone it was set in; a plain sentence part when none has one."""
+    """``${deadline}`` of hand-in mail: the earliest visible item's deadline, including
+    Rescue's enabled league document, in its stored zone; a fallback when none has one."""
     from rescue.deadlines import deadline_text
 
-    configs = [c for c in items_for_team(team, on=True) if c.default_deadline]
+    configs = list(items_for_team(team, on=True))
+    if team.league.league_type == League.Type.RESCUE:
+        configs.extend(
+            DocumentConfig.objects.filter(
+                league=team.league, kind=DocumentConfig.Kind.DOCUMENT, enabled=True
+            ).exclude(requirement=DocumentConfig.Requirement.OFF)
+        )
+    configs = [c for c in configs if c.default_deadline]
     if not configs:
         return "the date the organizers gave you"
     earliest = min(configs, key=lambda c: c.default_deadline)
@@ -522,7 +529,8 @@ def handin_mail_status(league) -> dict:
         tournament_id=league.tournament_id,
         kind=OutboundEmail.Kind.HANDIN_LINK,
         team__league=league,
-    ).exclude(status=OutboundEmail.Status.ERROR)
+        status__in=OutboundEmail.DELIVERED_STATUSES,
+    )
     sent_to = set(rows.values_list("team_id", flat=True))
     last = rows.order_by("-created_at").first()
     new = [

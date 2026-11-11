@@ -980,6 +980,18 @@ def for_team(audience: dict | None, team_id: int, league_type: str) -> dict:
     """``audience`` narrowed to one team: its teams part is that team alone (the slot of a "one
     slot per team" batch); the referee and volunteer sections and the named people stay."""
     a = audience or empty()
+    contact_groups = [
+        sec.get("contacts", DEFAULT_CONTACTS)
+        for sec in a.get("sections", ())
+        if sec.get("kind") == "teams" and sec.get("discipline") == league_type
+    ]
+    if a.get("everyone") or league_type in a.get("disciplines", ()):
+        contact_groups.append((a.get("contacts") or {}).get(league_type, DEFAULT_CONTACTS))
+    kinds = (
+        {kind for group in contact_groups for kind in group}
+        if contact_groups
+        else set(DEFAULT_CONTACTS)
+    )
     kept = [dict(sec) for sec in a.get("sections", ()) if sec.get("kind") != "teams"]
     return {
         "everyone": False,
@@ -991,7 +1003,7 @@ def for_team(audience: dict | None, team_id: int, league_type: str) -> dict:
                 "all": False,
                 "leagues": [],
                 "teams": [team_id],
-                "contacts": list(DEFAULT_CONTACTS),
+                "contacts": [kind for kind in DEFAULT_CONTACTS if kind in kinds],
             },
             *kept,
         ],

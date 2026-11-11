@@ -134,11 +134,22 @@ class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()
-        target = reverse(
-            "soccer:match_edit", kwargs={"slug": self.tournament.slug, "number": match.number}
-        ).removesuffix("edit/")
+        rest = kwargs.get("rest", "")
+        if rest == "entry-row/":
+            target = reverse(
+                "soccer:match_entry_row",
+                kwargs={"slug": self.tournament.slug, "ref": str(match.number)},
+            )
+        else:
+            target = (
+                reverse(
+                    "soccer:match_edit",
+                    kwargs={"slug": self.tournament.slug, "number": match.number},
+                ).removesuffix("edit/")
+                + rest
+            )
         query = request.META.get("QUERY_STRING", "")
-        url = f"{target}{kwargs.get('rest', '')}" + (f"?{query}" if query else "")
+        url = target + (f"?{query}" if query else "")
         response = HttpResponsePermanentRedirect(url)
         response.status_code = 308
         return response
@@ -294,9 +305,16 @@ class MatchEditView(MatchEditAccessMixin, View):
                 cleaned.get("home_points"),
                 cleaned.get("away_points"),
             )
-        if pending := unconfirmed(warnings, request.POST.getlist("confirm")):
+        if unconfirmed(warnings, request.POST.getlist("confirm")):
             # Soft checks (#433): show them with a tick box each; the resend carries the ticks.
-            context = self.get_context_data(match=match, form=form, pending_warnings=pending)
+            context = self.get_context_data(
+                match=match,
+                form=form,
+                pending_warnings=warnings,
+                confirmed_warnings=request.POST.getlist("confirm"),
+                resolution=request.POST.get("resolution", "manual"),
+                my_device_submitted_at=device_time_raw or "",
+            )
             return render(request, "soccer/match_edit.html", context)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
         blocks = match_block(match) if completing else []
