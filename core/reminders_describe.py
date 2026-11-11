@@ -61,7 +61,7 @@ def scope_target(event) -> tuple[str, int | None]:
     return "", None
 
 
-def selection(tournament, keys) -> list[Sel]:
+def selection(tournament, keys, *, published_only=False) -> list[Sel]:
     """The items behind calendar keys (``match:12``, ``event:3``, ``run:5``); unknown keys are
     dropped."""
     from core.models import TeamEvent
@@ -87,9 +87,14 @@ def selection(tournament, keys) -> list[Sel]:
                 match.code or f"match {match.pk}",
             )
         )
-    for event in TeamEvent.objects.filter(
+    events = TeamEvent.objects.filter(
         pk__in=wanted["event"], tournament=tournament
-    ).prefetch_related("leagues", "teams__league"):
+    ).prefetch_related("leagues", "teams__league")
+    if published_only:
+        from core.team_events import published_view
+
+        events = published_view(events.filter(published_at__isnull=False))
+    for event in events:
         discipline, league_id = scope_target(event)
         out.append(
             Sel(
@@ -207,10 +212,10 @@ def category_labels(tournament) -> dict[str, str]:
     return label_map(tournament)
 
 
-def panel(tournament, keys) -> dict:
+def panel(tournament, keys, *, published_only=False) -> dict:
     """What GET returns: the selection by category and the levels it touches, each with what is
     in effect now and how many items it covers."""
-    sel = selection(tournament, keys)
+    sel = selection(tournament, keys, published_only=published_only)
     names = _names(tournament)
     labels = category_labels(tournament)
     rules = reminders.load_rules(tournament)
@@ -484,7 +489,7 @@ def apply(
             eff = reminders.effective_with_source(rules, item.target)
             new = _apply_verb(eff.befores, verb, minutes)
             new_at = _apply_at(eff.fixed_times, verb, at)
-            _write(tournament, {"item_key": key}, new, user, new_at)
+            _write(tournament, {"item_key": key}, new, user, new_at, clear_minimum=verb == REMOVE)
             written += 1
         return written
     for category in sorted({s.category for s in sel}):
@@ -508,6 +513,7 @@ def apply(
             _apply_verb(base, verb, minutes),
             user,
             _apply_at(base_at, verb, at),
+            clear_minimum=verb == REMOVE,
         )
         written += 1
     return written
@@ -546,7 +552,9 @@ def _apply_verb(base, verb, minutes) -> list[int]:
     return sorted(set(base) | set(minutes), reverse=True)
 
 
-def _write(tournament, selectors: dict, minutes: list[int], user, at=()) -> None:
+def _write(
+    tournament, selectors: dict, minutes: list[int], user, at=(), *, clear_minimum=False
+) -> None:
     lookup = {
         "tournament": tournament,
         "category": selectors.get("category", ""),
@@ -561,6 +569,8 @@ def _write(tournament, selectors: dict, minutes: list[int], user, at=()) -> None
         ReminderRule.objects.create(**lookup, reminders=entries, set_by=user)
     else:
         rule.reminders = entries
+        if clear_minimum:
+            rule.minimum = []
         rule.set_by = user
         rule.save()
 

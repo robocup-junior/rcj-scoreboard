@@ -229,7 +229,7 @@ class EditEventForm(_EventFields):
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items() if k not in ("items_json", "tables")}
         tables = list(self.cleaned_data.get("tables") or [])
-        data["fields"] = tables or list(self.item["tables"])
+        data["fields"] = tables
         data["starts_at"], data["ends_at"] = self.item["start"], self.item["end"]
         data["status"] = data.get("status") or TeamEvent.Status.SCHEDULED
         return data

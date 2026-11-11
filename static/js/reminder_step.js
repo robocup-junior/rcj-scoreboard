@@ -18,6 +18,8 @@
   var timer = 0;
   var guard = false;
   var level = "everyone";
+  var ready = false;
+  var before = "";
 
   function csrf() {
     var el = root.closest("body").querySelector("input[name=csrfmiddlewaretoken]");
@@ -102,6 +104,7 @@
   }
 
   async function load() {
+    ready = false;
     summary.hidden = true;
     show("");
     var url = api + "?category=" + encodeURIComponent(category.value) + "&level=" + encodeURIComponent(level);
@@ -110,6 +113,8 @@
     if (!r.ok) return show((data.errors || [data.error || "Could not load."])[0]);
     paint(data);
     fillRows(data.rows, data.at);
+    before = state();
+    ready = true;
     toast.hidden = true;
   }
 
@@ -154,17 +159,41 @@
   });
   category.addEventListener("change", load);
 
-  root.querySelectorAll("[data-rem-do]").forEach(function (button) {
-    button.addEventListener("click", async function () {
-      var verb = button.dataset.remDo;
-      if (verb === "remove" && !window.confirm("Remove every reminder here? They fall back to nothing, not to the default.")) return;
+  function state() {
+    return JSON.stringify({ category: category.value, level: level, rows: rows() });
+  }
+
+  async function saveCurrent(verb) {
+    if (!ready) { show("Wait for the current reminders to load before saving."); return false; }
+    clearTimeout(timer);
+    try {
       var data = await send(verb, false);
-      if (!data) return;
+      if (!data) return false;
       bullets(data);
       paint(data);
       fillRows(data.rows, data.at);
+      before = state();
+      root.removeAttribute("data-wizard-unsaved");
       toast.textContent = data.message;
       toast.hidden = false;
+      return true;
+    } catch (error) {
+      show("Could not save the reminders. Stay here and try again.");
+      return false;
+    }
+  }
+
+  // The wizard saves this API editor alongside the page's ordinary dirty forms.
+  root.wizardEditor = {
+    dirty: function () { return !ready || root.hasAttribute("data-wizard-unsaved") || state() !== before; },
+    save: function () { return saveCurrent("replace"); }
+  };
+
+  root.querySelectorAll("[data-rem-do]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var verb = button.dataset.remDo;
+      if (verb === "remove" && !window.confirm("Remove every reminder here? They fall back to nothing, not to the default.")) return;
+      saveCurrent(verb);
     });
   });
 

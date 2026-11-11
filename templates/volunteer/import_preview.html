@@ -118,6 +118,12 @@
         id="import-confirm" class="d-inline">
     {% csrf_token %}
     <input type="hidden" name="preview_id" value="{{ preview_id }}">
+    {% if default_roles_shown %}
+    <input type="hidden" name="default_roles_shown" value="1">
+    {% for key in selected_default_roles %}
+    <input type="hidden" name="default_roles" value="{{ key }}">
+    {% endfor %}
+    {% endif %}
     {% if replace_confirm %}{% include "_replace_confirm.html" with inline=True replaces=replace_confirm.replaces by=replace_confirm.by kind="warning" %}{% endif %}
     {% if needs_staff_confirmation %}
     <div class="confirm-box" data-testid="staff-confirm">

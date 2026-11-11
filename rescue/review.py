@@ -685,6 +685,10 @@ class RescueReviewAssignmentView(
                 team=team,
                 defaults={"conflict_confirmed": confirmed},
             )
+            confirmation_added = confirmed and not created and not assignment.conflict_confirmed
+            if confirmation_added:
+                assignment.conflict_confirmed = True
+                assignment.save(update_fields=["conflict_confirmed"])
         if created:
             team = assignment.team
             messages.success(
@@ -700,6 +704,8 @@ class RescueReviewAssignmentView(
                         f"{skipped} team(s) are left out for {reviewer.user.email} because of "
                         "a conflict of interest.",
                     )
+        elif confirmation_added:
+            messages.success(request, "Conflict confirmed for the existing assignment.")
         else:
             messages.info(request, "That assignment already exists.")
         return self._redirect(league)
@@ -1132,6 +1138,15 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
         }
         is_host = self.can_configure_docs()
         conflicts = _conflicts(request.user, league)
+        if conflicts:
+            confirmed_ids = set(
+                _material_assignments(league)
+                .filter(reviewer__user=request.user, conflict_confirmed=True)
+                .values_list("team_id", flat=True)
+            )
+            conflicts = {
+                pk: reasons for pk, reasons in conflicts.items() if pk not in confirmed_ids
+            }
         rows = [
             {
                 "team": document.profile.team,
@@ -1140,7 +1155,8 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
                 "conflict": conflicts.get(document.profile.team_id),
             }
             for document in documents
-            # A reviewer never sees a team they are conflicted with; a host sees it, marked.
+            # Confirmed team assignments lift conflicts, as they do on the scoring form.
+            # Other conflicts are hidden from reviewers and marked for hosts.
             if is_host or document.profile.team_id not in conflicts
         ]
         assigned_ids = None if is_host else _assigned_block_ids(request.user, league)

@@ -20,10 +20,12 @@ lock (``core.archive.lock_tournament``) inside its transaction.
 
 import datetime
 import zoneinfo
+from copy import deepcopy
 from dataclasses import dataclass, field
 
+from core import audience
 from core.mail_models import MailTemplate
-from core.models import Field, League, Stage, TeamEvent
+from core.models import Field, FieldType, League, Stage, TeamEvent
 from core.team_event_models import VENUE_KINDS
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
@@ -109,15 +111,29 @@ def copy_setup(source, target) -> CopyReport:
         setattr(new, name, getattr(old, name))
     new.save()
 
+    _copy_field_types(source, target, report)
     leagues = _copy_leagues(source, target, report)
     stages = _copy_stages(leagues, report)
     _copy_series_meta(source, target, stages)
     _copy_rescue(source, target, leagues, report)
-    _copy_tables(source, target, leagues, shift, report)
-    _copy_blocks(source, target, leagues, shift, report)
+    tables = _copy_tables(source, target, leagues, shift, report)
+    _copy_blocks(source, target, leagues, tables, shift, report)
     _copy_inspection(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
     return report
+
+
+def _copy_field_types(source, target, report) -> None:
+    """Replace the new tournament's automatic catalog with the source's edited catalog."""
+    rows = list(source.field_types.all())
+    target.field_types.exclude(code__in=[row.code for row in rows]).delete()
+    for row in rows:
+        FieldType.objects.update_or_create(
+            tournament=target,
+            code=row.code,
+            defaults={"name": row.name, "order": row.order},
+        )
+        report.add("field types")
 
 
 def _copy_leagues(source, target, report) -> dict:
@@ -192,16 +208,21 @@ def _copy_rescue(source, target, leagues, report) -> None:
                 )
     for model, what in ((RescueRound, "rescue rounds"), (RescueField, "rescue fields")):
         for row in model.objects.filter(tournament=source):
-            model.objects.create(tournament=target, name=row.name)
+            values = {"name": row.name}
+            if model is RescueRound:
+                values["slot_minutes"] = row.slot_minutes
+            model.objects.create(tournament=target, **values)
             report.add(what)
 
 
-def _copy_tables(source, target, leagues, shift, report) -> None:
+def _copy_tables(source, target, leagues, shift, report) -> dict:
+    tables = {}
     dropped = 0
     for table in source.fields.prefetch_related("leagues", "availability", "hours_days"):
         values = _values(table, skip={"tournament"})
         values.pop("tournament_id", None)
         copy = Field.objects.create(tournament=target, **values)
+        tables[table.pk] = copy
         copy.leagues.set([leagues[lg.pk] for lg in table.leagues.all() if lg.pk in leagues])
         report.add("tables")
         for window in table.availability.all():
@@ -220,9 +241,10 @@ def _copy_tables(source, target, leagues, shift, report) -> None:
                 FieldHoursDay.objects.get_or_create(field=copy, date=date)
     if dropped:
         report.dropped.append(f"{dropped} table window(s) on days the new tournament does not have")
+    return tables
 
 
-def _copy_blocks(source, target, leagues, shift, report) -> None:
+def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
     """Copy the venue-level events (breaks, ceremonies, lunch, blocked periods) onto the new days.
 
     An event keeps its time of day and its scope; one limited to leagues that are not copied is
@@ -231,12 +253,16 @@ def _copy_blocks(source, target, leagues, shift, report) -> None:
     """
     dropped = 0
     dropped_leagues = 0
+    dropped_people = 0
+    directory = audience.Directory(target)
     src_tz = zoneinfo.ZoneInfo(source.timezone)
     dst_tz = zoneinfo.ZoneInfo(target.timezone)
-    for event in source.team_events.filter(kind__in=VENUE_KINDS).prefetch_related(
-        "leagues", "teams"
+    kinds = VENUE_KINDS | {TeamEvent.Kind.CEREMONY, TeamEvent.Kind.AWARD, TeamEvent.Kind.BRIEFING}
+    for event in source.team_events.filter(kind__in=kinds).prefetch_related(
+        "leagues", "teams", "fields", "staff_referees", "staff_users"
     ):
-        if event.teams.exists():
+        rule = deepcopy(audience.effective(event))
+        if event.teams.exists() or any(sec.get("teams") for sec in rule.get("sections", ())):
             continue
         start = event.starts_at.astimezone(src_tz)
         end = event.ends_at.astimezone(src_tz)
@@ -244,12 +270,24 @@ def _copy_blocks(source, target, leagues, shift, report) -> None:
         if date is None:
             dropped += 1
             continue
-        old_leagues = list(event.leagues.all())
-        new_leagues = [leagues[lg.pk] for lg in old_leagues if lg.pk in leagues]
-        if old_leagues and not new_leagues:
-            # An event limited to leagues that are not copied must not turn into an every-league one.
-            dropped_leagues += 1
+        old_leagues = {pk for sec in rule.get("sections", ()) for pk in sec.get("leagues", ())}
+        sections = []
+        for section in rule.get("sections", ()):
+            section["leagues"] = [
+                leagues[pk].pk for pk in section.get("leagues", ()) if pk in leagues
+            ]
+            section.pop("people", None)
+            if section.get("all") or section["leagues"]:
+                sections.append(section)
+        rule["sections"], rule["people"] = sections, []
+        if not (rule.get("everyone") or rule.get("disciplines") or sections):
+            # Removing the only scope must not turn it into an everyone event.
+            if old_leagues:
+                dropped_leagues += 1
+            else:
+                dropped_people += 1
             continue
+        columns = audience.scope_columns(rule, directory)
         values = _values(
             event,
             skip={
@@ -260,7 +298,11 @@ def _copy_blocks(source, target, leagues, shift, report) -> None:
                 "field",
                 "external_ref",
                 "series",
+                "published_at",
+                "published_snapshot",
             },
+            audience=rule,
+            disciplines=",".join(columns["disciplines"]),
         )
         values.pop("tournament_id", None)
         values.pop("field_id", None)
@@ -280,7 +322,8 @@ def _copy_blocks(source, target, leagues, shift, report) -> None:
             ),
             **values,
         )
-        copy.leagues.set(new_leagues)
+        copy.leagues.set(columns["league_ids"])
+        copy.fields.set([tables[pk] for pk in event.field_ids if pk in tables])
         report.add("Avoid calendar items")
     if dropped:
         report.dropped.append(
@@ -290,6 +333,8 @@ def _copy_blocks(source, target, leagues, shift, report) -> None:
         report.dropped.append(
             f"{dropped_leagues} calendar item block(s) of leagues that are not copied"
         )
+    if dropped_people:
+        report.dropped.append(f"{dropped_people} calendar item block(s) with only named people")
 
 
 def _copy_inspection(source, target, leagues, report) -> None:

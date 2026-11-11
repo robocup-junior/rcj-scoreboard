@@ -149,6 +149,7 @@ class CalendarData:
                 opens = [
                     start
                     for f in usable
+                    if not by_id[f["id"]].is_test
                     for start, _end in hours.placement(by_id[f["id"]], league, day)
                 ]
                 anchor = league_grid_anchor(league, opens)
@@ -202,7 +203,10 @@ class CalendarData:
                 continue
             windows = defaultdict(list)
             for day in self.days:
-                for start, end in hours.windows(field, day):
+                spans = hours.windows(field, day)
+                if spans or hours.decided(field, day):
+                    windows[day.isoformat()] = []
+                for start, end in spans:
                     windows[day.isoformat()].append(
                         [start.hour * 60 + start.minute, end.hour * 60 + end.minute]
                     )

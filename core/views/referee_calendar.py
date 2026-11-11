@@ -15,7 +15,7 @@ from django.views.generic import TemplateView
 from core import referee_calendar as rc
 from core.archive import lock_tournament
 from core.availability import AVAILABLE, UNAVAILABLE
-from core.calendar_component import app_page_context
+from core.calendar_component import app_page_context, list_html
 from core.forms.calendar import RESTORE, CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.roles import Cap, Sport
@@ -68,6 +68,14 @@ class RefereeCalendarView(CapabilityRequiredMixin, TemplateView):
             query.append(("experience", params["experience"]))
         return self.url("tournament:calendar_referees") + "?" + urlencode(query)
 
+    def render_to_response(self, context, **response_kwargs):
+        if "application/json" in self.request.headers.get("Accept", ""):
+            return JsonResponse(
+                {**context["data"], "list_html": list_html(context, self.request)},
+                **response_kwargs,
+            )
+        return super().render_to_response(context, **response_kwargs)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         params = self.params()
@@ -75,7 +83,11 @@ class RefereeCalendarView(CapabilityRequiredMixin, TemplateView):
         data = rc.build_data(
             self.tournament, self.staff, may_paint=may, per_url=self.per_url(params), **params
         )
-        data["urls"] = {**data["urls"], "paint": self.url("tournament:calendar_referees_paint")}
+        data["urls"] = {
+            **data["urls"],
+            "data": self.request.get_full_path(),
+            "paint": self.url("tournament:calendar_referees_paint"),
+        }
         get = self.request.GET.copy()
         if "day" not in get:
             get["day"] = "tour" if params["mode"] == rc.MODE_COUNT else get.get("day", "tour")

@@ -1,9 +1,8 @@
 """Volunteer requests: a signed-in visitor asks to volunteer at a public tournament.
 
 The request page doubles as its status page; a host approves or denies on the
-Referees page. Refereeing is the only volunteer role so far (#189 tracks
-others), so the form asks what the join link's does and approval enlists the
-requester exactly like joining with the link.
+Referees page. Approval adds a volunteer and, when requested, enlists them as a
+referee exactly like joining with the link.
 """
 
 import logging
@@ -45,10 +44,11 @@ def volunteer_link(request, tournament) -> dict | None:
     return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer request link")}
 
 
-def _decision_toast_text(tournament, status) -> str:
+def _decision_toast_text(tournament, status, *, referee=True) -> str:
     """The requester's toast for a decision; the status page matches on it to consume it."""
     if status == VolunteerRequest.Status.APPROVED:
-        return f"You are now a referee at {tournament.name}."
+        role = "referee" if referee else "volunteer"
+        return f"You are now a {role} at {tournament.name}."
     return f"Your request to volunteer at {tournament.name} was declined."
 
 
@@ -118,6 +118,13 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
                 return self._render(volunteer_request=latest)
             messages.info(self.request, f"You are already a referee in {tournament.name}.")
             return redirect("tournament:my_matches", slug=tournament.slug)
+        if (
+            latest is not None
+            and latest.status == VolunteerRequest.Status.APPROVED
+            and not latest.referee
+            and tournament.volunteers.filter(user=self.request.user).exists()
+        ):
+            return self._render(volunteer_request=latest)
         if latest is not None and latest.status == VolunteerRequest.Status.PENDING:
             return self._render(volunteer_request=latest)
         if not tournament.accepts_volunteer_requests:
@@ -175,7 +182,9 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         PendingToast.objects.filter(
             recipient=self.request.user,
             delivered_at__isnull=True,
-            text=_decision_toast_text(self.tournament, volunteer_request.status),
+            text=_decision_toast_text(
+                self.tournament, volunteer_request.status, referee=volunteer_request.referee
+            ),
         ).update(delivered_at=timezone.now())
 
     def form_valid(self, form):
@@ -381,18 +390,26 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
 
     def _notify_approved(self, req):
         tournament = self.tournament
-        my_matches_url = self.request.build_absolute_uri(
-            reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+        role = "referee" if req.referee else "volunteer"
+        page = "tournament:my_matches" if req.referee else "tournament:volunteer_request"
+        destination = self.request.build_absolute_uri(
+            reverse(page, kwargs={"slug": tournament.slug})
+        )
+        detail = (
+            "now on its referee list. Your matches will show up here:"
+            if req.referee
+            else "now a volunteer. View your request here:"
         )
         _notify_requester(
             req,
             level=PendingToast.Level.SUCCESS,
-            text=_decision_toast_text(tournament, VolunteerRequest.Status.APPROVED),
-            subject=f"You are a referee at {tournament.name}",
+            text=_decision_toast_text(
+                tournament, VolunteerRequest.Status.APPROVED, referee=req.referee
+            ),
+            subject=f"You are a {role} at {tournament.name}",
             body=(
                 f"Your request to volunteer at {tournament.name} was approved, and you are "
-                "now on its referee list. Your matches will show up here:\n"
-                f"{my_matches_url}\n"
+                f"{detail}\n{destination}\n"
             ),
         )
 

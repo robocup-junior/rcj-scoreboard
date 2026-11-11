@@ -35,7 +35,7 @@
             <button type="submit" class="btn btn-sm btn-primary">Continue{% if following_label %} to {{ following_label }}{% endif %} &rarr;</button>
           </form>
         {% else %}
-          <form method="post" action="{{ move_url }}">
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and finish setup">
             {% csrf_token %}
             <input type="hidden" name="action" value="finish">
             <button type="submit" class="btn btn-sm btn-primary">Finish setup</button>

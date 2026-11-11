@@ -9,6 +9,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core import wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
@@ -83,7 +84,15 @@ def _is_grouped(source: Stage) -> bool:
     )
 
 
-def source_ranking(source: Stage):
+def _group_first(target: Stage | None) -> bool:
+    """Explicit best-N uses overall standings; legacy/targetless callers keep group order."""
+    if target is None:
+        return True
+    info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
+    return info.get("intake") != "best_n"
+
+
+def source_ranking(source: Stage, target: Stage | None = None):
     """The source's teams in the order they are seeded.
 
     A knockout is ranked by its bracket placement (``ranking.stage_ranking``: the third-place
@@ -91,7 +100,7 @@ def source_ranking(source: Stage):
     knockout are renumbered to that order, and a row sharing the place of the one above it is
     marked ``resolved_by_fallback`` (level, as the tie at the cut is read from that flag).
     """
-    if _is_grouped(source):
+    if _is_grouped(source) and _group_first(target):
         return _grouped_ranking(source)
     rows = standings.compute(source)
     if source.stage_type != STAGE_TYPE_SINGLE_ELIM:
@@ -313,7 +322,7 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         config = _target_config(target)
         source = config.seed_source_stage
     _assert_source_invariants(target, source)
-    rows = source_ranking(source)
+    rows = source_ranking(source, target)
     withdrawn = _withdrawn_ids(source)
     first, last = places(config)
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
@@ -338,7 +347,7 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced, see
     # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
     tied = _detect_cut_tie(rows, n=cut)
-    if not tied and cut and _is_grouped(source):
+    if not tied and cut and _is_grouped(source) and _group_first(target):
         group_of = dict(source.entries.values_list("team_id", "group"))
         tied = _detect_group_cut_ties(rows, group_of, cut=cut)
     snapshot = None
@@ -470,7 +479,7 @@ def _seed_selection(
     target, source, config, selected_team_ids, actor, tied_at_cut=(), keep_seed_order=None
 ):
     _assert_source_settled(source)
-    rows = source_ranking(source)
+    rows = source_ranking(source, target)
     # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
     if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
         raise AutoSeedError(
@@ -620,11 +629,19 @@ def _replace_target_entries(target, top_rows):
             f"Refusing to seed: source contains team(s) from a different "
             f"league than target ({names}). Inspect source StageEntry rows."
         )
+    from soccer.stage_series import snake_groups
+
+    info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
+    teams = [row.team for row in top_rows]
+    count = info.get("groups") if target.stage_type == STAGE_TYPE_ROUND_ROBIN else None
+    pairs = snake_groups(teams, count) if count else [(team, None) for team in teams]
     target.entries.all().delete()
     StageEntry.objects.bulk_create(
         [
-            StageEntry(stage=target, team=row.team, seed=i, status=StageEntry.Status.ACTIVE)
-            for i, row in enumerate(top_rows, start=1)
+            StageEntry(
+                stage=target, team=team, group=group, seed=i, status=StageEntry.Status.ACTIVE
+            )
+            for i, (team, group) in enumerate(pairs, start=1)
         ]
     )
     entries = list(target.entries.select_related("team").order_by("seed", "id"))

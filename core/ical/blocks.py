@@ -7,7 +7,7 @@ from __future__ import annotations
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
 from core.team_event_models import VENUE_KINDS
-from core.team_events import scope_league_ids
+from core.team_events import published_view, scope_league_ids
 
 
 def team_visible(event: TeamEvent) -> bool:
@@ -33,11 +33,11 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
         return []
     tournament = request.tournament
     leagues = list(tournament.leagues.all())
-    events = list(
-        TeamEvent.objects.filter(
-            tournament=tournament, kind__in=VENUE_KINDS, status=TeamEvent.Status.SCHEDULED
-        ).prefetch_related("leagues")
+    rows = TeamEvent.objects.filter(tournament=tournament).prefetch_related("leagues")
+    events = (
+        published_view(rows.filter(published_at__isnull=False)) if request.scope == "team" else rows
     )
+    events = [e for e in events if e.kind in VENUE_KINDS and not e.is_cancelled]
     if request.scope in ("league", "team"):
         league_id = (
             request.leagues[0].pk

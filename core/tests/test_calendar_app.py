@@ -199,7 +199,10 @@ def test_an_archived_tournament_shows_the_calendar_without_edit_rights(host_clie
 def test_the_data_endpoint_is_the_same_dataset(host_client, w):
     r = host_client.get(reverse("tournament:calendar_data", kwargs={"slug": w.t.slug}))
     assert r.status_code == 200
-    assert r.json() == data_of(host_client.get(page(w.t)))
+    data = r.json()
+    markup = data.pop("list_html")
+    assert data == data_of(host_client.get(page(w.t)))
+    assert f'data-item="match:{w.m1.pk}"' in markup
 
 
 # --- the filters ----------------------------------------------------------------------------
