@@ -139,6 +139,42 @@ def _person(name, email):
     return {"name": name, "email": (email or "").strip()}
 
 
+def _rescue_missing_items(tournament, names=None) -> dict[int, list[str]]:
+    """Mail state for Rescue's document and the wider items its portal already exposes.
+    Keep submission content from before timestamps existed complete too."""
+    from rescue.documents import DocumentConfig, TeamDocument
+
+    configs = DocumentConfig.objects.filter(
+        Q(league__league_type=League.Type.RESCUE)
+        | (
+            Q(league__isnull=True, sport__in=["", League.Type.RESCUE])
+            & ~Q(kind=DocumentConfig.Kind.DOCUMENT)
+        ),
+        tournament=tournament,
+        enabled=True,
+    ).exclude(requirement=DocumentConfig.Requirement.OFF)
+    if names:
+        configs = configs.filter(name__in=names)
+    configs = list(configs)
+    if not configs:
+        return {}
+    submitted = set(
+        TeamDocument.objects.filter(config__in=configs)
+        .filter(Q(submitted_at__isnull=False) | ~Q(answers={}) | Q(files__isnull=False))
+        .values_list("profile__team_id", "config_id")
+    )
+    return {
+        team_id: [
+            config.name
+            for config in configs
+            if config.league_id in (None, league_id) and (team_id, config.pk) not in submitted
+        ]
+        for team_id, league_id in Team.objects.filter(
+            league__tournament=tournament, league__league_type=League.Type.RESCUE
+        ).values_list("pk", "league_id")
+    }
+
+
 def evaluate(rule, tournament=None, now=None) -> Recipients:
     """The people ``rule`` reaches at ``now`` (default: now). Accepts ``evaluate(rule, tournament=…)``
     and ``evaluate(tournament, rule)``. ``now`` only matters to the hand-in state, which is read
@@ -152,7 +188,9 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
 
     from rescue.materials import missing_items_by_team
 
-    missing = missing_items_by_team(tournament, rule.get("items") if handin != HANDIN_ANY else None)
+    names = rule.get("items") if handin != HANDIN_ANY else None
+    missing = missing_items_by_team(tournament, names)
+    missing.update(_rescue_missing_items(tournament, names))
     teams = (
         Team.objects.filter(pk__in=resolved["teams"])
         .select_related("league")
@@ -243,17 +281,22 @@ def rule_from_post(post, tournament=None) -> dict:
 
 
 def handin_item_names(tournament) -> list[str]:
-    """The names of the hand-in items the filter offers: every item that is on in a soccer league."""
+    """The mail filter's enabled Soccer/Rescue items, including Rescue league documents."""
     from rescue.documents import DocumentConfig
 
     names = (
         DocumentConfig.objects.filter(
-            Q(league__league_type=League.Type.SOCCER)
-            | Q(league__isnull=True, sport__in=["", League.Type.SOCCER]),
+            Q(league__league_type=League.Type.RESCUE)
+            | (
+                ~Q(kind=DocumentConfig.Kind.DOCUMENT)
+                & (
+                    Q(league__league_type=League.Type.SOCCER)
+                    | Q(league__isnull=True, sport__in=["", League.Type.SOCCER, League.Type.RESCUE])
+                )
+            ),
             tournament=tournament,
             enabled=True,
         )
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .exclude(requirement=DocumentConfig.Requirement.OFF)
         .order_by("order", "id")
         .values_list("name", flat=True)
