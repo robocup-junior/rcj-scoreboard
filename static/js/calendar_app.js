@@ -1089,7 +1089,7 @@
           button: j.strong ? 'Move them anyway (red)' : 'Move them anyway',
         });
         if (!res.ok) return false;
-        confirm = { shift: true, strong: !!j.strong };
+        confirm = { shift: true, strong: !!j.strong, token: j.token };
         continue;
       }
       toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');

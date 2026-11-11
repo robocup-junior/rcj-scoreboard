@@ -513,10 +513,30 @@ class CalendarShiftView(_Api):
             return _json({"ok": True, "levels": _levels_by_match(result)})
         raw = body.get("confirm")
         raw = raw if isinstance(raw, dict) else {}
-        if not raw.get("shift") or (result.level == registry.RED and not raw.get("strong")):
+        if (
+            not raw.get("shift")
+            or not isinstance(raw.get("token"), str)
+            or not raw["token"]
+            or (result.level == registry.RED and not raw.get("strong"))
+        ):
             return _ask_shift(result, matches, minutes, self.tournament.timezone)
         try:
-            data = ripple.load_token(result.token)
+            data = ripple.load_token(raw["token"])
+            current = ripple.load_token(result.token)
+            if data["t"] != self.tournament.pk or data["moves"] != current["moves"]:
+                raise ScheduleChangeError(
+                    ["The selected shift changed. Preview it again."], stale=True
+                )
+            accepted = {tuple(pair) for pair in data["accepted"]}
+            if (
+                "warnings" not in data
+                or {tuple(row) for row in current["warnings"]}
+                - {tuple(row) for row in data["warnings"]}
+                or {tuple(pair) for pair in current["accepted"]} - accepted
+                or set(dict(current["watched"])) - set(dict(data["watched"]))
+                or (current.get("confirm_grid") and not data.get("confirm_grid"))
+            ):
+                return _ask_shift(result, matches, minutes, self.tournament.timezone)
             changes = [
                 ScheduleChange(m, selection[m.pk], datetime.datetime.fromisoformat(start), m.field)
                 for m in matches
@@ -573,6 +593,7 @@ def _ask_shift(result, matches, minutes, tz_name):
             "strong": strong,
             "head": head,
             "warnings": warnings,
+            "token": result.token,
         },
         409,
     )
