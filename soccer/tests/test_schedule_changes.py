@@ -486,6 +486,77 @@ def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
     assert other.scheduled_start is None and other.version == 0
 
 
+@pytest.fixture
+def planned_final_for_resolution(league):
+    tournament = league.tournament
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.referees_per_match = 0
+    template.rest_threshold_minutes = 25
+    template.save()
+    stage = StageFactory(league=league, stage_type="single_elim")
+    open_field(tournament, end=datetime.time(14))
+    feeders = [
+        scheduled_match(
+            stage,
+            sequence=index,
+            code=f"{league.abbrev}#1:SF{index}",
+            field=open_field(tournament, end=datetime.time(14)),
+            start=at(tournament, 10, 30),
+        )
+        for index in (1, 2)
+    ]
+    final = pending_match(
+        stage,
+        sequence=3,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {feeders[0].code}",
+        away_placeholder=f"Winner of {feeders[1].code}",
+    )
+    return final, feeders
+
+
+def test_resolve_pending_final_keeps_rest_after_its_feeders(
+    host_client, planned_final_for_resolution
+):
+    final, feeders = planned_final_for_resolution
+    before = [(match.scheduled_start, match.field_id, match.version) for match in feeders]
+
+    response = host_client.post(url(final), {"action": "resolve", "version": final.version})
+
+    assert response.status_code == 302
+    final.refresh_from_db()
+    latest_end = max(match.scheduled_start + effective_match_duration(match) for match in feeders)
+    assert final.scheduled_start >= latest_end + 25 * MIN
+    assert final.version == 1 and final.is_pairing_pending
+    for match, saved in zip(feeders, before, strict=True):
+        match.refresh_from_db()
+        assert (match.scheduled_start, match.field_id, match.version) == saved
+
+
+def test_resolve_pending_final_refuses_an_unscheduled_feeder(
+    host_client, planned_final_for_resolution
+):
+    final, feeders = planned_final_for_resolution
+    feeder = feeders[0]
+    feeder.scheduled_start = None
+    feeder.field = None
+    feeder.save(update_fields=["scheduled_start", "field"])
+
+    response = host_client.post(url(final), {"action": "resolve", "version": final.version})
+
+    assert response.status_code == 400
+    assert (
+        f"waits for match {feeder.code} to be scheduled".lower()
+        in response.content.decode().lower()
+    )
+    final.refresh_from_db()
+    assert final.scheduled_start is None and final.field_id is None and final.version == 0
+    feeder.refresh_from_db()
+    assert feeder.scheduled_start is None and feeder.field_id is None
+
+
 def test_league_form_roundtrip_null_and_override(league):
     payload = {
         "name": league.name,

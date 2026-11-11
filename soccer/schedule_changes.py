@@ -18,16 +18,21 @@ from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
 from soccer.scheduling import (
+    _RESULT_ORDERED_STAGE_TYPES,
     PlannedPlacement,
     Unplaced,
     _attempt_match,
     _build_preload,
     _day_blocks,
+    _dependency_floor,
     _grid_for,
     _lock_tournament_rows,
     _overlaps,
     _ref_eligible_for_slot,
+    _stage_team_ends,
+    _unscheduled_source_matches,
     _validate_inputs,
+    _waits_for,
     effective_match_duration,
     field_slot_blockers,
     referees_per_match_for,
@@ -617,8 +622,26 @@ def resolve_match(match, *, version, actor=None):
             _validate_inputs(match.stage, count)
         except ValueError as exc:
             raise ScheduleChangeError([str(exc)]) from exc
+        not_before = None
+        if match.stage.stage_type in _RESULT_ORDERED_STAGE_TYPES:
+            unscheduled = (
+                Match.objects.filter(
+                    stage=match.stage,
+                    status=Match.Status.SCHEDULED,
+                    scheduled_start__isnull=True,
+                    is_bye=False,
+                )
+                .exclude(pk=match.pk)
+                .select_related("stage_round")
+            )
+            waits = _waits_for(match, unscheduled, _unscheduled_source_matches(match.stage))
+            if waits is not None:
+                raise ScheduleChangeError(
+                    [f"No automatic scheduling found: waits for {waits} to be scheduled."]
+                )
+            not_before = _dependency_floor(match, _stage_team_ends(match.stage))
         state = _build_preload(match.stage, exclude_match_ids=[match.pk])
-        result = _attempt_match(match, state, count)
+        result = _attempt_match(match, state, count, not_before=not_before)
         if isinstance(result, Unplaced):
             raise ScheduleChangeError(
                 [f"No automatic scheduling found: {result.reason.value.replace('_', ' ')}."]
