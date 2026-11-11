@@ -158,6 +158,8 @@ class AutoplaceReport:
     placed_count: int
     unplaced: list[Unplaced]
     placed: list[PlannedPlacement] = field(default_factory=list)
+    # Evaluated before persistence changes the match's original slot.
+    short_notice: list[PlannedPlacement] = field(default_factory=list)
     # Who has no free meal slot in a lunch window after this run ("Name · Sat: ...").
     lunch_missed: list[str] = field(default_factory=list)
     # ``(referee name, matches in the tournament after this run)`` for the referees used.
@@ -782,6 +784,8 @@ def _attempt_match(
 
 
 def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
+    from soccer.schedule_changes import short_notice
+
     if persist and mode == "reset":
         MatchReferee.objects.filter(
             match__stage=stage, match__status=Match.Status.SCHEDULED
@@ -850,6 +854,8 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
             )
             report.unplaced.append(outcome)
             continue
+        if short_notice(outcome):
+            report.short_notice.append(outcome)
         if persist:
             _place_match(outcome)
         state.add_placement(outcome)
