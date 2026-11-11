@@ -183,19 +183,26 @@ def digest(referee) -> str:
 
 
 def availability_blocks(referees, day, tz, *, on_shift=None) -> list[dict]:
-    """One block wherever the count of available referees is constant, from every window edge:
+    """One block wherever the available and on-shift referee sets stay constant:
     ``{"start", "end", "count", "names", "on_shift"}`` in minutes. ``on_shift``: a mapping
     referee id -> list of ``(start, end)`` minutes of the day (they still count)."""
     per = {r.pk: day_windows(r.availability.all(), day, tz) for r in referees}
-    edges = sorted({0, DAY_MINUTES} | {m for wins in per.values() for w in wins for m in w})
+    shift_edges = {
+        max(0, min(DAY_MINUTES, m))
+        for windows in (on_shift or {}).values()
+        for window in windows
+        for m in window
+    }
+    edges = sorted(
+        {0, DAY_MINUTES} | {m for wins in per.values() for w in wins for m in w} | shift_edges
+    )
     blocks: list[dict] = []
     for a, b in itertools.pairwise(edges):
         here = [r for r in referees if any(s <= a and b <= e for s, e in per[r.pk])]
         busy = [r for r in here if any(s < b and a < e for s, e in (on_shift or {}).get(r.pk, ()))]
-        key = [r.pk for r in here]
+        key = ([r.pk for r in here], [r.pk for r in busy])
         if blocks and blocks[-1]["_key"] == key and blocks[-1]["end"] == a:
             blocks[-1]["end"] = b
-            blocks[-1]["on_shift"] = sorted(set(blocks[-1]["on_shift"]) | {rname(r) for r in busy})
             continue
         blocks.append(
             {
@@ -253,7 +260,7 @@ def build_data(
     for match_id, referee_id in pairs:
         by_match.setdefault(match_id, []).append(referee_id)
     base_matches = {m["id"]: m for m in data["matches"] if m["kind"] == "match"}
-    shifts_by_ref: dict[int, list[Window]] = {r.pk: [] for r in referees}
+    shifts_by_day: dict[str, dict[int, list[Window]]] = {}
     by_referee = {r.pk: r for r in referees}
     shifts = []
     for match_id, referee_ids in by_match.items():
@@ -261,7 +268,9 @@ def build_data(
         if m is None or m["day"] is None:
             continue
         for rid in referee_ids:
-            shifts_by_ref[rid].append((m["start"], m["start"] + m["dur"]))
+            shifts_by_day.setdefault(m["day"], {}).setdefault(rid, []).append(
+                (m["start"], m["start"] + m["dur"])
+            )
             shifts.append(
                 {
                     **m,
@@ -291,7 +300,9 @@ def build_data(
         out["matches"] = []
         events = []
         for day in days:
-            for block in availability_blocks(referees, day, tz, on_shift=shifts_by_ref):
+            for block in availability_blocks(
+                referees, day, tz, on_shift=shifts_by_day.get(day.isoformat(), {})
+            ):
                 events.append(_block_event(day, block, len(events), per_url))
         out["events"] = events
         out["canPaint"] = False
