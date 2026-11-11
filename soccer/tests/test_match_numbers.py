@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
+from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -106,6 +107,18 @@ def test_the_entry_row_popup_takes_a_number_or_a_code(stage, host_client):
         assert host_client.get(url).status_code == 200
 
 
+def test_the_legacy_entry_row_url_redirects_to_the_supported_popup(stage, host_client):
+    match = MatchFactory(stage=stage)
+    slug = stage.league.tournament.slug
+    old_url = f"/t/{slug}/matches/{quote(match.code, safe='')}/entry-row/?from=legacy"
+    response = host_client.get(old_url, follow=True)
+    expected = reverse("soccer:match_entry_row", kwargs={"slug": slug, "ref": str(match.number)})
+
+    assert response.redirect_chain == [(expected + "?from=legacy", 308)]
+    assert response.status_code == 200
+    assert match.code in response.content.decode()
+
+
 def test_the_display_is_number_first_with_the_global_identifier(stage):
     match = MatchFactory(stage=stage)
     league = stage.league
@@ -151,6 +164,18 @@ def test_the_counter_never_goes_down_and_starts_above_the_highest_number(stage):
     first.number = 9
     first.save()
     assert MatchFactory(stage=stage).number == 10
+
+
+@pytest.mark.parametrize("missing_template", [False, True])
+def test_saving_a_manual_number_preserves_it_after_deletion(stage, missing_template):
+    match = MatchFactory(stage=stage)
+    if missing_template:
+        ScheduleTemplate.objects.filter(tournament=stage.league.tournament).delete()
+    match.number = 2
+    match.save()
+    match.delete()
+
+    assert MatchFactory(stage=stage).number == 3
 
 
 def test_the_bulk_writer_advances_the_counter_by_the_batch(stage):
