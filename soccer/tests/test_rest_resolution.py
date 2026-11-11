@@ -65,6 +65,46 @@ def test_lists_the_clash_with_options_and_places_nothing(tournament, league):
     assert Match.objects.filter(stage=stage, scheduled_start__isnull=False).count() == 1
 
 
+@pytest.mark.parametrize("room_for_rest", [False, True])
+def test_knockout_final_can_offer_short_rest_without_preceding_its_feeders(
+    tournament, league, room_for_rest
+):
+    slot_25(tournament)
+    _rest(tournament)
+    end = datetime.time(10, 15) if room_for_rest else datetime.time(9, 50)
+    fields = [open_field(tournament, end=end) for _ in range(2)]
+    eligible_referee(league)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    winners = [TeamFactory(league=league) for _ in range(2)]
+    for sequence, (field, winner) in enumerate(zip(fields, winners, strict=True), start=1):
+        scheduled_match(
+            stage,
+            sequence=sequence,
+            field=field,
+            home_team=winner,
+            away_team=TeamFactory(league=league),
+        )
+    final = pending_match(stage, sequence=3, home_team=winners[0], away_team=winners[1])
+
+    report = scheduling.predict_autoplace(stage)
+
+    if room_for_rest:
+        assert report.unplaced == []
+        assert report.placed[0].start == at(tournament, 9, 50)
+        assert rest_clashes(stage) == []
+    else:
+        assert report.placed_count == 0
+        [unplaced] = report.unplaced
+        assert unplaced.match == final
+        assert unplaced.reason is scheduling.UnplacedReason.TEAM_REST
+        [clash] = rest_clashes(stage)
+        assert clash.match == final
+        assert clash.options[0].start == at(tournament, 9, 25)
+        assert {hit.team for hit in clash.options[0].hits} == set(winners)
+    final.refresh_from_db()
+    assert final.scheduled_start is None
+
+
 def test_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament, league):
     slot_25(tournament)
     _rest(tournament, rest_spread_evenly=True, rest_suggest_candidates=True)
@@ -74,9 +114,10 @@ def test_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament,
     busy, calm = (TeamFactory(league=league) for _ in range(2))
     other_field = open_field(tournament, start=datetime.time(9), end=datetime.time(12))
     # ``busy`` already plays three in a row; ``calm`` has one match at 09:50-10:15.
-    for hour, minute in ((9, 0), (9, 25), (9, 50)):
+    for sequence, (hour, minute) in enumerate(((9, 0), (9, 25), (9, 50)), start=1):
         scheduled_match(
             stage,
+            sequence=sequence,
             start=at(tournament, hour, minute),
             field=field,
             home_team=busy,
@@ -84,6 +125,7 @@ def test_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament,
         )
     scheduled_match(
         stage,
+        sequence=4,
         start=at(tournament, 10, 15),
         field=other_field,
         home_team=calm,

@@ -626,12 +626,6 @@ def _dependency_floor(match, ends) -> datetime.datetime | None:
     return max(floors, default=None)
 
 
-def _floor_with_rest(match, ends) -> datetime.datetime | None:
-    """The dependency floor plus one rest gap: a pending match follows its feeders by a rest."""
-    floor = _dependency_floor(match, ends)
-    return None if floor is None else floor + rest_gap(match.stage.league)
-
-
 def _unscheduled_source_matches(stage) -> list:
     """Matches of the stage this one is seeded from that could still be given a time (#385).
 
@@ -684,7 +678,8 @@ def _attempt_match(
 
     ``not_before``: the match may not start earlier (the end of the teams' previous round).
     """
-    slot = _earliest_slot(match, state, not_before=not_before)
+    rested_floor = None if not_before is None else not_before + rest_gap(match.stage.league)
+    slot = _earliest_slot(match, state, not_before=rested_floor)
     if slot is None:
         without_rest = _earliest_slot(match, state, not_before=not_before, rest=False)
         if without_rest is None:
@@ -702,7 +697,7 @@ def _attempt_match(
                 f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
             },
         )
-    start, field = _steer_for_lunch(match, slot, state, not_before)
+    start, field = _steer_for_lunch(match, slot, state, rested_floor)
     assignments = _pick_referees(match, start, state, n_referees_per_match)
     # A referee may become free after the earliest field slot. Try those finite
     # boundaries rather than giving up or scanning every minute of the event.
@@ -720,7 +715,7 @@ def _attempt_match(
         if len(assignments) >= n_referees_per_match:
             break
         later = _earliest_slot(
-            match, state, not_before=max(boundary, not_before) if not_before else boundary
+            match, state, not_before=max(boundary, rested_floor) if rested_floor else boundary
         )
         if later is None:
             break
@@ -794,7 +789,7 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
                 match,
                 state,
                 n_referees_per_match,
-                not_before=_floor_with_rest(match, team_ends) if ordered else None,
+                not_before=_dependency_floor(match, team_ends) if ordered else None,
             )
         if isinstance(outcome, Unplaced):
             # Dry runs fire on every confirm-page GET, so log them quietly.
