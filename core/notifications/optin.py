@@ -68,15 +68,19 @@ def forget_pending(optin: NotificationOptIn) -> None:
     """On opting in again: drop what the planner was tracking for this address and the
     reminders and change notices not yet sent. The address is then baselined from the
     schedule as it is now, not told about everything that changed while it was opted out."""
-    email = optin.email
+    forget_pending_for_address(optin.tournament_id, optin.email, channel=optin.channel)
+
+
+def forget_pending_for_address(tournament_id, email, *, channel="email") -> None:
+    """Discard obsolete planner state and unsent notices when an address rejoins."""
     NotifiedItemState.objects.filter(
-        tournament_id=optin.tournament_id, email__iexact=email, channel=optin.channel
+        tournament_id=tournament_id, email__iexact=email, channel=channel
     ).delete()
     NotificationRecipientState.objects.filter(
-        tournament_id=optin.tournament_id, email__iexact=email, channel=optin.channel
+        tournament_id=tournament_id, email__iexact=email, channel=channel
     ).delete()
     OutboundEmail.objects.filter(
-        tournament_id=optin.tournament_id,
+        tournament_id=tournament_id,
         to_email__iexact=email,
         kind__in=[OutboundEmail.Kind.REMINDER, OutboundEmail.Kind.CHANGE],
         status=OutboundEmail.Status.QUEUED,

@@ -40,7 +40,7 @@ from core.models import (
     TeamFollow,
 )
 from core.notifications import optin as optins
-from core.notifications.audience import enable_counts, follows_on, has_extra_role
+from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
 from core.notifications.preview import Preview, preview
 from core.ratelimit import client_ip
@@ -443,9 +443,12 @@ class NotifyConfirmView(View):
                 request, self.template_name, {"follow": follow, "refused": True}, status=423
             )
         if follow.confirmed_at is None:  # an old link after unsubscribing must not re-subscribe
+            was_reachable = follow.email.lower() in audience(follow.tournament)
             follow.confirmed_at = timezone.now()
             follow.record("confirmed")
             follow.save()
+            if not was_reachable:
+                optins.forget_pending_for_address(follow.tournament_id, follow.email)
         return render(request, self.template_name, {"follow": follow, "done": True})
 
 
