@@ -103,7 +103,8 @@ def _resolve_audience(tournament, audience: dict) -> dict:
     from core.models_volunteer import Volunteer
     from soccer.models import Referee
 
-    found = aud.resolve(tournament, audience or {})
+    directory = aud.Directory(tournament)
+    found = aud.resolve(tournament, audience or {}, directory)
     referees = (
         {
             r.pk: r
@@ -124,7 +125,8 @@ def _resolve_audience(tournament, audience: dict) -> dict:
         if found.volunteers
         else {}
     )
-    users = {u.pk: u for u in User.objects.filter(pk__in=found.users)} if found.users else {}
+    account_ids = found.users & directory.accounts
+    users = {u.pk: u for u in User.objects.filter(pk__in=account_ids)} if account_ids else {}
     return {
         "teams": {pk: set(found.team_kinds.get(pk) or ()) for pk in found.teams},
         "referees": referees,
