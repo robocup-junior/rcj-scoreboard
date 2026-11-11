@@ -34,17 +34,18 @@ def team_materials(team, portal_token):
     if not configs:
         return []
     documents = {
-        d.config_id: d
-        for d in TeamDocument.objects.filter(profile__team=team, config__in=configs).exclude(
-            submitted_at=None
-        )
+        d.config_id: d for d in TeamDocument.objects.filter(profile__team=team, config__in=configs)
     }
     now = timezone.now()
     rows = []
     for config in configs:
         document = documents.get(config.pk)
         deadline = (document.deadline if document else None) or config.default_deadline
-        state = ("late" if document.late else "submitted") if document else "missing"
+        state = (
+            ("late" if document.late else "submitted")
+            if document and document.submitted_at
+            else "missing"
+        )
         rows.append(
             {
                 "config": config,
