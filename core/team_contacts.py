@@ -246,9 +246,12 @@ def apply_decisions(contacts: list[dict], carried: dict, decisions: list[dict], 
     olds = dict(carried)
     keep: set[str] = set()
     for decision, choice in zip(decisions, chosen, strict=True):
-        if choice not in decision["choices"] or decision["stored_email"] not in carried:
+        if choice not in decision["choices"]:
             continue
         stored_email = decision["stored_email"]
+        current = carried.get(stored_email)
+        if current is None or current["name"] != decision["stored_name"]:
+            raise ValidationError("A contact changed after preview; please re-upload your CSV.")
         incoming_email = decision.get("incoming_email")
         if choice == SKIP:
             keep.add(stored_email)
