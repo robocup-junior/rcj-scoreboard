@@ -82,6 +82,13 @@ jobs:
             docker rm -f -v "$PG_CONTAINER" || true
           fi
 
+      - name: Report runner disk usage
+        if: failure()
+        run: |
+          df -h / /tmp
+          df -i / /tmp
+          docker system df
+
   # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
   # Non-blocking for now: continue-on-error keeps a red run from failing the workflow or the PR
   # check. To make it required, delete `continue-on-error` below and add "browser-smoke" to the
