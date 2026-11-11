@@ -414,7 +414,7 @@
       body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
       if (c.col) continue;
       const spans = t.windows[day.date];
-      if (Object.keys(t.windows).length) { // closed outside the playing times
+      if (Object.prototype.hasOwnProperty.call(t.windows, day.date)) { // closed outside the playing times
         const open = (spans || []).slice().sort((a, b) => a[0] - b[0]);
         let at = D.from;
         for (const [a, b] of open) { // the field's available windows get a light green tint

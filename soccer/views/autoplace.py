@@ -342,7 +342,7 @@ def _field_window_summary(stage) -> tuple[int, float]:
     count = 0
     seconds = 0.0
     tournament = stage.league.tournament
-    fields = list(Field.usable_by(stage.league))
+    fields = list(Field.usable_by(stage.league).filter(is_test=False))
     hours = TournamentHours(tournament, fields)
     for pitch in fields:
         for day in tournament_days(tournament):
