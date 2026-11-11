@@ -1624,9 +1624,12 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
             staff = self.staff_can(Cap.DOCS_CONFIGURE)
-            if document.submitted_at and not document.versions.exists():
-                # A hand-in saved before versions were kept: keep it as the first version.
-                document.record_version(late=document.late, at=document.submitted_at)
+            if (
+                document.submitted_at or document.answers or document.files.exists()
+            ) and not document.versions.exists():
+                # Migrated Rescue content can lack a submission timestamp. Preserve it
+                # before replacement, using this save time when its original time is unknown.
+                document.record_version(late=document.late, at=document.submitted_at or now)
             # A hand-in after the deadline is accepted (``accept_late``) and marked late,
             # with the host's penalty if any. Staff edits are never marked late.
             if not staff and document.is_late(config, at=now):
