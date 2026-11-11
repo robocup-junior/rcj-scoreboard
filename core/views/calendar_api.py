@@ -594,7 +594,12 @@ class CalendarRemindersView(_Api):
 
     def get(self, request, *args, **kwargs):
         keys = self.keys(request.GET.get("items", ""))
-        return _json(reminders_describe.panel(self.tournament, keys))
+        from core.team_events import can_see_drafts
+
+        published_only = not can_see_drafts(
+            self.staff, editable=editable_leagues(self.staff, self.tournament)
+        )
+        return _json(reminders_describe.panel(self.tournament, keys, published_only=published_only))
 
     def level(self, raw) -> dict:
         raw = raw if isinstance(raw, dict) else {}
