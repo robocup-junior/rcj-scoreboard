@@ -250,6 +250,8 @@ class TeamEvent(models.Model):
     #: Snapshot key -> words, for the "changed since" text.
     SNAPSHOT_LABELS = {
         "name": "name",
+        "kind": "category",
+        "categories": "category",
         "start": "start",
         "end": "end",
         "place": "place",
@@ -391,6 +393,8 @@ class TeamEvent(models.Model):
         }
         return {
             "name": self.name,
+            "kind": self.kind,
+            "categories": list(self.categories or [self.kind]),
             "start": self.starts_at.astimezone(datetime.UTC).isoformat(),
             "end": self.ends_at.astimezone(datetime.UTC).isoformat(),
             "place": self.place,

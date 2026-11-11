@@ -1225,6 +1225,8 @@ def change_lines(event: TeamEvent, tz) -> list[str]:
     lines = []
     if snap.get("name") != now["name"]:
         lines.append(f"renamed {snap.get('name')} -> {now['name']}")
+    if "categories" in snap and snap["categories"] != now["categories"]:
+        lines.append("category changed")
     if snap.get("start") != now["start"]:
         old, new = local(snap["start"]), local(now["start"])
         fmt = "%H:%M" if old.date() == new.date() else "%a %H:%M"
@@ -1276,7 +1278,8 @@ def restore_from_snapshot(event: TeamEvent, snapshot: dict) -> None:
     table_ids = snapshot.get("tables", ())
     data = {
         "name": snapshot["name"],
-        "kind": event.kind,
+        "kind": snapshot.get("kind", event.kind),
+        "categories": snapshot.get("categories", event.categories),
         "starts_at": parse_datetime(snapshot["start"]),
         "ends_at": parse_datetime(snapshot["end"]),
         "place": snapshot.get("place", ""),
@@ -1322,6 +1325,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
 
     fields = [
         ("name", "name", lambda v: f"“{v}”"),
+        ("categories", "category", lambda v: ", ".join(v or ())),
         ("start", "start", when),
         ("end", "end", when),
         ("place", "place", lambda v: v or "none"),
@@ -1331,7 +1335,7 @@ def discard_texts(event: TeamEvent, tz) -> tuple[str, str]:
     ]
     replaces, by = [], []
     for key, label, fmt in fields:
-        if snap.get(key) != now[key]:
+        if key in snap and snap.get(key) != now[key]:
             replaces.append(f"{label} {fmt(now[key])}")
             by.append(f"{label} {fmt(snap.get(key))}")
     old = snap.get("audience") or audience_module.seen(event, directory)
@@ -1568,7 +1572,7 @@ def seen_audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
 
 def published_view(events) -> list[TeamEvent]:
     """Copies of ``events`` as teams and the public see them: the published snapshot laid over
-    the working values (name, time, place, tables, status). Events without a snapshot are
+    the working values and audience. Events without a snapshot are
     returned as they are. A view refuses to be saved."""
     from django.utils.dateparse import parse_datetime
 
@@ -1576,6 +1580,24 @@ def published_view(events) -> list[TeamEvent]:
     todo = [e for e in events if e.published_snapshot is not None]
     table_ids = {t for e in todo for t in e.published_snapshot.get("tables", ())}
     tables = Field.objects.in_bulk(table_ids) if table_ids else {}
+    links = {
+        "teams": ("scope", "teams"),
+        "leagues": ("scope", "leagues"),
+        "staff_referees": ("people", "referees"),
+        "staff_users": ("people", "users"),
+    }
+    related = {}
+    for name, (section, key) in links.items():
+        ids = {pk for e in todo for pk in (e.published_snapshot.get(section) or {}).get(key, ())}
+        if ids:
+            model = getattr(todo[0], name).model
+            rows = model.objects.filter(pk__in=ids)
+            if name == "teams":
+                rows = rows.select_related("league")
+            related[name] = {row.pk: row for row in rows}
+        else:
+            related[name] = {}
+    directories = {}
     out = []
     for event in events:
         snap = event.published_snapshot
@@ -1584,11 +1606,32 @@ def published_view(events) -> list[TeamEvent]:
             continue
         view = copy.copy(event)
         view.name = snap.get("name", event.name)
+        view.kind = snap.get("kind", event.kind)
+        view.categories = list(snap.get("categories", event.categories))
         view.starts_at = parse_datetime(snap["start"]) if snap.get("start") else event.starts_at
         view.ends_at = parse_datetime(snap["end"]) if snap.get("end") else event.ends_at
         view.place = snap.get("place", event.place)
         view.status = snap.get("status", event.status)
         view.public = bool(snap.get("public", event.public))
+        if snap.get("audience"):
+            view.audience = snap["audience"]
+        else:
+            if event.tournament_id not in directories:
+                directories[event.tournament_id] = audience_module.Directory(event.tournament)
+            view.audience = audience_module.seen(event, directories[event.tournament_id])
+        view.disciplines = ",".join(
+            (snap.get("scope") or {}).get("disciplines", event.discipline_list)
+        )
+        view._prefetched_objects_cache = dict(getattr(event, "_prefetched_objects_cache", {}))
+        for name, (section, key) in links.items():
+            if section not in snap:
+                continue
+            ids = (snap[section] or {}).get(key, ())
+            rows = getattr(event, name).model.objects.filter(pk__in=ids)
+            # A normal related queryset preserves .values_list() as well as the prefetched
+            # .all() path, without fetching these same snapshot links once per event.
+            rows._result_cache = [related[name][pk] for pk in ids if pk in related[name]]
+            view._prefetched_objects_cache[name] = rows
         view._seen_fields = [tables[t] for t in snap.get("tables", ()) if t in tables]
         view._published_view = True
         out.append(view)
@@ -1603,19 +1646,21 @@ def events_for_team(team, *, public: bool, include_venue: bool = False):
     returned (the team is told) unless ``public``. The venue-level kinds (lunch, blocked
     period, soft block, note) are left out unless ``include_venue``.
     """
+    tournament = team.league.tournament
     rows = TeamEvent.objects.filter(
-        scope_q(team=team),
-        tournament_id=team.league.tournament_id,
+        tournament=tournament,
         published_at__isnull=False,
-    ).prefetch_related("fields")
-    if public:
-        rows = rows.filter(public=True)
-    if not include_venue:
-        rows = rows.exclude(kind__in=VENUE_KINDS)
-    found = published_view(rows.distinct().order_by("starts_at", "pk"))
-    if public:
-        found = [e for e in found if e.status != TeamEvent.Status.CANCELLED]
-    return found
+    ).prefetch_related("fields", "leagues", "teams__league", "staff_referees", "staff_users")
+    directory = audience_module.Directory(tournament)
+    found = published_view(rows.order_by("starts_at", "pk"))
+    return [
+        event
+        for event in found
+        if team.pk
+        in audience_module.resolve(tournament, audience_module.effective(event), directory).teams
+        and (include_venue or not event.is_venue)
+        and (not public or (event.public and not event.is_cancelled))
+    ]
 
 
 def calendar_events(tournament, *, league=None, team=None, discipline=None, start=None, end=None):
@@ -1658,7 +1703,7 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
     """
     wanted = set(referee_ids)
     user_id = user.pk if user is not None and user.is_authenticated else None
-    rows = TeamEvent.objects.filter(tournament=tournament).exclude(kind__in=VENUE_KINDS)
+    rows = TeamEvent.objects.filter(tournament=tournament)
     if not include_draft:
         rows = rows.filter(published_at__isnull=False)
     rows = rows.prefetch_related("fields", "leagues", "teams", "staff_referees", "staff_users")
@@ -1666,24 +1711,27 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
     if not wanted and user_id is None:
         return []
     directory = audience_module.Directory(tournament)
+    rows = list(rows) if include_draft else published_view(rows)
     mine = [
         event
         for event in rows
-        if wanted & audience_module.referee_ids(event, directory)
-        or (user_id is not None and user_id in audience_module.user_ids(event, directory))
+        if not event.is_venue
+        and (
+            wanted & audience_module.referee_ids(event, directory)
+            or (user_id is not None and user_id in audience_module.user_ids(event, directory))
+        )
     ]
-    return mine if include_draft else published_view(mine)
+    return mine
 
 
 def public_events(tournament):
     """Published, public and not cancelled: what the public schedule's "Other events" lists."""
     rows = (
-        TeamEvent.objects.filter(tournament=tournament, published_at__isnull=False, public=True)
-        .exclude(kind__in=VENUE_KINDS)
+        TeamEvent.objects.filter(tournament=tournament, published_at__isnull=False)
         .prefetch_related("leagues", "teams", "fields")
         .order_by("starts_at", "pk")
     )
-    return [e for e in published_view(rows) if e.status == TeamEvent.Status.SCHEDULED]
+    return [e for e in published_view(rows) if e.public and not e.is_cancelled and not e.is_venue]
 
 
 # --- The CatiGoal import ---------------------------------------------------------------

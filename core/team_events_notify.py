@@ -101,10 +101,9 @@ def may_toggle_event_emails(user, tournament) -> bool:
 @provider
 def team_event_items(tournament) -> list[Item]:
     events = list(
-        TeamEvent.objects.filter(tournament=tournament, published_at__isnull=False)
-        # Venue-level events (lunch, blocked periods, soft blocks, notes) were never announced.
-        .exclude(kind__in=VENUE_KINDS)
-        .prefetch_related("teams__league", "leagues", "staff_referees", "staff_users", "fields")
+        TeamEvent.objects.filter(
+            tournament=tournament, published_at__isnull=False
+        ).prefetch_related("teams__league", "leagues", "staff_referees", "staff_users", "fields")
     )
     if not events:
         return []
@@ -118,6 +117,9 @@ def team_event_items(tournament) -> list[Item]:
     items = []
     events = published_view(attach_labels(tournament, events))
     for event in events:
+        # Category changes take effect at Publish, including becoming a venue-only item.
+        if event.kind in VENUE_KINDS:
+            continue
         fp = {
             "start": event.starts_at.isoformat(),
             "field": event.place_label,
