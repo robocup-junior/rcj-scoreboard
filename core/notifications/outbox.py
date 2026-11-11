@@ -482,6 +482,10 @@ def _expand(mailing: Mailing, now) -> int | None:
         }
         created = 0
         seen = set()
+        uses_portal = any(
+            "${portal_url}" in (text or "")
+            for text in (mailing.subject, mailing.html_body, mailing.plain_body)
+        )
         for recipient in recipients:
             email = (recipient.get("email") or "").strip()
             key = (recipient.get("team_id"), email.lower())
@@ -489,6 +493,15 @@ def _expand(mailing: Mailing, now) -> int | None:
                 continue
             seen.add(key)
             team = teams.get(recipient.get("team_id"))
+            if (
+                mailing.fixed
+                and uses_portal
+                and team is not None
+                and not team.contacts.filter(email__iexact=email).exists()
+            ):
+                # A saved address list permits ordinary mail, not minting a team's
+                # current private link for someone whose contact access was removed.
+                continue
             variables = {"tournament_name": mailing.tournament.name}
             tracking_token = secrets.token_urlsafe(32)
             click_map: dict = {}
