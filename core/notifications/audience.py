@@ -50,6 +50,7 @@ class Audience:
     team_ids: set[int] = field(default_factory=set)
     referee_ids: set[int] = field(default_factory=set)
     follow_team_ids: set[int] = field(default_factory=set)
+    follow_tokens: dict[int, str] = field(default_factory=dict)
     #: ``(kind, id)`` seats from ``AUDIENCE_SOURCES``, e.g. ``("user", 7)``.
     extra_scopes: set[tuple[str, int]] = field(default_factory=set)
 
@@ -68,7 +69,7 @@ class Audience:
         return self.team_ids | self.follow_team_ids
 
 
-def audience(tournament) -> dict[str, Audience]:
+def audience(tournament, *, conf=None) -> dict[str, Audience]:
     """``{lower-cased email: Audience}`` for active email opt-ins with a role here."""
     from soccer.models import Referee
 
@@ -79,7 +80,10 @@ def audience(tournament) -> dict[str, Audience]:
         )
     }
     result = {email: Audience(email, optin) for email, optin in optins.items()}
-    if not optins and not follows_on(tournament):
+    include_follows = (
+        conf.enabled and conf.public_follow_enabled if conf is not None else follows_on(tournament)
+    )
+    if not optins and not include_follows:
         return {}
     for team_id, email in TeamContact.objects.filter(
         team__league__tournament=tournament
@@ -97,7 +101,7 @@ def audience(tournament) -> dict[str, Audience]:
         for email, scope in source(tournament):
             if (aud := result.get((email or "").lower())) is not None:
                 aud.extra_scopes.add(scope)
-    if follows_on(tournament):
+    if include_follows:
         for follow in TeamFollow.objects.filter(
             tournament=tournament, confirmed_at__isnull=False, unsubscribed_at__isnull=True
         ).order_by("pk"):
@@ -106,6 +110,7 @@ def audience(tournament) -> dict[str, Audience]:
             if aud is None:
                 aud = result[email] = Audience(email, FollowerPrefs(follow.token))
             aud.follow_team_ids.add(follow.team_id)
+            aud.follow_tokens[follow.team_id] = follow.token
     return {email: aud for email, aud in result.items() if aud.reachable}
 
 
@@ -117,17 +122,19 @@ def follows_on(tournament) -> bool:
     ).exists()
 
 
-def enable_counts(tournament) -> dict:
+def enable_counts(tournament, *, conf=None) -> dict:
     """What switching notifications on will reach, for the confirm page."""
-    reach = audience(tournament)
+    reach = audience(tournament, conf=conf)
     teams = {tid for aud in reach.values() for tid in aud.team_ids}
     return {
         "addresses": len(reach),
         "contacts": sum(1 for a in reach.values() if a.team_ids),
         "teams": len(teams),
         "referees": sum(1 for a in reach.values() if a.referee_ids),
-        "followers": TeamFollow.objects.filter(
-            tournament=tournament, confirmed_at__isnull=False, unsubscribed_at__isnull=True
-        ).count(),
-        "welcomes": sum(1 for a in reach.values() if a.optin.source != "self"),
+        "followers": sum(len(a.follow_team_ids) for a in reach.values()),
+        "welcomes": sum(
+            1
+            for a in reach.values()
+            if isinstance(a.optin, NotificationOptIn) and a.optin.source != "self"
+        ),
     }

@@ -18,6 +18,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from core.mail_models import Mailing, OutboundEmail
+from core.models import Team
 from core.notifications.planner import plan_tournament, short_notice_minutes
 
 HORIZON = datetime.timedelta(days=7)
@@ -129,9 +130,17 @@ def stored_rows(emails, now, tz) -> list[MailRow]:
 
 
 def mailing_rows(mailings, tz) -> list[MailRow]:
+    mailings = list(mailings)
+    recipient_team_ids = {
+        r["team_id"] for mailing in mailings for r in mailing.fixed_recipients if r.get("team_id")
+    }
+    team_leagues = dict(
+        Team.objects.filter(pk__in=recipient_team_ids).values_list("pk", "league_id")
+    )
     rows = []
     for mailing in mailings:
         who = mailing.who
+        team_ids = {r["team_id"] for r in mailing.fixed_recipients if r.get("team_id")}
         rows.append(
             MailRow(
                 source=MAILING,
@@ -146,22 +155,33 @@ def mailing_rows(mailings, tz) -> list[MailRow]:
                 status=OutboundEmail.Status.QUEUED,
                 status_label="Queued",
                 reason=f"scheduled {_fmt(mailing.send_at, tz)} · {who}",
-                team_ids={r["team_id"] for r in mailing.fixed_recipients if r.get("team_id")},
+                team_ids=team_ids,
+                league_ids={team_leagues[tid] for tid in team_ids if tid in team_leagues},
                 actions=True,
             )
         )
     return rows
 
 
-def planned_rows(tournament, now, tz, *, horizon_all: bool) -> list[MailRow]:
+def planned_rows(
+    tournament, now, tz, *, horizon_all: bool, may_see_recipient=None
+) -> list[MailRow]:
     """Held change notices and future reminders, from the planner's dry run."""
     conf = getattr(tournament, "notification_settings", None)
     if conf is None or not conf.enabled:
         return []
     warn = datetime.timedelta(minutes=short_notice_minutes(conf))
+    team_leagues = dict(
+        Team.objects.filter(league__tournament=tournament).values_list("pk", "league_id")
+    )
+    referee_leagues = set(
+        tournament.leagues.filter(league_type="soccer").values_list("pk", flat=True)
+    )
     rows = []
     groups: dict[tuple, MailRow] = {}
     for plan in plan_tournament(tournament, now, dry_run=True):
+        if may_see_recipient is not None and not may_see_recipient(plan):
+            continue
         pending = [st for st in plan.save if st.pending_since]
         if pending and (plan.held_until or plan.held):
             when = plan.held_until or now
@@ -187,6 +207,10 @@ def planned_rows(tournament, now, tz, *, horizon_all: bool) -> list[MailRow]:
                     status_label="Queued",
                     reason=plan.held,
                     team_ids=set(plan.audience_team_ids),
+                    league_ids={
+                        team_leagues[tid] for tid in plan.audience_team_ids if tid in team_leagues
+                    }
+                    | (referee_leagues if plan.for_referee else set()),
                     for_referee=plan.for_referee,
                     urgent=any(s - now <= warn for s in starts),
                     actions=True,

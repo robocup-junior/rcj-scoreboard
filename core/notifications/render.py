@@ -66,6 +66,10 @@ def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) 
         "link_url": link_url,
         "link_label": payload.get("link_label") or "Open the schedule",
         "manage_url": manage_url,
+        "follow_stops": [
+            {"team": stop["team"], "url": absolute_url(stop["path"])}
+            for stop in payload.get("follow_stops", [])
+        ],
         "why": payload.get("why") or "an organizer added your address to the schedule emails",
         "pixel_url": absolute_url(reverse("core:mail_open", args=[token])),
     }

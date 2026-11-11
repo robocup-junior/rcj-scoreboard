@@ -67,10 +67,8 @@ def changed_keys(old: dict | None, new: dict | None, labels) -> list[str]:
     missing."""
     if old is None or new is None:
         return list(labels)
-    # A snapshot written before the audience existed has no "audience" to differ by.
-    return [
-        key for key in labels if (key != "audience" or key in old) and old.get(key) != new.get(key)
-    ]
+    # Older snapshots cannot describe fields added after they were published.
+    return [key for key in labels if key in old and old.get(key) != new.get(key)]
 
 
 def differences(item) -> list[str]:

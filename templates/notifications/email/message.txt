@@ -7,6 +7,7 @@
 {% endif %}
 --
 You get this because {{ why }} ({{ tournament.name }}).
-{% if manage_url %}Change what you get, or stop these emails: {{ manage_url }}
+{% if follow_stops %}{% for stop in follow_stops %}Stop following {{ stop.team }}: {{ stop.url }}
+{% endfor %}{% elif manage_url %}Change what you get, or stop these emails: {{ manage_url }}
 {% endif %}We record when this message is sent and whether it was opened, so the organisers can tell that you were informed. Opens are approximate.
 {% endautoescape %}

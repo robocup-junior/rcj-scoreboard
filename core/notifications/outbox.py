@@ -20,13 +20,15 @@ settings). Retries wait 2, 10 and 30 minutes, then the row ends as ``error``.
 import datetime
 import logging
 import secrets
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.mail import get_connection
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -36,10 +38,14 @@ from core.mail_views import _build_variables, render_template, send_outbound_ema
 from core.models import (
     NotificationOptIn,
     NotificationSettings,
+    NotifiedItemState,
     OutboundEmail,
-    TeamFollow,
+    Team,
     Tournament,
+    tournament_tz,
 )
+from core.notifications.audience import FollowerPrefs, audience
+from core.notifications.items import all_items
 from core.notifications.render import BaseUrlMissing, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
@@ -67,6 +73,7 @@ class DrainResult:
     blocked: str = ""
     #: Dry run only: ids that would be attempted.
     would_send: list[int] = field(default_factory=list)
+    would_send_new: int = 0
 
 
 def _retry_delay(attempts: int) -> datetime.timedelta:
@@ -98,7 +105,7 @@ def _requeue_stale(now) -> int:
     )
 
 
-def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
+def _claim(now, *, dry_run: bool, planned=()) -> tuple[list[OutboundEmail], str]:
     # ``sent_at`` is only set once a mail went out, whatever happened to it afterwards
     # (opened, clicked), so the windows count those too.
     minute_left = (
@@ -126,10 +133,37 @@ def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
             .filter(status=Status.QUEUED, send_after__lte=now)
             .order_by("send_after", "id")
         )
+        if dry_run:
+            due = (
+                _outbox()
+                .filter(
+                    Q(status=Status.QUEUED)
+                    | Q(
+                        status=Status.SENDING,
+                        claimed_at__lt=now - CLAIM_TTL,
+                        attempts__lt=MAX_ATTEMPTS,
+                    ),
+                    send_after__lte=now,
+                )
+                .order_by("send_after", "id")
+            )
         if fuse_left <= 0:  # spent: fused rows must not crowd out welcome/confirm mail
             due = due.exclude(kind__in=OutboundEmail.FUSED_KINDS)
         claimed: list[OutboundEmail] = []
-        for delivery in due[: minute_left + 50]:
+        candidates = due[: minute_left + 50]
+        if dry_run:
+            candidates = sorted(
+                [
+                    *candidates,
+                    *(
+                        d
+                        for d in planned
+                        if fuse_left > 0 or d.kind not in OutboundEmail.FUSED_KINDS
+                    ),
+                ],
+                key=lambda d: (d.send_after, d.pk is None, d.pk or 0),
+            )[: minute_left + 50]
+        for delivery in candidates:
             if len(claimed) >= minute_left:
                 break
             if delivery.kind in OutboundEmail.FUSED_KINDS:
@@ -147,46 +181,170 @@ def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
     return claimed, blocked
 
 
-def _drop_reason(delivery: OutboundEmail, now) -> str:
-    """Why a claimed row must not be sent after all, or ``""``. Read fresh at send time."""
-    tournament = Tournament.objects.get(pk=delivery.tournament_id)
+def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, items=None) -> str:
+    """Check fresh delivery state, or an explicit read-only preview configuration."""
+    tournament = (
+        conf.tournament if conf is not None else Tournament.objects.get(pk=delivery.tournament_id)
+    )
     if tournament.is_archived:
         return "Tournament archived."
     if not _is_notification(delivery):
         return ""  # composed mail follows the host's send, not the notification switches
-    conf = NotificationSettings.objects.filter(tournament=tournament).first()
+    if conf is None:
+        conf = NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None or not conf.enabled:
         return "Notifications are switched off for this tournament."
     if delivery.kind == Kind.FOLLOW_CONFIRM and not conf.public_follow_enabled:
         return "Following teams is switched off for this tournament."
-    if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE) and not _still_consenting(
-        delivery, conf
-    ):
-        return "The recipient has opted out or stopped following."
     expires = (delivery.payload or {}).get("expires_at")
     if expires and (when := parse_datetime(expires)) and when <= now:
         return "Too late: the item has already started."
+    if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE):
+        if recipients is None:
+            recipients = audience(tournament, conf=conf)
+        recipient = recipients.get((delivery.to_email or "").strip().lower())
+        if recipient is None:
+            return "The recipient has opted out or no longer has a notification role."
+        if delivery.kind == Kind.WELCOME:
+            if not isinstance(recipient.optin, NotificationOptIn) or not (
+                recipient.team_ids or recipient.referee_ids or recipient.extra_scopes
+            ):
+                return "The recipient no longer has a personal notification role."
+        else:
+            item = None
+            if delivery.item_key and (
+                delivery.kind == Kind.REMINDER or "item_fp" in delivery.payload
+            ):
+                item = (
+                    items.get(delivery.item_key)
+                    if items is not None
+                    else next(
+                        (i for i in all_items(tournament) if i.key == delivery.item_key), None
+                    )
+                )
+                if item is None or item.cancelled or item.finished:
+                    return "The reminder's item is no longer on the schedule."
+                expiry = parse_datetime((delivery.payload or {}).get("expires_at", ""))
+                if item.start is None or (expiry is not None and item.start != expiry):
+                    return "The reminder's start time has changed."
+                if "item_fp" in delivery.payload and delivery.payload["item_fp"] != item.fp:
+                    _refresh_waiting_reminder(delivery, item, tournament)
+            if not _keep_current_content(delivery, conf, recipient, item):
+                return (
+                    "The message types are switched off or their notification roles were removed."
+                )
     return ""
 
 
-def _still_consenting(delivery: OutboundEmail, conf) -> bool:
-    """Consent is checked again at send time: mail queued before an opt-out must not go out."""
-    email = (delivery.to_email or "").strip()
-    if NotificationOptIn.objects.filter(
-        tournament_id=delivery.tournament_id,
-        email__iexact=email,
-        channel="email",
-        opted_out_at__isnull=True,
-    ).exists():
-        return True
-    if delivery.kind == Kind.WELCOME or not conf.public_follow_enabled:
+def _refresh_waiting_reminder(delivery, item, tournament):
+    """Update an unsent same-start reminder instead of losing its consumed reminder point."""
+    from core.notifications.planner import _describe_change, fmt_when
+
+    payload = dict(delivery.payload)
+    tz = tournament_tz(tournament)
+    scope = list(item.scope)
+    parts = []
+    if Kind.REMINDER in delivery.types:
+        place = f", {item.fp['field']}" if item.fp.get("field") else ""
+        parts.append(
+            {
+                "type": Kind.REMINDER,
+                "scope": scope,
+                "line": f"{item.title}, {fmt_when(item.start, tz)}{place}.",
+            }
+        )
+        delivery.subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"[:255]
+        payload["heading"] = f"Coming up at {fmt_when(item.start, tz)}"
+    if Kind.CHANGE in delivery.types:
+        previous = payload["change_from"] if "change_from" in payload else payload["item_fp"]
+        state = NotifiedItemState(title=item.title, notified_fp=previous, current_fp=item.fp)
+        parts.append({"type": Kind.CHANGE, "scope": scope, "line": _describe_change(state, tz)})
+    payload["parts"] = parts
+    payload["item_fp"] = item.fp
+    delivery.payload = payload
+
+
+def _scope_is_current(recipient, scope) -> bool:
+    if scope is None:
+        # Legacy ordinary rows did not record scopes. Never guess a follower's team.
+        return not isinstance(recipient.optin, FollowerPrefs)
+    kind, pk = scope
+    return (
+        (kind, pk) in recipient.extra_scopes
+        or (kind == "team" and pk in recipient.all_team_ids)
+        or (kind == "referee" and pk in recipient.referee_ids)
+    )
+
+
+def _keep_current_content(delivery, conf, recipient, item) -> bool:
+    """Retain only content still enabled and covered by the recipient's current roles."""
+    allowed = set()
+    if conf.reminders_enabled and recipient.optin.reminders:
+        allowed.add(Kind.REMINDER)
+    if conf.changes_enabled and recipient.optin.changes:
+        allowed.add(Kind.CHANGE)
+    payload = dict(delivery.payload or {})
+    parts = payload.get("parts")
+    if parts is None:
+        # Earlier combined rows stored the reminder first, followed by change text.
+        parts = []
+        lines = payload.get("lines", [])
+        scopes = payload.get("scopes", [])
+        for index, line in enumerate(lines):
+            kind = (
+                Kind.CHANGE
+                if delivery.kind == Kind.REMINDER and index and Kind.CHANGE in delivery.types
+                else delivery.kind
+            )
+            scope = (
+                item.scope if item is not None else (scopes[index] if index < len(scopes) else None)
+            )
+            parts.append({"type": kind, "line": line, "scope": scope})
+    kept = [p for p in parts if p["type"] in allowed and _scope_is_current(recipient, p["scope"])]
+    if not kept:
         return False
-    return TeamFollow.objects.filter(
-        tournament_id=delivery.tournament_id,
-        email__iexact=email,
-        confirmed_at__isnull=False,
-        unsubscribed_at__isnull=True,
-    ).exists()
+    delivery.types = [
+        kind for kind in (Kind.REMINDER, Kind.CHANGE) if any(p["type"] == kind for p in kept)
+    ]
+    delivery.kind = delivery.types[0]
+    payload["parts"] = kept
+    payload["lines"] = [p["line"] for p in kept]
+    payload["scopes"] = [p["scope"] for p in kept if p["scope"] is not None]
+    if delivery.kind == Kind.CHANGE:
+        delivery.subject = (
+            "Schedule change" + ("s" if len(kept) > 1 else "") + f" for {delivery.tournament.name}"
+        )
+        payload["heading"] = "Your schedule changed"
+    team_ids = sorted({p["scope"][1] for p in kept if p["scope"] and p["scope"][0] == "team"})
+    teams = {t.pk: t for t in Team.objects.filter(pk__in=team_ids).select_related("league")}
+    if team_ids and (team := teams.get(team_ids[0])) is not None:
+        payload["link_path"] = reverse(
+            "tournament:team_schedule",
+            kwargs={
+                "slug": delivery.tournament.slug,
+                "abbrev": team.league.abbrev,
+                "team_pk": team.pk,
+            },
+        )
+    payload["manage_path"] = recipient.manage_path
+    if isinstance(recipient.optin, FollowerPrefs):
+        stops = [
+            {"team": teams[tid].name, "path": f"/notify/follow/{recipient.follow_tokens[tid]}/"}
+            for tid in team_ids
+            if tid in recipient.follow_tokens and tid in teams
+        ]
+        if not stops:
+            return False
+        payload["recipient_sports"] = {}
+        delivery.for_referee = False
+        payload["why"] = "you follow a team"
+        payload["follow_stops"], payload["manage_path"] = stops, stops[0]["path"]
+    else:
+        payload.pop("follow_stops", None)
+        if payload.get("why") == "you follow a team":
+            payload["why"] = "your address is opted in to schedule emails"
+    delivery.payload = payload
+    return True
 
 
 def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
@@ -196,11 +354,40 @@ def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
 
 def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None:
     if reason := _drop_reason(mail, now):
-        _finish(mail, status=Status.DROPPED, reason=reason)
+        fields = {"status": Status.DROPPED, "reason": reason}
+        with transaction.atomic():
+            if (
+                mail.kind == Kind.REMINDER
+                and mail.sent_at is None
+                and mail.payload.get("expires_at")
+                and reason
+                in (
+                    "The reminder's start time has changed.",
+                    "The reminder's item is no longer on the schedule.",
+                )
+            ):
+                # Queuing consumes reminder points. A discarded, unsent item or start
+                # must be eligible if restored, without resetting a newer start's points.
+                NotifiedItemState.objects.filter(
+                    tournament_id=mail.tournament_id,
+                    email__iexact=mail.to_email,
+                    item_key=mail.item_key,
+                    reminded_points__start=mail.payload["expires_at"],
+                ).update(reminded_for=None, reminded_points={})
+                fields["dedupe_key"] = None
+            _finish(mail, **fields)
         result.dropped += 1
         return
     headers = None
     if _is_notification(mail):
+        _finish(
+            mail,
+            kind=mail.kind,
+            types=mail.types,
+            subject=mail.subject,
+            payload=mail.payload,
+            for_referee=mail.for_referee,
+        )
         try:
             rendered = render_delivery(mail, tracking_token=mail.tracking_token)
         except BaseUrlMissing:
@@ -274,6 +461,7 @@ def _portal_link(team, tracking_token, *texts) -> tuple[str, dict]:
 def _expand(mailing: Mailing, now) -> int | None:
     """Turn one scheduled Mailing into queued rows. ``None``: left scheduled, not expanded."""
     from core.models import Team
+    from core.notifications.planner import fit_key
 
     with transaction.atomic():
         # The conditional update is the claim: of two passes (or a pass and "Don't send")
@@ -311,7 +499,7 @@ def _expand(mailing: Mailing, now) -> int | None:
                 )
                 variables["portal_url"] = portal_value
             row, was_created = OutboundEmail.objects.get_or_create(
-                dedupe_key=f"mailing:{mailing.pk}:{key[0] or 0}:{email.lower()}",
+                dedupe_key=fit_key(f"mailing:{mailing.pk}:{key[0] or 0}:{email.lower()}"),
                 defaults=dict(
                     tournament=mailing.tournament,
                     mailing=mailing,
@@ -353,7 +541,7 @@ def expand_due_mailings(now=None) -> int:
     return total
 
 
-def drain(now=None, *, dry_run: bool = False) -> DrainResult:
+def drain(now=None, *, dry_run: bool = False, planned=()) -> DrainResult:
     """Send what is due. Safe to call from several processes at once."""
     now = now or timezone.now()
     result = DrainResult()
@@ -368,10 +556,12 @@ def drain(now=None, *, dry_run: bool = False) -> DrainResult:
         return result
     if not dry_run:
         result.requeued_stale = _requeue_stale(now)
-    claimed, blocked = _claim(now, dry_run=dry_run)
+    claimed, blocked = _claim(now, dry_run=dry_run, planned=planned)
     result.blocked = blocked
     if dry_run:
-        result.would_send = [d.pk for d in claimed]
+        eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now)]
+        result.would_send = [d.pk for d in eligible if d.pk is not None]
+        result.would_send_new = sum(d.pk is None for d in eligible)
         return result
     if not claimed:
         return result

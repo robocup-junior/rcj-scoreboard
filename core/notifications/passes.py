@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from django.utils import timezone
 
-from core.models import NotifierStatus
+from core.models import Mailing, NotifierStatus
 from core.notifications.outbox import DrainResult, drain
 
 logger = logging.getLogger(__name__)
@@ -33,12 +33,21 @@ def register_planner(fn: Callable) -> Callable:
 class PassResult:
     drain: DrainResult
     error: str = ""
+    scheduled_mailings_omitted: int = 0
 
 
 def run_pass(now=None, *, dry_run: bool = False) -> PassResult:
     from core.notifications import planner  # registers plan_all
 
     now = now or timezone.now()
+    if dry_run:
+        planned, error = planner.preview_all(now)
+        omitted = Mailing.objects.filter(
+            status=Mailing.Status.SCHEDULED,
+            send_at__lte=now,
+            tournament__is_archived=False,
+        ).count()
+        return PassResult(drain(now, dry_run=True, planned=planned), error, omitted)
     started = time.monotonic()
     error = ""
     if not dry_run:

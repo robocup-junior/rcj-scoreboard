@@ -17,13 +17,31 @@
       <form method="post" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">
         {% url 'soccer:match_schedule' slug=tournament.slug number=match.number as schedule_url %}
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-        {% include "soccer/_schedule_form.html" %}
+        {% if resolved_placement %}{% include "soccer/_schedule_form.html" with schedule_needs_confirm=False %}{% else %}{% include "soccer/_schedule_form.html" %}{% endif %}
       </form>
       {% include "soccer/_field_hours.html" %}
     </section>
     <aside class="soccer-edit-aside" aria-label="Current schedule and automatic scheduling">
       <section class="soccer-current"><h2>Currently saved</h2><dl><div><dt>Time</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></section>
-      {% if can_manage_referees and not match.is_played %}<section class="soccer-auto-place"><h2>Find a slot for me</h2><p>Automatically choose a time, field and referees for this match. Other matches keep their slots.</p><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ match.version }}"><button class="btn" type="submit" name="action" value="resolve"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button></form></section>{% endif %}
+      {% if can_manage_referees and not match.is_played %}
+      <section class="soccer-auto-place">
+        <h2>Find a slot for me</h2>
+        <p>Automatically choose a time, field and referees for this match. Other matches keep their slots.</p>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="version" value="{{ match.version }}">
+          <input type="hidden" name="action" value="resolve">
+          {% if resolved_placement %}
+          <h3>Proposed schedule</h3>
+          <p>{% timezone tournament.timezone %}{{ resolved_placement.start|date:"D j M H:i" }}{% endtimezone %} · {{ resolved_placement.field.name }}</p>
+          <p>Referees: {% for referee, role in resolved_placement.assignments %}{{ referee.first_name }} {{ referee.last_name }} ({{ role }}){% if not forloop.last %}, {% endif %}{% empty %}None assigned{% endfor %}</p>
+          {% include "soccer/_warning_confirm.html" with part="buttons" level=schedule_level kinds=schedule_confirm_kinds verb="Schedule it" %}
+          {% else %}
+          <button class="btn" type="submit"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button>
+          {% endif %}
+        </form>
+      </section>
+      {% endif %}
     </aside>
   </div>
   {% else %}<div class="soccer-empty"><h2>This match is {{ match.get_status_display|lower }}</h2><p>Only matches that are scheduled or played can be rescheduled. You can still review the stage timetable.</p><a class="btn" href="{{ return_url }}">Back to stage schedule</a></div>{% endif %}

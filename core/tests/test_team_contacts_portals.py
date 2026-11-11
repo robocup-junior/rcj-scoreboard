@@ -80,6 +80,54 @@ def test_contact_email_is_normalized_and_unique_per_team(contact_team, user):
     assert set(linked_teams(user)) == {contact_team, other}
 
 
+@pytest.mark.parametrize("source", ["runtime", "migration"])
+@pytest.mark.parametrize(
+    "address",
+    [
+        "member@club.com.рф",
+        "member@club.comрф",  # noqa: RUF001 - Cyrillic suffix
+        "member@club.com123",
+        "member@club.com+tag",
+        "member@club.com@other.test",
+        "member@club.com-extra",
+    ],
+)
+def test_legacy_contact_extraction_skips_partial_addresses(client, tournament, source, address):
+    tournament.is_public = False
+    tournament.save()
+    members = f"Ivan <{address}>; Alex <alex@example.test>"
+    team = TeamFactory(
+        league=LeagueFactory(tournament=tournament, league_type="rescue"), members=members
+    )
+    if source == "runtime":
+        for contact in legacy_contacts("", members=members):
+            team.contacts.create(**contact)
+    else:
+        migration = importlib.import_module("core.migrations.0032_team_contacts")
+        migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
+
+    assert list(team.contacts.values_list("email", flat=True)) == ["alex@example.test"]
+    stranger = UserFactory(email="member@club.com")
+    assert team not in linked_teams(stranger)
+    client.force_login(stranger)
+    assert client.get(portal_url(team)).status_code == 404
+    team.refresh_from_db()
+    assert team.members == members
+
+
+@pytest.mark.parametrize("source", ["runtime", "migration"])
+def test_legacy_contact_extraction_keeps_sentence_ending_addresses(league, source):
+    members = "Contact alex@example.test. Or sam@example.test, thanks."
+    team = TeamFactory(league=league, members=members)
+    if source == "runtime":
+        found = [c["email"] for c in legacy_contacts("", members=members)]
+    else:
+        migration = importlib.import_module("core.migrations.0032_team_contacts")
+        migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
+        found = list(team.contacts.order_by("email").values_list("email", flat=True))
+    assert sorted(found) == ["alex@example.test", "sam@example.test"]
+
+
 def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only(league):
     from django.core.validators import validate_email
 

@@ -445,6 +445,48 @@ def test_a_recipient_at_the_cap_keeps_changes_pending_for_the_next_window(world)
 # --- opt-outs and removed people -----------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("tracking", ["open", "click"])
+@pytest.mark.parametrize("queue_age_minutes", [0, 90])
+@override_settings(NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR=1)
+def test_tracked_change_mail_still_reserves_the_recipient_cap(
+    world, client, monkeypatch, tracking, queue_age_minutes
+):
+    from django.urls import reverse
+
+    from core.notifications import outbox
+
+    change_world(world)
+    move(world, 15)
+    plan(world, at(9))
+    plan(world, at(9, 10))
+    first = deliveries("change").get()
+    OutboundEmail.objects.filter(pk=first.pk).update(
+        created_at=at(9, 10) - dt.timedelta(minutes=queue_age_minutes)
+    )
+    monkeypatch.setattr("django.utils.timezone.now", lambda: at(9, 10))
+    with override_settings(PUBLIC_BASE_URL="https://scoreboard.example.test"):
+        assert outbox.drain(at(9, 10)).sent == 1
+    first.refresh_from_db()
+    if tracking == "open":
+        response = client.get(reverse("core:mail_open", args=[first.tracking_token]))
+        assert response.status_code == 200
+    else:
+        key = next(iter(first.click_map))
+        response = client.get(reverse("core:mail_click", args=[first.tracking_token, key]))
+        assert response.status_code == 302
+    first.refresh_from_db()
+    assert first.status == ("opened" if tracking == "open" else "clicked")
+
+    move(world, 16)
+    plan(world, at(9, 20))
+    plan(world, at(9, 31))
+
+    assert deliveries("change").count() == 1
+    assert NotifiedItemState.objects.get(email="h@example.test").pending_since is not None
+    plan(world, at(10, 11))
+    assert deliveries("change").count() == 2
+
+
 def test_opted_out_removed_and_deactivated_people_stop_getting_mail(world):
     plan(world, at(8))
     optin = NotificationOptIn.objects.get()

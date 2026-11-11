@@ -13,11 +13,15 @@ in-page confirmation (S17 a, MAIL-25 a, MAIL-26 b).
 from __future__ import annotations
 
 import datetime
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from django.utils import timezone
 
-from core.models import NotificationSettings
+from core.models import NotificationSettings, OutboundEmail
+from core.notifications.audience import audience
+from core.notifications.items import all_items
+from core.notifications.outbox import _drop_reason
 from core.notifications.planner import fmt_when, plan_tournament, tournament_tz
 
 SHOWN = 5  # subjects named in the confirmation
@@ -48,6 +52,19 @@ def _plans(tournament, now, conf):
     return plan_tournament(tournament, now, dry_run=True, conf=conf)
 
 
+def _eligible_queued(tournament, now, conf, rows):
+    if conf is None or not conf.enabled or not rows:
+        return {}
+    recipients = audience(tournament, conf=conf)
+    items = {item.key: item for item in all_items(tournament)}
+    ready = {}
+    for original in rows:
+        delivery = deepcopy(original)
+        if not _drop_reason(delivery, now, conf=conf, recipients=recipients, items=items):
+            ready[delivery.pk] = delivery
+    return ready
+
+
 def preview(tournament, candidate: NotificationSettings, now=None) -> Preview:
     """``candidate`` is the settings as they would be saved (not yet saved)."""
     now = now or timezone.now()
@@ -63,6 +80,23 @@ def preview(tournament, candidate: NotificationSettings, now=None) -> Preview:
             for mail in plan.deliveries
             if mail.dedupe_key not in before and mail.kind in ("reminder", "change")
         ]
+    )
+    queued = list(
+        OutboundEmail.objects.filter(
+            tournament=tournament,
+            kind__in=OutboundEmail.NOTIFICATION_KINDS,
+            status=OutboundEmail.Status.QUEUED,
+            send_after__lte=now,
+        )
+    )
+    previously_ready = _eligible_queued(tournament, now, saved, queued)
+    candidate_ready = _eligible_queued(tournament, now, candidate, queued)
+    planned_keys = {mail.dedupe_key for mail in result.due_now if mail.dedupe_key}
+    result.due_now.extend(
+        mail
+        for pk, mail in candidate_ready.items()
+        if pk not in previously_ready
+        and (not mail.dedupe_key or mail.dedupe_key not in planned_keys)
     )
     if candidate.reminders_enabled:
         upcoming = [entry for plan in plans for entry in plan.upcoming]
