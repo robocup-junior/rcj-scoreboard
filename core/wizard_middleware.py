@@ -3,12 +3,16 @@
 "Save and continue" posts the page's form with ``X-Requested-With: wizard``. A view that
 refuses the save redirects with an error message, and so does a session timeout (to the
 login page), so a followed redirect cannot tell "saved" from "refused". For such a request
-a redirect becomes an empty 204: ``X-Wizard-Saved: 1`` when nothing went wrong, otherwise
-``X-Wizard-Saved: 0`` with ``X-Wizard-Location`` for the page to open to show the problem.
+a redirect becomes an empty 204: ``X-Wizard-Saved: 1`` when nothing went wrong,
+with the current move and return URLs. Otherwise ``X-Wizard-Saved: 0`` includes
+``X-Wizard-Location`` for the page to open to show the problem.
 """
+
+from urllib.parse import urlsplit
 
 from django.contrib.messages import constants
 from django.http import HttpResponse
+from django.urls import Resolver404, resolve, reverse
 
 HEADER = "wizard"
 
@@ -29,6 +33,17 @@ class WizardSaveMiddleware:
         if not refused and not _is_login(location):
             verdict = HttpResponse(status=204)
             verdict["X-Wizard-Saved"] = "1"
+            verdict["X-Wizard-Location"] = location
+            # The successful redirect knows the saved slug, even when Basics renamed it.
+            try:
+                match = resolve(urlsplit(location).path)
+            except Resolver404:
+                pass
+            else:
+                if slug := match.kwargs.get("slug"):
+                    verdict["X-Wizard-Move"] = reverse(
+                        "tournament:setup_move", kwargs={"slug": slug}
+                    )
             return verdict
         verdict = HttpResponse(status=204)
         verdict["X-Wizard-Saved"] = "0"
