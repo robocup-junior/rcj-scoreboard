@@ -78,7 +78,7 @@ class NotificationSettingsView(
         conf.tournament = self.tournament
         post = self.request.POST
         turning_on = conf.enabled and "enabled" in form.changed_data
-        counts = enable_counts(self.tournament) if turning_on else None
+        counts = enable_counts(self.tournament, conf=conf) if turning_on else None
         # Mail that would go out at once because of this save (S17 a, MAIL-25 a, MAIL-26 b).
         ahead = preview(self.tournament, conf) if conf.enabled else Preview()
         # Switching on mails people, and a change can make mail due now: show who and what

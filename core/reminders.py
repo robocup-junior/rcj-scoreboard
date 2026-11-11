@@ -63,11 +63,28 @@ class Target:
     item_key: str = ""
 
 
-def load_rules(tournament) -> list:
+def load_rules(tournament, *, include_seed=False) -> list:
     """Every rule of the tournament, in one query."""
     from core.notification_models import ReminderRule
 
-    return list(ReminderRule.objects.filter(tournament=tournament))
+    rules = list(ReminderRule.objects.filter(tournament=tournament))
+    if include_seed:
+        existing = {
+            rule.category
+            for rule in rules
+            if not (rule.discipline or rule.league_id or rule.team_id or rule.item_key)
+        }
+        for category, (befores, floor) in SEED.items():
+            if category not in existing:
+                rules.append(
+                    ReminderRule(
+                        tournament=tournament,
+                        category=category,
+                        reminders=as_entries(list(befores)),
+                        minimum=as_entries(list(floor)),
+                    )
+                )
+    return rules
 
 
 def specificity(rule) -> tuple[int, int, int, int, int]:

@@ -472,7 +472,7 @@ def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
         items,
         counts,
         with_upcoming,
-        reminders.load_rules(tournament),
+        reminders.load_rules(tournament, include_seed=conf._state.adding),
     )
 
 
@@ -504,7 +504,7 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
     conf = conf or NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None:
         return []
-    reach = audience(tournament)
+    reach = audience(tournament, conf=conf)
     if only_email is not None:
         reach = {e: a for e, a in reach.items() if e == only_email.strip().lower()}
     if not reach:
