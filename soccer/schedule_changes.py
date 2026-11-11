@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import zoneinfo
+from copy import copy
 from dataclasses import dataclass
 
 from auditlog.models import LogEntry
@@ -39,6 +40,7 @@ from soccer.scheduling import (
     rest_gap,
 )
 from soccer.warnings import (
+    BEFORE_FEEDERS,
     BLOCKED_PERIOD,
     FIELD_OVERLAP,
     OFF_GRID,
@@ -363,6 +365,27 @@ def _block_label(block, tz):
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
 
 
+def _feeder_warnings(placements, state) -> dict[int, set[str]]:
+    """Check feeder order after every proposed move, without changing the audit before-values."""
+    from soccer.schedule_problems import _before_feeders
+
+    moved = {p.match.pk for p in placements if slot_changes(p)}
+    projected = list(state.fixed_matches)
+    for placement in placements:
+        match = copy(placement.match)
+        match.scheduled_start, match.field = placement.start, placement.field
+        projected.append(match)
+    found: dict[int, set[str]] = {}
+    for problem in _before_feeders(projected):
+        involved = {problem.match.pk, problem.other.pk} & moved
+        message = (
+            f"{problem.match.code} ({problem.other.code}): {registry.sentence(BEFORE_FEEDERS)}"
+        )
+        for pk in involved:
+            found.setdefault(pk, set()).add(message)
+    return found
+
+
 def _apply_changes(
     changes,
     *,
@@ -405,6 +428,7 @@ def _apply_changes(
         state.add_placement(placement)
     if errors:
         raise ScheduleChangeError(errors)
+    feeder_confirmed = _feeder_warnings(placements, state)
     # Blocked time warns and allows: the host confirms, and the confirmation is logged.
     tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
     confirmed = {}
@@ -432,13 +456,18 @@ def _apply_changes(
     }
     open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
     open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
+    open_feeders = {
+        pk: messages
+        for pk, messages in feeder_confirmed.items()
+        if not _accepted(BEFORE_FEEDERS, pk)
+    }
     open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
     open_double = (
         {}
         if TEAM_OVERLAP in confirmed_kinds
         else {pk: sorted(set(found)) for pk, found in double_booked.items()}
     )
-    if open_blocked or open_rest or open_grid or open_double or open_soon:
+    if open_blocked or open_rest or open_grid or open_double or open_soon or open_feeders:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
             [f"{by_pk[pk].code}: {line}" for pk, lines in open_double.items() for line in lines]
@@ -457,6 +486,7 @@ def _apply_changes(
                 for pk in sorted(open_soon)
             ]
             + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
+            + sorted({message for messages in open_feeders.values() for message in messages})
         )
         shown = {
             kind
@@ -465,7 +495,8 @@ def _apply_changes(
                 (TEAM_REST, open_rest),
                 (OFF_GRID, open_grid),
                 (registry.SHORT_NOTICE, open_soon),
-                (TEAM_OVERLAP, open_double),
+                (TEAM_OVERLAP, double_booked),
+                (BEFORE_FEEDERS, open_feeders),
             )
             if found
         }
@@ -520,6 +551,11 @@ def _apply_changes(
                 slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             if match.pk in double_booked:
                 slot_change["confirmed_team_overlap"] = ["", " ".join(double_booked[match.pk])]
+            if match.pk in feeder_confirmed:
+                slot_change["confirmed_before_feeders"] = [
+                    "",
+                    " ".join(sorted(feeder_confirmed[match.pk])),
+                ]
             if match.pk in flagged:
                 slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
             previous = getattr(match, "previous_duration", match.duration)
