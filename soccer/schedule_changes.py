@@ -70,12 +70,14 @@ class ScheduleChangeError(Exception):
         needs_confirm=False,
         confirm_kinds=frozenset(),
         level=None,
+        proposed_placement=None,
     ):
         self.errors = errors
         self.stale = stale
         self.needs_confirm = needs_confirm
         self.confirm_kinds = frozenset(confirm_kinds)
         self.level = level
+        self.proposed_placement = proposed_placement
         super().__init__(" ".join(errors))
 
 
@@ -601,7 +603,7 @@ def change_schedule(
         return _apply_changes(changes, persist=True, **kwargs)
 
 
-def resolve_match(match, *, version, actor=None):
+def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
     """Auto-place exactly this match, preserving all other fixtures and assignments."""
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(match.stage)
@@ -646,18 +648,20 @@ def resolve_match(match, *, version, actor=None):
             raise ScheduleChangeError(
                 [f"No automatic scheduling found: {result.reason.value.replace('_', ' ')}."]
             )
-        return _apply_changes(
-            [
-                ScheduleChange(
-                    match,
-                    version,
-                    result.start,
-                    result.field,
-                    [ref for ref, _ in result.assignments],
-                )
-            ],
-            persist=True,
+        change = ScheduleChange(
+            match,
+            version,
+            result.start,
+            result.field,
+            [ref for ref, _ in result.assignments],
+            pin_referees=False,
         )
+        try:
+            return _apply_changes([change], persist=True, confirmed_kinds=confirmed_kinds)
+        except ScheduleChangeError as exc:
+            if exc.needs_confirm:
+                exc.proposed_placement = result
+            raise
 
 
 def overlapping_matches(placement):

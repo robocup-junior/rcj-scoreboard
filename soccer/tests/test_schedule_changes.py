@@ -16,6 +16,7 @@ from core.tests.factories import (
     StageFactory,
     TournamentFactory,
 )
+from soccer import warnings as registry
 from soccer.assignments import assign_referee
 from soccer.models import LeagueScheduleOverrides, Match, MatchReferee
 from soccer.schedule_changes import (
@@ -484,6 +485,97 @@ def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
     assert match.version == 1
     assert blocker.scheduled_start == at(tournament, 9) and blocker.version == 0
     assert other.scheduled_start is None and other.version == 0
+
+
+@pytest.mark.parametrize("with_assignments", [False, True])
+def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kinds(
+    host_client, stage, monkeypatch, with_assignments
+):
+    from types import SimpleNamespace
+
+    from django.utils import timezone
+
+    tournament = stage.league.tournament
+    slot_25(tournament)
+    field = open_field(tournament)
+    match = (
+        scheduled_match(stage, field=field, start=at(tournament, 10))
+        if with_assignments
+        else pending_match(stage)
+    )
+    if with_assignments:
+        assistant = MatchRefereeFactory(
+            match=match,
+            referee=eligible_referee(stage.league),
+            role=MatchReferee.Role.ASSISTANT,
+            pinned=True,
+        )
+        main = MatchRefereeFactory(
+            match=match,
+            referee=eligible_referee(stage.league),
+            role=MatchReferee.Role.MAIN,
+            pinned=False,
+        )
+    template = tournament.schedule_template
+    template.referees_per_match = 2 if with_assignments else 0
+    template.save()
+    monkeypatch.setattr(
+        "soccer.schedule_changes.timezone",
+        SimpleNamespace(now=lambda: at(tournament, 8, 50), is_naive=timezone.is_naive),
+    )
+    payload = {"action": "resolve", "version": match.version}
+    before = (match.scheduled_start, match.field_id, match.version)
+
+    response = host_client.post(url(match), payload)
+
+    assert response.status_code == 400
+    assert response.context["schedule_needs_confirm"]
+    assert response.context["schedule_confirm_kinds"] == [registry.SHORT_NOTICE]
+    proposal = response.context["resolved_placement"]
+    assert proposal.start == at(tournament, 9) and proposal.field == field
+    html = response.content.decode()
+    assert "Proposed schedule" in html and "09:00" in html
+    assert "less than 30 minutes from now" in html
+    resolve_form = next(
+        form
+        for form in re.findall(r"<form\b.*?</form>", html, flags=re.S)
+        if 'value="resolve"' in form
+    )
+    assert 'name="confirm_kinds" value="short_notice"' in resolve_form
+    assert 'name="confirm_blocked"' in resolve_form
+    match.refresh_from_db()
+    assert (match.scheduled_start, match.field_id, match.version) == before
+
+    for kinds in ([], [registry.TEAM_REST]):
+        refused = host_client.post(
+            url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": kinds}
+        )
+        assert refused.status_code == 400 and refused.context["schedule_needs_confirm"]
+        match.refresh_from_db()
+        assert (match.scheduled_start, match.field_id, match.version) == before
+
+    accepted = host_client.post(
+        url(match),
+        {
+            **payload,
+            "confirm_blocked": "1",
+            "confirm_kinds": response.context["schedule_confirm_kinds"],
+        },
+    )
+    assert accepted.status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == proposal.start and match.field == proposal.field
+    assert match.version == 1
+    if with_assignments:
+        assistant.refresh_from_db()
+        main.refresh_from_db()
+        assert assistant.role == MatchReferee.Role.ASSISTANT and assistant.pinned
+        assert main.role == MatchReferee.Role.MAIN and not main.pinned
+        assert set(match.match_referees.values_list("pk", flat=True)) == {assistant.pk, main.pk}
+    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(match.pk)).latest(
+        "pk"
+    )
+    assert "confirmed_short_notice" in entry.changes
 
 
 @pytest.fixture
