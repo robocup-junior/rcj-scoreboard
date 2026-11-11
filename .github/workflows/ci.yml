@@ -32,7 +32,7 @@ jobs:
         run: |
           NAME="rcj-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}"
           echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
-          docker rm -f "$NAME" 2>/dev/null || true
+          docker rm -f -v "$NAME" 2>/dev/null || true
           # First network the runner's own container is attached to.
           NET=$(docker inspect "$(hostname)" \
             --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
@@ -79,7 +79,7 @@ jobs:
         if: always()
         run: |
           if [ -n "$PG_CONTAINER" ]; then
-            docker rm -f "$PG_CONTAINER" || true
+            docker rm -f -v "$PG_CONTAINER" || true
           fi
 
   # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
@@ -101,7 +101,7 @@ jobs:
         run: |
           NAME="rcj-ci-pg-browser-${{ github.run_id }}-${{ github.run_attempt }}"
           echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
-          docker rm -f "$NAME" 2>/dev/null || true
+          docker rm -f -v "$NAME" 2>/dev/null || true
           NET=$(docker inspect "$(hostname)" \
             --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
           echo "Using docker network: $NET"
@@ -139,7 +139,7 @@ jobs:
         if: always()
         run: |
           if [ -n "$PG_CONTAINER" ]; then
-            docker rm -f "$PG_CONTAINER" || true
+            docker rm -f -v "$PG_CONTAINER" || true
           fi
 
   deploy:
