@@ -529,6 +529,8 @@ def plan_tournament(
     ``dedupe_key``. A dry run may be given the settings to plan under (``conf``, unsaved)."""
     now = now or timezone.now()
     if dry_run:
+        if tournament.is_archived:
+            return []
         return _run(tournament, now, only_email, write=False, conf=conf)
     try:
         with transaction.atomic():
