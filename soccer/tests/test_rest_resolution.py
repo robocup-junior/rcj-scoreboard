@@ -123,6 +123,51 @@ def test_knockout_final_can_offer_short_rest_without_preceding_its_feeders(
     assert final.scheduled_start is None
 
 
+@pytest.mark.parametrize("final_minute", [0, 25, 50])
+def test_unknown_feeder_keeps_rest_before_its_saved_final(
+    host_client, tournament, league, final_minute
+):
+    slot_25(tournament)
+    _rest(tournament, referees_per_match=0, rest_suggest_candidates=True)
+    field = open_field(tournament)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    feeder = pending_match(stage, sequence=1, home_team=None, away_team=None)
+    final = scheduled_match(
+        stage,
+        sequence=2,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {feeder.code}",
+        field=field,
+        start=at(tournament, 9, final_minute),
+    )
+    saved = (final.scheduled_start, final.field_id, final.version)
+
+    report = scheduling.predict_autoplace(stage)
+    clashes = rest_clashes(stage)
+
+    if final_minute == 50:
+        assert report.unplaced == [] and clashes == []
+        assert report.placed[0].start == at(tournament, 9)
+    elif final_minute == 0:
+        assert report.placed == [] and clashes == []
+        assert [u.reason for u in report.unplaced] == [scheduling.UnplacedReason.NO_VALID_SLOT]
+    else:
+        assert [u.reason for u in report.unplaced] == [scheduling.UnplacedReason.TEAM_REST]
+        [clash] = clashes
+        assert clash.match == feeder and clash.options
+        assert all(o.start + feeder.duration <= final.scheduled_start for o in clash.options)
+        option = clash.options[0]
+        assert option.start == at(tournament, 9) and option.hits == []
+        assert "0 min of rest before the following matches" in option.reasons
+        response = host_client.post(_url(stage), _place_post(stage, feeder, option))
+        assert response.status_code == 302
+        feeder.refresh_from_db()
+        assert feeder.scheduled_start == option.start
+    final.refresh_from_db()
+    assert (final.scheduled_start, final.field_id, final.version) == saved
+
+
 def test_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament, league):
     slot_25(tournament)
     _rest(tournament, rest_spread_evenly=True, rest_suggest_candidates=True)

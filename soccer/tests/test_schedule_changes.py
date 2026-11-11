@@ -18,7 +18,8 @@ from core.tests.factories import (
 )
 from soccer import warnings as registry
 from soccer.assignments import assign_referee
-from soccer.models import LeagueScheduleOverrides, Match, MatchReferee
+from soccer.fixtures.single_elim import plan_single_elim
+from soccer.models import LeagueScheduleOverrides, Match, MatchReferee, SoccerStageConfig
 from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
@@ -647,6 +648,40 @@ def test_resolve_pending_final_refuses_an_unscheduled_feeder(
     assert final.scheduled_start is None and final.field_id is None and final.version == 0
     feeder.refresh_from_db()
     assert feeder.scheduled_start is None and feeder.field_id is None
+
+
+@pytest.mark.parametrize("earlier_slot_occupied", [False, True])
+def test_resolve_feeder_respects_the_already_timed_final(
+    host_client, tournament, league, earlier_slot_occupied
+):
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.referees_per_match = 0
+    template.rest_threshold_minutes = 0
+    template.save()
+    field = open_field(tournament)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4, third_place_match=False)
+    feeder, _other, final = plan_single_elim(stage)
+    final.scheduled_start, final.field = at(tournament, 9, 25), field
+    final.save(update_fields=["scheduled_start", "field"])
+    if earlier_slot_occupied:
+        scheduled_match(StageFactory(league=league), field=field)
+    saved = (final.scheduled_start, final.field_id, final.version)
+    feeder_before = (feeder.scheduled_start, feeder.field_id, feeder.version)
+
+    response = host_client.post(url(feeder), {"action": "resolve", "version": feeder.version})
+
+    feeder.refresh_from_db()
+    if earlier_slot_occupied:
+        assert response.status_code == 400
+        assert "no valid slot" in response.content.decode().lower()
+        assert (feeder.scheduled_start, feeder.field_id, feeder.version) == feeder_before
+    else:
+        assert response.status_code == 302
+        assert feeder.scheduled_start == at(tournament, 9)
+    final.refresh_from_db()
+    assert (final.scheduled_start, final.field_id, final.version) == saved
 
 
 def test_league_form_roundtrip_null_and_override(league):

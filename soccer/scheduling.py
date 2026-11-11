@@ -184,6 +184,8 @@ class SchedulingState:
     ref_availability: dict[int, list[Interval]]
     # Referee id -> {team id: kinds} of the conflicts the tournament's rules enforce (#382).
     ref_team_conflicts: dict[int, dict[int, frozenset[str]]]
+    # Saved timed rows stay fixed while filling gaps, including dependent rounds/stages.
+    fixed_matches: list[Match] = field(default_factory=list)
     # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
     blocks: list[Block] = field(default_factory=list)
     # Lunch windows: ``(league_id or None, start, end)``; soft, they only steer placement.
@@ -403,7 +405,10 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         .exclude(pk__in=exclude_match_ids)
         .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
         .select_related(
-            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+            "stage__soccer_config",
+            "stage_round",
         )
     )
     assignments = (
@@ -442,6 +447,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
             )
         ),
         ref_team_conflicts=conflicts_for_tournament(tournament),
+        fixed_matches=scheduled,
         blocks=_load_blocks(tournament, tz),
         lunches=[
             (
@@ -461,6 +467,7 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
     first ("Table 2" before "Table 10"). With ``rest`` a team's matches are widened by the
     league's rest gap, so the match keeps clear of them by that much. ``referees`` are
     retained assignments that must be available; optional new picks do not constrain slots.
+    A saved dependent also limits the match's end, with the same gap when ``rest`` is on.
     """
     duration = effective_match_duration(match)
     if any(
@@ -469,6 +476,7 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
     ):
         return None
     gap = rest_gap(match.stage.league) if rest else datetime.timedelta(0)
+    ceiling = _dependency_ceiling(match, state)
     team_combined = [
         (ts - gap, te + gap)
         for ts, te in state.team_occupancy.get(match.home_team_id, [])
@@ -491,7 +499,7 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
             day_blocks = _day_blocks(match.stage.league, ws.date(), state)
             start = _earliest_valid_start(
                 window_start=max(ws, not_before) if not_before is not None else ws,
-                window_end=we,
+                window_end=min(we, ceiling - gap) if ceiling is not None else we,
                 duration=duration,
                 field_occupancy_in_window=state.field_occupancy.get(pitch.id, []),
                 team_occupancy_combined=[
@@ -659,6 +667,33 @@ def _dependency_floor(match, ends) -> datetime.datetime | None:
             for end in round_ends
         ]
     return max(floors, default=None)
+
+
+def _dependency_ceiling(match, state) -> datetime.datetime | None:
+    """The earliest saved dependent start: this match must finish before it."""
+    starts = []
+    teams = {match.home_team_id, match.away_team_id} - {None}
+    for other in state.fixed_matches:
+        if other.pk == match.pk or other.stage.stage_type not in _RESULT_ORDERED_STAGE_TYPES:
+            continue
+        if other.stage_id == match.stage_id:
+            feeds = match.code in _feeder_codes(other)
+            earlier_round = (
+                match.stage_round_id is not None
+                and other.stage_round_id is not None
+                and match.stage_round.index < other.stage_round.index
+            )
+            earlier_team_match = match.sequence < other.sequence and teams & {
+                other.home_team_id,
+                other.away_team_id,
+            }
+            dependent = feeds or earlier_round or earlier_team_match
+        else:
+            config = getattr(other.stage, "soccer_config", None)
+            dependent = config is not None and config.seed_source_stage_id == match.stage_id
+        if dependent:
+            starts.append(other.scheduled_start)
+    return min(starts, default=None)
 
 
 def _unscheduled_source_matches(stage) -> list:

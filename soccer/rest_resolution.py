@@ -24,6 +24,7 @@ from soccer.models import Match
 from soccer.scheduling import (
     UnplacedReason,
     _build_preload,
+    _dependency_ceiling,
     _earliest_slot,
     _pick_referees,
     effective_match_duration,
@@ -144,6 +145,7 @@ def _options_for(match, state, template, standing, n_referees, not_before):
     found = []
     limit = MAX_OPTIONS if template.rest_suggest_candidates else 1
     cursor = not_before
+    ceiling = _dependency_ceiling(match, state)
     for _ in range(MAX_OPTIONS):
         slot = _earliest_slot(match, state, not_before=cursor, rest=False)
         if slot is None:
@@ -155,6 +157,11 @@ def _options_for(match, state, template, standing, n_referees, not_before):
             # Winner placeholders have no team occupancy yet, but still need feeder rest.
             minutes = int((start - not_before).total_seconds() // 60)
             reasons.append(f"{minutes} min of rest after the preceding matches")
+        if ceiling is not None and ceiling - start - effective_match_duration(match) < rest_gap(
+            match.stage.league
+        ):
+            minutes = int((ceiling - start - effective_match_duration(match)).total_seconds() // 60)
+            reasons.append(f"{minutes} min of rest before the following matches")
         if reasons:
             referees = [ref for ref, _role in _pick_referees(match, start, state, n_referees)]
             found.append(RestOption(start, pitch, hits, referees, reasons))

@@ -20,6 +20,7 @@ from core.tests.factories import (
 )
 from soccer import scheduling
 from soccer.assignments import assign_referee
+from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import Match, MatchReferee, ScheduleTemplate, SoccerStageConfig
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import MatchRefereeFactory
@@ -774,6 +775,146 @@ def test_pending_final_is_placed_after_its_semi_finals(tournament, league, field
         match.refresh_from_db()
     assert final.scheduled_start >= max(m.scheduled_start for m in (sf1, sf2)) + MIN25
     assert final.is_pairing_pending
+
+
+@pytest.mark.parametrize("run", [scheduling.predict_autoplace, scheduling.autoplace_stage])
+def test_automatic_feeders_finish_before_the_already_timed_final(tournament, league, run):
+    slot_25(tournament)
+    field = open_field(tournament)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4, third_place_match=False)
+    first, second, final = plan_single_elim(stage)
+    final.scheduled_start, final.field = at(tournament, 9, 25), field
+    final.save(update_fields=["scheduled_start", "field"])
+    saved = (final.scheduled_start, final.field_id, final.version)
+    before = LogEntry.objects.count()
+
+    report = run(stage, n_referees_per_match=0)
+
+    assert [p.match for p in report.placed] == [first]
+    assert report.placed[0].start == at(tournament, 9)
+    assert [(u.match, u.reason) for u in report.unplaced] == [
+        (second, UnplacedReason.NO_VALID_SLOT)
+    ]
+    final.refresh_from_db()
+    assert (final.scheduled_start, final.field_id, final.version) == saved
+    second.refresh_from_db()
+    assert second.scheduled_start is None and second.field_id is None
+    if run is scheduling.predict_autoplace:
+        first.refresh_from_db()
+        assert first.scheduled_start is None and LogEntry.objects.count() == before
+
+
+@pytest.mark.parametrize(
+    "relation", ["swiss", "source", "resolved_knockout", "round_robin", "round_robin_receiver"]
+)
+def test_saved_dependents_bound_only_result_ordered_relationships(tournament, league, relation):
+    slot_25(tournament)
+    field = open_field(tournament)
+    if relation == "swiss":
+        stage = StageFactory(league=league, stage_type="swiss")
+        first, second = _rounds(stage, 2)
+        match = pending_match(stage, sequence=1, stage_round=first, home_team=None, away_team=None)
+        dependent = scheduled_match(
+            stage,
+            sequence=2,
+            stage_round=second,
+            home_team=None,
+            away_team=None,
+            start=at(tournament, 9, 25),
+            field=field,
+        )
+    elif relation in ("source", "round_robin_receiver"):
+        stage = StageFactory(league=league, stage_type="round_robin", order=1)
+        target = StageFactory(
+            league=league,
+            stage_type="single_elim" if relation == "source" else "round_robin",
+            order=2,
+        )
+        kind = {"se_bracket_size": 2} if relation == "source" else {"rr_legs": 1}
+        SoccerStageConfig.objects.create(stage=target, seed_source_stage=stage, **kind)
+        match = pending_match(stage)
+        dependent = scheduled_match(target, start=at(tournament, 9, 25), field=field)
+    else:
+        stage = StageFactory(
+            league=league,
+            stage_type="single_elim" if relation == "resolved_knockout" else "round_robin",
+        )
+        match = pending_match(stage, sequence=1)
+        dependent = scheduled_match(
+            stage,
+            sequence=2,
+            home_team=match.home_team,
+            start=at(tournament, 9, 25),
+            field=field,
+        )
+    scheduled_match(StageFactory(league=league), field=field)  # blocks the only earlier slot
+    saved = (dependent.scheduled_start, dependent.field_id, dependent.version)
+
+    for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
+        report = run(stage, n_referees_per_match=0)
+        if relation.startswith("round_robin"):
+            assert report.unplaced == []
+            assert report.placed[0].start == at(tournament, 9, 50)
+        else:
+            assert report.placed == []
+            assert [(u.match, u.reason) for u in report.unplaced] == [
+                (match, UnplacedReason.NO_VALID_SLOT)
+            ]
+    dependent.refresh_from_db()
+    assert (dependent.scheduled_start, dependent.field_id, dependent.version) == saved
+
+
+@pytest.mark.parametrize("status", [Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+def test_inactive_saved_dependents_do_not_bound_feeders(tournament, league, status):
+    slot_25(tournament)
+    field = open_field(tournament)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    match = pending_match(stage, sequence=1)
+    result = (
+        {
+            "home_goals": 0,
+            "away_goals": 0,
+            "home_points": 3,
+            "away_points": 0,
+            "reported_by": UserFactory(),
+            "reported_at": timezone.now(),
+        }
+        if status == Match.Status.WITHDRAWN_FORFEIT
+        else {}
+    )
+    scheduled_match(
+        stage,
+        sequence=2,
+        status=status,
+        field=field,
+        home_placeholder=f"Winner of {match.code}",
+        **result,
+    )
+
+    [placement] = scheduling.autoplace_stage(stage, n_referees_per_match=0).placed
+
+    assert placement.match == match and placement.start == at(tournament, 9)
+
+
+def test_referee_retry_keeps_the_feeder_before_its_saved_final(tournament, league):
+    slot_25(tournament)
+    field = open_field(tournament)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    feeder = pending_match(stage, sequence=1, home_team=None, away_team=None)
+    scheduled_match(
+        stage,
+        sequence=2,
+        field=field,
+        start=at(tournament, 9, 25),
+        home_placeholder=f"Winner of {feeder.code}",
+    )
+    eligible_referee(league, starts_at=at(tournament, 9, 50))
+
+    [placement] = scheduling.autoplace_stage(stage).placed
+
+    assert placement.match == feeder and placement.start == at(tournament, 9)
+    assert placement.understaffed and placement.assignments == []
 
 
 def test_pending_final_waits_while_a_feeder_has_no_time(tournament, league, field, ref):
