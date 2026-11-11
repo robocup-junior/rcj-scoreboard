@@ -126,3 +126,28 @@ def test_league_cascade_removes_event_when_its_team_and_volunteer_group_are_both
     event = event_for(world, [f"t:{world.team.pk}", f"l:volunteers:{world.league.pk}"])
     world.league.delete()
     assert not TeamEvent.objects.filter(pk=event.pk).exists()
+
+
+def test_revoked_role_does_not_remove_an_explicit_event_assignment(world):
+    grant = StaffGrantFactory(tournament=world.tournament, role="soccer.committee")
+    person = grant.user
+    event = event_for(world, [f"t:{world.team.pk}", f"u:{person.pk}"])
+    before = TeamEvent.objects.filter(pk=event.pk).values().get()
+    roles = reverse("tournament:staff_roles", kwargs={"slug": world.tournament.slug})
+    response = world.client.post(roles, {"action": "revoke", "kind": "grant", "pk": grant.pk})
+    assert response.status_code == 302
+    assert not person.staff_grants.filter(tournament=world.tournament).exists()
+    assert event.staff_users.filter(pk=person.pk).exists()
+
+    delete_team(world)
+
+    assert TeamEvent.objects.filter(pk=event.pk).values().get() == before
+    assert aud.resolve(world.tournament, event.audience).users == {person.pk}
+
+
+def test_deleted_named_account_does_not_keep_an_empty_event(world):
+    grant = StaffGrantFactory(tournament=world.tournament, role="soccer.committee")
+    event = event_for(world, [f"t:{world.team.pk}", f"u:{grant.user_id}"])
+    grant.user.delete()
+    delete_team(world)
+    assert not TeamEvent.objects.filter(pk=event.pk).exists()

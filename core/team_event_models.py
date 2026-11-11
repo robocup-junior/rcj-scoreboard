@@ -529,6 +529,7 @@ def _sweep_emptied_events(final: bool):
     if not pks:
         return
     from core import audience as audience_module
+    from core.models import User
 
     keep = set()
     directories = {}
@@ -543,6 +544,13 @@ def _sweep_emptied_events(final: bool):
                 remaining = audience_module.from_values(
                     audience_module.to_values(event.audience),
                     directory=directories[event.tournament_id],
+                )
+                # Existing assignments survive role revocation even when the account
+                # would no longer appear in the picker for a new assignment.
+                remaining["people"] = list(
+                    User.objects.filter(pk__in=event.audience.get("people", ())).values_list(
+                        "pk", flat=True
+                    )
                 )
             if not remaining or not (
                 remaining["everyone"]
