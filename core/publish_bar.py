@@ -13,6 +13,7 @@ import datetime as dt
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
 
@@ -77,7 +78,16 @@ def match_changes(tournament, league_ids, *, now=None):
             stage__league_id__in=league_ids,
             stage__league__tournament=tournament,
             visibility="published",
-        ).values(
+        )
+        .annotate(
+            effective_duration=Coalesce(
+                "duration",
+                "stage__league__schedule_overrides__match_duration",
+                "stage__league__tournament__schedule_template__default_match_duration",
+            )
+        )
+        .values(
+            "effective_duration",
             "id",
             "code",
             "stage_id",

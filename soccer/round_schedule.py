@@ -12,6 +12,7 @@ from datetime import datetime
 
 from soccer.models import Match
 from soccer.published import published_view
+from soccer.scheduling import effective_match_duration
 from soccer.stage_sections import sections
 
 
@@ -34,7 +35,7 @@ class LeagueRounds:
 
 def _span(stage, title, matches) -> RoundSpan:
     starts = [m.scheduled_start for m in matches if m.scheduled_start]
-    ends = [m.scheduled_start + m.duration for m in matches if m.scheduled_start and m.duration]
+    ends = [m.scheduled_start + effective_match_duration(m) for m in matches if m.scheduled_start]
     end = max([*ends, *starts]) if starts else None
     return RoundSpan(
         stage_name=stage.name,

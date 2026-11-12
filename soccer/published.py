@@ -5,7 +5,7 @@ snapshot*: the fields teams and the public see. Staff can rearrange a published 
 it without telling anyone; teams, the public pages, the calendar feeds and the notifications
 read the snapshot until the host publishes the changes (``soccer.publishing``).
 
-In the snapshot: start, duration (the explicit override only), field, both teams or
+In the snapshot: start, the duration override and effective duration, field, both teams or
 placeholders, ``hide_placeholders``, whether the match is cancelled and the referee assignments
 (``[referee id, role]`` pairs; only the referees' own notices read them, V8-10). Not in it:
 results and status (standings and results stay public and live).
@@ -91,6 +91,8 @@ def snapshot_from(values) -> dict:
         "hide_placeholders": bool(values["hide_placeholders"]),
         "cancelled": values["status"] == "cancelled",
     }
+    if values.get("effective_duration") is not None:
+        snap["effective_duration"] = values["effective_duration"].total_seconds()
     if values.get("referees") is not None:
         snap["referees"] = [list(pair) for pair in values["referees"]]
     return snap
@@ -98,16 +100,26 @@ def snapshot_from(values) -> dict:
 
 def snapshot_of(match) -> dict:
     """The working values the public and teams would see if the match were published now."""
+    from soccer.scheduling import effective_match_duration
+
     values = {name: getattr(match, name) for name in SNAPSHOT_COLUMNS}
-    return snapshot_from({**values, "referees": referees_of(match)})
+    return snapshot_from(
+        {
+            **values,
+            "effective_duration": effective_match_duration(match),
+            "referees": referees_of(match),
+        }
+    )
 
 
 def same_snapshot(published: dict, current: dict) -> bool:
     """Equal snapshots. A published one without the referees (written before they were part of
-    it, or by a ``values()`` row that has none) is not compared on them."""
-    if "referees" not in published or "referees" not in current:
-        published = {k: v for k, v in published.items() if k != "referees"}
-        current = {k: v for k, v in current.items() if k != "referees"}
+    it, or by a ``values()`` row that has none) is not compared on them. Older snapshots
+    without an effective duration retain their legacy comparison behavior."""
+    for optional in ("referees", "effective_duration"):
+        if optional not in published or optional not in current:
+            published = {k: v for k, v in published.items() if k != optional}
+            current = {k: v for k, v in current.items() if k != optional}
     return published == current
 
 
@@ -134,12 +146,20 @@ def changed_fields(old: dict | None, new: dict | None) -> list[str]:
     """Snapshot keys that differ (everything, when one side is missing)."""
     if old is None or new is None:
         return list(FIELD_LABELS)
-    return [
+    changed = [
         key
         for key in FIELD_LABELS
         if (key != "referees" or ("referees" in old and "referees" in new))
         and old.get(key) != new.get(key)
     ]
+    if (
+        "effective_duration" in old
+        and "effective_duration" in new
+        and old["effective_duration"] != new["effective_duration"]
+        and "duration" not in changed
+    ):
+        changed.append("duration")
+    return changed
 
 
 def differences(match) -> list[str]:
@@ -194,9 +214,8 @@ def published_view(matches) -> list:
             continue
         view = copy.copy(match)
         view.scheduled_start = parse_datetime(snap["start"]) if snap.get("start") else None
-        view.duration = (
-            dt.timedelta(seconds=snap["duration"]) if snap.get("duration") is not None else None
-        )
+        duration = snap.get("effective_duration", snap.get("duration"))
+        view.duration = dt.timedelta(seconds=duration) if duration is not None else None
         view.field = fields.get(snap.get("field"))
         view.home_team = teams.get(snap.get("home_team"))
         view.away_team = teams.get(snap.get("away_team"))

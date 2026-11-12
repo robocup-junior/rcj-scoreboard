@@ -7,6 +7,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 
+from django.db.models.functions import Coalesce
+
 from core.models import StageRound
 from soccer.fixtures.single_elim import bracket_round_count
 from soccer.models import (
@@ -181,24 +183,35 @@ def fixture_summaries(stages, *, with_changes: bool = True) -> dict[int, Fixture
     stages = list(stages)
     stage_ids = [stage.id for stage in stages]
     rows_by_stage = defaultdict(list)
-    for row in Match.objects.filter(stage_id__in=stage_ids).values(
-        "id",
-        "stage_id",
-        "stage_round_id",
-        "code",
-        "group",
-        "home_team_id",
-        "away_team_id",
-        "status",
-        "is_bye",
-        "scheduled_start",
-        "visibility",
-        *(("published_snapshot",) if with_changes else ()),
-        "duration",
-        "field_id",
-        "home_placeholder",
-        "away_placeholder",
-        "hide_placeholders",
+    for row in (
+        Match.objects.filter(stage_id__in=stage_ids)
+        .annotate(
+            effective_duration=Coalesce(
+                "duration",
+                "stage__league__schedule_overrides__match_duration",
+                "stage__league__tournament__schedule_template__default_match_duration",
+            )
+        )
+        .values(
+            "effective_duration",
+            "id",
+            "stage_id",
+            "stage_round_id",
+            "code",
+            "group",
+            "home_team_id",
+            "away_team_id",
+            "status",
+            "is_bye",
+            "scheduled_start",
+            "visibility",
+            *(("published_snapshot",) if with_changes else ()),
+            "duration",
+            "field_id",
+            "home_placeholder",
+            "away_placeholder",
+            "hide_placeholders",
+        )
     ):
         rows_by_stage[row["stage_id"]].append(row)
     # The snapshot holds the referee assignments (V8-10): only published rows need them.
