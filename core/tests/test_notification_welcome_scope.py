@@ -41,7 +41,7 @@ def _welcome(case):
     email = "current@example.test" if case == "current" else "old@example.test"
     rescue_team.contacts.create(email=email, kind="mentor")
     optin, _ = optins.record_optin(tournament, email, source="host")
-    delivery = optins.queue_welcome(optin)
+    delivery = optins.queue_welcome(optin, force=True)
     assert delivery is not None
     return SimpleNamespace(
         tournament=tournament,

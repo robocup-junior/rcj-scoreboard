@@ -15,6 +15,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.stage_sections import _se_round_label
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -25,7 +26,7 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
     make_swiss_stage_with_completed_round_1,
 )
-from soccer.views.progress import SCORE_SEPARATOR, _se_round_label
+from soccer.views.progress import SCORE_SEPARATOR
 from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access, make_scorer
 
@@ -253,10 +254,12 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     # plus 1: the teams' Discord/phone for "Reach team" (#384),
     # plus 1: the hand-in links to-do (R52),
     # plus 1: the team-overlap to-do (warning registry),
+    # plus 1: the next round to publish (D-W-34),
+    # plus 1: a schedule viewer reads the published matches only (Q6),
     # plus 1: the items without a rubric (P-M11),
     # plus 1: the items without a deadline (P-M6'),
     # plus 1: withdrawn teams with open matches (P-D4).
-    with django_assert_max_num_queries(45):
+    with django_assert_max_num_queries(47):
         scorer_client.get(progress_url(stage))
 
 
@@ -380,7 +383,7 @@ class TestEmptyStageNextSteps:
 
 
 def test_se_round_label_names_the_page_playoff():
-    from soccer.views.progress import _se_round_label
+    from soccer.stage_sections import _se_round_label
 
     assert [_se_round_label(f"L#1:{x}") for x in ("PO", "F", "3RD")] == [
         "Play-off",

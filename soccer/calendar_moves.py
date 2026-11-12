@@ -283,7 +283,9 @@ def _mark(match, start, pitch, assignments, state, occupants, duration, tz, mova
                 f"Rest below the minimum for the {' and '.join(s.lower() for s in short)} team"
             )
         soft += [f"Blocked: {_block_label(b, tz)}" for b in blocked_overlaps(placement, state)]
-    soft += [f"Soft block: {_block_label(b, tz)}" for b in soft_blocked_overlaps(placement, state)]
+    soft += [
+        f"Try to avoid: {_block_label(b, tz)}" for b in soft_blocked_overlaps(placement, state)
+    ]
     soft += [f"Overlaps {what}" for what in team_event_overlaps(placement, state, tz)]
     if hard:
         return {"level": RED, "reasons": hard + soft, "swap": None}

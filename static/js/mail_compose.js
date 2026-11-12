@@ -65,12 +65,13 @@
   saveText.addEventListener("click", function () {
     var t = templates[pick.value];
     if (!t || !t.purpose) { return; }
-    if (!window.confirm('Replace the saved text "' + t.name + '" with this subject and body? Teams get the new text from the next message on.')) { return; }
-    post(form.dataset.saveTextUrl, { purpose: t.purpose, subject: subject.value, html_body: body.value }).then(function (res) {
-      if (!res.ok) { say(res.json.error || "The saved text was not replaced."); return; }
-      t.subject = subject.value; t.html_body = body.value;
-      say('The saved text "' + t.name + '" was replaced.');
-    });
+    window.rcjConfirm('Replace the saved text "' + t.name + '" with this subject and body? Teams get the new text from the next message on.', function () {
+      post(form.dataset.saveTextUrl, { purpose: t.purpose, subject: subject.value, html_body: body.value }).then(function (res) {
+        if (!res.ok) { say(res.json.error || "The saved text was not replaced."); return; }
+        t.subject = subject.value; t.html_body = body.value;
+        say('The saved text "' + t.name + '" was replaced.');
+      });
+    }, 'Replace "' + t.name + '" with this text', { anchor: saveText });
   });
   var initialPurpose = purposeField.value;
   if (initialPurpose) {

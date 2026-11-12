@@ -2,7 +2,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, Stage
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -147,7 +147,20 @@ def test_cut_line_marks_qualifiers(client, public_tournament, league, stage):
 
 def test_fallback_tie_break_badge(client, public_tournament, stage):
     completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 1, 1)
-    assert "tie broken by start number" in body(client, stage)
+    assert "listed by start no." in body(client, stage)
+    assert "Teams are ordered by points, goal difference, then head-to-head" in body(client, stage)
+
+
+def test_the_last_stage_table_is_labelled_final_ranking_once_complete(
+    client, public_tournament, stage
+):
+    """W-32: with no finals stage the table is the final ranking, and the page says so."""
+    completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 2, 0)
+    # Published by hand (D-V4-14): the public reads live standings until then.
+    assert "Final ranking" not in body(client, stage)
+    stage.league.final_ranking_published_at = timezone.now()
+    stage.league.save(update_fields=["final_ranking_published_at"])
+    assert "Final ranking" in body(client, stage)
 
 
 def test_multi_group_stage_renders_each_group_and_overall(client, public_tournament, stage):
@@ -162,23 +175,20 @@ def test_multi_group_stage_renders_each_group_and_overall(client, public_tournam
 
 
 def test_selectable_stages_rule(league):
-    seeding = StageFactory(league=league, order=0, status=Stage.Status.OPEN)
-    empty_draft = StageFactory(league=league, order=1, status=Stage.Status.DRAFT)
-    draft_with_match = StageFactory(league=league, order=2, status=Stage.Status.DRAFT)
-    open_empty = StageFactory(league=league, order=3, status=Stage.Status.OPEN)
-    MatchFactory(stage=draft_with_match)
-    assert _selectable_stages(league) == [seeding, draft_with_match, open_empty]
-    assert _selectable_stages(league, empty_draft) == [
-        seeding,
-        empty_draft,
-        draft_with_match,
-        open_empty,
-    ]
+    """Standings are public: a stage is selectable once it has a match, whatever its
+    visibility; the page's own stage is always kept."""
+    empty = StageFactory(league=league, order=1)
+    internal = StageFactory(league=league, order=2)
+    published = StageFactory(league=league, order=3)
+    MatchFactory(stage=internal, visibility="internal")
+    MatchFactory(stage=published)
+    assert _selectable_stages(league) == [internal, published]
+    assert _selectable_stages(league, empty) == [empty, internal, published]
 
 
 def test_selector_lists_stages_and_marks_current(client, public_tournament, league):
-    seeding = StageFactory(league=league, order=0, name="Seeding", status=Stage.Status.OPEN)
-    StageFactory(league=league, order=1, name="Playoffs", status=Stage.Status.DRAFT)
+    seeding = StageFactory(league=league, order=0, name="Seeding")
+    StageFactory(league=league, order=1, name="Playoffs")
     html = body(client, seeding)
     assert f'data-href="{stage_url(seeding)}"' in html
     assert "selected" in html
@@ -294,6 +304,8 @@ def _played_final(public_tournament, *, finish=True):
 
 def test_finished_knockout_shows_its_final_ranking(client, public_tournament):
     stage = _played_final(public_tournament)
+    stage.league.final_ranking_published_at = timezone.now()
+    stage.league.save(update_fields=["final_ranking_published_at"])
     html = body(client, stage)
     assert "Final ranking" in html and "Ranking so far" not in html
     assert "No standings to show" not in html

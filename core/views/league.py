@@ -36,18 +36,21 @@ from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
-from soccer import ranking, standings
+from soccer import place_overrides, ranking, standings
 from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     Match,
     ScheduleTemplate,
 )
+from soccer.overall_results import final_ranking_context
+from soccer.published import published_view
 from soccer.scoring import counted_note_context
 from soccer.services.advance import advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
+_EPOCH = datetime.datetime.min.replace(tzinfo=datetime.UTC)
 
 
 def _window_minutes(starts_at, ends_at) -> int:
@@ -176,7 +179,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         summaries = (
             todo_ctx.data["soccer"].summaries
             if "soccer" in todo_ctx.data
-            else fixture_summaries(stages)
+            else fixture_summaries(stages, with_changes=False)
         )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         ctx["can_cabinet"] = Cap.TEAM_RESOURCES in self.staff.caps(self.league)
@@ -218,28 +221,73 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx["featured_stage"] = featured
             if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
                 featured_ranking = ranking.final_ranking(featured)
+                featured_ranking = place_overrides.apply_to_ranking(
+                    featured_ranking,
+                    place_overrides.shown_for(featured, self.staff.caps(self.league)),
+                )
                 ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None
+                ctx["final_ready"] = bool(featured_ranking.complete and featured is stages[-1])
+                ctx.update(final_ranking_context(self.league, self.staff.caps(self.league)))
+                ctx["unpublished_ranking_change"] = (
+                    ctx["can_publish_overall"]
+                    and featured is stages[-1]
+                    and place_overrides.unpublished_change(self.league, featured.pk)
+                )
             else:
-                ctx["featured_standings_rows"] = standings.compute(featured)
+                ctx["featured_standings_rows"] = place_overrides.apply_to_standings(
+                    standings.compute(featured),
+                    place_overrides.shown_for(featured, self.staff.caps(self.league)),
+                )
                 ctx.update(
                     counted_note_context(
-                        self.league.goal_diff_cap if self.league.league_type == "soccer" else None
+                        self.league.goal_diff_cap if self.league.league_type == "soccer" else None,
+                        self.league,
                     )
                 )
 
-        upcoming = list(
-            Match.objects.filter(
-                stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
-            )
-            .select_related("home_team", "away_team", "field", "stage")
-            .order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence")[
-                :UPCOMING_MATCHES_LIMIT
-            ]
+        queue = Match.objects.filter(
+            stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
         )
+        # Internal matches are for schedule editors; a viewer sees the published ones (Q6).
+        is_staff = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
+        if is_staff:
+            upcoming = list(
+                queue.select_related("home_team", "away_team", "field", "stage").order_by(
+                    F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence"
+                )[:UPCOMING_MATCHES_LIMIT]
+            )
+            public_queue = None
+        else:
+            # The page is public: only published matches, as published (the snapshot), so the
+            # order is made here. Staff see the working values.
+            public_queue = [
+                m
+                for m in published_view(
+                    # The working status is not filtered on: a cancel is public only once
+                    # published, so the filter waits for the published version (P-4).
+                    Match.objects.filter(stage__league=self.league, is_bye=False)
+                    .exclude(status__in=Match.REPORTED_STATUSES)
+                    .published()
+                    .select_related("home_team", "away_team", "field", "stage")
+                )
+                if m.status == Match.Status.SCHEDULED
+            ]
+            public_queue.sort(
+                key=lambda m: (
+                    m.scheduled_start is None,
+                    m.scheduled_start or _EPOCH,
+                    m.stage.order,
+                    m.sequence,
+                )
+            )
+            upcoming = public_queue[:UPCOMING_MATCHES_LIMIT]
         ctx["upcoming_matches"] = upcoming
         # Stage tags on each row are noise unless the queue spans several stages.
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
-        ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
+        if is_staff:
+            ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
+        else:
+            ctx["upcoming_total"] = len(public_queue)
         return ctx
 
     def _format_suggestions_context(self) -> dict:

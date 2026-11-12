@@ -49,7 +49,7 @@ def _granted(tournament, user):
 def test_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament, vocabulary):
     foreign = VolunteerRoleFactory(league=None, name="Foreign")
     choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
-    tokens = [token for token, _ in choices]
+    tokens = [token for _, group in choices for token, _ in group]
     assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first"
     assert tokens[len(ROLES) :] == [str(vocabulary["maze"].pk), str(vocabulary["timekeeper"].pk)]
 

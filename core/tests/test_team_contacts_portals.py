@@ -473,9 +473,13 @@ def test_host_rotation_revokes_all_previous_private_service_links(
         "rescue:team_portal_regenerate",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
     )
-    assert host_client.get(url).status_code == 200
+    got = host_client.get(url)
+    assert got.status_code == 302 and got["Location"] == reverse(
+        "tournament:team_edit",
+        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )  # the confirmation lives on the team row now (W3-E2)
     profile.refresh_from_db()
-    assert profile.access_token == old  # confirmation GET is read only
+    assert profile.access_token == old  # GET is read only
     assert host_client.post(url).status_code == 302
     profile.refresh_from_db()
     assert profile.access_token != old

@@ -25,6 +25,7 @@ from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
+from soccer import publishing
 from soccer import warnings as registry
 from soccer.assignments import (
     AssignmentError,
@@ -350,7 +351,15 @@ class MatchEditView(MatchEditAccessMixin, View):
         messages.success(request, f"Result saved for {match.code}.")
         if blocks:
             messages.warning(request, f"Inspection: {block_message(blocks)}")
-        if (paired := auto_pair_next_round(match, actor=request.user)) is not None:
+        paired = auto_pair_next_round(match, actor=request.user)
+        # A cancel stays a working change until published (P-4): the dialog reminds the host, on
+        # every cancel path (this form, the automatic pairing that cancels surplus rows).
+        publishing.remind_to_publish_cancels(
+            request,
+            match.stage,
+            can_publish=Cap.SCHEDULE_EDIT in self.staff.caps(match.stage.league),
+        )
+        if paired is not None:
             messages.info(
                 request,
                 f"Round {paired.index} was paired automatically. Schedule and publish its matches.",

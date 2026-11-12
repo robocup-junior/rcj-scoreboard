@@ -15,15 +15,17 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import transaction
-from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.utils.dateparse import parse_datetime
 from django.views import View
 from django.views.generic import TemplateView
 
 from core import audience as audience_module
 from core import event_categories as cats
-from core.archive import TournamentArchived
+from core.archive import TournamentArchived, lock_tournament
+from core.concurrency import Stale, check_token, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
 from core.nav import safe_next_url
@@ -32,15 +34,13 @@ from core.team_event_models import TeamEvent
 from core.team_events import (
     TeamEventError,
     TeamEventNeedsConfirmation,
-    audiences,
     can_edit_event,
     change_lines,
     delete_team_event,
     discard_changes,
     discard_texts,
+    event_can_publish,
     event_league_ids,
-    publish_events,
-    publish_notice,
     save_team_event,
     save_team_events,
     scope_league_ids_of_data,
@@ -180,11 +180,12 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
         link (``kind``, ``name``, ``when``, ``instances``). The form validates every value."""
         get = self.request.GET
         initial = {}
-        for param in ("kind", "name"):
-            if get.get(param):
-                initial[param] = get[param]
+        if get.get("name"):
+            initial["name"] = get["name"]
+        if get.get("kind"):
+            initial["categories"] = [get["kind"]]
         if get.get("categories"):  # the first category is the primary one
-            initial["kind"] = get["categories"].split(",")[0].strip()
+            initial["categories"] = [c.strip() for c in get["categories"].split(",") if c.strip()]
         if get.get("length", "").isdigit() and 1 <= int(get["length"]) <= 480:
             initial["length"] = int(get["length"])
         if get.get("table", "").isdigit():
@@ -301,8 +302,38 @@ class _EventObjectMixin:
 
     def permission_denied_message(self) -> str:
         if self.event.is_competition_wide:
-            return role_denied_message("hosts", self.tournament)
+            return role_denied_message("organizers", self.tournament)
         return super().permission_denied_message()
+
+    def status_line(self) -> dict:
+        from core import publish_state
+
+        event = self.event
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        state = publish_state.state(event)
+        line = {
+            "state": state,
+            "label": publish_state.STATE_LABELS[state],
+            "publish_url": self.url("tournament:team_event_publish") + f"?event={event.pk}",
+            "discard_url": self.url("tournament:team_event_discard", pk=event.pk),
+        }
+        if state == publish_state.CHANGED:
+            changes = change_lines(event, tz)
+            replaces, by = discard_texts(event, tz)
+            moved = any(c.startswith("moved ") for c in changes)
+            line.update(
+                since=f"{event.updated_at.astimezone(tz):%a %H:%M}",
+                changes=changes,
+                still=(
+                    f"{still_seen_by(event)} still see "
+                    f"{parse_datetime(event.published_snapshot['start']).astimezone(tz):%H:%M}"
+                    if moved
+                    else ""
+                ),
+                replaces=replaces,
+                by=by,
+            )
+        return line
 
 
 class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, TemplateView):
@@ -344,7 +375,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
         }
         return {
             "name": event.name,
-            "kind": event.kind,
+            "categories": list(event.categories or [event.kind]),
             "place": event.place,
             "tables": list(event.fields.all()),
             "audience": audience_module.effective(event),
@@ -353,39 +384,8 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "custom_start": event.custom_start,
             "staff": event.staff,
             "public": event.public,
-            "status": event.status,
             "items_json": json.dumps([item]),
         }
-
-    def status_line(self) -> dict:
-        from core import publish_state
-
-        event = self.event
-        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        state = publish_state.state(event)
-        line = {
-            "state": state,
-            "label": publish_state.STATE_LABELS[state],
-            "publish_url": self.url("tournament:team_event_publish") + f"?event={event.pk}",
-            "discard_url": self.url("tournament:team_event_discard", pk=event.pk),
-        }
-        if state == publish_state.CHANGED:
-            changes = change_lines(event, tz)
-            replaces, by = discard_texts(event, tz)
-            moved = any(c.startswith("moved ") for c in changes)
-            line.update(
-                since=f"{event.updated_at.astimezone(tz):%a %H:%M}",
-                changes=changes,
-                still=(
-                    f"{still_seen_by(event)} still see "
-                    f"{parse_datetime(event.published_snapshot['start']).astimezone(tz):%H:%M}"
-                    if moved
-                    else ""
-                ),
-                replaces=replaces,
-                by=by,
-            )
-        return line
 
     def reminders_now(self) -> dict:
         """What is in effect for this event (with where it comes from) and the rows to edit."""
@@ -403,6 +403,37 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             "rows": reminders.rows(eff.befores),
             "at": [reminders_describe.local_iso(m, tz) for m in eff.fixed_times],
             "befores": eff.befores,
+        }
+
+    def item_box(self) -> dict:
+        """The box under the form (W3-A17): Cancel or Reinstate, and Delete, each a command whose
+        dialog texts are the views' own. "foreign": leagues whose schedule the caller may not edit
+        (today's tick, now in the dialog)."""
+        event = self.event
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        lead = (
+            f"{event.starts_at.astimezone(tz):%A %-d %B, %H:%M} \u00b7 {event.get_kind_display()}"
+        )
+        if event.place_label:
+            lead += f" \u00b7 {event.place_label}"
+        foreign = unschedulable_leagues(
+            self.staff,
+            self.tournament,
+            event_league_ids(event),
+            editable=self.editable_leagues,
+        )
+        return {
+            "cancelled": event.status == TeamEvent.Status.CANCELLED,
+            "token": token_for(event),
+            "name": event.name,
+            "lead": lead,
+            "foreign": ", ".join(league.abbrev for league in foreign),
+            "cancel_url": self.url("tournament:team_event_cancel", pk=event.pk),
+            "reinstate_url": self.url("tournament:team_event_reinstate", pk=event.pk),
+            "delete_url": self.url("tournament:team_event_delete", pk=event.pk),
+            "cancel_warning": CANCEL_WARNING,
+            "reinstate_warning": REINSTATE_WARNING,
+            "delete_warning": DELETE_WARNING,
         }
 
     def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
@@ -424,6 +455,7 @@ class TeamEventUpdateView(_EventObjectMixin, _ScreenMixin, _EventAccessMixin, Te
             event=self.event,
             form_title=self.form_title,
             status_line=self.status_line(),
+            item_box=self.item_box(),
             reminder_now=now["text"],
             reminder_rows=rows,
             reminder_at=at,
@@ -518,12 +550,34 @@ class TeamEventDiscardView(_EventObjectMixin, _EventAccessMixin, View):
 # --- Cancel and delete -----------------------------------------------------------------
 
 
+def _wants_json(request) -> bool:
+    """The dialog's POST (``rcj.command``) asks for JSON; a plain form post still redirects."""
+    return (
+        request.headers.get("X-Requested-With") == "fetch"
+        or request.content_type == "application/json"
+    )
+
+
+def _posted(request) -> dict:
+    if request.content_type == "application/json":
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            return {}
+        return body if isinstance(body, dict) else {}
+    return request.POST
+
+
 class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
+    """Cancel, delete and reinstate one calendar item. Without JavaScript: the confirmation page
+    and a redirect. With it (the dialog of the edit page): a command with the four answers."""
+
     template_name = "team_events/confirm.html"
     heading = ""
     warning = ""
     submit_label = ""
     danger = False
+    done_message = ""
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -551,7 +605,84 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
     def apply(self):
         raise NotImplementedError
 
+    def state(self) -> dict:
+        event = TeamEvent.objects.filter(pk=self.event.pk, tournament=self.tournament).first()
+        status_html = ""
+        if event is not None:
+            self.event = event
+            status_html = render_to_string(
+                "team_events/_publication_status.html",
+                {"event": event, "status_line": self.status_line()},
+                request=self.request,
+            )
+        return {
+            "status_html": status_html,
+            "item": None
+            if event is None
+            else {
+                "id": event.pk,
+                "status": event.status,
+                "cancelled": event.status == "cancelled",
+                "publish_state": event.publish_state,
+                "token": token_for(event),
+            },
+            "removed": event is None,
+            "next": self.url("tournament:calendar"),
+        }
+
+    def command(self, request):
+        """The four answers: 200 {ok, message, state}; 409 needs_confirm (a league you may not
+        edit); 423 archived; 404."""
+        posted = _posted(request)
+        asked = posted.get("confirm")  # what rcj.command sends back: the confirm the server gave
+        confirmed = posted.get("confirm_leagues") or (
+            isinstance(asked, dict) and asked.get("leagues")
+        )
+        if self.foreign_leagues and not confirmed:
+            names = ", ".join(league.abbrev for league in self.foreign_leagues)
+            return JsonResponse(
+                {
+                    "needs_confirm": True,
+                    "warnings": [
+                        {
+                            "kind": "leagues",
+                            "level": "red",
+                            "text": f"This calendar item touches {names}, whose schedule you may not edit.",
+                        }
+                    ],
+                    "confirm": {"leagues": True},
+                },
+                status=409,
+            )
+        name = self.event.name
+        try:
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                current = TeamEvent.objects.get(pk=self.event.pk, tournament=self.tournament)
+                check_token(current, _posted(request).get("token"))
+                self.apply()
+        except Stale as exc:
+            return JsonResponse(
+                {"stale": True, "message": str(exc), "state": self.state()}, status=409
+            )
+        except TournamentArchived:
+            return archived_response(request, self.tournament)
+        except TeamEvent.DoesNotExist:
+            return JsonResponse(
+                {"error": "That calendar item is gone.", "errors": ["That calendar item is gone."]},
+                status=404,
+            )
+        message = self.done_message.format(name=name)
+        state = self.state()
+        if state["removed"]:
+            messages.success(
+                request, message
+            )  # Delete lands on the calendar; others toast in place.
+        return JsonResponse({"ok": True, "message": message, "state": state})
+
     def post(self, request, *args, **kwargs):
+        if _wants_json(request):
+            return self.command(request)
         if self.foreign_leagues and request.POST.get("confirm_leagues") != "1":
             context = self.get_context_data(leagues_unconfirmed=True)
             return self.render_to_response(context, status=400)
@@ -564,29 +695,67 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
         return redirect(self.url("tournament:team_event_list"))
 
 
+CANCEL_WARNING = (
+    "A cancelled calendar item stays on the calendar and on the team's schedule as cancelled, and it "
+    "stops blocking the teams' time and its field. You can reinstate it on this page."
+)
+REINSTATE_WARNING = (
+    "The calendar item is scheduled again and blocks the teams' time and its field again."
+)
+DELETE_WARNING = (
+    "The calendar item disappears for good (the change stays in the Activity log). If it was "
+    "published to teams or the public, the people who were told about it and have schedule "
+    'change notices on get a "No longer on your schedule" notice (drafts, lunch and '
+    "Avoid calendar items tell nobody). If they have seen it, cancel it instead: it then stays "
+    "on the schedule as cancelled."
+)
+
+
 class TeamEventCancelView(_EventConfirmView):
     heading = "Cancel this calendar item"
-    warning = (
-        "A cancelled calendar item stays on the list and on the team's schedule as cancelled, and it "
-        "stops blocking the teams' time and its field. You can reinstate it by editing it."
-    )
+    warning = CANCEL_WARNING
     submit_label = "Cancel the calendar item"
+    done_message = "Cancelled {name}."
 
     def apply(self):
         set_cancelled(self.tournament, self.event, cancelled=True)
 
 
+class TeamEventReinstateView(_EventConfirmView):
+    """Puts a cancelled calendar item back (``set_cancelled(cancelled=False)``, the path the edit
+    form's status choice used). POST only: reinstating needs no confirmation page."""
+
+    http_method_names = ["post", "options"]
+    heading = "Reinstate this calendar item"
+    warning = REINSTATE_WARNING
+    submit_label = "Reinstate the calendar item"
+    done_message = "Reinstated {name}."
+
+    def apply(self):
+        set_cancelled(self.tournament, self.event, cancelled=False)
+
+    def post(self, request, *args, **kwargs):
+        if _wants_json(request):
+            return self.command(request)
+        if self.foreign_leagues and request.POST.get("confirm_leagues") != "1":
+            return self.render_to_response(
+                self.get_context_data(leagues_unconfirmed=True), status=400
+            )
+        try:
+            self.apply()
+        except TournamentArchived as exc:
+            return _archived(request, exc)
+        except TeamEvent.DoesNotExist:
+            raise Http404 from None
+        return redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
+
+
 class TeamEventDeleteView(_EventConfirmView):
     heading = "Delete this calendar item"
-    warning = (
-        "The calendar item disappears for good (the change stays in the Activity log). If it was "
-        "published to teams or the public, the people who were told about it and have schedule "
-        'change notices on get a "No longer on your schedule" notice (drafts, lunch and '
-        "Avoid calendar items tell nobody). If they have seen it, cancel it instead: it then stays "
-        "on the schedule as cancelled."
-    )
+    warning = DELETE_WARNING
     submit_label = "Delete the calendar item"
     danger = True
+    done_message = "Deleted {name}. The change is in the Activity log."
 
     def apply(self):
         delete_team_event(self.tournament, self.event)
@@ -595,29 +764,19 @@ class TeamEventDeleteView(_EventConfirmView):
 # --- Publish ---------------------------------------------------------------------------
 
 
-def _publishable(event) -> bool:
-    """A placed event, including cancellation of an event people have already seen."""
-    return bool(event.is_venue or event.place or event.field_ids) and (
-        not event.is_cancelled or event.published_at is not None
-    )
+class TeamEventPublishView(_EventAccessMixin, View):
+    """The old publish page is the calendar's publish pop-up now (P-P4): this URL redirects to
+    ``calendar/?publish=event:<pk>,...`` with the events it used to list preselected. The scope is
+    every unpublished event the caller may edit, narrowed by ``?event=``, ``?series=`` or
+    ``?league=``. It publishes nothing itself, so an old bookmark or form post is harmless."""
 
-
-class TeamEventPublishView(_EventAccessMixin, TemplateView):
-    """Publish draft events and the changes of published ones after a counts page. Until the
-    calendar's Publish menu exists (step 8, lane P2) this page is where events are published.
-
-    The scope is every unpublished event the caller may edit, narrowed by ``?series=`` or
-    ``?league=``.
-    """
-
-    template_name = "team_events/publish_confirm.html"
+    http_method_names = ["get", "post", "head", "options"]
     required_caps = Cap.SCHEDULE_EDIT
 
     def scope_events(self):
         events = self.event_queryset()
-        series = self.request.GET.get("series") or self.request.POST.get("series")
-        league = self.request.GET.get("league") or self.request.POST.get("league")
-        one = self.request.GET.get("event") or self.request.POST.get("event")
+        data = self.request.GET if self.request.method != "POST" else self.request.POST
+        series, league, one = data.get("series"), data.get("league"), data.get("event")
         if one and one.isdigit():  # the edit screen's "Publish the change"
             events = events.filter(pk=int(one))
         if series:
@@ -633,42 +792,108 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
             e
             for e in events.order_by("starts_at", "pk")
             if e.publish_state != "published"
+            and event_can_publish(e)
             and self.can_edit(e)
             and (self.is_host or event_league_ids(e) & mine)
         ]
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
+    def plain_scope(self, request):
+        """The same tournament and league gates as the calendar's publish API."""
+        from soccer.models import Match
+
         events = self.scope_events()
-        members = audiences(events)
-        ready = [e for e in events if _publishable(e)]
-        refused = [e for e in events if e not in ready]
-        teams = set().union(*(members[e.pk] for e in ready)) if ready else set()
-        notify = publish_notice(self.tournament, ready) if ready else None
-        ctx.update(
-            events=events,
-            ready=ready,
-            refused=refused,
-            team_total=len(teams),
-            notify=notify,
-            series=self.request.GET.get("series", ""),
-            league=self.request.GET.get("league", ""),
-            event_pk=self.request.GET.get("event", ""),
-            cancel_url=self.url("tournament:team_event_list"),
+        matches = []
+        if "items" in request.GET:
+            keys = request.GET["items"].split(",")
+            event_ids = {
+                int(key[6:]) for key in keys if key.startswith("event:") and key[6:].isdigit()
+            }
+            match_ids = {
+                int(key[6:]) for key in keys if key.startswith("match:") and key[6:].isdigit()
+            }
+            events = [event for event in events if event.pk in event_ids]
+            matches = [
+                match
+                for match in Match.objects.filter(
+                    pk__in=match_ids, stage__league__tournament=self.tournament, is_bye=False
+                ).select_related("stage__league")
+                if Cap.SCHEDULE_EDIT in self.staff.caps(match.stage.league)
+            ]
+        return events, matches
+
+    def plain_page(self, request, *, status=200, error=""):
+        events, matches = self.plain_scope(request)
+        return render(
+            request,
+            "team_events/publish_fallback.html",
+            {
+                "tournament": self.tournament,
+                "events": events,
+                "matches": matches,
+                "error": error,
+                "cancel_url": self.url("tournament:calendar"),
+            },
+            status=status,
         )
-        return ctx
+
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("plain") == "1":
+            return self.plain_page(request)
+        keys = ",".join(f"event:{e.pk}" for e in self.scope_events()[:500])
+        target = self.url("tournament:calendar")
+        return redirect(target + (f"?publish={keys}" if keys else ""))
 
     def post(self, request, *args, **kwargs):
-        ready = [e for e in self.scope_events() if _publishable(e)]
+        if request.GET.get("plain") != "1":
+            return self.get(request, *args, **kwargs)
+        event_ids = {int(value) for value in request.POST.getlist("ids") if value.isdigit()}
+        match_ids = {int(value) for value in request.POST.getlist("match_ids") if value.isdigit()}
         try:
-            published = publish_events(self.tournament, ready)
+            from core import publish_notice
+            from core.team_events import publish_events
+            from soccer import publishing
+
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                events, matches = self.plain_scope(request)
+                events = [event for event in events if event.pk in event_ids]
+                matches = [match for match in matches if match.pk in match_ids]
+                if {e.pk for e in events} != event_ids or {m.pk for m in matches} != match_ids:
+                    return self.plain_page(
+                        request,
+                        status=409,
+                        error="The selection changed or is no longer available. Nothing was published.",
+                    )
+                for event in events:
+                    check_token(event, request.POST.get(f"event_token_{event.pk}"))
+                for match in matches:
+                    check_token(match, request.POST.get(f"match_token_{match.pk}"))
+                match_result = (
+                    publishing.set_visibility(
+                        self.tournament, match_ids, publishing.PUBLISH, actor=request.user
+                    )
+                    if matches
+                    else None
+                )
+                changed = publish_events(self.tournament, events)
+                if changed or (match_result and match_result.changed):
+                    publish_notice.apply(
+                        self.tournament,
+                        publish_notice.BATCH,
+                        list(match_ids),
+                        event_pks=[e.pk for e in changed],
+                    )
+        except Stale as exc:
+            return self.plain_page(request, status=409, error=str(exc))
         except TournamentArchived as exc:
             return _archived(request, exc)
         except TeamEventError as exc:
-            messages.error(request, " ".join(exc.errors))
-            return redirect(self.url("tournament:team_event_list"))
-        messages.success(request, f"Published {len(published)} events.")
-        return redirect(self.url("tournament:team_event_list"))
+            return self.plain_page(request, status=400, error=" ".join(exc.errors))
+        text = f"Published {len(changed)} calendar item(s) and {match_result.changed if match_result else 0} match(es)."
+        if match_result and match_result.skipped:
+            text += " Skipped: " + "; ".join(match_result.skipped[:6]) + "."
+        messages.success(request, text)
+        return redirect(self.url("tournament:calendar"))
 
 
 # --- Event categories (P-C2, AUD-2 a) ---------------------------------------------------
@@ -703,10 +928,15 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                 tournament=self.tournament, discipline="", league=None, team=None, item_key=""
             )
         }
+        movable = [
+            c for c in cats.categories_of(self.tournament, for_events=True) if c.pk is not None
+        ]
         return [
             {
                 "c": c,
                 "count": counts.get(c.key, 0),
+                # Where the items of this category can go: the Delete dialog's "Move them to".
+                "others_json": json.dumps([[o.pk, o.label] for o in movable if o.pk != c.pk]),
                 "reminders": _reminder_text(rules.get(c.key)),
                 "has_rule": c.key in rules,
                 "deletable": not c.built_in and c.pk is not None,
@@ -805,7 +1035,7 @@ class EventCategoryDeleteView(_EventAccessMixin, TemplateView):
             request,
             f"Deleted {self.category.label}"
             + (
-                f"; moved {moved} event{'s' if moved != 1 else ''} to {move_to.label}."
+                f"; moved {moved} calendar item{'s' if moved != 1 else ''} to {move_to.label}."
                 if moved
                 else "."
             ),

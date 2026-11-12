@@ -42,7 +42,9 @@ def test_long_valid_mailing_address_keeps_per_team_idempotence():
     assert len(keys) == 3 and all(len(key) <= 255 for key in keys)
     assert f"mailing:{mailing.pk}:{teams[0].pk}:short@example.test" in keys
     # Re-entering expansion after a partial retry must find exactly the same keys.
-    Mailing.objects.filter(pk=mailing.pk).update(status=Mailing.Status.SCHEDULED)
+    Mailing.objects.filter(pk=mailing.pk).update(
+        status=Mailing.Status.SCHEDULED, updated_at=timezone.now()
+    )
     assert outbox.expand_due_mailings(now) == 0
     assert (
         set(OutboundEmail.objects.filter(mailing=mailing).values_list("dedupe_key", flat=True))

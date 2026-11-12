@@ -1,13 +1,9 @@
-import datetime
-import zoneinfo
-
 from django import forms
 from django.contrib.auth import get_user_model
 
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
 from core.csv_import import MAX_ROWS
 from core.default_roles import chosen_role_keys, role_ticks, stored_login_roles
-from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
 from core.notifications import optin
 from core.widgets import PickList
@@ -18,7 +14,6 @@ from soccer.assignments import (
 )
 from soccer.models import (
     Referee,
-    RefereeAvailability,
     RefereeLeagueEligibility,
     RefereePlanSettings,
     RefereeTeamConflict,
@@ -121,14 +116,14 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="leagues selected"),
         required=False,
         label="Can referee",
         help_text="Leagues this referee may officiate.",
     )
     wanted_leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="leagues selected"),
         required=False,
         label="Wants to referee",
         help_text=(
@@ -159,14 +154,6 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     conflict_teams = conflict_teams_field(
         required=False, label="Conflicts of interest", help_text=CONFLICT_EDIT_HELP
     )
-
-    add_initial_availability = forms.BooleanField(
-        required=False,
-        label="Add a first availability window",
-        help_text="Optional. The dates below cover the whole tournament. Adjust the hours before saving.",
-    )
-    availability_start = TournamentDateTimeField(required=False, label="Available from")
-    availability_end = TournamentDateTimeField(required=False, label="Available until")
 
     class Meta:
         model = Referee
@@ -210,23 +197,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         self.fields["conflict_teams"].choices = conflict_team_choices(tournament, reasons=reasons)
         if self.instance.pk is None:
             self.instance.tournament = tournament
-            tz = zoneinfo.ZoneInfo(tournament.timezone)
-            for field in ("availability_start", "availability_end"):
-                self.fields[field].tournament_timezone = tz
-                self.fields[field].help_text = f"Local time in {tournament.timezone}."
-            self.initial.setdefault(
-                "availability_start",
-                datetime.datetime.combine(tournament.start_date, datetime.time(), tzinfo=tz),
-            )
-            self.initial.setdefault(
-                "availability_end",
-                datetime.datetime.combine(
-                    tournament.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
-                ),
-            )
             return
-        for field in ("add_initial_availability", "availability_start", "availability_end"):
-            del self.fields[field]
         self.fields["leagues"].initial = list(self._eligible_league_ids())
         self.fields["wanted_leagues"].initial = list(
             self.instance.league_eligibilities.filter(wants=True).values_list(
@@ -360,36 +331,6 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         self.instance.regions = clean_regions_fields(self)
         self._clean_notify(cleaned)
         if self.instance.pk is None:
-            if cleaned.get("add_initial_availability"):
-                start, end = cleaned.get("availability_start"), cleaned.get("availability_end")
-                for field in ("availability_start", "availability_end"):
-                    if not cleaned.get(field) and field not in self.errors:
-                        self.add_error(field, "Enter both ends of the availability window.")
-                if start and end:
-                    if end <= start:
-                        self.add_error("availability_end", "End must be after start.")
-                    else:
-                        tz = zoneinfo.ZoneInfo(self._tournament.timezone)
-                        event_start = datetime.datetime.combine(
-                            self._tournament.start_date, datetime.time(), tzinfo=tz
-                        )
-                        event_end = datetime.datetime.combine(
-                            self._tournament.end_date + datetime.timedelta(days=1),
-                            datetime.time(),
-                            tzinfo=tz,
-                        )
-                        if end <= event_start or start >= event_end:
-                            self.add_error(
-                                "availability_start",
-                                "The availability window must overlap the tournament dates.",
-                            )
-                        window = RefereeAvailability(
-                            referee=self.instance, starts_at=start, ends_at=end
-                        )
-                        try:
-                            window.clean()
-                        except forms.ValidationError as exc:
-                            self.add_error(None, exc.messages)
             return cleaned
         # MatchReferee.clean() only checks eligibility / active at assignment
         # time, so dropping either here would strand the referee on scheduled
@@ -450,14 +391,6 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             self.instance.tournament = self._tournament
             self.instance.past_events = counts_for(self.instance).suggested
         return super().save(commit=commit)
-
-    def save_initial_availability(self, referee):
-        if self.cleaned_data.get("add_initial_availability"):
-            RefereeAvailability.objects.create(
-                referee=referee,
-                starts_at=self.cleaned_data["availability_start"],
-                ends_at=self.cleaned_data["availability_end"],
-            )
 
     def sync_conflicts(self, referee):
         """Add the newly ticked teams (no reason) and drop the unticked ones.

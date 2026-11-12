@@ -194,9 +194,9 @@ def test_a_member_without_an_optin_gets_nothing(world):
 # --- what never sends -------------------------------------------------------------------------
 
 
-def test_draft_stages_and_byes_never_send(world):
-    world.stage.status = "draft"
-    world.stage.save()
+def test_internal_matches_never_send(world):
+    world.match.visibility = "internal"
+    world.match.save()
     plan(world, at(8))
     plan(world, at(13, 40))
     assert not deliveries()

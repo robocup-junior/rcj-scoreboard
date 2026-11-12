@@ -8,6 +8,7 @@ from django import forms
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field
 from core.numbering import natural_name_key
+from core.widgets import PickList
 from soccer.grid import is_five_minute_mark
 from soccer.importance import IMPORTANT_AT, MANUAL_IMPORTANT, MANUAL_NORMAL
 from soccer.models import Referee
@@ -46,7 +47,7 @@ class MatchScheduleForm(forms.Form):
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),
         required=False,
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="referees selected"),
         help_text="Optional for manual scheduling. Selected referees must be available and eligible.",
     )
 

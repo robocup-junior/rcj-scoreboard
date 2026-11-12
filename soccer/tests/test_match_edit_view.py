@@ -17,6 +17,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from soccer import publishing
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -197,6 +198,28 @@ def test_cancel_clears_result_fields(scorer_client, match):
     assert match.status == Match.Status.CANCELLED
     assert match.home_goals is match.away_goals is None
     assert match.home_points is match.away_points is None
+
+
+def test_cancelling_a_published_match_reminds_the_host_to_publish_in_the_page(scorer_client, stage):
+    published = MatchFactory(stage=stage, visibility="internal")
+    publishing.publish_quietly(Match.objects.filter(pk=published.pk))  # with its snapshot
+    published.refresh_from_db()
+    response = _post(scorer_client, published, status="cancelled", home_goals="", away_goals="")
+    page = scorer_client.get(response["Location"]).content.decode()
+    assert "Remember to publish this change so teams get notified." in page
+    # An in-page dialog, not a flash message; shown once; no link for someone who cannot publish.
+    assert '<dialog id="publish-reminder"' in page
+    assert page.count("Remember to publish this change") == 1  # not also a flash message
+    assert "data-publish-reminder-go" not in page
+    assert "publish-reminder" not in scorer_client.get(response["Location"]).content.decode()
+    published.refresh_from_db()
+    assert published.status == Match.Status.CANCELLED
+
+
+def test_cancelling_an_internal_match_shows_no_publish_reminder(scorer_client, stage):
+    match = MatchFactory(stage=stage, visibility="internal")
+    response = _post(scorer_client, match, status="cancelled", home_goals="", away_goals="")
+    assert "Remember to publish" not in scorer_client.get(response["Location"]).content.decode()
 
 
 @pytest.mark.parametrize(("side", "home_wins"), [("home", False), ("away", True)])

@@ -80,6 +80,17 @@ class RoleTick:
     reason: str = ""
 
 
+def tick_label(role) -> str:
+    """A role's tick label with its kind of league in front, written out by hand (VA-06; the
+    bundles stay hand-written for now, TP-15 c): "Soccer scorekeeper", "Rescue judge"."""
+    sport = role.sport.value.title()
+    return (
+        role.label
+        if role.label.startswith(sport)
+        else f"{sport} {role.label[0].lower()}{role.label[1:]}"
+    )
+
+
 NOT_HELD_REASON = "You can only give roles you hold yourself."
 
 
@@ -104,7 +115,7 @@ def role_ticks(
     return [
         RoleTick(
             key=role.key,
-            label=role.label,
+            label=tick_label(role),
             summary=role.summary,
             checked=key in ticked and key in allowed,
             disabled=key not in allowed,

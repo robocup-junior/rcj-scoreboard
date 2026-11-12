@@ -19,19 +19,25 @@
   <fieldset class="setup-section">
     <legend>Hours</legend>
     {% if form.tournament_window %}<p class="setup-intro">The tournament's hours ({{ form.tournament_window }}) are filled in. Change both times to give this league its own hours; leaving them as they are keeps following the tournament.</p>
+    {% elif form.suggested_window %}<p class="setup-intro">The tournament has no hours, so the usual hours ({{ form.suggested_window.0|time:"H:i" }}&ndash;{{ form.suggested_window.1|time:"H:i" }}) are filled in as a suggestion. They apply to this league as they are; type over them to change them, or clear both to give the league no hours of its own.</p>
     {% else %}<p class="setup-intro">The tournament has no hours. Set both times to give this league its own hours, or leave both blank.</p>{% endif %}
     <div class="setup-grid">
       {% include "soccer/_setup_field.html" with field=form.day_starts_at hide_help=True %}
       {% include "soccer/_setup_field.html" with field=form.day_ends_at hide_help=True %}
     </div>
     {% include "_hours_note.html" %}
+    <div data-league-type-soccer-config>
+      <p class="setup-intro">Grid start is when the first slot of each day begins; later slots follow every slot length.</p>
+      <div class="setup-grid">
+        {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
+      </div>
+    </div>
   </fieldset>
   <div data-league-type-soccer-config>
     <fieldset class="setup-section">
       <legend>Match timing</legend>
-      <p class="setup-intro">The tournament's slot length and grid start are filled in; type over them for this league. The slot is the time one match reserves on its field, buffer included. The grid start is when the first slot of each day begins; later slots follow every slot length.</p>
+      <p class="setup-intro">The tournament's slot length is filled in; type over it for this league. The slot is the time one match reserves on its field, buffer included.</p>
       <div class="setup-grid">
-        {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
         {% include "soccer/_setup_field.html" with field=form.match_duration_minutes hide_help=True %}
       </div>
     </fieldset>

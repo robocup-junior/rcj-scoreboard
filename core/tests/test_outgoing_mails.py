@@ -310,7 +310,7 @@ def test_rewrite_links_to_this_server_on_waiting_rows_after_the_confirmation(wor
     )
     sent = stored(world, status="sent", html_body=f'<a href="{old}/y/">y</a>')
     page = html(world)
-    assert "Rewrite links to this server" not in page  # Backlogged by RUL-26.
+    assert "Rewrite links to this server" not in page  # button moved to the backlog (RUL-26)
     confirm = world.client.get(world.act, {"row": "all", "do": "rewrite_links"}).content.decode()
     assert "1 waiting message" in confirm and old in confirm
     row.refresh_from_db()
@@ -329,7 +329,7 @@ def test_the_test_mode_strip_has_the_rewrite_button_for_those_who_may_send_mail(
     page = world.client.get(
         reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
     ).content.decode()
-    assert "rewrite-links-strip" not in page  # Backlogged by RUL-26.
+    assert "rewrite-links-strip" not in page  # button moved to the backlog (RUL-26)
 
 
 # --- Drafts (P-N12b) -----------------------------------------------------------------------------

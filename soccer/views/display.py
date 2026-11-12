@@ -5,6 +5,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin
 from soccer.models import Match
+from soccer.published import published_view
 from soccer.scheduling import effective_match_duration
 
 PER_FIELD_LIMIT = 6
@@ -13,21 +14,29 @@ REFRESH_SECONDS = 30
 
 
 def upcoming_matches(tournament, league=None):
-    """Scheduled, dated, non-bye matches in time order; undated bracket rows are left out."""
-    matches = Match.objects.filter(
-        status=Match.Status.SCHEDULED, is_bye=False, scheduled_start__isnull=False
+    """Published, scheduled, dated, non-bye matches in time order; undated bracket rows are
+    left out. The page is public, so internal matches never appear, and the times, tables and
+    teams are those of the published snapshot (not the working values). A list."""
+    # Not filtered on the working status: a match cancelled but not yet published still reads
+    # as scheduled in the published version, and filtering waits for that view (P-4).
+    matches = (
+        Match.objects.published().filter(is_bye=False).exclude(status__in=Match.REPORTED_STATUSES)
     )
     if league is not None:
         matches = matches.filter(stage__league=league)
     else:
         matches = matches.filter(stage__league__tournament=tournament)
-    return matches.select_related(
-        "home_team",
-        "away_team",
-        "field",
-        "stage__league__tournament__schedule_template",
-        "stage__league__schedule_overrides",
-    ).order_by("scheduled_start", "stage__order", "sequence")
+    rows = published_view(
+        matches.select_related(
+            "home_team",
+            "away_team",
+            "field",
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+        )
+    )
+    rows = [m for m in rows if m.scheduled_start is not None and m.status == Match.Status.SCHEDULED]
+    return sorted(rows, key=lambda m: (m.scheduled_start, m.stage.order, m.sequence))
 
 
 def partition_now_playing(matches, now):

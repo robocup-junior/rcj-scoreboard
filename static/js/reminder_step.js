@@ -192,7 +192,10 @@
   root.querySelectorAll("[data-rem-do]").forEach(function (button) {
     button.addEventListener("click", function () {
       var verb = button.dataset.remDo;
-      if (verb === "remove" && !window.confirm("Remove every reminder here? They fall back to nothing, not to the default.")) return;
+      if (verb === "remove") {
+        window.rcjConfirm("Remove every reminder here? They fall back to nothing, not to the default.", function () { saveCurrent(verb); }, "Remove all reminders here", { danger: true, anchor: button });
+        return;
+      }
       saveCurrent(verb);
     });
   });

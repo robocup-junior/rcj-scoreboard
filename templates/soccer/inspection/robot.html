@@ -6,9 +6,9 @@
 {% block robot_body %}
   {% if upcoming_matches %}
     <div class="panel" id="pregame">
-      <div class="panel-head"><div class="panel-title">Inspection before a game</div></div>
+      <div class="panel-head"><div class="panel-title">Inspection before a match</div></div>
       <div class="panel-body">
-        <p class="muted mb-2">This league inspects every robot right before each game. It is a full inspection, recorded for one match. Nothing is recorded until you save the checklist below.</p>
+        <p class="muted mb-2">This league inspects every robot right before each match. It is a full inspection, recorded for one match. Nothing is recorded until you save the checklist below.</p>
         <form method="get" class="photo-upload-row">
           <select name="match" class="form-select" aria-label="Match">
             {% for m in upcoming_matches %}
@@ -159,6 +159,7 @@
 {% block tournament_content %}
   {{ block.super }}
   <script src="{% static 'js/mac_input.js' %}" defer></script>
+  <script src="{% static 'js/camera.js' %}" defer></script>
   <script src="{% static 'js/jsqr.min.js' %}" defer></script>
   <script src="{% static 'js/mac_scanner.js' %}" defer></script>
   <script src="{% static 'js/module_combobox.js' %}" defer></script>
@@ -167,5 +168,5 @@
 
 {% block page_actions %}
   {% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev as back %}
-  {% include "_page_actions.html" with back_url=back back_label="Back" primary_label="Save checklist" form_id="checklist-form" %}
+  {% include "_page_actions.html" with back_url=back back_label="Back" primary_label="Save" form_id="checklist-form" %}
 {% endblock %}

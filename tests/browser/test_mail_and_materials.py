@@ -60,7 +60,7 @@ def test_the_template_picker_fills_the_editor_and_save_as_template_adds_an_optio
     expect(page.get_by_role("button", name=re.compile("Save as the saved text"))).to_be_visible()
     page.get_by_role("button", name="Save as template…").click()
     page.locator("#template-name").fill("Mine")
-    page.get_by_role("button", name="Save the template").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator("#template-status")).to_contain_text("Mine")
     assert_no_console_errors(page)
 

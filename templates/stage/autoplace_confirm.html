@@ -133,7 +133,7 @@
           Matches with a result keep theirs. Everything else in this stage is cleared
           and scheduled again.
         </p>
-        {% include "_replace_confirm.html" with label="Clear the schedule and re-run" replaces=plan.reset_replaces by="a new placement: the matches are placed again by the same auto-place rules, with referees assigned again" confirm="Yes, clear and re-run" name="action" value="reset" %}
+        {% include "_replace_confirm.html" with label="Clear the schedule and re-run" replaces=plan.reset_replaces by="a new schedule: the matches are scheduled again by the same automatic scheduling rules, with referees assigned again" confirm="Yes, clear and re-run" name="action" value="reset" %}
       </form>
     </div>
   {% endif %}

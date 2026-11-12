@@ -151,9 +151,15 @@ def _add_entry(stage):
     StageEntryFactory(stage=stage)
 
 
-def _open(stage):
-    with unlogged_writes("test data: an open stage"):
-        Stage.objects.filter(pk=stage.pk).update(status=Stage.Status.OPEN)
+def _played(stage):
+    from soccer.models import Match
+    from soccer.tests.factories import MatchFactory
+
+    match = MatchFactory(stage=stage)
+    with unlogged_writes("test data: a played match"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED, home_goals=1, away_goals=0, home_points=3, away_points=0
+        )
 
 
 def _seed_another_stage(stage):
@@ -163,7 +169,11 @@ def _seed_another_stage(stage):
 
 @pytest.mark.parametrize(
     ("block", "message"),
-    [(_add_entry, b"entered team"), (_open, b"not draft"), (_seed_another_stage, b"seed source")],
+    [
+        (_add_entry, b"entered team"),
+        (_played, b"played match"),
+        (_seed_another_stage, b"seed source"),
+    ],
 )
 def test_delete_refusals(host_client, stage, block, message):
     block(stage)
@@ -174,7 +184,7 @@ def test_delete_refusals(host_client, stage, block, message):
 
 
 def test_delete_rejects_http_delete(host_client, stage):
-    _open(stage)
+    _played(stage)
     _add_entry(stage)
     assert host_client.delete(_url("stage_delete", stage.league, stage)).status_code == 405
     assert Stage.objects.filter(pk=stage.pk).exists()

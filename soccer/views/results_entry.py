@@ -253,9 +253,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             return None
         ctx = TodoContext.load(self.tournament, staff=self.staff, leagues=leagues, setup=False)
         grouped = {league: league_todo(league, ctx=ctx) for league in leagues}
-        return tournament_next_step(
-            grouped, self.staff, timezone.now(), skip=("enter_results", "final_ranking")
-        )
+        return tournament_next_step(grouped, self.staff, timezone.now(), skip=("enter_results",))
 
     @staticmethod
     def _show_all_query(params):

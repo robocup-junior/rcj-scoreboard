@@ -26,11 +26,11 @@
   </div>
 </section>
 {% endif %}
-<form method="post" data-stage-series{% if unsaved %} data-wizard-unsaved{% endif %}>
-  {% csrf_token %}
-  {# Enter in a text box presses the first submit button: that must be Save, not "Add stage". #}
-  <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>
-  {% for section in sections %}
+{% for section in sections %}
+  <form method="post" id="series-form-{{ section.league.pk }}" data-stage-series data-keep-place data-swap="#series-form-{{ section.league.pk }}"{% if unsaved %} data-wizard-unsaved{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="save_league" value="{{ section.league.abbrev }}">
+    <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>
     <section class="panel mb-3" aria-labelledby="series-{{ section.league.abbrev }}" data-league="{{ section.league.abbrev }}">
       <div class="panel-head"><div class="panel-title" id="series-{{ section.league.abbrev }}">{{ section.league.abbrev }} &middot; {{ section.league.name }} <span class="muted">&middot; {{ section.teams }} team{{ section.teams|pluralize }}</span></div></div>
       <div class="p-3">
@@ -114,16 +114,14 @@
         <button class="btn btn-sm btn-outline-primary" type="submit" name="add_stage" value="{{ section.league.abbrev }}">Add stage</button>
         <a class="btn btn-sm btn-link" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=section.league.abbrev %}">Open {{ section.league.abbrev }}</a>
       </div>
+    <button class="btn btn-primary" type="submit">Save</button>
+    <a class="btn btn-link" href="{% url 'tournament:stage_series' slug=tournament.slug %}">Cancel changes</a>
     </section>
+  </form>
   {% empty %}
     <p class="text-muted">No Soccer league yet. Tick one in the Leagues step first.</p>
   {% endfor %}
   {% if other_leagues %}<p class="text-muted">Other leagues (for example Rescue) keep the stages they were created with.</p>{% endif %}
-  {% if sections %}
-    <button class="btn btn-primary" type="submit">Save</button>
-    <a class="btn btn-link" href="{% url 'tournament:stage_series' slug=tournament.slug %}">Cancel changes</a>
-  {% endif %}
-</form>
 
 <script>
   (function () {
@@ -149,7 +147,9 @@
       col.hidden = !shown;
       col.querySelectorAll('input').forEach(function (el) { el.disabled = !shown; });
     }
-    document.querySelectorAll('[data-stage-row]').forEach(function (row) {
+    function init(scope) {
+    scope.querySelectorAll('[data-stage-row]').forEach(function (row) {
+      if (row.dataset.rcjStageReady) return; row.dataset.rcjStageReady = '1';
       row.querySelector('[data-kind-select]').addEventListener('change', function () { sync(row); syncThird(row); });
       var size = row.querySelector('[name$=".size"]');
       if (size) { size.addEventListener('change', function () { syncThird(row); }); }
@@ -157,7 +157,10 @@
       if (intake) { intake.addEventListener('change', function () { sync(row); }); }
       sync(row);
     });
-    document.querySelectorAll('[data-stage-row]').forEach(syncThird);
+    scope.querySelectorAll('[data-stage-row]').forEach(syncThird);
+    }
+    init(document);
+    document.addEventListener('rcj:fragment', function (e) { init(e.detail.root); });
     var focus = "{{ focus|escapejs }}";
     var target = focus && document.getElementById(focus);
     // After "Add stage" the page is shown again: land on the new row instead of the top.

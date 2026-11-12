@@ -262,7 +262,7 @@ def test_detail_lists_stages_in_order_with_links(client, public_tournament, leag
 
 
 @pytest.mark.parametrize("with_fixtures", [False, True])
-def test_detail_teams_and_fixtures_link_leaves_more_once_fixtures_exist(
+def test_detail_teams_and_fixtures_link_becomes_all_matches_once_fixtures_exist(
     client, fixture_league, with_fixtures
 ):
     stage = StageFactory(league=fixture_league, stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -278,7 +278,9 @@ def test_detail_teams_and_fixtures_link_leaves_more_once_fixtures_exist(
     )
     assert body.count(entries_url) == 1
     if with_fixtures:
-        assert body.index("<summary>More</summary>") < body.index(entries_url)
+        # W-31: visitors get a labelled link in the row, not one hidden under "More".
+        assert "All matches" in body
+        assert "<summary>More</summary>" not in body
     else:
         # The link is a top-level row action, and visitors get no empty "More" menu.
         assert "<summary>More</summary>" not in body
@@ -542,7 +544,7 @@ def _next_stage_link(stage):
 def _flags(response):
     """``(name, row links to Final ranking)`` per stage row."""
     return [
-        (s.name, s.next_step is not None and s.next_step.step == "final_ranking")
+        (s.name, s.next_step is not None and s.next_step.step == "publish_final_ranking")
         for s in response.context["stages"]
     ]
 
@@ -565,7 +567,7 @@ def test_final_ranking_is_offered_on_a_finished_last_stage(host_client, stage, s
     response = host_client.get(_league_url("league_detail", stage.league))
     assert _flags(response) == [(stage.name, offered)]
     body = response.content.decode()
-    assert ("Check the final ranking →" in body) is offered
+    assert ("Publish the final ranking →" in body) is offered
     # Adding a stage after it is a secondary link under More, never the primary step.
     assert (_next_stage_link(stage) in body) is offered
     assert "Generate next stage<" not in body
@@ -675,7 +677,7 @@ def test_swiss_is_complete_once_every_round_is_reported(host_client, swiss_after
         _report_all(stage)
     response = host_client.get(_league_url("league_detail", stage.league))
     body = response.content.decode()
-    assert _steps(response) == {"Swiss": ("final_ranking", "Check the final ranking")}
+    assert _steps(response) == {"Swiss": ("publish_final_ranking", "Publish the final ranking")}
     assert "● Complete" in body
     assert "6 of 6 matches · round 3 of 3" in body
     assert _next_round_link(stage) not in body

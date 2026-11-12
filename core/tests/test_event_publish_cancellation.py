@@ -13,6 +13,7 @@ from core.team_events import (
     set_cancelled,
 )
 from core.tests.factories import TeamFactory
+from tests.helpers import publish_items
 
 pytestmark = pytest.mark.django_db
 
@@ -42,7 +43,7 @@ def test_published_cancellation_can_be_published_through_page(host_client, tourn
     set_cancelled(tournament, event, cancelled=True)
     url = reverse("tournament:team_event_publish", kwargs={"slug": tournament.slug})
     page = host_client.get(url, {"event": event.pk})
-    assert [row.pk for row in page.context["ready"]] == [event.pk]
-    assert host_client.post(url, {"event": event.pk}).status_code == 302
+    assert page.status_code == 302 and f"publish=event:{event.pk}" in page["Location"]
+    assert publish_items(host_client, tournament, [("event", event.pk)]).status_code == 200
     event.refresh_from_db()
     assert event.published_snapshot["status"] == TeamEvent.Status.CANCELLED

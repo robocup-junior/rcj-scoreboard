@@ -1,0 +1,8 @@
+{% comment %}
+  The publish bar (MAIL-D a): what waits to be published. Context: bar (core.publish_bar.PublishBar).
+  Only people who may edit a schedule get it; it is gone when nothing is waiting.
+{% endcomment %}
+<div class="alert alert-warning d-flex flex-wrap gap-2 align-items-center py-2" role="status" data-publish-bar>
+  <span><strong>{{ bar.parts|join:" · " }}</strong>{% if bar.urgent_text %} · <span class="text-danger" data-publish-bar-urgent>most urgent: {{ bar.urgent_text }}</span>{% endif %}</span>
+  <a class="btn btn-sm btn-outline-secondary" href="{{ bar.review_url }}">Review on the calendar</a>
+</div>

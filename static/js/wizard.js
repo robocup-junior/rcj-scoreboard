@@ -36,6 +36,12 @@
     );
   }
 
+  document.addEventListener('rcj:form-saved', function (e) {
+    watched = watched.filter(function (w) { return w.form.isConnected; });
+    var form = e.detail.root;
+    if (form.matches('form') && isEditable(form)) watched.push({ form: form, before: serialize(form) });
+  });
+
   function dirty() {
     // A form that starts from defaults nothing has saved yet (the leagues ticked for you) counts
     // as changed.

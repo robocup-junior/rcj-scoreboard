@@ -106,7 +106,7 @@ class VolunteerRoleCreateForm(forms.Form):
     )
     leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="leagues selected"),
         required=False,
         help_text=(
             "One role is created per ticked league. Tick none for a general role "
@@ -179,13 +179,13 @@ class VolunteerForm(_TournamentPinnedForm):
     )
     experience = forms.ModelMultipleChoiceField(
         queryset=VolunteerEvent.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="past tournaments selected"),
         required=False,
         label="RoboCup experience",
         help_text="Tick every past tournament this volunteer worked at.",
     )
     assigned_roles = forms.MultipleChoiceField(
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList(noun="roles selected"),
         required=False,
         help_text=(
             "The roles this volunteer actually got, regardless of what they asked for. "
@@ -224,10 +224,14 @@ class VolunteerForm(_TournamentPinnedForm):
     def __init__(self, *args, tournament, actor=None, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.leagues = list(tournament.leagues.all())
-        # Evaluated once: assigned_role_groups pairs these with the field's subwidgets.
+        # Evaluated once: the form reads each option's role by its token.
         self.options = role_options(tournament)
         self.fields["experience"].queryset = tournament.volunteer_events.all()
-        self.fields["assigned_roles"].choices = [(o.token, o.label) for o in self.options]
+        # One searchable pick list, grouped: built-in roles, general roles, then each league's.
+        self.fields["assigned_roles"].choices = [
+            (group.label, [(o.token, o.label) for o in group.options])
+            for group in group_options(self.options, self.leagues)
+        ]
         self.fields["disciplines"].choices = list(League.Type.ordered_choices())
         self.fields["disciplines"].initial = self.instance.discipline_list
         self._shown = set()
@@ -278,17 +282,6 @@ class VolunteerForm(_TournamentPinnedForm):
         ``preferences`` and ``disciplines`` sit under their own heading instead.
         """
         return [self[name] for name in self._meta.fields if name != "preferences"]
-
-    def assigned_role_groups(self):
-        """Role checkboxes grouped: built-in roles, general roles, then each league's."""
-        boxes = {
-            option.token: box
-            for option, box in zip(self.options, self["assigned_roles"].subwidgets, strict=True)
-        }
-        return [
-            {"label": group.label, "boxes": [boxes[o.token] for o in group.options]}
-            for group in group_options(self.options, self.leagues)
-        ]
 
     def _taken(self, **lookup) -> bool:
         """Another volunteer in this tournament already holds ``lookup``."""

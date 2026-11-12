@@ -1,0 +1,18 @@
+<div class="alert alert-{% if status_line.state == 'changed' %}warning{% elif status_line.state == 'draft' %}secondary{% else %}success{% endif %} mb-3" role="status" data-status-line>
+    <strong>{{ status_line.label }}</strong>
+    <span data-status-cancelled{% if event.status != "cancelled" %} hidden{% endif %}><strong>&middot; Cancelled</strong> It blocks nobody's time.</span>
+    {% if status_line.state == "changed" %}<a class="btn btn-sm btn-primary" data-status-publish href="{{ status_line.publish_url }}">Publish the change</a>{% endif %}
+    <div data-status-details>
+    {% if status_line.state == "changed" %}
+      {{ status_line.since }} &mdash; {{ status_line.changes|join:", " }}{% if status_line.still %} &middot; {{ status_line.still }}{% endif %}
+      <div class="mt-2 d-flex flex-wrap gap-2 align-items-start">
+        <form method="post" action="{{ status_line.discard_url }}" class="d-inline">
+          {% csrf_token %}
+          {% include "_replace_confirm.html" with label="Discard the change" replaces=status_line.replaces by=status_line.by confirm="Yes, discard the change" small=True kind="danger" %}
+        </form>
+      </div>
+    {% elif status_line.state == "draft" %}
+      Only the organizers see it until you publish it.
+    {% endif %}
+    </div>
+  </div>

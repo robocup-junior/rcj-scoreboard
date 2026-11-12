@@ -151,7 +151,10 @@ class _FixturesPageMixin:
         ctx["entries"] = entries
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
-        matches, ctx["fixture_sections"] = stage_match_sections(self.stage)
+        # Without schedule.edit the panel shows the published version only (V1, Q6): a schedule
+        # viewer never sees internal matches.
+        public = Cap.SCHEDULE_EDIT not in self.staff.caps(self.league)
+        matches, ctx["fixture_sections"] = stage_match_sections(self.stage, public=public)
         ctx["fixture_count"] = len(matches)
         ctx["unplaced_count"] = unplaced_count(matches)
         ctx["rerunnable_count"] = rerunnable_count(matches)
@@ -159,6 +162,12 @@ class _FixturesPageMixin:
         if self.can_edit_inline():
             ctx["source_status"] = source_status(self.stage)
         ctx["fx"] = self.fixtures_page()
+        if ctx["fx"] is not None and not public:
+            # The stage schedule page now redirects here (P-C11): its "unpublished changes"
+            # banner with the publish link comes along.
+            from soccer import publishing
+
+            ctx["changes_count"] = publishing.changed_count(self.tournament, stage=self.stage)
         if self.can_edit_inline():
             formset = bulk_formset or self.build_bulk_formset()
             by_pk = {form.instance.pk: form for form in formset}

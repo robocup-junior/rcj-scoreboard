@@ -168,6 +168,8 @@ TAGS: dict[str, Tags] = {
     "core.League": Tags(SETUP, leagues=("pk",)),
     "core.Stage": Tags(SETUP, leagues=("league_id",)),
     "core.StageRound": Tags(GAMEPLAY, leagues=("stage__league_id",)),
+    "core.PlaceOverride": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
+    "core.QualifyOverride": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "core.StageEntry": Tags(SETUP, leagues=("stage__league_id",), teams=("team_id",)),
     "core.Team": Tags(SETUP, leagues=("league_id",), teams=("pk",)),
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
@@ -191,6 +193,8 @@ TAGS: dict[str, Tags] = {
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
     "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
     "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
+    "core.MailTemplate": _none(SETUP, "a message text is kept for the tournament, not one league"),
+    "core.TeamFollow": Tags(SETUP, teams=("team_id",)),
     "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
     # Planning rows (#435). Their links are set after the insert, so a new event names its
     # leagues, teams and staff through the link entries, as a field does.

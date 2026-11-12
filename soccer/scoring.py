@@ -21,11 +21,28 @@ def counted_goals(home: int, away: int, cap: int | None) -> tuple[int, int]:
     return home, away
 
 
-def counted_note_context(cap: int | None) -> dict:
-    """Template context for the counted-goals footnote (``_cap_note.html``); empty without a cap."""
-    if cap is None:
-        return {"goal_diff_cap": None, "cap_example": ""}
-    return {"goal_diff_cap": cap, "cap_example": f"{cap + 5}:3 counts as {cap + 3}:3"}
+def tiebreak_phrase(league) -> str:
+    """The league's own tiebreak order in words: "points, goal difference, then head-to-head"."""
+    from core.models import TIEBREAK_CRITERIA
+
+    names = ["points"] + [TIEBREAK_CRITERIA[k] for k in league.scoring().tiebreak_order]
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + f", then {names[-1]}"
+
+
+def counted_note_context(cap: int | None, league=None) -> dict:
+    """Template context for the standings footnotes (``_cap_note.html``).
+
+    The counted-goals note is empty without a cap; the tiebreak note follows ``league``'s own
+    configured order (W-33), so the footnote and the "tie" chip name the rules that were used.
+    """
+    ctx = {"goal_diff_cap": None, "cap_example": "", "tie_phrase": ""}
+    if cap is not None:
+        ctx.update(goal_diff_cap=cap, cap_example=f"{cap + 5}:3 counts as {cap + 3}:3")
+    if league is not None and league.league_type == "soccer":
+        ctx["tie_phrase"] = tiebreak_phrase(league)
+    return ctx
 
 
 def at_cap(home: int, away: int, cap: int | None) -> bool:

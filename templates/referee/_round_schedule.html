@@ -1,0 +1,21 @@
+{% load tz %}
+{# One league's rounds with their time spans (D-W-20); expects ``entry`` (soccer.round_schedule.LeagueRounds). #}
+<div class="table-responsive" data-round-schedule="{{ entry.league.abbrev }}">
+<table class="table table-sm align-middle" aria-label="Round schedule {{ entry.league.abbrev }}">
+  <caption class="visually-hidden">Rounds of {{ entry.league.name }}</caption>
+  <thead>
+    <tr><th scope="col"><code>{{ entry.league.abbrev }}</code> Round</th><th scope="col">When</th><th scope="col">Matches</th></tr>
+  </thead>
+  <tbody>
+    {% timezone tournament.timezone %}
+    {% for r in entry.rounds %}
+      <tr>
+        <td>{{ r.title }} <span class="text-muted">· {{ r.stage_name }}</span></td>
+        <td class="mono">{% if r.start %}{{ r.start|date:"Y-m-d H:i" }} &ndash; {% if r.start|date:"Y-m-d" == r.end|date:"Y-m-d" %}{{ r.end|date:"H:i" }}{% else %}{{ r.end|date:"Y-m-d H:i" }}{% endif %}{% else %}<span class="text-muted">to be scheduled</span>{% endif %}</td>
+        <td>{{ r.match_count }}{% if r.unscheduled and r.start %} <span class="text-muted">({{ r.unscheduled }} without a time)</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    {% endtimezone %}
+  </tbody>
+</table>
+</div>

@@ -10,7 +10,7 @@
   <div class="panel-body">
     {% if mail_test_mode %}
       <span class="pill danger">Test mode</span>
-      <strong>Nothing is delivered.</strong>
+      <strong>Sending notifications &amp; e-mails disabled.</strong>
       Every message is marked &ldquo;would have been sent (test mode)&rdquo; and no email leaves the server.
       This is set by the server (<code>RCJ_PRODUCTION</code>), not here.
     {% else %}
@@ -37,5 +37,6 @@
     {% endif %}
   </div>
 </div>
+<p class="mb-3"><a href="{% url 'tournament:notification_welcome' slug=tournament.slug %}">Welcome emails: see who has had one, or send it now</a></p>
 {% include "notifications/_reminder_editor.html" %}
 {% endblock %}

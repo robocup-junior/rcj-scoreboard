@@ -161,20 +161,19 @@ def test_match_duration_override_is_used(world):
     assert event["DTEND"].dt - event["DTSTART"].dt == dt.timedelta(minutes=35)
 
 
-def test_cancelled_draft_unplaced_and_bye_rows_are_left_out(world):
+def test_cancelled_internal_unplaced_and_bye_rows_are_left_out(world):
     stage, start = world["stage"], world["start"]
     MatchFactory(stage=stage, scheduled_start=start, status=Match.Status.CANCELLED)
     MatchFactory(stage=stage, scheduled_start=None)
     MatchFactory(stage=stage, scheduled_start=start, is_bye=True, away_team=None)
-    draft = StageFactory(league=world["league"], status=Stage.Status.DRAFT)
-    MatchFactory(stage=draft, scheduled_start=start)
+    MatchFactory(stage=stage, scheduled_start=start, visibility="internal")
     assert len(events(fetch(league_link(world["tournament"], world["league"])))) == 1
 
 
 def test_placeholders_read_tbd(world):
     touch(world["match"], away_team=None, away_placeholder="Winner of QF1")
     (event,) = events(fetch(league_link(world["tournament"], world["league"])))
-    assert "v Winner of QF1 (SIR)" in str(event["SUMMARY"])
+    assert "v Winner QF1 (SIR)" in str(event["SUMMARY"])  # the readable placeholder
 
 
 def test_uids_are_unique_and_stable_across_builds(world):

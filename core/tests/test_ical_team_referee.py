@@ -124,7 +124,7 @@ def test_team_feed_leaks_no_referees_results_contacts_or_notes(world):
     assert "Soccer vs Rival" in text
 
 
-def test_team_feed_excludes_cancelled_draft_and_other_teams(world):
+def test_team_feed_excludes_cancelled_internal_and_other_teams(world):
     stage = world["stage"]
     MatchFactory(
         stage=stage,
@@ -133,12 +133,12 @@ def test_team_feed_excludes_cancelled_draft_and_other_teams(world):
         away_team=world["rival"],
         status=Match.Status.CANCELLED,
     )
-    draft = StageFactory(league=world["league"], status=Stage.Status.DRAFT)
     MatchFactory(
-        stage=draft,
+        stage=stage,
         scheduled_start=world["start"] + dt.timedelta(hours=3),
         home_team=world["mine"],
         away_team=world["rival"],
+        visibility="internal",
     )
     _, events = feed(team_link(world))
     assert len(events) == 1
@@ -199,14 +199,15 @@ def test_referee_feed_has_own_assignments_without_co_referees(world):
     assert "Colleague" not in text and "Private" not in text and "STAFF NOTE" not in text
 
 
-def test_referee_feed_skips_cancelled_and_draft(world):
+def test_referee_feed_skips_cancelled_and_internal(world):
     me = RefereeFactory(tournament=world["t"])
     cancelled = MatchFactory(
         stage=world["stage"], scheduled_start=world["start"], status=Match.Status.CANCELLED
     )
     draft = MatchFactory(
-        stage=StageFactory(league=world["league"], status=Stage.Status.DRAFT),
+        stage=StageFactory(league=world["league"]),
         scheduled_start=world["start"],
+        visibility="internal",
     )
     for match in (cancelled, draft):
         MatchRefereeFactory(match=match, referee=me)
@@ -498,7 +499,7 @@ def test_team_feed_leaves_out_draft_cancelled_and_other_teams_events(world):
     _team_event(world, "Called off", True, teams=[world["mine"]], status="cancelled")
     _team_event(world, "Theirs", True, teams=[world["other"]])
     other_league = LeagueFactory(tournament=world["t"], abbrev="OTH")
-    _team_event(world, "Other league", "public", leagues=[other_league])
+    _team_event(world, "Other league", "published", leagues=[other_league])
     names = {str(e["SUMMARY"]) for _, evs in [feed(team_link(world))] for e in evs}
     assert names.isdisjoint({"Draft", "Called off", "Theirs", "Other league"})
     assert len(names) == 1  # only the match

@@ -8,6 +8,13 @@ audited fields it changed. When the test body returns, each row must have a newe
 a CREATE for created rows, CREATE/UPDATE entries naming every changed field for updated
 ones. Writes rolled back with their transaction or savepoint are forgotten.
 
+Token bump (FRONTEND-ARCHITECTURE section 5, the known gap): the conflict token of a model is its
+``version`` if it has one, else ``updated_at``, and ``auto_now`` is not applied by
+``update()``/``bulk_update()``. So an ``update()``, ``bulk_update()`` or delete-collector write
+that changes a row of an audited model with an ``updated_at`` field and no ``version`` must set
+``updated_at`` itself (seed context included; only ``bulk_create`` is exempt there, and it stamps
+``auto_now`` on its own). The test fails with "did not bump updated_at".
+
 Not checked: a write that changes no audited field (``version`` on Match is excluded from
 its registration, so a lock bump alone needs no entry), auto-updated timestamps
 (``updated_at``: the entry's own time says when, and the Activity page never shows them), a
@@ -19,12 +26,13 @@ test, ``with unlogged_writes("why"):`` for some of its writes.
 """
 
 import traceback
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from django.core.exceptions import FieldDoesNotExist
 
 _ROOT = Path(__file__).resolve().parent.parent
 _HERE = Path(__file__).resolve()
@@ -63,6 +71,8 @@ class _Write:
 @dataclass
 class _Guard:
     writes: list[_Write] = field(default_factory=list)
+    #: Writes that changed rows of a tokened model without setting ``updated_at``.
+    unbumped: list[str] = field(default_factory=list)
     generation: int = 0
 
     def forget_rolled_back(self, *, savepoint=None):
@@ -104,12 +114,30 @@ def _watermark() -> int:
     return LogEntry.objects.aggregate(top=Max("pk"))["top"] or 0
 
 
-def _values(model, pks) -> dict:
+def _attnames(model, names) -> list:
+    out = []
+    for name in names:
+        with suppress(FieldDoesNotExist):  # Django raises its own error for the write
+            out.append(model._meta.get_field(name).attname)
+    return out
+
+
+def _values(model, pks, extra=()) -> dict:
     from core.audit import audited_fields
 
-    attnames = [f.attname for f in audited_fields(model)]
+    attnames = list(dict.fromkeys([f.attname for f in audited_fields(model)] + list(extra)))
     rows = model._base_manager.filter(pk__in=list(pks)).values("pk", *attnames)
     return {row["pk"]: row for row in rows}
+
+
+def _token_field(model):
+    """The ``updated_at`` field of a model whose conflict token it is, else ``None``."""
+    names = {f.name for f in model._meta.concrete_fields}
+    return (
+        model._meta.get_field("updated_at")
+        if {"updated_at"} <= names and "version" not in names
+        else None
+    )
 
 
 def _record(guard, model, kind, rows, watermark, before=None):
@@ -133,19 +161,24 @@ def _record(guard, model, kind, rows, watermark, before=None):
 
 
 @contextmanager
-def _tracking_update(guard, model, pks_of):
-    """Record which audited fields the wrapped write changed, per row."""
+def _tracking_update(guard, model, pks_of, written):
+    """Record which audited fields the wrapped write changed, per row.
+
+    ``written`` names the fields the write sets; a changed row of a tokened model needs
+    ``updated_at`` among them.
+    """
     from core.audit import audited_fields
 
     model = model._meta.concrete_model
-    before = _values(model, pks_of())
+    before = _values(model, pks_of(), extra=_attnames(model, written))
     watermark = _watermark()
     token = _SKIP.set(True)
     try:
         yield
     finally:
         _SKIP.reset(token)
-    after = _values(model, before)
+    after = _values(model, before, extra=_attnames(model, written))
+    _check_bump(guard, model, written, before, after)
     names = {f.attname: f.name for f in audited_fields(model) if not getattr(f, "auto_now", False)}
     rows = {}
     for pk, old in before.items():
@@ -154,6 +187,25 @@ def _tracking_update(guard, model, pks_of):
         if changed:
             rows[pk] = changed
     _record(guard, model, "update", rows, watermark, before)
+
+
+def _check_bump(guard, model, written, before, after):
+    stamp = _token_field(model)
+    if stamp is None or stamp.name in written:
+        return
+    cols = _attnames(model, written)
+    moved = [
+        pk
+        for pk, old in before.items()
+        if pk in after and any(old[c] != after[pk][c] for c in cols)
+    ]
+    if moved:
+        shown = ", ".join(str(pk) for pk in moved[:5])
+        guard.unbumped.append(
+            f"update of {model.__name__} at {_site()}: pk {shown} changed {sorted(written)} "
+            "but did not bump updated_at (its conflict token): set updated_at=timezone.now() "
+            "in the same write"
+        )
 
 
 def _install(monkeypatch):
@@ -173,7 +225,9 @@ def _install(monkeypatch):
         guard = _tracked(self.model)
         if guard is None:
             return real_update(self, **kwargs)
-        with _tracking_update(guard, self.model, lambda: self.values_list("pk", flat=True)):
+        with _tracking_update(
+            guard, self.model, lambda: self.values_list("pk", flat=True), set(kwargs)
+        ):
             return real_update(self, **kwargs)
 
     def bulk_update(self, objs, fields, *args, **kwargs):
@@ -181,14 +235,15 @@ def _install(monkeypatch):
         if guard is None:
             return real_bulk_update(self, objs, fields, *args, **kwargs)
         objs = list(objs)
-        with _tracking_update(guard, self.model, lambda: [o.pk for o in objs]):
+        with _tracking_update(guard, self.model, lambda: [o.pk for o in objs], set(fields)):
             return real_bulk_update(self, objs, fields, *args, **kwargs)
 
     def update_batch(self, pk_list, values, using):
         guard = _tracked(self.model)
         if guard is None:
             return real_update_batch(self, pk_list, values, using)
-        with _tracking_update(guard, self.model, lambda: pk_list):
+        written = {f.name for f, _model, _value in self.values}
+        with _tracking_update(guard, self.model, lambda: pk_list, written):
             return real_update_batch(self, pk_list, values, using)
 
     def bulk_create(self, objs, *args, **kwargs):
@@ -333,6 +388,12 @@ def _audit_guard(request, monkeypatch):
 def pytest_runtest_call(item):
     result = yield  # a failing test raises here and is reported as it is
     guard = getattr(item, "_audit_guard", None)
+    if guard is not None and guard.unbumped:
+        pytest.fail(
+            "Bulk writes to a tokened model without bumping updated_at (see tests/audit_guard.py):"
+            "\n  " + "\n  ".join(guard.unbumped),
+            pytrace=False,
+        )
     if guard is not None and guard.writes:
         problems = unlogged(guard)
         if problems:

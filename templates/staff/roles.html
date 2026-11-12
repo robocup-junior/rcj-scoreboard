@@ -9,6 +9,7 @@
   {% if not is_host %}As a committee member you can grant your sport's other roles.{% endif %}
 </p>
 
+{% include "staff/_waiting_for_approval.html" %}
 {% if join_panel %}{% include "staff/_join_panel.html" with join_panel=join_panel %}{% endif %}
 
 <h3 class="h6 mb-2">Staff roles</h3>

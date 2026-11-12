@@ -9,7 +9,7 @@
 {% block page_title %}Fixtures — {{ stage.name }} {% if is_frozen %} {% endif %} · {% endblock %}
 {% block tournament_heading %}
   Fixtures — {{ stage.name }}
-  {% if is_frozen %}
+  {% if is_frozen and "league.configure" in caps or is_frozen and "schedule.edit" in caps %}
     <span class="pill warn" title="Fixtures have been generated">team list locked</span>
   {% endif %}
 {% endblock %}
@@ -52,7 +52,7 @@
     {% endif %}
   {% elif stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and unplaced_count %}
     {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}
-    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Auto-place schedule" primary_url=autoplace_url %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Schedule automatically" primary_url=autoplace_url %}
   {% else %}
     {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
   {% endif %}
@@ -60,7 +60,7 @@
 
 {% block tournament_content %}
 
-{% if is_frozen %}
+{% if is_frozen and "league.configure" in caps or is_frozen and "schedule.edit" in caps %}
   <div class="alert alert-warning" role="alert" id="frozen-help" style="margin:0 0 14px">
     <strong>The team list is locked.</strong>
     Fixtures have been generated.
@@ -93,6 +93,7 @@
 </div>
 
 {% if fx %}
+  {% include "soccer/_unpublished_banner.html" %}
   {% include "stage_entry/_fixtures_page.html" %}
   <details class="panel teams-collapsed" id="fx-groups" style="margin-top:14px">
     <summary class="panel-head" style="cursor:pointer">
@@ -104,7 +105,7 @@
   {% include "stage_entry/_fixtures_panel.html" %}
   <details class="panel teams-collapsed" style="margin-top:14px">
     <summary class="panel-head" style="cursor:pointer">
-      <span class="panel-title">Teams · {{ entries|length }} (team list locked)</span>
+      <span class="panel-title">Teams · {{ entries|length }} {% if "league.configure" in caps or "schedule.edit" in caps %}(team list locked){% endif %}</span>
     </summary>
     {% include "stage_entry/_teams_panel.html" %}
   </details>

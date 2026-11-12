@@ -39,6 +39,10 @@ class PlaceRow:
     prior_rank: int | None = None
     decided_by_match: bool = True
     shared: bool = False
+    #: An organizer set ``place`` by hand (place_overrides); ``computed_place`` is what it was.
+    overridden: bool = False
+    computed_place: int | None = None
+    override_reason: str = ""
 
 
 @dataclass(frozen=True)

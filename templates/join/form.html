@@ -44,7 +44,7 @@
     {% endfor %}
 
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">{% if not link.enlists_referee %}{% if link.approves_at_once %}Join{% else %}Send request{% endif %}{% elif link.approves_at_once %}Join as referee{% else %}Send request{% endif %}</button>
+      <button type="submit" class="btn btn-primary">{% if link.approves_at_once %}{% if link.enlists_referee %}Join as referee{% else %}Join{% endif %}{% else %}Send request{% endif %}</button>
       <a href="/" class="btn btn-outline-secondary">Cancel</a>
     </div>
   </form>

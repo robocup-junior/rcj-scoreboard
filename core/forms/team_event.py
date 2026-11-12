@@ -57,6 +57,31 @@ class _EventFormBase(forms.Form):
             )
 
 
+def _accept_legacy_kind(form):
+    """A post that names one ``kind`` (links, older callers) is read as one ticked category."""
+    if form.is_bound and "categories" not in form.data and form.data.get("kind"):
+        form.data = form.data.copy()
+        if hasattr(form.data, "setlist"):
+            form.data.setlist("categories", [form.data["kind"]])
+        else:
+            form.data["categories"] = [form.data["kind"]]
+
+
+def _set_categories(form, cleaned):
+    """``kind`` is the first category in the list's order (the edited event's own primary one
+    when it is still ticked); ``categories`` is the ticked keys in that order."""
+    ticked = list(cleaned.get("categories") or [])
+    order = [k for k, _ in form.fields["categories"].choices]
+    ticked.sort(key=lambda k: order.index(k) if k in order else len(order))
+    primary = getattr(form.event, "kind", None)
+    if primary in ticked:
+        ticked.remove(primary)
+        ticked.insert(0, primary)
+    cleaned["categories"] = ticked
+    cleaned["kind"] = ticked[0] if ticked else None
+    return cleaned["kind"]
+
+
 def _check_scope_for(form, cleaned):
     """Only hosts may add an event for everyone. Anyone else must name a league, a discipline or
     teams (the referee sections and people name no league)."""
@@ -88,10 +113,15 @@ class _EventFields(_EventFormBase):
     screen with one item)."""
 
     name = forms.CharField(max_length=120)
-    kind = forms.ChoiceField(
+    # MV-1 / MV-2: an event may have several Event categories. The first one in the list decides
+    # colour and defaults (``kind``); ``categories`` holds all of them.
+    categories = forms.MultipleChoiceField(
         label="Calendar item category",
         choices=(),
-        initial=TeamEvent.Kind.INTERVIEW,
+        initial=[TeamEvent.Kind.INTERVIEW],
+        widget=PickList(noun="categories selected", rows=8),
+        help_text="Tick every category that fits. The first one in the list gives the color and "
+        "the defaults.",
     )
     scheduling = forms.ChoiceField(
         label="Scheduling",
@@ -141,9 +171,6 @@ class _EventFields(_EventFormBase):
         help_text="And on the tournament page. The calendar item category gives the default; "
         "who it is told is set by publishing.",
     )
-    status = forms.ChoiceField(
-        choices=TeamEvent.Status.choices, initial="scheduled", required=False
-    )
 
 
 class EditEventForm(_EventFields):
@@ -156,15 +183,16 @@ class EditEventForm(_EventFields):
 
     def __init__(self, *args, tournament, leagues, can_global, event=None, **kwargs):
         super().__init__(*args, **kwargs)
+        _accept_legacy_kind(self)
         self.can_global = can_global
         self.event = event
         self._setup_common(tournament, leagues)
         self.fields["custom_start"].tournament_timezone = self.tz
         self.fields["custom_start"].help_text = f"Local time in {tournament.timezone}."
-        self.fields["kind"].choices = _category_choices(
+        self.fields["categories"].choices = _category_choices(
             tournament, keep=event.kind if event else None
         )
-        self.fields["kind"].widget.attrs["data-scheduling-defaults"] = json.dumps(
+        self.fields["categories"].widget.attrs["data-scheduling-defaults"] = json.dumps(
             {c.key: c.default_scheduling for c in categories_of(tournament)}
         )
         self.item = None
@@ -172,7 +200,7 @@ class EditEventForm(_EventFields):
 
     def clean(self):
         cleaned = super().clean()
-        kind = cleaned.get("kind")
+        kind = _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
         from core import event_plan
 
@@ -231,7 +259,6 @@ class EditEventForm(_EventFields):
         tables = list(self.cleaned_data.get("tables") or [])
         data["fields"] = tables
         data["starts_at"], data["ends_at"] = self.item["start"], self.item["end"]
-        data["status"] = data.get("status") or TeamEvent.Status.SCHEDULED
         return data
 
 
@@ -246,7 +273,6 @@ class AddEventsForm(_EventFields):
         ("per_team", "One slot per team"),
     ]
 
-    status = None  # not on this screen
     custom_start = None
     grid_after = forms.ChoiceField(
         choices=[
@@ -270,17 +296,19 @@ class AddEventsForm(_EventFields):
 
     def __init__(self, *args, tournament, leagues, can_global, **kwargs):
         super().__init__(*args, **kwargs)
+        _accept_legacy_kind(self)
         self.can_global = can_global
         self.event = None
         self._setup_common(tournament, leagues)
-        self.fields["kind"].choices = _category_choices(tournament)
-        self.fields["kind"].widget.attrs["data-scheduling-defaults"] = json.dumps(
+        self.fields["categories"].choices = _category_choices(tournament)
+        self.fields["categories"].widget.attrs["data-scheduling-defaults"] = json.dumps(
             {c.key: c.default_scheduling for c in categories_of(tournament)}
         )
         self.items = []
 
     def clean(self):
         cleaned = super().clean()
+        _set_categories(self, cleaned)
         _check_scope_for(self, cleaned)
         if cleaned.get("when") == "multiple" and not cleaned.get("instances"):
             self.add_error("instances", "How many instances?")
@@ -310,6 +338,7 @@ class AddEventsForm(_EventFields):
         data = {
             "name": c["name"],
             "kind": c["kind"],
+            "categories": c["categories"],
             "place": c.get("place", ""),
             "staff": c.get("staff", ""),
             "audience": c["audience"],

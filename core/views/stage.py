@@ -132,7 +132,7 @@ class _DefaultEntriesMixin:
         previous = self._source_stage(form)
         if previous is None:
             return self._enter_league_teams(form)
-        summary = fixture_summaries([previous]).get(previous.pk)
+        summary = fixture_summaries([previous], with_changes=False).get(previous.pk)
         fill = self.fills_from_source(summary)
         if fill:
             rows = standings.compute(previous)
@@ -274,7 +274,7 @@ class _NextStageMixin:
         if last_pk != source.pk:
             problem = "it is no longer the last stage of the league"
         else:
-            summary = fixture_summaries([source]).get(source.pk)
+            summary = fixture_summaries([source], with_changes=False).get(source.pk)
             problem = _next_stage_problem(summary)
         if problem:
             messages.error(
@@ -409,9 +409,8 @@ class StageDeleteView(
 
     def get_confirm_warning(self):
         warning = (
-            "Only draft stages with no entered teams can be deleted. If the stage has any "
-            "entries or is already open/complete, the delete is refused to protect "
-            "tournament history."
+            "Only stages with no entered teams and no played matches can be deleted. "
+            "Otherwise the delete is refused to protect tournament history."
         )
         if hasattr(self.object, "soccer_config"):
             warning += " Deleting this stage also removes its soccer configuration."
@@ -421,11 +420,14 @@ class StageDeleteView(
         # Runs under the stage row lock, so an entry cannot be added between
         # this check and the cascade.
         stage = self.object
-        if stage.status != Stage.Status.DRAFT:
+        # No stored status for Soccer (2026-11-03): "has been played" is read from the matches.
+        played = stage.matches.filter(
+            status__in=["completed", "forfeited", "withdrawn_forfeit"], is_bye=False
+        ).count()
+        if played:
             return (
-                f"This stage is {stage.get_status_display().lower()}, not draft. Stages that "
-                "have been opened or completed cannot be deleted; archive the tournament "
-                "instead."
+                f"This stage has {played} played match(es). Stages with results cannot be "
+                "deleted; archive the tournament instead."
             )
         entry_count = stage.entries.count()
         if entry_count:

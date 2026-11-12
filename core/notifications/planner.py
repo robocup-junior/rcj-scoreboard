@@ -23,6 +23,7 @@ tables. ``plan_recipient`` is pure (no writes) so the "Why wasn't I notified?" l
 run the very same code.
 """
 
+import copy
 import datetime
 import hashlib
 import logging
@@ -129,6 +130,8 @@ class RecipientPlan:
     team_ids: dict[str, set[int]] = field(default_factory=dict)  # dedupe_key -> team ids
     save: list[NotifiedItemState] = field(default_factory=list)  # new or changed rows
     delete: list[NotifiedItemState] = field(default_factory=list)
+    # Dry runs retain changes before reminder and notice simulation consumes them.
+    pending_changes: list[NotifiedItemState] = field(default_factory=list)
     #: What the lookup shows: item key -> short status text.
     notes: dict[str, str] = field(default_factory=dict)
     held: str = ""  # why pending changes were not sent yet, for the lookup
@@ -187,16 +190,21 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
     parts = []
     if new.get("start") != old.get("start"):
         parts.append(f"moved from {fmt_when(old.get('start'), tz)} to {when}")
+    if "end" in old and new.get("end") != old.get("end") and new.get("end"):
+        parts.append(f"ends at {fmt_when(new['end'], tz)}")
     if new.get("field") != old.get("field"):
         parts.append(
             f"{word} changed from {old.get('field') or 'none yet'} to "
             f"{new.get('field') or 'none yet'}"
         )
     if "opponent" in new and new.get("opponent") != old.get("opponent"):
+        from core.notifications.items import display_opponent
+
+        opponent = display_opponent(new["opponent"], bool(new.get("opponent_known")))
         if new.get("opponent_known") and not old.get("opponent_known"):
-            parts.append(f"your opponent is {new['opponent']}")
+            parts.append(f"your opponent is {opponent}")
         else:
-            parts.append(f"opponent changed to {new['opponent']}")
+            parts.append(f"opponent changed to {opponent}")
     if new.get("role") != old.get("role"):
         parts.append(f"your role is now {new.get('role')}")
     if new.get("round") != old.get("round"):
@@ -273,6 +281,16 @@ def plan_recipient(
         existed = key in states
         st = state_for(item)
         fingerprint = {**item.fp, "_scope": list(item.scope)}
+        # Existing Soccer fingerprints predate end times. Seed their baseline silently
+        # on first observation so deployment does not announce every existing match.
+        if (
+            existed
+            and key.startswith(("soccer.match:", "soccer.assign:"))
+            and st.notified_fp is not None
+            and "end" not in st.notified_fp
+            and "end" in fingerprint
+        ):
+            st.notified_fp = {**st.notified_fp, "end": fingerprint["end"]}
         st.title, st.current_fp = item.title[:TITLE_MAX], fingerprint
         if is_new:
             st.notified_fp, st.pending_since = fingerprint, None
@@ -294,6 +312,9 @@ def plan_recipient(
             st.current_fp = None
             st.pending_since = st.pending_since or now
             touched[key] = st
+
+    if ctx.with_upcoming:
+        plan.pending_changes = [copy.copy(st) for st in states.values() if st.pending_since]
 
     want_reminders = conf.reminders_enabled and aud.optin.reminders
     want_changes = conf.changes_enabled and aud.optin.changes

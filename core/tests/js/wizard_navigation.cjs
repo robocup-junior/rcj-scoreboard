@@ -58,7 +58,7 @@ root.closest = () => ({querySelector: () => ({value: 'csrf'})});
 global.document = {
   readyState: 'complete', querySelector: k => k === '[data-wizard-bar]' ? bar : k === '[data-reminder-step]' ? root : null,
   querySelectorAll: k => k === 'form' ? [form] : k === '[data-wizard-editor]' ? [root] : [],
-  createElement: () => new Element(), open() {}, write(html) { result.html = html; }, close() {},
+  addEventListener() {}, createElement: () => new Element(), open() {}, write(html) { result.html = html; }, close() {},
 };
 global.window = {addEventListener() {}, location: {href: '/t/old/edit/', assign: u => result.assigned.push(u)}, confirm: () => true};
 global.FormData = class extends Array { constructor(f) { super(...f.fields); } };

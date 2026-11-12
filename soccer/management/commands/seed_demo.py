@@ -40,6 +40,7 @@ from soccer.models import (
     RefereeTeamConflict,
     SoccerStageConfig,
 )
+from soccer.publishing import publish_quietly
 from soccer.scheduling import autoplace_stage
 
 DEFAULT_SLUG = "demo-open-2027"
@@ -358,7 +359,6 @@ class Command(BaseCommand):
                     "name": "Swiss",
                     "league_app": "soccer",
                     "stage_type": STAGE_TYPE_SWISS,
-                    "status": Stage.Status.OPEN,
                 },
             )
             SoccerStageConfig.objects.get_or_create(
@@ -379,6 +379,7 @@ class Command(BaseCommand):
             if not stage.stage_rounds.exists():
                 generate_fixtures(stage, actor=self.host)
             note = self._autoplace(stage)
+            publish_quietly(stage.matches.all())  # the demo is a published schedule
             self._line(
                 f"  {spec.abbrev:<5} Swiss, {SWISS_ROUNDS} rounds, round 1 generated: "
                 f"{stage.matches.count()} matches; {note}"

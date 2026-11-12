@@ -115,6 +115,9 @@ def app_page_context(
 
     return {
         "data": data,
+        # Publishing a cancelled event remains possible even though it cannot be dragged.
+        "can_publish": any(m["edit"] for m in [*data["matches"], *data["unplaced"]])
+        or any(e.get("publishable", False) for e in data["events"]),
         "rows": rows,
         "rem_units": [name for name, _ in reminders.UNITS],
         "filters": state,

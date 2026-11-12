@@ -14,7 +14,7 @@ from core import reminders
 from core.models import ReminderRule, TeamEvent
 from core.team_events import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TeamFactory
-from tests.helpers import as_edit_event
+from tests.helpers import as_edit_event, publish_items, publish_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -118,8 +118,10 @@ def test_scheduling_is_a_segment_with_info_only_first_and_names_its_category(
     host_client, tournament, briefing
 ):
     html = host_client.get(url("team_event_edit", tournament, pk=briefing.pk)).content.decode()
+    segment = html[html.index("data-scheduling-segment") :]  # the categories list has labels too
     order = [
-        html.index(f">{word}</label>") for word in ("Info only", "Normal", "Try to avoid", "Avoid")
+        segment.index(f">{word}</label>")
+        for word in ("Info only", "Normal", "Try to avoid", "Avoid")
     ]
     assert order == sorted(order)
     assert "data-from-scheduling" in html and "data-from-public" in html
@@ -163,7 +165,7 @@ def test_a_draft_says_so_and_a_published_event_with_a_change_names_it(
     assert "start Sat 08:30" in html or "start " in html
 
 
-def test_publish_the_change_opens_the_old_page_with_that_event_preselected(
+def test_publish_the_change_opens_the_calendar_popup_with_that_event_preselected(
     host_client, tournament, briefing
 ):
     other = save_team_event(
@@ -178,13 +180,10 @@ def test_publish_the_change_opens_the_old_page_with_that_event_preselected(
         },
         confirm=True,
     )
-    page = host_client.get(url("team_event_publish", tournament) + f"?event={briefing.pk}")
-    assert [e.pk for e in page.context["events"]] == [briefing.pk]
-    assert other.pk not in [e.pk for e in page.context["events"]]
-    assert (
-        host_client.post(url("team_event_publish", tournament), {"event": briefing.pk}).status_code
-        == 302
-    )
+    response = host_client.get(url("team_event_publish", tournament) + f"?event={briefing.pk}")
+    assert publish_keys(response) == [f"event:{briefing.pk}"]
+    assert response["Location"].endswith(f"?publish=event:{briefing.pk}")
+    assert publish_items(host_client, tournament, [("event", briefing.pk)]).status_code == 200
     assert TeamEvent.objects.get(pk=briefing.pk).published_at is not None
     assert TeamEvent.objects.get(pk=other.pk).published_at is None
 
@@ -382,7 +381,7 @@ def test_add_events_prefills_from_the_query(host_client, tournament):
         + f"?name=Award+ceremony&categories=ceremony,award&length=45&table={table.pk}&day={tournament.start_date.isoformat()}"
     )
     initial = page.context["form"].initial
-    assert initial["name"] == "Award ceremony" and initial["kind"] == "ceremony"
+    assert initial["name"] == "Award ceremony" and initial["categories"] == ["ceremony", "award"]
     assert initial["length"] == 45 and initial["tables"] == [str(table.pk)]
     assert page.context["prefill"]["day"] == tournament.start_date.isoformat()
     assert 'value="Award ceremony"' in page.content.decode()

@@ -147,9 +147,9 @@
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
               <span class="row-actions">
-                {% if not stage.fixture_summary and stage.league_app != "rescue" %}
+                {% if stage.league_app != "rescue" %}
                   <a class="btn btn-sm"
-                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
+                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% if stage.fixture_summary %}All matches{% else %}Fixtures{% endif %}</a>
                 {% endif %}
                 {% if stage.league_app == "rescue" %}
                   <a class="btn btn-sm"
@@ -176,14 +176,10 @@
                 {% endif %}
               </span>
               {# "More" holds the fixtures link once fixtures exist, plus staff-only soccer actions. #}
-              {% if stage.fixture_summary or "league.configure" in caps and stage.league_app != "rescue" or "schedule.edit" in caps and stage.advance_state %}
+              {% if "league.configure" in caps and stage.league_app != "rescue" or "schedule.edit" in caps and stage.advance_state %}
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
-                  {% if stage.fixture_summary and stage.league_app != "rescue" %}
-                    <a class="btn btn-sm"
-                       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
-                  {% endif %}
                   {% if stage.can_end_early and "league.configure" in caps %}
                     <a class="btn btn-sm"
                        href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
@@ -253,7 +249,7 @@
       <div class="panel-title">
         Suggested formats
         <span class="muted">· {{ format_inputs.n_teams }} teams · {{ format_slot }} per match
-          {% if format_capacity %}· {{ format_capacity }} of pitch time on {{ format_inputs.n_fields }} field{{ format_inputs.n_fields|pluralize }}{% else %}· add field Hours to check the fit{% endif %}</span>
+          {% if format_capacity %}· {{ format_capacity }} of field time on {{ format_inputs.n_fields }} field{{ format_inputs.n_fields|pluralize }}{% else %}· add field Hours to check the fit{% endif %}</span>
       </div>
     </div>
     <div class="table-wrap">
@@ -264,7 +260,7 @@
           <th>Stages</th>
           <th style="text-align:right">Matches</th>
           <th style="text-align:right" title="Matches every team is guaranteed, before any knockout">Per team</th>
-          <th style="text-align:right">Pitch time</th>
+          <th style="text-align:right">Field time</th>
           <th>Fit</th>
           <th style="text-align:right">Actions</th>
         </tr>
@@ -278,14 +274,14 @@
             </td>
             <td class="mono" data-label="Matches" style="text-align:right">{{ suggestion.match_count }}</td>
             <td class="mono" data-label="Per team" style="text-align:right">≥ {{ suggestion.matches_per_team }}</td>
-            <td class="mono" data-label="Pitch time" style="text-align:right;white-space:nowrap">{{ suggestion.pitch_time }}</td>
+            <td class="mono" data-label="Field time" style="text-align:right;white-space:nowrap">{{ suggestion.pitch_time }}</td>
             <td data-label="Fit">
               {% if suggestion.fits %}
                 <span class="pill ok">fits</span>
               {% elif suggestion.fits is None %}
                 <span class="pill mute" title="No Hours for this league yet">unknown</span>
               {% else %}
-                <span class="pill warn" title="Needs more pitch time than the fields have">too long</span>
+                <span class="pill warn" title="Needs more field time than the fields have">too long</span>
               {% endif %}
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
@@ -308,7 +304,7 @@
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">
-        Up next <span class="muted">· {% if upcoming_total > upcoming_matches|length %}next {{ upcoming_matches|length }} of {{ upcoming_total }}{% else %}{{ upcoming_total }} to play{% endif %}</span>
+        Up next <span class="muted">· times in {{ tournament.timezone }} · {% if upcoming_total > upcoming_matches|length %}next {{ upcoming_matches|length }} of {{ upcoming_total }}{% else %}{{ upcoming_total }} to play{% endif %}</span>
       </div>
       <a class="btn btn-sm" href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev|urlencode }}">Full schedule</a>
     </div>
@@ -322,9 +318,9 @@
           {% if "results.enter" in caps %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">{% else %}<div class="upnext-link">{% endif %}
             <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i" }}{% else %}TBD{% endif %}</span>
             <span class="upnext-match">
-              <span class="upnext-team">{{ m.home_label }}</span>
+              <span class="upnext-team">{% if "schedule.view" in caps %}{{ m.home_label }}{% else %}{{ m.public_home_label }}{% endif %}</span>
               <span class="upnext-vs">v</span>
-              <span class="upnext-team">{{ m.away_label }}</span>
+              <span class="upnext-team">{% if "schedule.view" in caps %}{{ m.away_label }}{% else %}{{ m.public_away_label }}{% endif %}</span>
             </span>
             <span class="upnext-meta">
               {% if upcoming_multistage %}<span class="pill mute">{{ m.stage.name }}</span>{% endif %}
@@ -342,12 +338,15 @@
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">
-        {% if featured_ranking.complete %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+        {% if featured_ranking.complete and final_visible %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
       </div>
-      <a class="btn btn-sm"
-         href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
-        Full ranking
-      </a>
+      <span class="d-inline-flex gap-2 align-items-center">
+        {% include "soccer/standings/_publish_final.html" %}
+        <a class="btn btn-sm"
+           href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
+          Full ranking
+        </a>
+      </span>
     </div>
     {% include "soccer/standings/_ranking_table.html" with ranking=featured_ranking only %}
   </div>
@@ -362,7 +361,7 @@
         Full standings
       </a>
     </div>
-    {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None %}
+    {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None tie_phrase=tie_phrase %}
     {% include "soccer/standings/_cap_note.html" %}
   </div>
 {% endif %}

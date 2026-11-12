@@ -1,4 +1,4 @@
-{% load static %}
+{% load static publish_reminder publish_bar %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -114,6 +114,8 @@
           </div>
         {% endif %}
 
+        {% publish_reminder %}
+        {% publish_bar %}
         {% block content %}{% endblock %}
         {# Sticky bottom bar: Back/Cancel left, the one primary right (see _page_actions.html). #}
         {% block page_actions %}{% endblock %}
@@ -136,6 +138,8 @@
       </footer>
     </div>
 
+    <script src="{% static 'js/rcj.js' %}" defer></script>
+    <script src="{% static 'js/scroll-keep.js' %}" defer></script>
     {% if nav_show_results_desk %}
       {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
       {# home score, away score, Save; the close button comes last in the DOM. #}
@@ -153,6 +157,7 @@
     <script src="{% static 'js/nav.js' %}" defer></script>
     <script src="{% static 'js/datetime_open_month.js' %}" defer></script>
     <script src="{% static 'js/confirm_forms.js' %}" defer></script>
+    <script src="{% static 'js/copy_link.js' %}" defer></script>
     <script src="{% static 'js/kbar.js' %}" defer></script>
     <script src="{% static 'js/reach.js' %}" defer></script>
     <script src="{% static 'js/row-link.js' %}" defer></script>
@@ -162,8 +167,8 @@
     <script src="{% static 'js/scroll_hints.js' %}" defer></script>
     <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/fixture_preview.js' %}" defer></script>
-    <script src="{% static 'js/toasts.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
     <script src="{% static 'js/volunteer.js' %}" defer></script>
+    {% include "_dialog.html" %}
   </body>
 </html>

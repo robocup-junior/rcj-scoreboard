@@ -473,6 +473,41 @@ def test_q6_viewers_see_published_events_only_and_editors_see_drafts(client_for,
     assert "Staff briefing" not in viewer.get(page(w.t, classic=1)).content.decode()
 
 
+def test_q6_internal_matches_are_for_schedule_editors_in_the_calendar(client_for, host_client, w):
+    w.m1.visibility = "internal"
+    w.m1.save(update_fields=["visibility"])
+    editor = client_for("soccer.committee")
+    for client in (host_client, editor):
+        assert w.m1.code in {m["code"] for m in data_of(client.get(page(w.t)))["matches"]}
+    viewer = client_for("soccer.scorekeeper")  # schedule.view only
+    response = viewer.get(page(w.t))
+    assert {m["code"] for m in data_of(response)["matches"]} == {w.m2.code}
+    assert w.m1.code not in response.content.decode()
+    refreshed = viewer.get(reverse("tournament:calendar_data", kwargs={"slug": w.t.slug})).json()
+    assert w.m1.code not in {m["code"] for m in refreshed["matches"]}
+    assert w.m1.code not in viewer.get(page(w.t, view="list")).content.decode()
+    assert w.m1.code not in viewer.get(page(w.t, classic=1)).content.decode()
+    # The unplaced tray does not count an internal match either.
+    w.m2.visibility = "internal"
+    w.m2.scheduled_start = None
+    w.m2.save(update_fields=["visibility", "scheduled_start"])
+    assert w.m2.code not in viewer.get(page(w.t)).content.decode()
+
+
+def test_q6_internal_matches_are_hidden_from_viewers_on_the_fixtures_pages(
+    client_for, host_client, w, stage
+):
+    w.m1.visibility = "internal"
+    w.m1.save(update_fields=["visibility"])
+    url = reverse(
+        "soccer:stage_progress",
+        kwargs={"slug": w.t.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+    )
+    assert w.m1.code in host_client.get(url).content.decode()
+    assert w.m1.code in client_for("soccer.committee").get(url).content.decode()
+    assert w.m1.code not in client_for("soccer.scorekeeper").get(url).content.decode()
+
+
 # --- bands (P-C4): an event is drawn across the tables of its scope ---------------------------
 
 

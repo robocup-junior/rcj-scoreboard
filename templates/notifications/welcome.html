@@ -1,0 +1,59 @@
+{% extends "tournament/_base_tournament.html" %}
+{% comment %}
+  The host's manual "Send welcome email". Context: rows [(optin, sent)], todo [optin],
+  optin (a single chosen id or ""), enabled, published, confirming.
+{% endcomment %}
+{% block page_title %}Welcome Emails · {% endblock %}
+{% block tournament_heading %}Welcome emails{% endblock %}
+{% block tournament_content %}
+<p><a href="{% url 'tournament:notification_settings' slug=tournament.slug %}">&larr; Notification settings</a></p>
+<h2 class="h4 mb-3">Welcome emails</h2>
+<p class="text-muted">
+  Each contact an organizer added to the schedule emails gets one welcome email with a one-click opt-out.
+  It goes out by itself when you first publish a match or calendar item; use this page to send it earlier, or to a contact who has not had it yet.
+</p>
+{% if not enabled %}
+  <div class="alert alert-warning">Notifications are switched off for this tournament, so nothing can be sent. <a href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Switch them on</a> first.</div>
+{% elif not published %}
+  <div class="alert alert-info">Nothing is published yet, so the automatic welcome emails are still waiting for your first publish.</div>
+{% endif %}
+{% if confirming and not todo %}
+  <div class="alert alert-info" role="status">
+    Nothing to send: {% if optin %}that address has{% else %}everyone has{% endif %} already had the welcome email.
+    <a href="{% url 'tournament:notification_welcome' slug=tournament.slug %}">Back to the list</a>
+  </div>
+{% elif confirming %}
+  <div class="alert alert-warning" role="alertdialog" aria-labelledby="welcome-confirm-title">
+    <strong id="welcome-confirm-title">Send a welcome email to {{ todo|length }} address{{ todo|length|pluralize:"es" }}?</strong>
+    <ul class="mb-2">{% for o in todo|slice:":20" %}<li>{{ o.email }}</li>{% endfor %}{% if todo|length > 20 %}<li>and {{ todo|length|add:"-20" }} more</li>{% endif %}</ul>
+    <form method="post" class="d-flex gap-2">
+      {% csrf_token %}
+      <input type="hidden" name="confirm" value="1">
+      {% if optin %}<input type="hidden" name="optin" value="{{ optin }}">{% endif %}
+      <button type="submit" class="btn btn-primary">Send</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_welcome' slug=tournament.slug %}">Cancel</a>
+    </form>
+  </div>
+{% endif %}
+<table class="table align-middle">
+  <thead><tr><th>Address</th><th>Welcome email</th><th></th></tr></thead>
+  <tbody>
+  {% for o, sent in rows %}
+    <tr>
+      <td>{{ o.email }}</td>
+      <td>{% if sent %}<span class="pill ok">Sent or queued</span>{% else %}<span class="pill mute">Not sent yet</span>{% endif %}</td>
+      <td style="text-align:right">
+        {% if not sent and enabled and not confirming %}
+          <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="optin" value="{{ o.pk }}"><button type="submit" class="btn btn-sm btn-outline-secondary">Send welcome email</button></form>
+        {% endif %}
+      </td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="3" class="text-muted">No contact has been added by an organizer yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if enabled and todo and not confirming %}
+  <form method="post">{% csrf_token %}<button type="submit" class="btn btn-primary">Send welcome email to all {{ todo|length }} not yet sent</button></form>
+{% endif %}
+{% endblock %}

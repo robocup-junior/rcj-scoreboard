@@ -1,7 +1,7 @@
 """The pre-create list of the setup wizard's "Breaks and ceremonies" step (S4, S12).
 
 Ticking a line makes ordinary calendar events (``TeamEvent``), which the host then edits or
-moves on the calendar. Lines: lunch every day, the opening, the award and the closing ceremony, and a
+moves on the calendar. Lines: lunch every day, the opening ceremony, one Award / closing ceremony, and a
 referee briefing for each discipline that has a league. Each line has an editable start time;
 the opening ceremony defaults to one hour after the day starts. Adding never deletes and never
 duplicates: a line whose event (same name and day, or made by this step for that day and since
@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from django.db import transaction
 
 from core import audience
+from core.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.event_categories import default_scheduling
 from core.models import League, TeamEvent
 from core.team_event_models import AVOID
@@ -27,11 +28,15 @@ from core.team_events import TeamEventError, TeamEventNeedsConfirmation, save_te
 TAG = "setup_line"
 
 #: The day when the tournament gives no hours.
-FALLBACK_START = datetime.time(9, 0)
-FALLBACK_END = datetime.time(17, 0)
+FALLBACK_START = DEFAULT_DAY_START
+FALLBACK_END = DEFAULT_DAY_END
 
-#: The award ceremony's default start, on the last day (SRC-WIZ-2).
+#: The one closing line (DW7-L40): the Award / closing ceremony. Anyone who wants more adds
+#: calendar items with the ordinary form. Its default start, on the last day (SRC-WIZ-2).
 AWARD_START = datetime.time(15, 0)
+AWARD_NAME = "Award / closing ceremony"
+#: Names an earlier version of this step gave the same line; an event with one still counts as there.
+LEGACY_NAMES = {"award": ("Award ceremony",)}
 
 DISCIPLINE_OF = {
     League.Type.RESCUE: TeamEvent.Discipline.RESCUE,
@@ -89,7 +94,6 @@ def _local_date(tournament, moment) -> datetime.date:
 def lines(tournament) -> list[Line]:
     """The lines on offer, each with the days that already have its event."""
     start = tournament.day_starts_at or FALLBACK_START
-    end = tournament.day_ends_at or FALLBACK_END
     specs = [
         ("lunch", "Lunch", "Lunch", TeamEvent.Kind.LUNCH, "each", datetime.time(12, 0), 60, ""),
         (
@@ -104,22 +108,12 @@ def lines(tournament) -> list[Line]:
         ),
         (
             "award",
-            "Award ceremony",
-            "Award ceremony",
+            "Award / closing ceremony",
+            AWARD_NAME,
             TeamEvent.Kind.AWARD,
             "last",
             AWARD_START,
             60,
-            "",
-        ),
-        (
-            "closing",
-            "Closing ceremony",
-            "Closing ceremony",
-            TeamEvent.Kind.CEREMONY,
-            "last",
-            end,
-            30,
             "",
         ),
     ]
@@ -147,7 +141,7 @@ def lines(tournament) -> list[Line]:
         have = {
             _local_date(tournament, e.starts_at)
             for e in existing
-            if e.name == name and e.kind == kind
+            if e.name in (name, *LEGACY_NAMES.get(key, ())) and e.kind == kind
         }
         # Events this step made carry a tag, so one the host renamed or moved still counts as
         # there on the day it was made for, and a re-run skips it (V5-17).
@@ -252,7 +246,13 @@ def create(
             if warnings:
                 # Nothing is written until the host confirms: one list for every line.
                 raise TeamEventNeedsConfirmation(warnings)
-            for line, starts, _ends in plan:
+            for line, starts, ends in plan:
+                # TP-13 b: no match before the opening ceremony ends or after the award /
+                # closing ceremony starts (the first and the last day).
+                if line.key == "opening" and starts.date() == tournament.start_date:
+                    cut_hours(
+                        tournament, starts.date(), ends.timetz().replace(tzinfo=None), after=True
+                    )
                 if line.key == "award" and starts.date() == tournament.end_date:
                     cut_hours(tournament, starts.date(), starts.timetz().replace(tzinfo=None))
     except TeamEventError as exc:
@@ -274,9 +274,10 @@ def _form_data(tournament, line: Line) -> dict:
     }
 
 
-def cut_hours(tournament, day, at: datetime.time) -> int:
-    """The award ceremony's hours cut, written once (CAL-8 b): on ``day`` every table's hours end
-    at ``at``. The day becomes decided on every table that changes and stores its effective hours
+def cut_hours(tournament, day, at: datetime.time, *, after: bool = False) -> int:
+    """A ceremony's hours cut, written once (CAL-8 b, TP-13 b): on ``day`` every table's hours end
+    at ``at`` (the award / closing ceremony, on the last day), or with ``after=True`` start at
+    ``at`` (the opening ceremony, on the first day). The day becomes decided on every table that changes and stores its effective hours
     clipped to ``at``, so later moves of the ceremony never touch the hours. Returns the tables
     changed. One audit batch for the new rows; changed rows go through ``save``/``delete``."""
     from auditlog.models import LogEntry
@@ -291,7 +292,8 @@ def cut_hours(tournament, day, at: datetime.time) -> int:
     new_rows, changed = [], 0
     for field in fields:
         current = hours.windows(field, day)
-        clipped = intersect_windows(current, [(datetime.time.min, at)])
+        keep = [(at, datetime.time.max)] if after else [(datetime.time.min, at)]
+        clipped = intersect_windows(current, keep)
         if clipped == current:
             continue
         changed += 1

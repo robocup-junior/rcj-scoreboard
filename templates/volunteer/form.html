@@ -21,31 +21,7 @@
   {% include "tournament/_form_field.html" with field=form.disciplines %}
 
   <h3 class="h6 mt-4">Assigned roles</h3>
-  {% with role_groups=form.assigned_role_groups %}
-    {% if role_groups %}
-      <div class="mb-1">
-        <div class="form-text mt-0">{{ form.assigned_roles.help_text }}</div>
-      </div>
-      {% if form.assigned_roles.errors %}
-        <div class="alert alert-danger py-2">{{ form.assigned_roles.errors }}</div>
-      {% endif %}
-      {% for group in role_groups %}
-        <fieldset class="mb-2">
-          <legend class="h6 mb-1">{{ group.label }}</legend>
-          <div class="row g-1">
-            {% for box in group.boxes %}
-              <div class="col-md-4">
-                <label class="form-check">
-                  {{ box.tag }}
-                  <span class="form-check-label">{{ box.choice_label }}</span>
-                </label>
-              </div>
-            {% endfor %}
-          </div>
-        </fieldset>
-      {% endfor %}
-    {% endif %}
-  {% endwith %}
+  {% include "tournament/_form_field.html" with field=form.assigned_roles %}
 
   <h3 class="h6 mt-4">Permissions</h3>
   {% include "tournament/_form_field.html" with field=form.link_account %}

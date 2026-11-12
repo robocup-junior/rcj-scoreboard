@@ -68,7 +68,7 @@ def test_selection_shift_only_accepts_the_original_confirmed_preview(host_client
         url,
         {
             **payload,
-            "confirm": {"shift": True, "strong": True, "token": token},
+            "confirm": {"shift": True, "strong": True, "published": True, "token": token},
         },
     )
     w.m.refresh_from_db()

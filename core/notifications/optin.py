@@ -2,8 +2,12 @@
 
 Writes go through the audited ``NotificationOptIn`` (Activity shows who recorded what).
 A host may opt a contact in (a minor's guardian's consent is the host's responsibility and
-is recorded as a note); each such address gets one welcome mail with a one-click opt-out,
-sent once notifications are enabled.
+is recorded as a note); each such address gets one welcome mail with a one-click opt-out.
+
+The welcome mail goes out when the host **first publishes anything** in the tournament (a
+match or a team event), not when the contact is added (Q6a, 2026-11-03), and only while
+notifications are enabled. A host can also send it by hand (``send_welcomes``), for one
+contact or for everyone who has not had it.
 """
 
 from django.db import IntegrityError, transaction
@@ -245,13 +249,39 @@ def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
     return {"heading": "Schedule emails for " + tournament.name, "lines": lines, **link}
 
 
-def queue_welcome(optin: NotificationOptIn) -> OutboundEmail | None:
-    """Queue the one welcome mail of a host-recorded opt-in; ``None`` if not due or queued."""
+def has_published_anything(tournament_id) -> bool:
+    """A match or a team event of the tournament is published (the welcome-mail trigger)."""
+    from core.models import TeamEvent
+    from core.visibility import Visibility
+    from soccer.models import Match
+
+    return (
+        Match.objects.filter(
+            stage__league__tournament_id=tournament_id, visibility=Visibility.PUBLISHED
+        ).exists()
+        or TeamEvent.objects.filter(
+            tournament_id=tournament_id, published_at__isnull=False
+        ).exists()
+    )
+
+
+def after_publish(tournament) -> int:
+    """The host published something: queue the welcome mails not yet queued (idempotent, so
+    only the first publish sends anything)."""
+    return queue_pending_welcomes(tournament)
+
+
+def queue_welcome(optin: NotificationOptIn, *, force: bool = False) -> OutboundEmail | None:
+    """Queue the one welcome mail of a host-recorded opt-in; ``None`` if not due or queued.
+
+    Not due until something is published, unless ``force`` (the host's manual send)."""
     if optin.source == Source.SELF or not optin.active:
         return None
     conf = NotificationSettings.objects.filter(tournament_id=optin.tournament_id).first()
     if conf is None or not conf.enabled:
         return None  # sent when notifications are switched on (queue_pending_welcomes)
+    if not force and not has_published_anything(optin.tournament_id):
+        return None  # sent at the first publish (after_publish)
     # Team-scoped like every notification: committees see the welcome mail of their contacts.
     teams, is_referee = _contact_teams_and_referee(optin)
     sport, team_name = OutboundEmail.sport_and_name(teams, for_referee=is_referee)
@@ -279,12 +309,42 @@ def queue_welcome(optin: NotificationOptIn) -> OutboundEmail | None:
 
 
 def queue_pending_welcomes(tournament) -> int:
-    """At enabling: the welcome mails of every active host-recorded opt-in."""
+    """At enabling and at a publish: the welcome mails of every active host-recorded opt-in
+    that has none yet (each is queued once, whatever the number of calls)."""
     count = 0
     for optin in NotificationOptIn.objects.filter(
         tournament=tournament, opted_out_at__isnull=True
     ).exclude(source=Source.SELF):
         count += queue_welcome(optin) is not None
+    return count
+
+
+def welcome_sent(optin: NotificationOptIn) -> bool:
+    return OutboundEmail.objects.filter(
+        tournament_id=optin.tournament_id,
+        kind=OutboundEmail.Kind.WELCOME,
+        dedupe_key__startswith=f"welcome:{optin.pk}:",
+    ).exists()
+
+
+def welcome_candidates(tournament) -> list[tuple[NotificationOptIn, bool]]:
+    """``(opt-in, welcome already queued or sent)`` for each active host-recorded address."""
+    rows = list(
+        NotificationOptIn.objects.filter(tournament=tournament, opted_out_at__isnull=True)
+        .exclude(source=Source.SELF)
+        .order_by("email")
+    )
+    return [(row, welcome_sent(row)) for row in rows]
+
+
+def send_welcomes(tournament, optin_ids=None) -> int:
+    """The host's manual "Send welcome email": the chosen opt-ins (``None``: every one not yet
+    sent). Needs notifications switched on. Returns how many mails were queued."""
+    count = 0
+    for optin, sent in welcome_candidates(tournament):
+        if sent or (optin_ids is not None and optin.pk not in optin_ids):
+            continue
+        count += queue_welcome(optin, force=True) is not None
     return count
 
 

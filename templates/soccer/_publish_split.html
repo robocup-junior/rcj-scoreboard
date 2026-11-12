@@ -1,0 +1,14 @@
+{% comment %}
+  The publish split button "[Publish v] selected": one verb list, one button that acts on whatever
+  is ticked or selected. Used by the stage publish table and by the calendar / fixtures selection.
+  Context: ``button_id`` and ``verb_id`` (element ids), ``calendar`` (true on the calendar, which
+  finds its button by ``data-calendar-publish``). The button starts disabled; the page's script enables it.
+{% endcomment %}<span class="btn-group" role="group" aria-label="Apply to the ticked matches" data-split-button{% if calendar %} data-calendar-publish{% endif %}>
+  <select name="verb" class="form-select form-select-sm" aria-label="What to do with the ticked matches" id="{{ verb_id }}">
+    <option value="publish">Publish</option>
+    <option value="unpublish">Make internal</option>
+    <option value="hide_placeholders">Hide placeholders</option>
+    <option value="show_placeholders">Show placeholders</option>
+  </select>
+  <button type="submit" name="action" value="selected" class="btn btn-primary btn-sm" id="{{ button_id }}" disabled>selected</button>
+</span>

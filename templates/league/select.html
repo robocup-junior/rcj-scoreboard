@@ -95,7 +95,7 @@
     {% if removal_confirm %}
       <button type="submit" name="confirm_removal" value="1" class="btn btn-danger">Remove and save</button>
     {% else %}
-      <button type="submit" class="btn btn-primary">Save leagues</button>
+      <button type="submit" class="btn btn-primary">Save</button>
     {% endif %}
     <a class="btn btn-outline-secondary"
        href="{% url 'tournament:league_list' slug=tournament.slug %}">Cancel</a>

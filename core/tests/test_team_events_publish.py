@@ -16,6 +16,7 @@ from core.team_events import (
 )
 from core.team_events_notify import team_event_items
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
+from tests.helpers import publish_keys
 
 pytestmark = pytest.mark.django_db
 
@@ -149,10 +150,15 @@ def test_the_calendar_marks_the_state_and_the_publish_page_lists_changes(
         reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
     ).json()
     assert next(e for e in data["events"] if e["id"] == row.pk)["pub"] == "changed"
-    page = host_client.get(
+    response = host_client.get(
         reverse("tournament:team_event_publish", kwargs={"slug": tournament.slug})
-    ).content.decode()
-    assert "Publishing 1 calendar item" in page
+    )
+    assert publish_keys(response) == [f"event:{row.pk}"]
+    preview = host_client.get(
+        reverse("tournament:calendar_publish_preview", kwargs={"slug": tournament.slug}),
+        {"items": f"event:{row.pk}"},
+    ).json()
+    assert preview["items"][0]["what"].startswith("changed: renamed")
 
 
 def test_save_through_the_service_keeps_published_state(tournament, team):

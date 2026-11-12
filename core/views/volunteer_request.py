@@ -31,6 +31,7 @@ from core.default_roles import (
 from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
 from core.models import PendingToast, VolunteerRequest
 from core.models_volunteer import Volunteer
+from core.roles import Cap
 from core.views.join import JoinForm, enlist_referee, notify_hosts, qr_svg
 from core.volunteer_requests import PEER, decider_kind
 
@@ -137,6 +138,13 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             return self._render(volunteer_request=latest)
         if not tournament.accepts_volunteer_requests:
             return self._render(status=404, closed=True)
+        if self.staff.has_role and (
+            latest is None or latest.status == VolunteerRequest.Status.DENIED
+        ):
+            # VA-03: someone who already holds a role has no use for "Request to volunteer"
+            # (the button is hidden for them), so a typed or bookmarked URL says so too.
+            messages.info(self.request, "You already have a role in this tournament.")
+            return redirect("tournament:dashboard", slug=tournament.slug)
         return None
 
     def _render(self, *, status=200, **context):
@@ -391,11 +399,15 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
             )
         else:
             self._notify_denied(req)
-            messages.info(request, f"Denied the request from {req.full_name}.")
+            messages.info(request, f"Declined the request from {req.full_name}.")
         return self._back()
 
     def _back(self):
-        return redirect("tournament:referee_list", slug=self.tournament.slug)
+        """Back to where the decision was made: Volunteer Accounts for staff, else the
+        dashboard (VA-02: the Referees page no longer holds requests)."""
+        if Cap.STAFF_GRANT in self.staff.caps():
+            return redirect("tournament:staff_roles", slug=self.tournament.slug)
+        return redirect("tournament:dashboard", slug=self.tournament.slug)
 
     def _enlist(self, req):
         """Make the requester a referee, unless they became one meanwhile (e.g. the join link)."""

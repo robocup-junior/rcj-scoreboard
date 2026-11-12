@@ -24,6 +24,8 @@
                 action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
             {% csrf_token %}
             <input type="hidden" name="slot" value="{{ slot }}">
+            <button type="button" class="btn btn-sm btn-outline-primary" data-camera-photo hidden>Take photo</button>
+            <span class="muted small" data-camera-reason hidden></span>
             <span class="muted photo-source">Camera</span>
             <input type="file" name="image" accept="image/*" capture="environment"
                    data-robot-photo-input class="form-control" aria-label="{{ label }} photo, take with camera">
@@ -72,6 +74,8 @@
             action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
         {% csrf_token %}
         <input type="hidden" name="slot" value="other">
+        <button type="button" class="btn btn-outline-primary" data-camera-photo hidden>Take photo</button>
+        <span class="muted small" data-camera-reason hidden></span>
         <span class="muted photo-source">Camera</span>
         <input type="file" name="image" accept="image/*" capture="environment"
                data-robot-photo-input class="form-control" aria-label="Other photo, take with camera">

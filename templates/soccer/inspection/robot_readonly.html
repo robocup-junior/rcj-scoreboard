@@ -30,6 +30,7 @@
       {% endif %}
     </div>
 
+      {% if inspection.point %}<div class="panel-body muted">{{ inspection.point.name }}</div>{% endif %}
       {% if entry.version %}
         <div class="panel-body muted" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i" }}{% endtimezone %})</div>
       {% endif %}
@@ -73,11 +74,11 @@
       {% endif %}
       {% if inspection.result == "conditional" %}
         <div class="panel-body">
-          <div class="mre-toolbar-label">Conditions{% if inspection.cleared_at %} · cleared {% if inspection.cleared_how == "committee" %}by the committee{% else %}(all met){% endif %}{% endif %}</div>
+          <div class="mre-toolbar-label">Conditions{% if inspection.cleared_at %} · cleared {% if inspection.cleared_how == "committee" %}by {% if inspection.cleared_by %}{{ inspection.cleared_by.get_full_name|default:inspection.cleared_by.email }}{% else %}the committee{% endif %}{% else %}(all met){% endif %}{% endif %}</div>
           <ul class="mb-0">
             {% for condition in inspection.conditions.all %}
               <li>{{ condition.text }}
-                {% if condition.met_at %}<span class="pill ok">met</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
+                {% if condition.met_at %}<span class="pill ok" data-met>{{ condition.met_text }}</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
             {% empty %}<li class="muted">No conditions recorded.</li>{% endfor %}
           </ul>
         </div>

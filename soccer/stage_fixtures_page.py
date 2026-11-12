@@ -7,7 +7,8 @@ already exist: the proposal and its hand edits (``soccer.fixtures``, ``fixture_p
 generation plan (``soccer.views.fixtures.build_plan``), auto-place (its confirm page) and the
 calendar's moves. This module only reads and arranges; it writes nothing.
 
-Step 8 (publishing) adds its own lines to the Continue checks with ``EXTRA_CHECKS``.
+Publishing (step 8) adds its lines to the Continue checks through ``EXTRA_CHECKS``: matches that
+are still internal, and published matches with unpublished changes.
 """
 
 from __future__ import annotations
@@ -24,11 +25,29 @@ from core.roles import Cap
 from soccer import schedule_problems
 from soccer.fixtures.edits import moved_seats
 from soccer.models import Match
-from soccer.views.progress import _sections
+from soccer.published import CHANGED
+from soccer.stage_sections import sections as _sections
 
-#: ``(stage, matches) -> [text]``: further things Continue should mention. Step 8 appends
-#: "N matches are still internal" here, once matches have a publish state.
-EXTRA_CHECKS: list[Callable[[Stage, list[Match]], list[str]]] = []
+
+def _internal_matches(stage: Stage, matches: list[Match]) -> list[str]:
+    n = sum(1 for m in matches if not m.is_published and m.status != Match.Status.CANCELLED)
+    return (
+        [f"{plural(n, 'match is', 'matches are')} still internal (teams cannot see them)."]
+        if n
+        else []
+    )
+
+
+def _unpublished_changes(stage: Stage, matches: list[Match]) -> list[str]:
+    n = sum(1 for m in matches if m.is_published and m.publish_state == CHANGED)
+    return [f"{plural(n, 'match has', 'matches have')} changes not published."] if n else []
+
+
+#: ``(stage, matches) -> [text]``: further things Continue should mention.
+EXTRA_CHECKS: list[Callable[[Stage, list[Match]], list[str]]] = [
+    _internal_matches,
+    _unpublished_changes,
+]
 
 
 def plural(n: int, one: str, many: str) -> str:
@@ -36,13 +55,18 @@ def plural(n: int, one: str, many: str) -> str:
 
 
 def next_destination(stage: Stage) -> tuple[str, str]:
-    """``(label, url)`` of where Continue leads: the next stage's Advance steps, else Progress."""
+    """``(label, url)`` of where Continue leads: the next stage's fixtures page, and after the
+    last stage the league page (decided 2026-11-04)."""
     following = (
         Stage.objects.filter(league=stage.league, order__gt=stage.order).order_by("order").first()
     )
     if following is not None:
-        return following.name, stage_url(following, "soccer:advance_preview")
-    return "Progress", stage_url(stage, "soccer:stage_progress")
+        return following.name, stage_url(following, "tournament:entry_list")
+    league = stage.league
+    return league.name, reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
 
 
 def stage_matches(stage: Stage) -> list[Match]:
@@ -246,7 +270,7 @@ def _steps(page: FixturesPage) -> list[dict]:
     if not page.total:
         placement, placement_state = "Nothing to schedule yet", "todo"
     else:
-        placement = f"{page.placed} of {page.total} placed"
+        placement = f"{page.placed} of {page.total} scheduled"
         placement_state = "warn" if page.unplaced else "done"
     return [
         {

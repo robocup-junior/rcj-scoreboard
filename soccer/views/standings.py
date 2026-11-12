@@ -2,21 +2,25 @@
 
 from django.db.models import Count, Max, Q
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Stage
-from soccer import run_state
+from core.roles import Cap
+from soccer import place_overrides, run_state
 from soccer.models import Match
+from soccer.overall_results import final_ranking_context
 from soccer.scoring import counted_note_context
 
 
 def _selectable_stages(league, current_stage=None):
-    """Non-draft stages plus drafts with a non-bye match; the page's own stage is always kept."""
+    """Stages with a non-bye match (standings are public, never gated by publication); the
+    page's own stage is always kept."""
     stages = list(
         Stage.objects.filter(league=league)
         .annotate(nonbye_match_count=Count("matches", filter=Q(matches__is_bye=False)))
-        .exclude(status=Stage.Status.DRAFT, nonbye_match_count=0)
+        .exclude(nonbye_match_count=0)
         .order_by("order")
     )
     if current_stage is not None and current_stage not in stages:
@@ -24,17 +28,29 @@ def _selectable_stages(league, current_stage=None):
     return stages
 
 
-def _standings_context(league, stage):
+def _standings_context(league, stage, caps=frozenset()):
     """Page context; ``stage`` is ``None`` on the empty state of a league with no stages yet."""
     context = {
         "stage": stage,
         "run_state": None,
         "has_results": False,
+        "is_final_table": False,
         "stages_for_selector": _selectable_stages(league, stage),
         "last_updated_at": None,
+        "final_ready": False,
+        "overall_rows": [],
+        "ranking": None,
+        "can_override": False,
+        "override_url": "",
+        "qualify_url": "",
+        "qual_ids": (),
+        "unpublished_ranking_change": False,
     }
+    context.update(final_ranking_context(league, caps))
     context.update(
-        counted_note_context(league.goal_diff_cap if league.league_type == "soccer" else None)
+        counted_note_context(
+            league.goal_diff_cap if league.league_type == "soccer" else None, league
+        )
     )
     if stage is not None:
         state = run_state.get_stage_run_state(stage)
@@ -42,6 +58,44 @@ def _standings_context(league, stage):
         context["has_results"] = any(state.by_status.get(s) for s in Match.REPORTED_STATUSES)
         matches = Match.objects.filter(stage=stage)
         context["last_updated_at"] = matches.aggregate(m=Max("updated_at"))["m"]
+        # The league's last stage with every match closed: its table is the final ranking (W-32).
+        last = Stage.objects.filter(league=league).order_by("-order").first()
+        context["final_ready"] = bool(
+            last is not None
+            and last.pk == stage.pk
+            and state.total
+            and not state.blocking_count
+            and context["has_results"]
+        )
+        # The wording "Final ranking" is the declaration: published by hand (D-V4-14); the
+        # table itself stays public as the live standings.
+        context["is_final_table"] = context["final_ready"] and context["final_visible"]
+        # Organizer overrides of the shown places (computed outcomes stay as they are).
+        shown = place_overrides.shown_for(stage, caps)
+        context["overall_rows"] = place_overrides.apply_to_standings(state.standings_overall, shown)
+        context["overall_rows"], context["qual_ids"] = place_overrides.apply_qualification(
+            context["overall_rows"], state.cut, caps, stage
+        )
+        context["qualify_url"] = (
+            reverse(
+                "soccer:qualify_override",
+                kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+            )
+            if state.cut is not None
+            else ""
+        )
+        if state.final_ranking is not None:
+            context["ranking"] = place_overrides.apply_to_ranking(state.final_ranking, shown)
+        context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived
+        context["override_url"] = reverse(
+            "soccer:place_override",
+            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        context["unpublished_ranking_change"] = Cap.SCHEDULE_EDIT in caps and (
+            place_overrides.unpublished_change(
+                league, stage.pk if place_overrides.is_final_stage(stage) else None
+            )
+        )
     return context
 
 
@@ -57,11 +111,15 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, LeagueScopedMixin, Templa
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**_standings_context(self.league, None), **kwargs)
+        return super().get_context_data(
+            **_standings_context(self.league, None, self.staff.caps(self.league)), **kwargs
+        )
 
 
 class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**_standings_context(self.league, self.stage), **kwargs)
+        return super().get_context_data(
+            **_standings_context(self.league, self.stage, self.staff.caps(self.league)), **kwargs
+        )

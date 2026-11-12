@@ -83,8 +83,8 @@ def test_rows_count_five_minutes_from_the_first_whole_hour():
 
 def test_an_empty_calendar_gets_a_default_working_day():
     grid = build_calendar(ctx_for(), only=[Fixed([], [])])
-    assert grid.first == T(8)
-    assert grid.rows == 10 * 12
+    assert grid.first == T(9)
+    assert grid.rows == 8 * 12
     assert grid.empty
 
 

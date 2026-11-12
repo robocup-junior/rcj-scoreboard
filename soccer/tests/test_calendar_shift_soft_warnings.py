@@ -39,7 +39,14 @@ def test_confirmed_shift_accepts_the_actual_soft_block_kind(host_client, stage, 
         confirmed = post(
             host_client,
             api("calendar_shift", tournament),
-            {**payload, "confirm": {"shift": True, "token": asked.json().get("token", "")}},
+            {
+                **payload,
+                "confirm": {
+                    "shift": True,
+                    "published": True,
+                    "token": asked.json().get("token", ""),
+                },
+            },
         )
         assert confirmed.status_code == 200, confirmed.content
     chain[0].refresh_from_db()

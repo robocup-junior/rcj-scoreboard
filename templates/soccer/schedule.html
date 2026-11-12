@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz picklist_tags %}
 
 {% block title %}Schedule · {{ tournament.name }}{% endblock %}
 
@@ -11,9 +11,9 @@
 {# The active filters stay in the heading so a printed copy says what it covers. #}
 {% block tournament_heading %}
   {{ tournament.name }} · Schedule
-  {% if filter_league %}<span class="lg-code">{{ filter_league }}</span>{% endif %}
+  {% for abbrev in filter_leagues %}<span class="lg-code">{{ abbrev }}</span>{% endfor %}
   {% if filter_date %}<span class="text-muted">{{ filter_date|date:"D j M" }}</span>{% endif %}
-  {% for f in fields %}{% if f.pk == filter_field %}<span class="text-muted">{{ f.name }}</span>{% endif %}{% endfor %}
+  {% for f in fields %}{% if f.pk in filter_field_ids %}<span class="text-muted">{{ f.name }}</span>{% endif %}{% endfor %}
 {% endblock %}
 
 {% block tournament_actions %}
@@ -24,35 +24,21 @@
 {% endblock %}
 
 {% block tournament_content %}
-  <form method="get" class="schedule-filters d-print-none" role="search" aria-label="Filter the schedule">
-    <label class="inline-form">
+  <form method="get" class="schedule-filters d-print-none" role="search" aria-label="Filter the schedule" data-auto-submit>
+    <div class="inline-form">
       <span class="text-muted">League</span>
-      <select name="league" onchange="this.form.submit()">
-        <option value="">All</option>
-        {% for lg in leagues %}
-          <option value="{{ lg.abbrev }}"{% if lg.abbrev == filter_league %} selected{% endif %}>{{ lg.abbrev }} · {{ lg.name }}</option>
-        {% endfor %}
-      </select>
-    </label>
+      {% picklist "league" league_pick selected=filter_leagues popover="Leagues" id="schedule-league" %}
+    </div>
+    <div class="inline-form">
+      <span class="text-muted">Field</span>
+      {% picklist "field" field_pick selected=filter_field_ids popover="Fields" id="schedule-field" %}
+    </div>
     <label class="inline-form">
       <span class="text-muted">Day</span>
-      <select name="date" onchange="this.form.submit()">
-        <option value="">All</option>
-        {% for d in days %}
-          <option value="{{ d|date:'Y-m-d' }}"{% if d == filter_date %} selected{% endif %}>{{ d|date:"D j M" }}</option>
-        {% endfor %}
-      </select>
+      <input type="date" name="date" class="form-control form-control-sm"
+             value="{% if filter_date %}{{ filter_date|date:'Y-m-d' }}{% endif %}">
     </label>
-    <label class="inline-form">
-      <span class="text-muted">Field</span>
-      <select name="field" onchange="this.form.submit()">
-        <option value="">All</option>
-        {% for f in fields %}
-          <option value="{{ f.pk }}"{% if f.pk == filter_field %} selected{% endif %}>{{ f.name }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <noscript><button type="submit" class="btn btn-sm">Filter</button></noscript>
+    <button type="submit" class="btn btn-sm">Filter</button>
     {% if active_filters %}<a class="btn btn-sm btn-link" href="{% url 'soccer:schedule' slug=tournament.slug %}">Clear</a>{% endif %}
   </form>
 
@@ -86,9 +72,9 @@
                 <td data-label="League"><span><span class="pill mute">{{ m.stage.league.abbrev }}</span> <span class="text-muted">{{ m.stage.name }}</span></span></td>
                 <td class="progress-teams" data-label="Teams">
                   <span class="progress-team-pair">
-                    <span class="progress-team">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</span>
+                    <span class="progress-team">{{ m.shown_home }}</span>
                     <span class="progress-vs">vs</span>
-                    <span class="progress-team">{{ m.away_team.name|default:m.away_placeholder|default:"—" }}</span>
+                    <span class="progress-team">{{ m.shown_away }}</span>
                   </span>
                 </td>
                 <td data-label="Field">
@@ -100,6 +86,7 @@
                 <td data-label="Status / result">
                   <span class="progress-status-result">
                     <span class="status-pill status-{{ m.status }}">{{ m.get_status_display }}</span>
+                    {% if m.is_internal %}<span class="pill mute" data-publish-state="internal">Internal</span>{% endif %}
                     {% if m.home_goals is not None and m.away_goals is not None %}<span class="progress-result mono">{{ m.home_goals }}–{{ m.away_goals }}</span>{% endif %}
                   </span>
                 </td>

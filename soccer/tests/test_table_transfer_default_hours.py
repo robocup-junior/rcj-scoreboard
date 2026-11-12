@@ -10,6 +10,7 @@ from core.hours import TournamentHours, effective_windows
 from core.tests.factories import FieldFactory
 from soccer.models import FieldAvailability, FieldHoursDay
 from soccer.tests.scheduling_helpers import at, scheduled_match, slot_25
+from tests.calendar_tokens import with_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -27,16 +28,21 @@ def fields(tournament, league):
 
 
 def post_move(client, tournament, source, target, *, mode="move", since=None, preview=False):
+    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
     return client.post(
-        reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug}),
+        url,
         json.dumps(
-            {
-                "source": source.pk,
-                "target": target.pk,
-                "since": (since or at(tournament, 14)).strftime("%Y-%m-%dT%H:%M"),
-                "availability": mode,
-                "preview": preview,
-            }
+            with_tokens(
+                {
+                    "source": source.pk,
+                    "target": target.pk,
+                    "since": (since or at(tournament, 14)).strftime("%Y-%m-%dT%H:%M"),
+                    "availability": mode,
+                    "preview": preview,
+                },
+                client,
+                url,
+            )
         ),
         content_type="application/json",
     )
@@ -161,3 +167,24 @@ def test_none_mode_and_unprivileged_caller_do_not_decide_default_days(
     assert response.status_code == 200 and not response.json()["availability"]
     assert not FieldAvailability.objects.filter(field__in=fields).exists()
     assert not FieldHoursDay.objects.filter(field__in=fields).exists()
+
+
+def test_transfer_with_missing_match_token_is_refused(host_client, tournament, stage, fields):
+    source, target = fields
+    match = scheduled_match(stage, field=source, start=at(tournament, 14))
+    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
+    response = host_client.post(
+        url,
+        json.dumps(
+            {
+                "source": source.pk,
+                "target": target.pk,
+                "since": at(tournament, 14).strftime("%Y-%m-%dT%H:%M"),
+                "availability": "move",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert response.status_code == 409
+    match.refresh_from_db()
+    assert match.field == source

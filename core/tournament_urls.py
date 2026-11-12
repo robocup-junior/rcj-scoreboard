@@ -17,6 +17,7 @@ from core.views import (
     join,
     league,
     outgoing_mails,
+    publish_popup,
     referee,
     referee_calendar,
     referee_import,
@@ -282,11 +283,7 @@ urlpatterns = [
     path("setup/plans/", setup_wizard.SetupPlansRedirect.as_view(), name="setup_plans"),
     path("setup/people/", setup_wizard.SetupPeopleRedirect.as_view(), name="setup_people"),
     path("setup/review/", setup_wizard.SetupOverviewView.as_view(), name="setup_review"),
-    path(
-        "setup-checklist/",
-        tournament.SetupChecklistToggleView.as_view(),
-        name="setup_checklist_toggle",
-    ),
+    path("visibility/", tournament.TournamentVisibilityView.as_view(), name="visibility"),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
     path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(
@@ -325,6 +322,12 @@ urlpatterns = [
     ),
     path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
     path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
+    path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
+    path(
+        "calendar/publish/preview/",
+        publish_popup.CalendarPublishPreviewView.as_view(),
+        name="calendar_publish_preview",
+    ),
     path(
         "calendar/event-move/",
         calendar_api.CalendarEventMoveView.as_view(),
@@ -401,6 +404,11 @@ urlpatterns = [
         "team-events/<int:pk>/cancel/",
         team_event.TeamEventCancelView.as_view(),
         name="team_event_cancel",
+    ),
+    path(
+        "team-events/<int:pk>/reinstate/",
+        team_event.TeamEventReinstateView.as_view(),
+        name="team_event_reinstate",
     ),
     path(
         "team-events/<int:pk>/delete/",
@@ -486,6 +494,11 @@ urlpatterns = [
         "notifications/",
         outgoing_mails.OutgoingRedirectView.as_view(),
         name="notification_log",
+    ),
+    path(
+        "notifications/welcome/",
+        notification_views.WelcomeEmailView.as_view(),
+        name="notification_welcome",
     ),
     path(
         "notifications/lookup/",

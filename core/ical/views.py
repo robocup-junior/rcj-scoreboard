@@ -239,7 +239,7 @@ class ICalLinkCreateView(_LinkAction):
                 return redirect(self.url("tournament:ical_links"))
         elif scope == "event":
             if not self.is_host:
-                raise PermissionDenied(role_denied_message("hosts", self.tournament))
+                raise PermissionDenied(role_denied_message("organizers", self.tournament))
         else:
             messages.error(request, "Choose what the link is for.")
             return redirect(self.url("tournament:ical_links"))
@@ -268,7 +268,7 @@ class _ObjectAction(_LinkAction):
         )
 
     def permission_denied_message(self) -> str:
-        return role_denied_message("hosts", self.tournament)
+        return role_denied_message("organizers", self.tournament)
 
 
 class ICalLinkRotateView(_ObjectAction):

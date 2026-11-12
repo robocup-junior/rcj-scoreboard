@@ -1,0 +1,29 @@
+{% comment %}Organizer mark of qualified / not qualified against the computed cut. Expects row, and optionally can_override, qualify_url and csrf_token.{% endcomment %}
+{% if row.qual_overridden %}
+  <span class="pill warn" data-qualify-overridden title="An organizer marked this team {% if row.qual_computed %}not qualified{% else %}qualified{% endif %} by hand{% if row.qual_reason %}. Reason: {{ row.qual_reason }}{% endif %}">overridden: {% if row.qual_computed %}not qualified{% else %}qualified{% endif %}</span>
+  <span class="muted small">computed {% if row.qual_computed %}qualified{% else %}not qualified{% endif %}{% if row.qual_reason %} · {{ row.qual_reason }}{% endif %}</span>
+{% endif %}
+{% if can_override and qualify_url %}
+  <details class="d-inline-block qualify-override">
+    <summary class="small">{% if row.qual_overridden %}Change qualification{% else %}Override qualification{% endif %}</summary>
+    <form method="post" action="{{ qualify_url }}" class="d-flex flex-wrap gap-1 align-items-center">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <input type="hidden" name="team" value="{{ row.team.pk }}">
+      <select name="qualifies" class="form-select form-select-sm" aria-label="Qualification" required>
+        <option value="">Choose</option>
+        <option value="yes">Qualified</option>
+        <option value="no">Not qualified</option>
+      </select>
+      <input type="text" name="reason" maxlength="200" required class="form-control form-control-sm" placeholder="Short reason" aria-label="Reason">
+      <button type="submit" name="action" value="set" class="btn btn-sm btn-primary">Set</button>
+    </form>
+    {% if row.qual_overridden %}
+      <form method="post" action="{{ qualify_url }}"
+            data-confirm-label="Reset to the computed cut" data-confirm="Reset {{ row.team.name }} to the computed cut ({% if row.qual_computed %}qualified{% else %}not qualified{% endif %})? The mark you set and its reason are removed, and Advance pre-ticks by the computed cut again.">
+        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+        <input type="hidden" name="team" value="{{ row.team.pk }}">
+        <button type="submit" name="action" value="reset" class="btn btn-sm">Reset to computed</button>
+      </form>
+    {% endif %}
+  </details>
+{% endif %}

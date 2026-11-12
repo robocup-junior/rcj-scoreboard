@@ -6,6 +6,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.models import Field, Stage, Team
+from core.visibility import Visibility
 from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
 
@@ -13,6 +14,15 @@ def match_code(abbrev: str, order: int, sequence: int, is_bye: bool = False) -> 
     """The code a stage match gets by default: ``IR#2:07`` (``:BYE`` for a bye)."""
     base = f"{abbrev}#{order}:{sequence:02d}"
     return f"{base}:BYE" if is_bye else base
+
+
+class MatchQuerySet(models.QuerySet):
+    def published(self):
+        """Matches teams, notifications, calendar feeds and the public schedule may show."""
+        return self.filter(visibility=Visibility.PUBLISHED)
+
+    def internal(self):
+        return self.filter(visibility=Visibility.INTERNAL)
 
 
 class Match(models.Model):
@@ -156,14 +166,41 @@ class Match(models.Model):
         ),
     )
 
+    # Publication is per match (2026-11-03). Publishing a round or stage is a bulk action
+    # (``soccer.publishing``). ``published_at`` doubles as the change marker: it is set on
+    # publish and on republish and cleared on unpublish. Neither bumps ``version``.
+    visibility = models.CharField(
+        max_length=10, choices=Visibility.choices, default=Visibility.INTERNAL
+    )
+    published_at = models.DateTimeField(null=True, blank=True)
+    hide_placeholders = models.BooleanField(
+        default=False,
+        help_text=(
+            "Show an empty slot as 'Opponent to be decided' instead of its placeholder "
+            "('Winner SF1'). Only matters while a side has no team."
+        ),
+    )
+    # Set when a match was added to a round whose other matches are all published: the host
+    # is asked "Publish this one too?" (see ``soccer.publishing``) until they answer.
+    publish_prompt_pending = models.BooleanField(default=False)
+    # What teams and the public see (``soccer.published``): written on publish, cleared on
+    # unpublish. Staff can change the working values without touching it.
+    published_snapshot = models.JSONField(null=True, blank=True)
+
     version = models.PositiveIntegerField(default=0)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = MatchQuerySet.as_manager()
+
     class Meta:
         ordering = ["stage", "sequence", "id"]
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(visibility__in=["internal", "published"]),
+                name="soccer_match_visibility_valid",
+            ),
             models.UniqueConstraint(
                 fields=["stage", "sequence"],
                 name="soccer_match_stage_sequence_uniq",
@@ -227,12 +264,30 @@ class Match(models.Model):
         return self.code or f"Match #{self.pk or '?'}"
 
     def save(self, *args, **kwargs):
+        if getattr(self, "_published_view", False):
+            raise RuntimeError("A published view of a match is read-only; save the real row.")
         self.clean()
+        if self.pk is None:
+            self.fix_duration()
         if self.pk is not None:
             self.version = (self.version or 0) + 1
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = list(set(kwargs["update_fields"]) | self._AUTOFILL_FIELDS)
         super().save(*args, **kwargs)
+
+    def fix_duration(self):
+        """Give a new match its duration from the default of this moment (decision P-2).
+
+        Later changes to the league or template default never touch existing matches.
+        Every creation path goes through ``save()`` except ``bulk_create``, which calls this.
+        """
+        if self.duration is None and self.stage_id:
+            league = self.stage.league
+            override = getattr(league, "schedule_overrides", None)
+            if override is not None and override.match_duration is not None:
+                self.duration = override.match_duration
+            else:
+                self.duration = league.tournament.schedule_template.default_match_duration
 
     def clean(self):
         """Normalise then validate; shared by save() and ModelForm callers."""
@@ -246,6 +301,48 @@ class Match(models.Model):
 
     NOT_SCHEDULED_LABEL = "Not scheduled"
     PAIRING_PENDING_LABEL = "Pairing pending"
+
+    @property
+    def is_published(self) -> bool:
+        return self.visibility == Visibility.PUBLISHED
+
+    @property
+    def publish_state(self) -> str:
+        """``internal``, ``published`` or ``changed`` (published, with unpublished changes)."""
+        from soccer.published import publish_state
+
+        return publish_state(self)
+
+    @property
+    def publish_state_label(self) -> str:
+        from soccer.published import STATE_LABELS
+
+        return STATE_LABELS[self.publish_state]
+
+    @property
+    def unpublished_changes(self) -> list[str]:
+        """Names of the working values that differ from what is published."""
+        from soccer.published import differences
+
+        return differences(self)
+
+    def side_label_for_teams(self, side: str) -> str:
+        """The side as teams and the public see it: the team, else the placeholder text, or
+        "Opponent to be decided" when this match hides its placeholders."""
+        team = getattr(self, f"{side}_team")
+        if team is not None:
+            return team.name
+        return (
+            "Opponent to be decided" if self.hide_placeholders else getattr(self, f"{side}_label")
+        )
+
+    @property
+    def public_home_label(self) -> str:
+        return self.side_label_for_teams("home")
+
+    @property
+    def public_away_label(self) -> str:
+        return self.side_label_for_teams("away")
 
     @property
     def is_unscheduled(self) -> bool:

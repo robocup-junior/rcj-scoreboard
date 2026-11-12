@@ -203,10 +203,15 @@ def test_publish_counts_and_the_confirm_page(client, world):
     second.teams.set([other])
     counts = affected_recipients(world.tournament, [first, second])
     assert counts["addresses"] == 2 and counts["teams"] == 2 and counts["batch_minutes"] == 10
-    page = reverse("tournament:team_event_publish", kwargs={"slug": world.tournament.slug})
-    html = host_client.get(page).content.decode()
-    assert "notifies about 2 addresses" in html
-    host_client.post(page)
+    from tests.helpers import publish_items
+
+    preview = host_client.get(
+        reverse("tournament:calendar_publish_preview", kwargs={"slug": world.tournament.slug}),
+        {"items": f"event:{first.pk},event:{second.pk}"},
+    ).json()
+    assert preview["notify"]["addresses"] == 2 and preview["notify"]["teams"] == 2
+    done = publish_items(host_client, world.tournament, [("event", first.pk), ("event", second.pk)])
+    assert done.status_code == 200
     assert not TeamEvent.objects.filter(published_at__isnull=True).exists()
 
 
@@ -221,8 +226,11 @@ def test_publish_page_says_so_when_notifications_are_off(host_client, tournament
     )
     row.teams.set([team])
     assert affected_recipients(tournament, [row]) is None
-    page = reverse("tournament:team_event_publish", kwargs={"slug": tournament.slug})
-    assert "Notifications are off" in host_client.get(page).content.decode()
+    preview = host_client.get(
+        reverse("tournament:calendar_publish_preview", kwargs={"slug": tournament.slug}),
+        {"items": f"event:{row.pk}"},
+    ).json()
+    assert preview["items"] and preview["notify"] is None
 
 
 def test_the_provider_query_count_is_flat(world):
@@ -401,6 +409,7 @@ def test_a_host_records_an_accounts_consent_and_it_welcomes_at_once(client, worl
     from tests.helpers import make_caller
 
     user = staff_account(world, optin=False)
+    make(world)  # something published: the welcome mail waits for the first publish
     client.force_login(make_caller("host", world.tournament))
     url = reverse("tournament:team_event_people", kwargs={"slug": world.tournament.slug})
     assert client.post(url, {f"notify_{user.pk}": "on"}).status_code == 400

@@ -1,7 +1,5 @@
 """Team roster (per-league and tournament-wide) and CRUD views."""
 
-import re
-
 import pytest
 from django.urls import reverse
 
@@ -276,8 +274,7 @@ def test_delete_blocked_message_names_the_blockers(
     assert not any(text in error for text in absent)
 
 
-# The per-team button; the sidebar's tournament-wide "Schedule" tool also ends in ">Schedule</a>".
-SCHEDULE_BUTTON = re.compile(r'/teams/\d+/schedule/"\s*>Schedule</a>')
+SCHEDULE_BUTTON = b">Public team schedule</a>"
 
 
 def _links_volunteer(client, tournament):
@@ -303,10 +300,10 @@ def test_lists_link_every_team_row_to_its_schedule_for_staff(
         else client_for(role)
     )
     body = caller.get(url).content.decode()
-    assert len(SCHEDULE_BUTTON.findall(body)) == 2
+    assert body.count(SCHEDULE_BUTTON.decode()) == 2
     for row_team in (team, other):
         schedule = _url("team_schedule", league, team_pk=row_team.pk)
-        assert f'href="{schedule}">Schedule</a>' in " ".join(body.split())
+        assert f'href="{schedule}">Public team schedule</a>' in " ".join(body.split())
 
 
 @pytest.mark.parametrize("role", ["anon", "viewer"])
@@ -317,7 +314,7 @@ def test_lists_keep_visitors_on_the_team_name_link(
     """Visitors get no Schedule button and no Actions column; the name links to the schedule."""
     url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
     body = client_for(role).get(url).content.decode()
-    assert not SCHEDULE_BUTTON.search(body)
+    assert SCHEDULE_BUTTON.decode() not in body
     assert ">Actions</th>" not in body
     assert f'href="{_url("team_schedule", league, team_pk=team.pk)}"' in body
 
@@ -325,12 +322,12 @@ def test_lists_keep_visitors_on_the_team_name_link(
 def test_team_page_links_to_the_team_schedule(host_client, league, team):
     body = host_client.get(_url("team_edit", league, pk=team.pk)).content.decode()
     schedule = _url("team_schedule", league, team_pk=team.pk)
-    assert f'href="{schedule}">Schedule</a>' in body
+    assert f'href="{schedule}">Public team schedule</a>' in body
     assert host_client.get(schedule).status_code == 200
 
 
 def test_new_team_page_has_no_schedule_link(host_client, league):
-    assert not SCHEDULE_BUTTON.search(host_client.get(_url("team_create", league)).content.decode())
+    assert SCHEDULE_BUTTON not in host_client.get(_url("team_create", league)).content
 
 
 def _tournament_url(name, league):

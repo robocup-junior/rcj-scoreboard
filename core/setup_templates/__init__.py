@@ -76,6 +76,8 @@ class SoccerSpec:
     tables: tuple[TableBatchSpec, ...]
     profile_name: str
     stage_plan: tuple[PlanStageSpec, ...]
+    #: Minutes a team needs between two of its non-match items (EVT-4: 15).
+    transition_minutes: int = 15
 
 
 @dataclass(frozen=True)
@@ -246,6 +248,7 @@ def _soccer(raw, source: str) -> SoccerSpec:
             "tables",
             "profile_name",
             "stage_plan",
+            "transition_minutes",
         },
     )
     anchor = s.get("grid_anchor")
@@ -286,4 +289,7 @@ def _soccer(raw, source: str) -> SoccerSpec:
         tables=tuple(tables),
         profile_name=_str(s, "profile_name", where) if "profile_name" in s else "",
         stage_plan=tuple(plan),
+        transition_minutes=_int(
+            s.get("transition_minutes", 15), source, "soccer.transition_minutes", low=0, high=240
+        ),
     )

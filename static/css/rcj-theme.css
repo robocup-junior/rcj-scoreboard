@@ -16,6 +16,8 @@
   --accent: #f26223;
   --accent-h: #d9531a;
   --accent-soft: #fdf2f0;
+  /* The days between a picked first and last day: the accent faded toward the page (WZ-06). */
+  --accent-range: color-mix(in srgb, var(--accent) 25%, var(--bg));
   --emphasis: #4d0b18;
   --emphasis-h: #3a0812;
   --emphasis-soft: #f5e8e8;
@@ -1030,38 +1032,9 @@ textarea.form-control { line-height: 1.5; }
 .date-range-grid .dn { color: var(--mute); padding: 2px 0; }
 .date-range-grid button { border: 0; background: transparent; padding: 4px 0; border-radius: 4px; font: inherit; color: var(--ink); cursor: pointer; }
 .date-range-grid button:hover { background: var(--line); }
-.date-range-grid button.in { background: var(--accent-soft); }
+.date-range-grid button.in { background: var(--accent-range); }
+.date-range-grid button.in:hover { background: color-mix(in srgb, var(--accent) 38%, var(--bg)); }
 .date-range-grid button.s, .date-range-grid button.e { background: var(--accent); color: #fff; }
-.setup-steps { list-style: none; margin: 0; padding: 0; }
-.setup-step {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-  font-size: 13px;
-}
-.setup-step:first-child { border-top: 0; }
-.setup-step-mark {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 1px solid var(--line-2);
-  color: var(--mute);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'Geist Mono', monospace;
-  font-size: 11px;
-}
-.setup-step.done .setup-step-mark { color: var(--ok); border-color: rgba(21,128,61,.3); background: var(--ok-soft); }
-.setup-step-body { flex: 1; min-width: 0; }
-.setup-step-title { font-weight: 500; color: var(--ink); display: flex; gap: 8px; align-items: center; }
-.setup-step-hint { color: var(--mute); margin-top: 2px; }
-.setup-step-hint strong { color: var(--ink-2); font-weight: 600; }
-.setup-step-count { color: var(--mute); font-size: 12px; }
-
 /* Referee join link: QR code beside the copyable URL */
 .join-link { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .join-qr-svg { display: block; width: 168px; height: 168px; border: 1px solid var(--line); border-radius: 6px; }
@@ -1828,6 +1801,8 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 
 /* Standings mobile card */
 .table.standings .st-meta { display: none; }
+.table.standings .st-tie { display: block; font-size: 0.7rem; font-weight: 400; color: var(--mute); white-space: nowrap; }
+@media screen and (max-width: 760px) {
 @media screen and (max-width: 760px) {
   .table.standings thead { display: none; }
   .table.standings > tbody > tr {
@@ -2738,6 +2713,46 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .audience-tree .aud-contacts[data-inactive] { opacity: 0.45; }
 .audience-tree.aud-everyone [data-aud-main] .pl-group { opacity: 0.6; }
 .audience-tree .aud-live ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+
+/* The one confirmation and warning dialog (rcj.dialog; templates/_dialog.html). Semi-modal:
+   a non-modal <dialog>, so the page behind keeps scrolling; the scrim covers the frame only. */
+.rcj-dialog {
+  position: fixed; top: 5rem; left: 50%; transform: translateX(-50%); margin: 0; z-index: 1070;
+  width: min(32rem, calc(100vw - 2rem)); padding: 1rem 1.25rem; border: 1px solid var(--line-2, #d4cdd2);
+  border-radius: .5rem; background: var(--surface, #fff); color: var(--ink, inherit);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 30%);
+}
+.rcj-dialog.rcj-anchored { position: absolute; transform: none; }
+.rcj-dialog-title { font-size: 1.05rem; margin: 0 0 .5rem; }
+.rcj-dialog-box { border-radius: .4rem; padding: .1rem 0; }
+.rcj-dialog-box.rcj-tone-amber { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); padding: .5rem .8rem; }
+.rcj-dialog-box.rcj-tone-red { background: #fbe4e2; color: #8a1c14; border: 1px solid #b3261e; padding: .5rem .8rem; }
+.rcj-dialog-box.rcj-tone-info { background: rgb(45 111 224 / 12%); border: 1px solid #2d6fe0; padding: .5rem .8rem; }
+.rcj-dialog-p { margin: 0 0 .4rem; }
+.rcj-dialog-p:last-child { margin-bottom: 0; }
+.rcj-dialog-head { font-weight: 600; margin: 0 0 .35rem; }
+.rcj-dialog-lines, .rcj-dialog-warnings { margin: 0; padding-left: 1.1rem; }
+.rcj-dialog-warnings { list-style: none; padding-left: 0; }
+.rcj-warning { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; margin-bottom: .25rem; }
+.rcj-dot { width: .6rem; height: .6rem; border-radius: 50%; flex: none; background: #b3261e; }
+.rcj-warning-amber .rcj-dot { background: #c88a00; }
+.rcj-mute { flex-basis: 100%; margin-left: 1.1rem; font-size: .82rem; opacity: .85; }
+.rcj-dialog-extras { display: flex; flex-direction: column; gap: .35rem; margin-top: .6rem; font-size: .9rem; }
+.rcj-need { color: #b00020; font-weight: 600; }
+.rcj-dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .9rem; }
+.rcj-scrim { position: absolute; inset: 0; background: rgb(0 0 0 / 16%); z-index: 1060; }
+.rcj-dialog [hidden], [data-item-box] [hidden], [data-status-cancelled][hidden] { display: none !important; }
+/* Setup options on the tournament form: "default" / "changed" markers (WZ-06, js/setup_options.js) */
+.setup-opt { display: flex; align-items: flex-start; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); }
+.setup-opt:first-of-type { border-top: 0; }
+.setup-opt-body { flex: 1; min-width: 0; }
+.setup-opt-roles { display: block; }
+.setup-opt-head { margin-top: 4px; }
+.setup-opt-chip { flex: none; display: inline-block; font-size: 11px; line-height: 1.6; padding: 0 8px; border-radius: 10px; color: var(--mute); background: var(--surface-2); border: 1px solid var(--line-2); white-space: nowrap; }
+.setup-opt-chip[data-state="changed"] { color: var(--warn); background: var(--warn-soft); border-color: rgba(138,90,0,.3); }
+.setup-opt-foot { padding-top: 8px; border-top: 1px solid var(--line); }
+.pl-row[data-chip]::after { content: attr(data-chip); margin-left: auto; font-size: 11px; padding: 0 8px; border-radius: 10px; color: var(--mute); background: var(--surface-2); border: 1px solid var(--line-2); }
+.pl-row[data-chip="changed"]::after { color: var(--warn); background: var(--warn-soft); border-color: rgba(138,90,0,.3); }
 /* Print: schedule and standings as plain tables without the app chrome. The phone
    layouts above are screen-only because a portrait page is narrower than 760px. */
 @media print {

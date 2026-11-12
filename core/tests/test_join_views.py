@@ -502,7 +502,7 @@ class TestJoinThroughALink:
         assert req.join_link.label == "Helpers Saturday"
         assert [t.recipient for t in PendingToast.objects.all()] == [host]
         page = client.get(_join_url(request_code))
-        assert page.status_code == 200 and b"waiting for approval" in page.content
+        assert page.status_code == 200 and b"on the wait list" in page.content
 
     def test_a_second_request_while_pending_is_not_made(
         self, client, joiner, tournament, request_code
@@ -527,7 +527,7 @@ class TestJoinThroughALink:
         )
         host = client_for("host")
         html = host.get(
-            reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+            reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
         ).content.decode()
         assert "via Helpers Saturday" in html
         import re
@@ -601,10 +601,11 @@ class TestAutoApproveLink:
 
     def test_form_reflects_effective_auto_approval(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False
-        link = JoinLink.create_for(tournament, auto_approve=True)
-        assert "Send request" in client.get(_join_url(link.code)).content.decode()
-        link.role_keys = ["soccer.scorekeeper"]
-        link.save(update_fields=["role_keys"])
+        roleless_link = JoinLink.create_for(tournament, auto_approve=True)
+        roleless_html = client.get(_join_url(roleless_link.code)).content.decode()
+        assert "Send request" in roleless_html  # no preset roles means approval is still required
+        assert "Join as referee" not in roleless_html
+        link = JoinLink.create_for(tournament, auto_approve=True, role_keys=["soccer.scorekeeper"])
         assert "Join as referee" in client.get(_join_url(link.code)).content.decode()
 
 

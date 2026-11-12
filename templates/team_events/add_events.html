@@ -9,21 +9,7 @@
   <nav class="small text-muted mb-2" aria-label="Breadcrumb">
     <a href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a> &rarr; {{ event.name }} ({{ event.get_kind_display }}) &rarr; Edit
   </nav>
-  <div class="alert alert-{% if status_line.state == 'changed' %}warning{% elif status_line.state == 'draft' %}secondary{% else %}success{% endif %} mb-3" role="status" data-status-line>
-    <strong>{{ status_line.label }}</strong>
-    {% if status_line.state == "changed" %}
-      {{ status_line.since }} &mdash; {{ status_line.changes|join:", " }}{% if status_line.still %} &middot; {{ status_line.still }}{% endif %}
-      <div class="mt-2 d-flex flex-wrap gap-2 align-items-start">
-        <a class="btn btn-sm btn-primary" href="{{ status_line.publish_url }}">Publish the change</a>
-        <form method="post" action="{{ status_line.discard_url }}" class="d-inline">
-          {% csrf_token %}
-          {% include "_replace_confirm.html" with label="Discard the change" replaces=status_line.replaces by=status_line.by confirm="Yes, discard the change" small=True kind="danger" %}
-        </form>
-      </div>
-    {% elif status_line.state == "draft" %}
-      Only the organizers see it until you publish it.
-    {% endif %}
-  </div>
+  {% include "team_events/_publication_status.html" %}
 {% endif %}
 <form method="post" id="add-events-form" novalidate data-plan-url="{{ plan_url }}" data-probe-url="{{ probe_url }}"
       data-prefill-day="{{ prefill.day }}" data-prefill-start="{{ prefill.start }}"{% if edit %} data-edit="1" data-exclude-event="{{ event.pk }}"{% endif %}>
@@ -33,12 +19,12 @@
   {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
   {% include "team_events/_warnings.html" %}
   <input type="hidden" name="public_present" value="1">
-  {% if edit %}<input type="hidden" name="reminders_present" value="1">{{ form.status }}{% else %}{{ form.skip_teams }}{% endif %}
+  {% if edit %}<input type="hidden" name="reminders_present" value="1">{% else %}{{ form.skip_teams }}{% endif %}
   {{ form.items_json }}
   <div class="row g-3">
     <div class="col-12 col-lg-8">
       {% include "tournament/_form_field.html" with field=form.name %}
-      {% include "tournament/_form_field.html" with field=form.kind %}
+      {% include "tournament/_form_field.html" with field=form.categories %}
       <fieldset class="mb-3">
         <legend class="h6">Scheduling</legend>
         <div class="btn-group" role="group" aria-label="Scheduling" data-scheduling-segment>
@@ -109,6 +95,25 @@
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
+{% if edit %}
+<section class="border rounded p-3 mt-4" aria-labelledby="item-box-h" data-item-box
+         data-name="{{ item_box.name }}" data-token="{{ item_box.token }}" data-lead="{{ item_box.lead }}" data-foreign="{{ item_box.foreign }}"
+         data-cancel-warning="{{ item_box.cancel_warning }}" data-reinstate-warning="{{ item_box.reinstate_warning }}"
+         data-delete-warning="{{ item_box.delete_warning }}">
+  <h2 class="h6" id="item-box-h">Cancel or delete this calendar item</h2>
+  <p class="small text-muted">Cancel keeps it on the calendar and the schedules as cancelled. Delete removes it for good.</p>
+  <div class="d-flex flex-wrap gap-2">
+    {# Without JavaScript: Cancel and Delete lead to the confirmation page, Reinstate posts. #}
+    <a class="btn btn-outline-secondary" href="{{ item_box.cancel_url }}" data-item-cmd="cancel" data-url="{{ item_box.cancel_url }}"{% if item_box.cancelled %} hidden{% endif %}>Cancel the calendar item&hellip;</a>
+    <form method="post" action="{{ item_box.reinstate_url }}" class="d-inline" data-item-cmd="reinstate" data-url="{{ item_box.reinstate_url }}"{% if not item_box.cancelled %} hidden{% endif %}>
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-secondary">Reinstate the calendar item&hellip;</button>
+    </form>
+    <a class="btn btn-outline-danger" href="{{ item_box.delete_url }}" data-item-cmd="delete" data-url="{{ item_box.delete_url }}">Delete the calendar item&hellip;</a>
+  </div>
+</section>
+<script src="{% static 'js/item_commands.js' %}" defer></script>
+{% endif %}
 <div class="cal2-banner warn mt-3" data-proposed-warnings hidden><strong data-proposed-count></strong><ul class="mb-0"></ul></div>
 {{ category_info|json_script:"category-info" }}
 {% include "calendar/_component.html" %}

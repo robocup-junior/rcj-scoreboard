@@ -73,7 +73,7 @@ def test_denying_existing_referees_rescue_request_notifies_them(client):
     request = VolunteerRequest.objects.get(tournament=tournament, user=user)
     assert not request.referee
     client.force_login(host)
-    response = client.get(reverse("tournament:referee_list", kwargs={"slug": tournament.slug}))
+    response = client.get(reverse("tournament:staff_roles", kwargs={"slug": tournament.slug}))
     page = response.content
     response = client.post(
         reverse(
@@ -90,7 +90,7 @@ def test_denying_existing_referees_rescue_request_notifies_them(client):
     assert any(
         message.to == [user.email] and "declined" in message.subject for message in mail.outbox
     )
-    assert b"Denied the request" in response.content
+    assert b"Declined the request" in response.content
     assert b"They were not notified" not in response.content
     assert b"They get an email and can ask again later." in page
     assert b"They stay a referee and are not notified." not in page

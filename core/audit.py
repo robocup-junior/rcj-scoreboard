@@ -60,10 +60,16 @@ _SCOPES: dict[type[Model], str] = {}
 
 #: The only models whose entries may be written without a tournament, by label. Adding one
 #: is a decision, not a convenience: its entries never show on any tournament's Activity.
-SITE_MODELS = frozenset({"core.User", "core.RegionAdmin", "core.OrganizerRequest"})
+SITE_MODELS = frozenset(
+    {"core.User", "core.RegionAdmin", "core.OrganizerRequest", "core.ShortLink"}
+)
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()
+#: Tournament-scoped models that may still hold a few rows without a tournament (the built-in
+#: mail templates, until W3-M2-fu copies them into every tournament). Those rows write no
+#: entry; every row with a tournament is audited as usual.
+_UNSCOPED_ROWS: set[type[Model]] = set()
 #: ``additional_data`` flag of a many-to-many entry that lists exactly the members changed.
 LINKS_EXACT = "links_exact"
 #: Keys the audit layer writes; markers and ``extra`` may not set them. ``source`` and
@@ -149,6 +155,8 @@ def _involves_data(obj, action: int) -> dict:
 
 @receiver(pre_log, dispatch_uid="audit_note_action")
 def _note_action(sender, instance, action, **kwargs):
+    if sender in _UNSCOPED_ROWS and _scope_is_missing(instance):
+        return False  # auditlog: a receiver returning False cancels the entry
     if sender in _SCOPES:
         instance._audit_action = action
 
@@ -227,7 +235,17 @@ def record_state(obj: Model, *, limit: int | None = RECORD_VALUE_LIMIT) -> dict[
     return {k: v for k, v in state.items() if limit is None or len(v) <= limit}
 
 
+def _scope_is_missing(instance) -> bool:
+    try:
+        tournament_id_for(instance)
+    except AuditScopeError:
+        return True
+    return False
+
+
 def _cache_tournament_id(sender, instance, **kwargs):
+    if sender in _UNSCOPED_ROWS and _scope_is_missing(instance):
+        return
     instance._audit_tournament_id = tournament_id_for(instance)
     instance._audit_involves = involves_of(instance, LogEntry.Action.DELETE)
 
@@ -256,8 +274,12 @@ def audit_scope(model: type[Model], *, tournament: str) -> None:
     pre_save.connect(_refuse_tournament_move, sender=model, dispatch_uid=f"audit_move_{model}")
 
 
-def audit_register(model: type[Model], *, tournament: str, **auditlog_kwargs) -> None:
+def audit_register(
+    model: type[Model], *, tournament: str, unscoped_rows: bool = False, **auditlog_kwargs
+) -> None:
     audit_scope(model, tournament=tournament)
+    if unscoped_rows:
+        _UNSCOPED_ROWS.add(model)
     auditlog.register(model, **auditlog_kwargs)
     _log_exact_links(model)
 

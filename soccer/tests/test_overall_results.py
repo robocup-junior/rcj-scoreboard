@@ -1,0 +1,132 @@
+"""D-V4-14: the final ranking and the awards are published by hand."""
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import TournamentMembership
+from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory, UserFactory
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def _finished_stage(public_tournament, league):
+    stage = StageFactory(league=league)
+    a, b = (TeamFactory(league=league, name=n) for n in ("Alpha", "Bravo"))
+    for t in (a, b):
+        StageEntryFactory(stage=stage, team=t)
+    MatchFactory(
+        stage=stage,
+        home_team=a,
+        away_team=b,
+        status=Match.Status.COMPLETED,
+        home_goals=2,
+        away_goals=0,
+        reported_by=UserFactory(),
+        reported_at=timezone.now(),
+    )
+    return stage
+
+
+def _urls(stage):
+    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
+    return (
+        reverse("soccer:stage_standings", kwargs={**kw, "pk": stage.pk}),
+        reverse("soccer:final_ranking_publish", kwargs=kw),
+    )
+
+
+@pytest.fixture
+def host(client, public_tournament):
+    user = UserFactory()
+    TournamentMembership.objects.create(user=user, tournament=public_tournament, role="host")
+    return user
+
+
+def test_final_ranking_is_internal_until_a_host_publishes(client, public_tournament, league, host):
+    stage = _finished_stage(public_tournament, league)
+    page, publish = _urls(stage)
+    assert "Final ranking" not in client.get(page).content.decode()
+
+    client.force_login(host)
+    html = client.get(page).content.decode()
+    assert "Final ranking internal" in html and "Publish final ranking" in html
+    assert client.post(publish, {"action": "publish", "next": page}).status_code == 302
+    league.refresh_from_db()
+    assert league.final_ranking_published_at is not None
+
+    client.logout()
+    html = client.get(page).content.decode()
+    assert "Final ranking" in html and "Publish final ranking" not in html
+
+    client.force_login(host)
+    client.post(publish, {"action": "unpublish"})
+    league.refresh_from_db()
+    assert league.final_ranking_published_at is None
+
+
+def test_only_schedule_editors_may_publish_the_final_ranking(client, public_tournament, league):
+    stage = _finished_stage(public_tournament, league)
+    _page, publish = _urls(stage)
+    assert client.post(publish, {"action": "publish"}).status_code in (302, 403, 404)
+    league.refresh_from_db()
+    assert league.final_ranking_published_at is None
+
+
+def test_next_url_must_be_local(client, public_tournament, league, host):
+    stage = _finished_stage(public_tournament, league)
+    _page, publish = _urls(stage)
+    client.force_login(host)
+    response = client.post(publish, {"action": "publish", "next": "//evil.example/"})
+    assert response["Location"].startswith("/t/")
+
+
+def _items(league):
+    from core.scopes import StaffSnapshot
+    from core.todo import TodoContext, league_todo
+
+    ctx = TodoContext.load(
+        league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]
+    )
+    return {i.step: i for i in league_todo(league, ctx=ctx)}
+
+
+def test_todo_items_remind_to_publish_final_ranking_and_awards(public_tournament, league):
+    stage = _finished_stage(public_tournament, league)
+    steps = _items(league)
+    assert steps["publish_final_ranking"].done is False
+    assert steps["publish_final_ranking"].ready is True
+    assert steps["publish_awards"].done is False
+    league.final_ranking_published_at = timezone.now()
+    league.save(update_fields=["final_ranking_published_at"])
+    public_tournament.award_scoring = {"disclosed": True}
+    public_tournament.save(update_fields=["award_scoring"])
+    steps = _items(league)
+    assert steps["publish_final_ranking"].done and steps["publish_awards"].done
+    assert stage.league_id == league.pk
+
+
+def test_publish_next_round_todo_is_there_even_without_times(public_tournament, league):
+    """D-W-34: the next round with internal matches, whatever is still unknown."""
+    from core.tests.factories import StageFactory
+    from soccer.models import STAGE_TYPE_SWISS
+    from soccer.tests.factories import SoccerStageConfigFactory
+
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS, name="Swiss")
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    a, b = (TeamFactory(league=league) for _ in range(2))
+    for t in (a, b):
+        StageEntryFactory(stage=stage, team=t)
+    from soccer.fixtures import generate_swiss_round
+
+    generate_swiss_round(stage)
+    item = _items(league)["publish_next_round"]
+    assert item.done is False and item.title == "Publish the next round (Round 1)"
+    assert "to be scheduled" in item.hint
+    from soccer.publishing import publish_quietly
+
+    publish_quietly(Match.objects.filter(stage=stage))
+    item = _items(league)["publish_next_round"]
+    assert item.done is True

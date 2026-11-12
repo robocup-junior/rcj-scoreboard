@@ -303,10 +303,12 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
             kept.save(update_fields=["status"])
             result.kept.append(row.described)
     seats = {seat.key: seat for seat in proposal.seats}
+    new_rows = []
     for m in proposal.matches:
         home = proposal.team_at(m.home_seat) if m.home_seat else None
         away = proposal.team_at(m.away_seat) if m.away_seat else None
         match = locked.get(m.fills) if m.fills is not None else None
+        is_new = match is None
         if match is None:
             if proposal.planned and not m.is_bye and stage_round is not None:
                 result.needs_slot += 1
@@ -346,6 +348,14 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
         match.away_placeholder = m.away_placeholder
         match.save()
         result.append(match)
+        if is_new:
+            new_rows.append(match)
+    if new_rows:
+        # A match that joins a round whose other matches are all published asks the host
+        # "Publish this one too?" (V2); it stays internal until answered.
+        from soccer.publishing import flag_added_matches
+
+        flag_added_matches(stage, new_rows)
     proposal.written_round = stage_round
     return result
 

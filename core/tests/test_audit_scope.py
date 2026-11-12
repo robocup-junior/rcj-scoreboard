@@ -41,44 +41,40 @@ def test_site_scope_is_only_the_allowlist():
             "core.User",
             "core.RegionAdmin",
             "core.OrganizerRequest",
+            "core.ShortLink",  # user OK 2026-11-07, ML-09 b
         }
     )
 
 
 #: Models auditlog does not watch, and why. A new model fails the test below until it is
-#: registered (``core.audit.audit_register``) or listed here. "Not yet decided" rows hold
-#: tournament data a host may want in the trail.
+#: registered (``core.audit.audit_register``) or listed here. Message templates, short links
+#: and team followers left the list on 2026-11-07 (user OK, ML-09 b).
 UNAUDITED = {
     "core.PendingToast": "transient UI message",
     "core.UserPreference": "personal UI state",
     "core.OutboundEmail": "the send log (composed mail and notifications) is its own record",
-    "core.MailTemplate": "not yet decided: mail wording",
     "core.NotificationRecipientState": "planner bookkeeping: who was baselined",
     "core.NotifiedItemState": "planner bookkeeping: what each person was last told",
-    "core.TeamFollow": (
-        "a visitor's address, like Volunteer; its own calendar items trail records what happened"
-    ),
     "core.NotifierStatus": "worker heartbeat singleton",
-    "core.ShortLink": "redirect rule plus a click counter",
     "soccer.MatchCapabilityToken": (
         "scoped but not registered: revokes are logged by hand and the secret hash must "
         "never reach the log"
     ),
     "soccer.RefereePlanDraft": "a proposal of the referee planner, not tournament data",
     "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
-    "rescue.RescueLeagueConfig": "not yet decided: per-league Rescue settings",
-    "rescue.RescueRankingConfig": "not yet decided: per-stage ranking settings",
+    "rescue.RescueLeagueConfig": "waits for the Rescue people (NB-28): per-league Rescue settings",
+    "rescue.RescueRankingConfig": "waits for the Rescue people (NB-28): per-stage ranking settings",
     "rescue.CabinetFile": "uploaded file store",
     "rescue.DocumentAnswerImage": "inline image upload; the answer change itself is logged",
     "rescue.TeamDocumentVersion": "a copy of each document save; the document change itself is logged",
     "rescue.MaterialsSeeded": "marker that the standard items were created once; the items are logged",
-    "rescue.Survey": "not yet decided: survey setup",
+    "rescue.Survey": "waits for the Rescue people (NB-28): survey setup",
     "rescue.SurveyAnswer": "team-authored answers",
     "rescue.SurveyFileAnswer": "team-authored upload",
-    "rescue.RescueReservation": "not yet decided: booking campaign setup",
-    "rescue.RescueReservationSlot": "not yet decided: booking slots",
+    "rescue.RescueReservation": "waits for the Rescue people (NB-28): booking campaign setup",
+    "rescue.RescueReservationSlot": "waits for the Rescue people (NB-28): booking slots",
     "rescue.RescueReservationBooking": "team-authored booking",
-    "rescue.RescueTechnicalChallengeScore": "not yet decided: hand-entered scores",
+    "rescue.RescueTechnicalChallengeScore": "waits for the Rescue people (NB-28): hand-entered scores",
 }
 #: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.
 UNLOGGED_LINKS = {
@@ -98,16 +94,58 @@ def _project_models():
     ]
 
 
+NEEDS_OK = "needs the user's OK (audit-log-complete)"
+
+#: The keys of ``UNAUDITED``, frozen. The audit log is complete (user, 2026-11-06): a model
+#: joins ``UNAUDITED`` only when the user says so. Changing this tuple needs that OK as well.
+UNAUDITED_KEYS = (
+    "core.PendingToast",
+    "core.UserPreference",
+    "core.OutboundEmail",
+    "core.NotificationRecipientState",
+    "core.NotifiedItemState",
+    "core.NotifierStatus",
+    "soccer.MatchCapabilityToken",
+    "soccer.RefereePlanDraft",
+    "soccer.ResultSubmission",
+    "rescue.RescueLeagueConfig",
+    "rescue.RescueRankingConfig",
+    "rescue.CabinetFile",
+    "rescue.DocumentAnswerImage",
+    "rescue.TeamDocumentVersion",
+    "rescue.MaterialsSeeded",
+    "rescue.Survey",
+    "rescue.SurveyAnswer",
+    "rescue.SurveyFileAnswer",
+    "rescue.RescueReservation",
+    "rescue.RescueReservationSlot",
+    "rescue.RescueReservationBooking",
+    "rescue.RescueTechnicalChallengeScore",
+)
+
+
+def test_unaudited_is_the_frozen_list():
+    added = sorted(set(UNAUDITED) - set(UNAUDITED_KEYS))
+    removed = sorted(set(UNAUDITED_KEYS) - set(UNAUDITED))
+    assert not added, f"UNAUDITED gained {added}: {NEEDS_OK}"
+    assert not removed, f"UNAUDITED lost {removed}: update UNAUDITED_KEYS ({NEEDS_OK})"
+    assert len(UNAUDITED_KEYS) == len(set(UNAUDITED_KEYS))
+
+
 def test_every_model_is_audited_or_exempt():
     unlisted = [
         model._meta.label
         for model in _project_models()
         if not auditlog.contains(model) and model._meta.label not in UNAUDITED
     ]
-    assert not unlisted, f"Register with core.audit.audit_register or add to UNAUDITED: {unlisted}"
+    assert not unlisted, (
+        f"Register with core.audit.audit_register (adding to UNAUDITED {NEEDS_OK}): {unlisted}"
+    )
     audited = [m._meta.label for m in _project_models() if auditlog.contains(m)]
-    assert not set(audited) & set(UNAUDITED), "audited models listed as exempt"
-    assert set(UNAUDITED) <= {m._meta.label for m in _project_models()}, "stale UNAUDITED rows"
+    assert not set(audited) & set(UNAUDITED), f"audited models listed as exempt: {NEEDS_OK}"
+    assert set(UNAUDITED) <= {m._meta.label for m in _project_models()}, (
+        f"stale or unknown UNAUDITED rows: {NEEDS_OK}"
+    )
     assert all(reason.strip() for reason in UNAUDITED.values())
 
 
@@ -204,7 +242,9 @@ def test_cascade_delete_entries_are_scoped():
 
 def test_unscoped_entry_is_refused():
     # Neither tournament-scoped nor a site model.
-    link = factories.ShortLinkFactory()
+    from core.models import NotifierStatus
+
+    link = NotifierStatus.objects.create()
     before = LogEntry.objects.count()
     with pytest.raises(AuditScopeError), transaction.atomic():
         LogEntry.objects.log_create(link, action=LogEntry.Action.CREATE, changes={})
@@ -533,3 +573,30 @@ def test_log_change_and_log_bulk_stamp_each_objects_own_tournament():
     assert [e.additional_data["tournament_id"] for e in entries] == [
         team.league.tournament_id for team in teams
     ]
+
+
+@pytest.mark.django_db
+def test_message_templates_and_short_links_write_entries_the_click_counter_does_not():
+    """ML-09 b: both are audited. A template belongs to its tournament, a short link is a site
+    entry without its click counter; a built-in template without a tournament writes nothing."""
+    from auditlog.models import LogEntry
+
+    from core.tests.factories import MailTemplateFactory, ShortLinkFactory, TournamentFactory
+
+    tournament = TournamentFactory()
+    template = MailTemplateFactory(tournament=tournament, name="Hello", is_system=False)
+    entry = LogEntry.objects.get(object_pk=str(template.pk), content_type__model="mailtemplate")
+    assert entry.additional_data["tournament_id"] == tournament.pk
+    before = LogEntry.objects.count()
+    MailTemplateFactory(tournament=None, name="Built-in", is_system=True)
+    assert LogEntry.objects.count() == before
+
+    link = ShortLinkFactory()
+    created = LogEntry.objects.get(object_pk=str(link.pk), content_type__model="shortlink")
+    assert created.additional_data["scope"] == "site"
+    link.click_count += 1
+    link.save()
+    assert (
+        LogEntry.objects.filter(object_pk=str(link.pk), content_type__model="shortlink").count()
+        == 1
+    )

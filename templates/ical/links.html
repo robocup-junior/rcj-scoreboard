@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block page_title %}Calendar Links · {% endblock %}
 {% block tournament_heading %}Calendar links{% endblock %}
@@ -33,9 +34,9 @@
                 <input type="text" class="form-control form-control-sm" readonly value="{{ row.url }}"
                        aria-label="Calendar link for {{ row.label }}" onfocus="this.select()" style="min-width:16rem">
               </td>
-              <td>{% if row.link.last_used_at %}{{ row.link.last_used_at|date:"j M, H:i" }}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
+              <td>{% if row.link.last_used_at %}{% timezone tournament.timezone %}{{ row.link.last_used_at|date:"j M, H:i T" }}{% endtimezone %}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
               <td class="stack-actions" style="text-align:right">
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.url|escapejs }}')">Copy</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-text="{{ row.url }}">Copy</button>
                 <a class="btn btn-sm btn-outline-secondary" href="{{ row.webcal }}">Open in calendar app</a>
                 {% if row.manage %}
                 {% include "ical/_link_confirm.html" with link=row.link label=row.label %}
@@ -72,7 +73,7 @@
             <td class="stack-title">{{ row.link.team.name }}</td>
             <td>{{ row.link.team.league.abbrev }}</td>
             <td><input type="text" class="form-control form-control-sm" readonly value="{{ row.url }}" aria-label="Calendar link for {{ row.link.team.name }}" onfocus="this.select()" style="min-width:16rem"></td>
-            <td>{% if row.link.last_used_at %}{{ row.link.last_used_at|date:"j M, H:i" }}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
+            <td>{% if row.link.last_used_at %}{% timezone tournament.timezone %}{{ row.link.last_used_at|date:"j M, H:i T" }}{% endtimezone %}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
             <td class="stack-actions" style="text-align:right">{% if is_host %}{% include "ical/_link_confirm.html" with link=row.link label=row.link.team.name %}{% endif %}</td>
           </tr>
         {% endfor %}

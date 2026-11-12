@@ -73,6 +73,10 @@ class MatchFactory(factory.django.DjangoModelFactory):
     home_team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
     away_team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
     status = Match.Status.SCHEDULED
+    # Matches default to internal (staff only). The factory publishes them, so the many tests
+    # that read a public or team page do not each have to say so; tests of the visibility rule
+    # pass ``visibility="internal"`` explicitly.
+    visibility = "published"
 
 
 class RefereeFactory(factory.django.DjangoModelFactory):

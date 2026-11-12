@@ -7,20 +7,21 @@ import datetime as dt
 from django.core.exceptions import ObjectDoesNotExist
 
 from core.ical.export import ExportItem, ExportRequest
-from core.models import Stage
 from soccer.models import Match
+from soccer.published import published_view
 from soccer.scheduling import effective_match_duration
 
 _FALLBACK_DURATION = dt.timedelta(minutes=20)
 
 
 def match_queryset(leagues):
-    """Placed, playable, published matches of ``leagues``: no byes, cancelled rows or draft
-    stages (the rule of ``core.team_schedule.team_schedule(public=True)``). One query."""
-    return (
-        Match.objects.filter(stage__league__in=leagues, scheduled_start__isnull=False, is_bye=False)
-        .exclude(status=Match.Status.CANCELLED)
-        .exclude(stage__status=Stage.Status.DRAFT)
+    """Placed, playable, published matches of ``leagues`` as the public sees them (the published
+    snapshot): no byes, cancelled rows or internal matches (the rule of
+    ``core.team_schedule.team_schedule(public=True)``). A list; one query plus two for the
+    snapshot's teams and fields."""
+    rows = published_view(
+        Match.objects.filter(stage__league__in=leagues, is_bye=False)
+        .published()
         .select_related(
             "stage__league__schedule_overrides",
             "stage__league__tournament__schedule_template",
@@ -29,6 +30,7 @@ def match_queryset(leagues):
             "field",
         )
     )
+    return [m for m in rows if m.scheduled_start is not None and m.status != Match.Status.CANCELLED]
 
 
 def duration_of(match) -> dt.timedelta:
@@ -42,21 +44,33 @@ def side_name(team, placeholder: str) -> str:
     return team.name if team else (placeholder or "TBD")
 
 
+def public_side_name(match, side: str) -> str:
+    """The side as the public feeds show it: honours "hide placeholders"."""
+    return match.side_label_for_teams(side)
+
+
 def _referee_items(referee) -> list[ExportItem]:
-    """A referee's own assignments: role, field and the two sides. No co-referee names."""
-    from core.schedule import referee_assignments_qs
+    """A referee's own assignments: role, field and the two sides. No co-referee names.
+
+    The feed is a link, so like the notifications it carries published matches only (the pages
+    show a referee every assigned match; see ``docs/visibility-matrix.md``)."""
+    from core.schedule import published_assignments, referee_assignments_qs
 
     items = []
-    for assignment in referee_assignments_qs([referee.pk]).select_related(
-        "match__stage__league__schedule_overrides",
-        "match__stage__league__tournament__schedule_template",
-    ):
+    # One batch for the snapshot's teams and fields, not two queries per assignment (V8-7).
+    assignments = published_assignments(
+        referee_assignments_qs([referee.pk]).select_related(
+            "match__stage__league__schedule_overrides",
+            "match__stage__league__tournament__schedule_template",
+        )
+    )
+    for assignment in assignments:
         match = assignment.match
         if (
             match.scheduled_start is None
             or match.is_bye
             or match.status == Match.Status.CANCELLED
-            or match.stage.status == Stage.Status.DRAFT
+            or not match.is_published
         ):
             continue
         league = match.stage.league
@@ -65,8 +79,8 @@ def _referee_items(referee) -> list[ExportItem]:
                 key=f"match-{match.pk}",
                 summary=(
                     f"Referee ({assignment.get_role_display()}): "
-                    f"{side_name(match.home_team, match.home_placeholder)} v "
-                    f"{side_name(match.away_team, match.away_placeholder)} ({league.abbrev})"
+                    f"{public_side_name(match, 'home')} v {public_side_name(match, 'away')} "
+                    f"({league.abbrev})"
                 ),
                 starts_at=match.scheduled_start,
                 ends_at=match.scheduled_start + duration_of(match),
@@ -89,8 +103,8 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
             ExportItem(
                 key=f"match-{match.pk}",
                 summary=(
-                    f"Soccer: {side_name(match.home_team, match.home_placeholder)} v "
-                    f"{side_name(match.away_team, match.away_placeholder)} ({league.abbrev})"
+                    f"Soccer: {public_side_name(match, 'home')} v "
+                    f"{public_side_name(match, 'away')} ({league.abbrev})"
                 ),
                 starts_at=match.scheduled_start,
                 ends_at=match.scheduled_start + duration_of(match),

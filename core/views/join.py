@@ -123,7 +123,7 @@ class JoinForm(forms.Form):
     )
     wanted_leagues = forms.ModelMultipleChoiceField(
         queryset=None,
-        widget=forms.CheckboxSelectMultiple,
+        widget=PickList,
         required=False,
         label="Want to referee",
         help_text=(
@@ -248,6 +248,7 @@ class JoinView(FormView):
         return {
             **super().get_form_kwargs(),
             "tournament": self.tournament,
+            # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).
             "ask_referee": self.link.enlists_referee,
         }
 

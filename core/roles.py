@@ -21,6 +21,11 @@ class Sport(StrEnum):
     RESCUE = "rescue"
 
 
+#: The kinds of league as pickers and tables list them: Rescue, then Soccer (VA-05; OnStage has
+#: no roles). Declaration order of ``Sport`` is kept for what is stored.
+SPORTS_ORDERED = (Sport.RESCUE, Sport.SOCCER)
+
+
 class Cap(StrEnum):
     """One thing a page or button needs. Names read ``area.object.verb``."""
 

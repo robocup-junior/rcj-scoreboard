@@ -9,7 +9,7 @@ from functools import cached_property
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
@@ -32,7 +32,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import Team, VolunteerRequest
+from core.models import Team
 from core.nav import NextUrlMixin
 from core.notifications.optin import own_toggle
 from core.roles import Cap, Sport
@@ -43,9 +43,8 @@ from core.saved_filters import (
     leagues_cleaner,
     resolve_filters,
 )
-from core.schedule import partition_assignments, referee_assignments_qs
+from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.views.join import join_links, link_role_ticks
-from core.volunteer_requests import add_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
 from soccer.conflict_alerts import notify_new_conflicts, referee_notices
 from soccer.conflicts import KIND_NOTE, conflict_map
@@ -154,18 +153,6 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
                 entry["ticks"] = link_role_ticks(
                     self.tournament, self.request.user, entry["link"], allowed=allowed
                 )
-            # A requester may have joined meanwhile (join link, a host linking them).
-            already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
-            ctx["volunteer_requests"] = add_role_ticks(
-                self.request.user,
-                self.tournament,
-                self.staff,
-                self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
-                .annotate(already_referee=already_referee)
-                .select_related("user", "join_link")
-                .prefetch_related("leagues", "can_leagues")
-                .order_by("created_at", "id"),
-            )
         return ctx
 
 
@@ -257,7 +244,10 @@ class _ScheduleMixin:
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         referee = self.get_referee()
-        upcoming, unscheduled, past = partition_assignments(referee_assignments_qs([referee.pk]))
+        assignments = list(referee_assignments_qs([referee.pk]))
+        if not self.sees_working_values():
+            assignments = published_assignments(assignments)
+        upcoming, unscheduled, past = partition_assignments(assignments)
         ctx.update(
             referee=referee,
             schedule_title=self.title_prefix + _full_name(referee),
@@ -265,8 +255,21 @@ class _ScheduleMixin:
             unscheduled=unscheduled,
             past=past,
             events=self.staff_events(referee),
+            league_rounds=self.league_rounds(assignments),
         )
         return ctx
+
+    def league_rounds(self, assignments):
+        """The overall round schedule of the leagues this referee works in (D-W-20)."""
+        from soccer.round_schedule import league_round_schedules
+
+        leagues = {a.match.stage.league_id: a.match.stage.league for a in assignments}
+        ordered = sorted(leagues.values(), key=lambda lg: (lg.order, lg.abbrev))
+        return league_round_schedules(ordered, working=self.sees_working_values())
+
+    def sees_working_values(self) -> bool:
+        """A referee's own list follows the published version (P-3); only the staff pages do not."""
+        return False
 
     def staff_events(self, referee):
         """Events this referee runs, linked on the event; drafts only on their own page."""
@@ -286,6 +289,10 @@ class _ScheduleMixin:
 class RefereeMatchesView(_ScheduleMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
     def get_referee(self):
         return self.referee
+
+    def sees_working_values(self) -> bool:
+        """Someone who can edit the schedule sees what the scheduling pages show."""
+        return Cap.SCHEDULE_EDIT in self.staff.caps(None, Sport.SOCCER)
 
 
 class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
@@ -335,7 +342,6 @@ class _RefereeFormMixin(
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
                 form.sync_affiliation(self.object)
-                form.save_initial_availability(self.object)
                 form.record_notification_choice(self.object)
                 if self.object.user_id not in (None, before):
                     # An existing account gets the chosen roles the saving actor may grant,
@@ -544,7 +550,7 @@ class RefereePlanSettingsView(
     form_class = RefereePlanSettingsForm
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
-    submit_label = "Save settings"
+    submit_label = "Save"
 
     def get_object(self, queryset=None):
         found = RefereePlanSettings.objects.filter(tournament=self.tournament).first()

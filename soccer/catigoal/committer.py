@@ -29,8 +29,10 @@ from core.models import (
 )
 from core.regions import region_for_country
 from core.team_events import write_imported_event
+from core.visibility import Visibility
 from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
+from soccer.published import snapshot_of
 
 from .dto import parse_duration
 from .plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
@@ -406,8 +408,10 @@ def commit_plan(plan, params, *, actor):
                 if refused:
                     warnings.append(_field_refused(pm, league))
             if _apply_changes(obj, incoming):
+                # An import only updates the working values; the published snapshot stays
+                # (P-5), so a changed match reads "published, with unpublished changes".
                 obj.external_ref = ext
-                obj.save()
+                obj.save(update_fields=[*incoming, "external_ref"])
                 counts[Action.UPDATE] += 1
                 continue
             # Bookkeeping only: save() would bump version and 409 a referee app's submission.
@@ -427,18 +431,27 @@ def commit_plan(plan, params, *, actor):
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
             ":BYE" if pm.is_bye else ""
         )
-        new_objs.append(
-            Match(
-                stage=stage,
-                sequence=pm.sequence,
-                code=code,
-                is_bye=pm.is_bye,
-                version=0,
-                external_ref=ext,
-                **fixture,
-                **result,
-            )
+        imported = Match(
+            stage=stage,
+            sequence=pm.sequence,
+            code=code,
+            is_bye=pm.is_bye,
+            version=0,
+            external_ref=ext,
+            # CatiGoal's feed is published: imported matches arrive published.
+            visibility=Visibility.PUBLISHED,
+            published_at=djtz.now(),
+            **fixture,
+            **result,
         )
+        imported.fix_duration()
+        # Without the referees: the officials are synced after the rows exist, and an import
+        # must not read as an unpublished change. A snapshot without them is not compared on
+        # them, and the referee notices read the live assignments (``soccer.published``).
+        imported.published_snapshot = {
+            k: v for k, v in snapshot_of(imported).items() if k != "referees"
+        }
+        new_objs.append(imported)
         counts[Action.CREATE] += 1
     if new_objs:
         assign_numbers(new_objs, new_objs[0].stage.league.tournament_id)

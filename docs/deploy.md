@@ -15,8 +15,8 @@ House style matches `rcj-slot-manager`.
 2. **Set environment variables.** Copy `.env.portainer.example` into
    the stack's *Environment variables* section and fill in real values.
    Required: `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD`, `ALLOWED_HOSTS`,
-   `CSRF_TRUSTED_ORIGINS`, plus the mail settings (magic-link login
-   sends email; without a working SMTP host nobody can log in).
+   `CSRF_TRUSTED_ORIGINS`, plus the mail settings (magic-link sign-in
+   sends email; without a working SMTP host nobody can sign in).
    Optional `EMAIL_TIMEOUT` (seconds, default 10) bounds each SMTP
    connect/send, and `MAIL_BATCH_SECONDS` (default 90) bounds a whole bulk
    mail request: teams not reached in time are listed for a resend instead
@@ -25,7 +25,7 @@ House style matches `rcj-slot-manager`.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
    values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
-   `rcj_scoreboard/settings.py`. Rate-limit counters (login, referee API)
+   `rcj_scoreboard/settings.py`. Rate-limit counters (sign-in, referee API)
    live in the stack's Postgres via `CACHE_URL` (default
    `dbcache://rcj_cache_table`; `start-web.sh` creates the table), and
    settings also refuse a process-local cache when `DEBUG=False`.
@@ -57,7 +57,7 @@ House style matches `rcj-slot-manager`.
      `LOGIN_EMAILS_PER_HOUR` (default 500). Past it, an address with no
      account gets no account and no mail, and the "link sent" page tells every
      visitor that new addresses cannot be served right now. Existing accounts
-     are never blocked by it, and invite mails sent when a host adds a person
+     are never blocked by it, and invite mails sent when an organizer adds a person
      do not count. Raise it for a very large event.
    - **Cap the request body size.** Django enforces the per-file limits
      only after the body has been parsed to temp storage, so the proxy
@@ -149,7 +149,7 @@ House style matches `rcj-slot-manager`.
    automatically. Once the stack is up, open a console on the `web`
    container (Portainer → *Containers* → `web` → *Console*) and run
    `python manage.py createsuperuser`. Further admins can be promoted
-   from Django admin afterwards.
+   from Django admin afterwards. Region admins are granted there too (Django admin, *Region admins*); the app has no page for it.
 
 ## What happens on each deploy
 
@@ -172,7 +172,7 @@ House style matches `rcj-slot-manager`.
 ## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
 
 - **Join links:** core `0060` drops `Tournament.join_code`. Printed QR codes and shared
-  join links of the old kind stop working at deploy; hosts create new links on the referee
+  join links of the old kind stop working at deploy; organizers create new links on the referee
   list and re-share them.
 - **Team country:** core `0061` copies `Team.country` into `Team.regions` (teams with no
   regions only) and drops the column; the reverse does nothing. Countries with no RCJ
@@ -253,3 +253,6 @@ House style matches `rcj-slot-manager`.
   Subscribing a tournament to outside calendars (import) is not built; it is on the backlog.
 
 - **Licences of the iCal libraries.** `icalendar` is BSD.
+
+## Camera
+Camera features (robot photos, the module QR scanner) use the browser's HTML5 camera access, which browsers allow only on HTTPS pages (or localhost). Without HTTPS the pages fall back to the file field and say why.

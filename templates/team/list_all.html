@@ -104,7 +104,7 @@
                 <span class="row-actions">
                   {% if has_staff_role %}
                     <a class="btn btn-sm btn-outline-secondary"
-                       href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Schedule</a>
+                       href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Public team schedule</a>
                   {% endif %}
                   {% if "league.configure" in league_caps %}
                     {% team_portal_actions team %}

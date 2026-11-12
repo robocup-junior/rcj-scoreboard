@@ -13,11 +13,12 @@ from core.notifications.audience import audience, enable_counts
 from core.tests.factories import (
     LeagueFactory,
     OutboundEmailFactory,
+    StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
 )
-from soccer.tests.factories import RefereeFactory
+from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -35,6 +36,8 @@ def world():
     tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament)
     team = TeamFactory(league=league)
+    # The welcome mail waits for the host's first publish (Q6a): one published match here.
+    MatchFactory(stage=StageFactory(league=league))
     return tournament, league, team
 
 

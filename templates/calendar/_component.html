@@ -53,7 +53,7 @@
     <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect calendar items. Shift-click selects everything between two items.</span>
     <span class="cal2-muted cal2-hint">A click selects one; Enter or a double click opens it.</span>
     <span class="cal2-bulk" data-bulk-actions>
-      {# Step 8 hook: publishing actions register here (window.RCJCalendar.addBulkAction) #}
+      {% if can_publish %}{% include "soccer/_publish_split.html" with verb_id="cal2-publish-verb" button_id="cal2-publish-selected" calendar=True %}{% endif %}
       <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches earlier or later, with a preview of what it collides with">Shift selected&hellip;</button>
     </span>
   </div>
@@ -79,7 +79,7 @@
   </div>
 
   <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>
-  <noscript><p class="cal2-note">The calendar grid needs JavaScript. The list view works without it.</p></noscript>
+  <noscript><p class="cal2-note">The calendar grid needs JavaScript. The list view works without it.{% if can_publish %} <a href="{% url 'tournament:team_event_publish' slug=tournament.slug %}?plain=1{% if request.GET.publish %}&amp;items={{ request.GET.publish|urlencode }}{% endif %}">Publish calendar items</a>{% endif %}</p></noscript>
 
   <section class="cal2-list" data-list-host aria-label="Calendar list"{% if view != "list" %} hidden{% endif %}>
     {% include "calendar/_app_list.html" %}
@@ -93,16 +93,18 @@
 
   <p class="cal2-muted">All times in <strong>{{ tournament.timezone }}</strong>. Grid lines follow the slot length of the league you have selected (only one league shown); otherwise 15 minutes.</p>
 
-  <dialog id="cal2-confirm" aria-labelledby="cal2-confirm-h">
+  <dialog id="cal2-publish" aria-labelledby="cal2-publish-h">
     <form method="dialog">
-      <h3 id="cal2-confirm-h">Schedule it anyway?</h3>
-      <div class="cal2-banner" data-confirm-box><ul data-confirm-list></ul></div>
-      <label class="cal2-small" data-tick-row hidden><input type="checkbox" data-confirm-tick> <span data-tick-label></span></label>
-      <label class="cal2-small" data-select-row hidden><span data-select-label></span> <select data-confirm-select></select></label>
-      <label class="cal2-small" data-silence-row hidden><input type="checkbox" data-silence> Don't ask again for 5 minutes</label>
+      <h3 id="cal2-publish-h" data-pub-title>Publish</h3>
+      <div class="cal2-banner warn" data-pub-warning hidden><ul data-pub-urgent></ul></div>
+      <div class="cal2-pubslice" data-pub-slice hidden></div>
+      <ul class="cal2-small" data-pub-others></ul>
+      <p class="cal2-small cal2-muted" data-pub-note></p>
       <div class="cal2-actions">
-        <button type="button" class="btn" data-confirm-no>Cancel</button>
-        <button type="button" class="btn btn-primary" data-confirm-yes>Schedule it anyway</button>
+        <button type="button" class="btn" data-pub-cancel>Cancel</button>
+        <button type="button" class="btn" data-pub-notice="none">Publish, don't notify</button>
+        <button type="button" class="btn" data-pub-notice="batch">Publish, wait for batching</button>
+        <button type="button" class="btn btn-primary" data-pub-notice="now">Publish and notify now</button>
       </div>
     </form>
   </dialog>

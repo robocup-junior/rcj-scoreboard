@@ -38,6 +38,28 @@ def scoring_for(tournament) -> dict:
     }
 
 
+def overrides_for(tournament) -> dict[int, dict]:
+    """``{team id: {"total": Decimal, "reason": str}}``: totals an organizer set by hand."""
+    out = {}
+    for key, value in ((tournament.award_scoring or {}).get("overrides") or {}).items():
+        try:
+            out[int(key)] = {"total": Decimal(str(value["total"])), "reason": value["reason"]}
+        except KeyError, ValueError, InvalidOperation, TypeError:
+            continue
+    return out
+
+
+def gameplay_overrides_for(tournament) -> dict[int, dict]:
+    """``{team id: {"points": Decimal, "reason": str}}``: gameplay points set by hand."""
+    out = {}
+    for key, value in ((tournament.award_scoring or {}).get("gameplay_overrides") or {}).items():
+        try:
+            out[int(key)] = {"points": Decimal(str(value["points"])), "reason": value["reason"]}
+        except KeyError, ValueError, InvalidOperation, TypeError:
+            continue
+    return out
+
+
 def maxima_for(tournament) -> dict[str, Decimal]:
     """``{criterion: maximum}`` of the interview, sportsmanship and community scores."""
     stored = (tournament.award_scoring or {}).get("maxima") or {}
@@ -72,7 +94,7 @@ def gameplay_places(league: League) -> dict[int, int]:
     candidates = list(
         Stage.objects.filter(league=league, league_app=SOCCER_LEAGUE_APP).order_by("-order")
     )
-    summaries = fixture_summaries(candidates)
+    summaries = fixture_summaries(candidates, with_changes=False)
     stages = [
         stage for stage in candidates if stage.pk in summaries and summaries[stage.pk].is_complete
     ][:1]
@@ -93,6 +115,16 @@ class AwardRow:
     hand_entered: dict = field(default_factory=dict)  # criterion -> Decimal
     total: Decimal = Decimal(0)
     rank: int = 0
+    #: D-V4-14: the computed total, kept when an organizer overrode it by hand.
+    computed_total: Decimal | None = None
+    override_reason: str = ""
+    #: The computed gameplay points, kept when an organizer overrode them by hand.
+    computed_gameplay: Decimal | None = None
+    gameplay_reason: str = ""
+
+    @property
+    def overridden(self) -> bool:
+        return bool(self.override_reason)
 
 
 @dataclass
@@ -128,9 +160,14 @@ def award_ranking(league: League) -> AwardRanking:
         hand.setdefault(team_id, {})[criterion] = points
 
     rows = []
+    gameplay_over = gameplay_overrides_for(league.tournament)
     for team in league.teams.order_by("name"):
         place = places.get(team.pk)
         row = AwardRow(team=team, place=place, gameplay=gameplay_points(place, scoring))
+        hand_gameplay = gameplay_over.get(team.pk)
+        if hand_gameplay is not None:
+            row.computed_gameplay = row.gameplay
+            row.gameplay, row.gameplay_reason = hand_gameplay["points"], hand_gameplay["reason"]
         for config in counted:
             row.materials[config.pk] = scores[config.pk][team.pk]["score"]
         for config in review_only:
@@ -141,6 +178,10 @@ def award_ranking(league: League) -> AwardRanking:
         row.total = (
             row.gameplay + sum(row.materials.values(), Decimal(0)) + sum(row.hand_entered.values())
         )
+        row.computed_total = row.total
+        override = overrides_for(league.tournament).get(team.pk)
+        if override is not None:
+            row.total, row.override_reason = override["total"], override["reason"]
         rows.append(row)
     # Highest total first; a tie goes to the better gameplay place (no place: last).
     rows.sort(

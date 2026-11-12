@@ -5,9 +5,9 @@
 <div class="join-link">
   <div class="join-qr">{{ volunteer_link.qr_svg }}</div>
   <div class="join-link-body">
-    <div class="mb-3">
+    {% if can_request_to_volunteer != False %}<div class="mb-3">
       <a class="btn btn-primary" href="{{ volunteer_link.url }}">Request to volunteer</a>
-    </div>
+    </div>{% endif %}
     <label class="form-label" for="volunteer-url">Volunteer link</label>
     <div class="join-url-row">
       <input id="volunteer-url" class="form-control mono" type="text" readonly

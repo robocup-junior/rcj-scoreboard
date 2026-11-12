@@ -26,10 +26,11 @@ from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.views import View
 
-from core import event_plan, reminders_describe
+from core import event_plan, publish_notice, reminders_describe
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
+from core.concurrency import Stale, check_token
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import Field, Team
 from core.roles import Cap
@@ -39,14 +40,22 @@ from core.team_events import (
     TeamEventNeedsConfirmation,
     can_edit_event,
     editable_leagues,
+    event_can_publish,
     event_league_ids,
+    publish_events,
     summarise,
     unschedulable_leagues,
 )
-from soccer import calendar_moves
+from soccer import calendar_moves, publishing
 from soccer import warnings as registry
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+
+PUBLISH_LABELS = {
+    publishing.PUBLISH: "Published",
+    publishing.UNPUBLISH: "Made internal",
+    publishing.REPUBLISH: "Republished",
+}
 
 
 def _json(payload, status=200):
@@ -99,9 +108,32 @@ class _Api(CapabilityRequiredMixin, View):
     def may_move(self, match) -> bool:
         return Cap.SCHEDULE_EDIT in self.staff.caps(match.stage.league) and match.is_reschedulable
 
+    def check_items(self, body, matches=(), events=()):
+        tokens = body.get("tokens") or {}
+        if not isinstance(tokens, dict):
+            raise _BadRequest("Send each selected item's token.")
+        stale = []
+        for kind, rows in (("match", matches), ("event", events)):
+            for row in rows:
+                try:
+                    check_token(row, tokens.get(f"{kind}:{row.pk}"))
+                except Stale as exc:
+                    stale.extend(exc.objs)
+        if stale:
+            raise Stale(*stale)  # every refused item is named, nothing is written
+
     def dispatch(self, request, *args, **kwargs):
         try:
             return super().dispatch(request, *args, **kwargs)
+        except (Stale, _StaleRefusal) as exc:
+            return _json(
+                {
+                    "stale": True,
+                    "message": str(exc),
+                    "state": build_calendar_data(self.tournament, self.staff),
+                },
+                409,
+            )
         except _BadRequest as exc:
             return _json({"error": str(exc), "errors": [str(exc)]}, 400)
 
@@ -225,7 +257,14 @@ def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False, accepted=(),
     )
 
 
+class _StaleRefusal(Exception):
+    """A service refused as stale (a change between the token check and the lock): answered like
+    ``Stale``, with ``message`` and ``state``."""
+
+
 def _refuse(errors, *, stale=False):
+    if stale:
+        raise _StaleRefusal(errors[0] if errors else "Someone changed this. Nothing was saved.")
     return _json(
         {"error": errors[0] if errors else "Refused.", "errors": list(errors), "stale": stale},
         409 if stale else 400,
@@ -248,6 +287,7 @@ class CalendarMoveView(_Api):
         version = body.get("version")
         if table is None or not isinstance(version, int):
             raise _BadRequest("Name a field and the match's version.")
+        check_token(match, version)
         confirm = _confirm(body)
         stage_hint = body.get("stage")
         faded = bool(body.get("faded")) or (
@@ -302,8 +342,8 @@ class CalendarSwapView(_Api):
             or type(versions.get("b")) is not int
         ):
             raise _BadRequest("Name both matches' versions.")
-        if versions["a"] != a.version or versions["b"] != b.version:
-            return _refuse(["A match changed since you loaded the page. Reload."], stale=True)
+        check_token(a, versions["a"])
+        check_token(b, versions["b"])
         confirm = _confirm(body)
         try:
             calendar_moves.swap_match_slots_check(a, b)
@@ -367,6 +407,7 @@ class CalendarUnplaceView(_Api):
         version = body.get("version")
         if not isinstance(version, int):
             raise _BadRequest("Name the match's version.")
+        check_token(match, version)
         stage_hint = body.get("stage")
         faded = isinstance(stage_hint, int) and stage_hint != match.stage_id
         confirm = _confirm(body)
@@ -407,6 +448,107 @@ class CalendarUnplaceView(_Api):
         return _json({"ok": True, "message": f"{match.code} is unscheduled."})
 
 
+class CalendarPublishView(_Api):
+    """The publish split button on the calendar and the fixtures page: one verb for the
+    selected matches and events (``items: [{kind, id}]``; ``matches: [ids]`` still works), those
+    the caller may schedule (``schedule.edit``; an event: the one they may edit, C-CAL-1).
+    Events are published through ``publish_events``, which keeps the first-publish welcome mail
+    (queued once, whatever mix is published)."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+    verbs = (*publishing.ACTIONS, "hide_placeholders", "show_placeholders")
+
+    def items(self, body) -> tuple[list[int], list[int]]:
+        raw = body.get("matches")
+        match_ids = [int(i) for i in raw if str(i).isdigit()] if isinstance(raw, list) else []
+        event_ids = []
+        for item in body.get("items") or []:
+            if not isinstance(item, dict) or not str(item.get("id", "")).isdigit():
+                continue
+            if item.get("kind") == "match":
+                match_ids.append(int(item["id"]))
+            elif item.get("kind") == "event":
+                event_ids.append(int(item["id"]))
+        return list(dict.fromkeys(match_ids)), list(dict.fromkeys(event_ids))
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        verb = body.get("verb")
+        if verb not in self.verbs:
+            raise _BadRequest("Choose Publish, Make internal or a placeholder setting.")
+        ids, event_ids = self.items(body)
+        rows = Match.objects.filter(
+            pk__in=ids, stage__league__tournament=self.tournament
+        ).select_related("stage__league")
+        mine = [m.pk for m in rows if Cap.SCHEDULE_EDIT in self.staff.caps(m.stage.league)]
+        editable = editable_leagues(self.staff, self.tournament)
+        host = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
+        events = [
+            e
+            for e in self.tournament.team_events.filter(pk__in=event_ids).prefetch_related(
+                "leagues", "teams__league", "staff_referees", "staff_users", "fields"
+            )
+            if can_edit_event(self.staff, e, editable=editable)
+            # In bulk, only the caller's own leagues (a host: any), as the old page did.
+            and (host or event_league_ids(e) & {lg.pk for lg in editable})
+        ]
+        if verb in ("hide_placeholders", "show_placeholders"):
+            events = []
+        if not mine and not events:
+            raise _BadRequest("Select at least one item you may publish.")
+        notice = body.get("notice", publish_notice.BATCH)
+        if notice not in publish_notice.NOTICES:
+            raise _BadRequest("Choose Send now, Wait for batching or Don't notify.")
+        self.check_items(body, [m for m in rows if m.pk in mine], events)
+        if verb in (publishing.PUBLISH, publishing.REPUBLISH) and any(
+            not event_can_publish(event) for event in events
+        ):
+            raise _BadRequest("A cancelled draft cannot be published. Nothing was published.")
+        changed = 0
+        skipped = []
+        done_events = []
+        try:
+            if verb in ("hide_placeholders", "show_placeholders"):
+                changed = publishing.set_hide_placeholders(
+                    self.tournament, mine, verb == "hide_placeholders", actor=request.user
+                )
+                return _json(
+                    {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
+                )
+            with transaction.atomic():
+                changed_ids = []
+                if mine:
+                    result = publishing.set_visibility(
+                        self.tournament, mine, verb, actor=request.user
+                    )
+                    changed, skipped, changed_ids = (
+                        result.changed,
+                        result.skipped,
+                        result.changed_ids,
+                    )
+                if events:
+                    try:
+                        done_events = publish_events(self.tournament, events, verb)
+                    except TeamEventError as exc:
+                        raise _BadRequest(" ".join(exc.errors)) from exc
+            if verb in (publishing.PUBLISH, publishing.REPUBLISH) and (changed or done_events):
+                publish_notice.apply(
+                    self.tournament, notice, changed_ids, event_pks=[e.pk for e in done_events]
+                )
+        except TournamentArchived as exc:
+            # Archived between the page load and the locked write: the same 423 as the other
+            # calendar writes.
+            from core.mixins import archived_response
+
+            return archived_response(request, exc.tournament)
+        text = f"{PUBLISH_LABELS[verb]} {changed} match(es)."
+        if events:
+            text = f"{PUBLISH_LABELS[verb]} {changed} match(es) and {len(done_events)} calendar item(s)."
+        if skipped:
+            text += " Skipped: " + "; ".join(skipped[:6]) + "."
+        return _json({"ok": True, "message": text})
+
+
 class CalendarEventMoveView(_Api):
     """Move one event, keeping its length (anyone who may edit it, C-CAL-1)."""
 
@@ -427,6 +569,7 @@ class CalendarEventMoveView(_Api):
         mine = editable_leagues(self.staff, self.tournament)
         if not can_edit_event(self.staff, event, editable=mine):
             return _json({"error": "You may not change this calendar item."}, 403)
+        check_token(event, body.get("token"))
         starts_at = self.local_time(body.get("start"))
         confirm = _confirm(body)
         foreign = unschedulable_leagues(
@@ -500,6 +643,7 @@ class CalendarShiftView(_Api):
                 raise _BadRequest("Each match only once.")
             if not self.may_move(match):
                 return _json({"error": f"You may not move {match.code}."}, 403)
+            check_token(match, row["version"])
             selection[match.pk] = row["version"]
             matches.append(match)
         stages = {m.stage_id for m in matches}
@@ -513,13 +657,17 @@ class CalendarShiftView(_Api):
             return _json({"ok": True, "levels": _levels_by_match(result)})
         raw = body.get("confirm")
         raw = raw if isinstance(raw, dict) else {}
+        # A move of published matches requires an explicit acknowledgement as well as
+        # the signed preview token that records the warnings the user accepted.
+        published = sum(1 for m in matches if m.is_published)
         if (
             not raw.get("shift")
             or not isinstance(raw.get("token"), str)
             or not raw["token"]
             or (result.level == registry.RED and not raw.get("strong"))
+            or (published and not raw.get("published"))
         ):
-            return _ask_shift(result, matches, minutes, self.tournament.timezone)
+            return _ask_shift(result, matches, minutes, self.tournament.timezone, published)
         try:
             data = ripple.load_token(raw["token"])
             current = ripple.load_token(result.token)
@@ -536,7 +684,7 @@ class CalendarShiftView(_Api):
                 or set(dict(current["watched"])) - set(dict(data["watched"]))
                 or (current.get("confirm_grid") and not data.get("confirm_grid"))
             ):
-                return _ask_shift(result, matches, minutes, self.tournament.timezone)
+                return _ask_shift(result, matches, minutes, self.tournament.timezone, published)
             changes = [
                 ScheduleChange(m, selection[m.pk], datetime.datetime.fromisoformat(start), m.field)
                 for m in matches
@@ -572,7 +720,7 @@ def _levels_by_match(result) -> dict[str, str]:
     return {str(pk): level for pk, level in levels.items()}
 
 
-def _ask_shift(result, matches, minutes, tz_name):
+def _ask_shift(result, matches, minutes, tz_name, published=0):
     tz = zoneinfo.ZoneInfo(tz_name)
     first = min(result.moves, key=lambda m: m.old_start)
     old, new = first.old_start.astimezone(tz), first.new_start.astimezone(tz)
@@ -593,6 +741,7 @@ def _ask_shift(result, matches, minutes, tz_name):
             "strong": strong,
             "head": head,
             "warnings": warnings,
+            "published": published,
             "token": result.token,
         },
         409,
@@ -783,7 +932,8 @@ class CalendarMoveColumnView(_Api):
 
     def post(self, request, *args, **kwargs):
         from core.views.calendar import may_write_field
-        from soccer.table_swap import TableSwapError, run_move, run_swap
+        from core.visibility import Visibility
+        from soccer.table_swap import TableSwapError, remaining_matches, run_move, run_swap
 
         body = self.body()
         target = self.tournament.fields.filter(pk=_int(body.get("target"))).first()
@@ -809,6 +959,8 @@ class CalendarMoveColumnView(_Api):
                     .select_related("stage__league", "field")
                     .order_by("scheduled_start", "pk")
                 )
+                if apply:
+                    self.check_items(body, [m for m in matches if allowed(m)])
                 plan = run_move(
                     self.tournament,
                     matches,
@@ -824,6 +976,19 @@ class CalendarMoveColumnView(_Api):
                     raise _BadRequest("Choose the field that is out.")
                 source_pk = source.pk
                 since = self.local_time(body.get("since"))
+                if apply:
+                    # Exactly what moves (the move leaves cancelled, forfeited and played
+                    # matches), and only what this caller's calendar carries a token for:
+                    # internal matches of leagues the caller cannot edit are not in the dataset.
+                    shown = []
+                    for m in remaining_matches(self.tournament, source, since):
+                        caps = staff.caps(m.stage.league)
+                        hidden = (
+                            m.visibility == Visibility.INTERNAL and Cap.SCHEDULE_EDIT not in caps
+                        )
+                        if allowed(m) and Cap.SCHEDULE_VIEW in caps and not hidden:
+                            shown.append(m)
+                    self.check_items(body, shown)
                 plan = run_swap(
                     self.tournament,
                     source,

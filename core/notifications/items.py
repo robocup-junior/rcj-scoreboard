@@ -74,17 +74,51 @@ def opponent_of(match, team_id) -> tuple[str, bool]:
     placeholder = match.away_placeholder if home else match.home_placeholder
     if other is not None:
         return other.name, True
-    return placeholder or "to be decided", False
+    # The fingerprint keeps the raw placeholder text, as before the publishing step: a person's
+    # last known state must not read as changed just because the wording of the page changed.
+    # Readable text is made where it is shown (``display_opponent``).
+    if match.hide_placeholders or not placeholder:
+        return "to be decided", False
+    return placeholder, False
+
+
+def display_opponent(name: str, known: bool) -> str:
+    """The opponent as a person reads it: a placeholder ("Winner of IR#2:SF1") humanized."""
+    if known:
+        return name
+    from soccer.fixtures.labels import humanize_placeholder
+
+    return humanize_placeholder(name)
+
+
+def _soccer_match_end(match):
+    """The published end time, including the league or tournament default."""
+    if match.scheduled_start is None:
+        return None
+    from soccer.scheduling import effective_match_duration
+
+    return _iso(match.scheduled_start + effective_match_duration(match))
 
 
 @provider
 def soccer_team_items(tournament) -> list[Item]:
     from soccer.models import Match
+    from soccer.published import published_view
 
-    matches = (
-        Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
-        .exclude(stage__status=Stage.Status.DRAFT)
-        .select_related("field", "home_team", "away_team", "stage")
+    # Notifications only ever concern published matches (2026-11-03): unpublishing makes an
+    # item "gone", which the planner already tells a person about once.
+    # The published snapshot, not the working values: a plain save changes nothing here, so no
+    # notice; publishing the changes does (2026-11-04).
+    matches = published_view(
+        Match.objects.published()
+        .filter(stage__league__tournament=tournament, is_bye=False)
+        .select_related(
+            "field",
+            "home_team",
+            "away_team",
+            "stage__league__schedule_overrides",
+            "stage__league__tournament__schedule_template",
+        )
     )
     items = []
     for match in matches:
@@ -96,10 +130,11 @@ def soccer_team_items(tournament) -> list[Item]:
                 Item(
                     key=f"soccer.match:{match.pk}:{team}",
                     scope=("team", team),
-                    title=f"Soccer match against {name}",
+                    title=f"Soccer match against {display_opponent(name, known)}",
                     start=match.scheduled_start,
                     fp={
                         "start": _iso(match.scheduled_start),
+                        "end": _soccer_match_end(match),
                         "field": match.field.name if match.field else "",
                         "opponent": name,
                         "opponent_known": known,
@@ -119,51 +154,85 @@ def soccer_team_items(tournament) -> list[Item]:
 
 @provider
 def soccer_referee_items(tournament) -> list[Item]:
-    from soccer.models import MatchReferee
+    from soccer.models import Match, Referee
+    from soccer.published import published_view
 
-    rows = (
-        MatchReferee.objects.filter(
-            match__stage__league__tournament=tournament,
-            referee__active=True,
+    # The published version, referee assignments included (V8-9, V8-10): assigning or removing
+    # a referee on a published match is an unpublished change, and the referee hears about it
+    # when the host publishes. A snapshot written before assignments were part of it falls
+    # back to the live assignments.
+    matches = list(
+        Match.objects.published()
+        .filter(stage__league__tournament=tournament)
+        .select_related(
+            "field",
+            "home_team",
+            "away_team",
+            "stage__league__schedule_overrides",
+            "stage__league__tournament__schedule_template",
         )
-        .exclude(referee__user__isnull=True, referee__login_email="")
-        .exclude(match__stage__status=Stage.Status.DRAFT)
-        .select_related("match__field", "match__home_team", "match__away_team", "match__stage")
+        .prefetch_related("match_referees")
     )
+    assigned = {}
+    for match in matches:
+        snap = match.published_snapshot or {}
+        pairs = snap.get("referees")
+        if pairs is None:
+            pairs = [[mr.referee_id, mr.role] for mr in match.match_referees.all()]
+        assigned[match.pk] = pairs
+    referees = Referee.objects.in_bulk({rid for pairs in assigned.values() for rid, _role in pairs})
     items = []
-    for row in rows:
-        match = row.match
-        home = match.home_team.name if match.home_team else match.home_placeholder or "TBD"
-        away = match.away_team.name if match.away_team else match.away_placeholder or "TBD"
-        items.append(
-            Item(
-                key=f"soccer.assign:{match.pk}:{row.referee_id}",
-                scope=("referee", row.referee_id),
-                title=f"Refereeing {home} vs {away}",
-                start=match.scheduled_start,
-                fp={
-                    "start": _iso(match.scheduled_start),
-                    "field": match.field.name if match.field else "",
-                    "home": home,
-                    "away": away,
-                    "role": row.role,
-                    "status": match.status,
-                },
-                finished=match.status in match.REPORTED_STATUSES,
-                cancelled=match.status == match.Status.CANCELLED,
-                category=reminders.SHIFT,
-                discipline="soccer",
-                league_id=match.stage.league_id,
-                rule_key=f"shift:{match.pk}",
+    for match in published_view(matches):
+        for referee_id, role in assigned[match.pk]:
+            referee = referees.get(referee_id)
+            if referee is None or not referee.active:
+                continue
+            if referee.user_id is None and not referee.login_email:
+                continue
+            home = _referee_side(match, "home")
+            away = _referee_side(match, "away")
+            items.append(
+                Item(
+                    key=f"soccer.assign:{match.pk}:{referee_id}",
+                    scope=("referee", referee_id),
+                    title=f"Refereeing {home} vs {away}",
+                    start=match.scheduled_start,
+                    fp={
+                        "start": _iso(match.scheduled_start),
+                        "end": _soccer_match_end(match),
+                        "field": match.field.name if match.field else "",
+                        "home": home,
+                        "away": away,
+                        "role": role,
+                        "status": match.status,
+                    },
+                    finished=match.status in match.REPORTED_STATUSES,
+                    cancelled=match.status == match.Status.CANCELLED,
+                    category=reminders.SHIFT,
+                    discipline="soccer",
+                    league_id=match.stage.league_id,
+                    rule_key=f"shift:{match.pk}",
+                )
             )
-        )
     return items
+
+
+def _referee_side(match, side: str) -> str:
+    """A side as the referee notice names it: the team, else the placeholder text, or
+    "Opponent to be decided" when the match hides its placeholders (V8-9)."""
+    team = getattr(match, f"{side}_team")
+    if team is not None:
+        return team.name
+    if match.hide_placeholders:
+        return "Opponent to be decided"
+    return getattr(match, f"{side}_placeholder") or "TBD"
 
 
 @provider
 def rescue_run_items(tournament) -> list[Item]:
     from rescue.models import RescueRun
 
+    # Rescue keeps ``Stage.status`` (V6, 2026-11-03): its runs are still gated by it.
     runs = (
         RescueRun.objects.filter(stage__league__tournament=tournament, team__isnull=False)
         .exclude(stage__status=Stage.Status.DRAFT)

@@ -12,6 +12,7 @@ from functools import cached_property
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
@@ -21,14 +22,20 @@ from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import assignable_keys, default_role_keys_for
 from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import RegionAdmin, StaffGrant, TodoDismissal, TournamentMembership
+from core.models import (
+    RegionAdmin,
+    StaffGrant,
+    TodoDismissal,
+    TournamentMembership,
+    VolunteerRequest,
+)
 from core.nav import safe_next_url
-from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, Cap, Role, Sport
+from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Role
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
 from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
-from core.volunteer_requests import SENTENCES, _role_names, join_summary
+from core.volunteer_requests import SENTENCES, _role_names, add_role_ticks, join_summary
 from core.widgets import PickGroup
 
 HOST_OPTION = "host"
@@ -139,7 +146,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         option_groups = []
         if is_host:
             option_groups.append(("Tournament", [(HOST_OPTION, "Organizer — whole tournament")]))
-        for sport in Sport:
+        for sport in SPORTS_ORDERED:
             roles = [r for r in self.grantable.values() if r.sport == sport]
             if roles:
                 option_groups.append(
@@ -148,7 +155,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
 
         role_groups = [
             {"sport": sport.value.title(), "roles": [r for r in ROLES.values() if r.sport == sport]}
-            for sport in Sport
+            for sport in SPORTS_ORDERED
         ]
         # One table: a row per person, a column per role (the old list is this table).
         people_rows = []
@@ -209,10 +216,11 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 "join_panel": self._join_panel()
                 if Cap.TOURNAMENT_SETTINGS in self.staff.caps()
                 else None,
+                "volunteer_requests": self._waiting_requests(),
                 "people_rows": people_rows,
                 "invite_cells": invite_cells,
                 "reviewer_rows": [r for r in grant_rows if r["kind"] == "reviewer"],
-                "sport_pick": [(sport.value, sport.value.title()) for sport in Sport],
+                "sport_pick": [(sport.value, sport.value.title()) for sport in SPORTS_ORDERED],
                 "role_pick": [
                     (PickGroup(group["sport"]), [(r.key, r.label) for r in group["roles"]])
                     for group in role_groups
@@ -267,6 +275,21 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             "tournament": tournament,
             "pending_requests": tournament.volunteer_requests.filter(status="pending").count(),
         }
+
+    def _waiting_requests(self):
+        """People who applied and wait for a decision (VA-02): decided here, with a count in the
+        sidebar. Roles they would get are ticked from the join link they came by."""
+        already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
+        return add_role_ticks(
+            self.request.user,
+            self.tournament,
+            self.staff,
+            self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+            .annotate(already_referee=already_referee)
+            .select_related("user", "join_link")
+            .prefetch_related("leagues", "can_leagues")
+            .order_by("created_at", "id"),
+        )
 
     # -- writes ---------------------------------------------------------
 

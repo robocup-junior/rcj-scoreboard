@@ -24,7 +24,7 @@
               <div class="form-check">
                 <input class="form-check-input" type="checkbox" name="condition" value="{{ condition.pk }}"
                        id="cond-{{ condition.pk }}"{% if condition.met_at %} checked disabled{% endif %}>
-                <label class="form-check-label" for="cond-{{ condition.pk }}">{{ condition.text }}{% if condition.met_at %} <span class="pill ok">met</span>{% endif %}</label>
+                <label class="form-check-label" for="cond-{{ condition.pk }}">{{ condition.text }}{% if condition.met_at %} <span class="pill ok" data-met>{{ condition.met_text }}</span>{% endif %}</label>
               </div>
             {% endfor %}
             {% if robot.open_conditions %}<button type="submit" class="btn btn-sm btn-primary mt-2">Confirm ticked conditions</button>{% endif %}

@@ -8,8 +8,10 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core.models import Stage, StageEntry, StageRound
+from core.visibility import Visibility
 from rescue.models import RescueRun
 from soccer.models import Match
+from soccer.published import published_view
 from soccer.scoring import match_counted_goals
 
 
@@ -32,18 +34,32 @@ class TeamAppointment:
 
 def team_schedule(team, *, include_results=False, public=False):
     rows = []
-    matches = Match.objects.filter(
-        Q(home_team=team) | Q(away_team=team), stage__league=team.league, is_bye=False
-    ).select_related("stage__league", "field", "home_team", "away_team")
-    if public:
-        matches = matches.exclude(stage__status=Stage.Status.DRAFT).exclude(
-            status=Match.Status.CANCELLED
+    # Teams, the public page and the calendar feed see published matches only (2026-11-03);
+    # internal ones are for staff. No stage status is read for Soccer any more.
+    # They read the published snapshot, not the working values (2026-11-04): staff may be
+    # rearranging. The JSON lookups pre-select the matches whose snapshot names the team.
+    candidates = (
+        Match.objects.published()
+        .filter(
+            Q(published_snapshot__home_team=team.pk)
+            | Q(published_snapshot__away_team=team.pk)
+            | Q(published_snapshot__isnull=True, home_team=team)
+            | Q(published_snapshot__isnull=True, away_team=team),
+            stage__league=team.league,
+            is_bye=False,
         )
+        .select_related("stage__league", "field", "home_team", "away_team")
+    )
+    matches = [
+        m
+        for m in published_view(candidates)
+        if team.pk in (m.home_team_id, m.away_team_id)
+        and not (public and m.status == Match.Status.CANCELLED)
+    ]
     for match in matches:
-        opponent = match.away_team if match.home_team_id == team.pk else match.home_team
-        placeholder = (
-            match.away_placeholder if match.home_team_id == team.pk else match.home_placeholder
-        )
+        # An empty slot reads "Winner SF1", or "Opponent to be decided" when the match hides
+        # its placeholders; a known opponent always shows.
+        opponent_side = "away" if match.home_team_id == team.pk else "home"
         result = ""
         if (
             include_results
@@ -63,7 +79,7 @@ def team_schedule(team, *, include_results=False, public=False):
         rows.append(
             TeamAppointment(
                 when=match.scheduled_start,
-                title=f"Soccer vs {opponent.name if opponent else placeholder or 'TBD'}",
+                title=f"Soccer vs {match.side_label_for_teams(opponent_side)}",
                 venue=match.field.name if match.field else "Field to be confirmed",
                 stage=match.stage.name,
                 round=f"Match {match.sequence}",
@@ -84,6 +100,8 @@ def team_schedule(team, *, include_results=False, public=False):
         "field", "round", "stage"
     )
     if public:
+        # Rescue keeps ``Stage.status`` for now (V6, decided 2026-11-03): its runs are still
+        # gated by the stage's draft status. Soccer no longer reads it.
         runs = runs.exclude(stage__status=Stage.Status.DRAFT).exclude(
             status=RescueRun.Status.CANCELLED
         )
@@ -179,16 +197,19 @@ def _planned_rounds(team, *, public, include_results):
         stage__entries__team=team,
         stage__entries__status=StageEntry.Status.ACTIVE,
     ).select_related("stage")
-    if public:
-        rounds = rounds.exclude(stage__status=Stage.Status.DRAFT)
+    # A planned round shows once it has published matches; an internal round shows nothing.
+    rounds = rounds.filter(matches__visibility=Visibility.PUBLISHED, matches__is_bye=False)
     appointments = []
     for round_ in rounds.distinct():
-        matches = list(
-            Match.objects.filter(stage_round=round_, is_bye=False)
-            .exclude(status=Match.Status.CANCELLED)
-            .exclude(scheduled_start__isnull=True)
-            .select_related("stage__league__tournament__schedule_template")
-        )
+        matches = [
+            m
+            for m in published_view(
+                Match.objects.published()
+                .filter(stage_round=round_, is_bye=False)
+                .select_related("stage__league__tournament__schedule_template")
+            )
+            if m.status != Match.Status.CANCELLED and m.scheduled_start is not None
+        ]
         label = f"Round {round_.index}"
         title = f"Soccer {label.lower()}: opponent and table to be decided"
         if not matches:

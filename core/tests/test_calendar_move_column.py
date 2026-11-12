@@ -9,6 +9,7 @@ from core.models import StaffGrant
 from core.tests.factories import UserFactory
 from soccer.models import FieldAvailability, Match
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
+from tests.calendar_tokens import displayed_tokens, with_tokens
 
 pytestmark = pytest.mark.django_db
 
@@ -36,9 +37,10 @@ def on(stage, field, hour, minute=0, **kwargs):
 
 
 def move(client, tournament, **body):
+    url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
     return client.post(
-        reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug}),
-        json.dumps(body),
+        url,
+        json.dumps(with_tokens(body, client, url)),
         content_type="application/json",
     )
 
@@ -176,7 +178,7 @@ def test_move_hours_one_moves_the_matches_and_the_hours_in_one_post(
     body = {"source": broken.pk, "target": spare.pk, "since": local(tournament, 10)}
     done = move(host_client, tournament, move_hours=1, **body).json()
     assert [r["id"] for r in done["moved"]] == [late.pk]
-    assert any("Playing times moved" in line for line in done["availability"])
+    assert any("Hours moved" in line for line in done["availability"])
     assert FieldAvailability.objects.filter(field=spare).exists()
 
 
@@ -196,4 +198,34 @@ def test_the_dialog_has_one_tick_and_no_second_dialog():
 
     js = (Path(__file__).resolve().parents[2] / "static/js/calendar_app.js").read_text()
     assert "Yes, move the hours" not in js and "title: 'Hours'" not in js
-    assert "move_hours" in js and "data-confirm-tick" in js
+    assert "move_hours" in js and "opts.tick = " in js
+
+
+def test_table_out_with_a_cancelled_match_later_on_it_is_not_stale(
+    host_client, host, tournament, stage, tables
+):
+    """The calendar does not show a cancelled match, so the page holds no token for it; the move
+    does not touch it either, so it must not be asked for (review RA-B1)."""
+    broken, spare = tables
+    late = on(stage, broken, 11)
+    gone = on(stage, broken, 12)
+    gone.status = Match.Status.CANCELLED
+    gone.save()
+    tokens = displayed_tokens(host, tournament)
+    assert f"match:{gone.pk}" not in tokens
+    response = host_client.post(
+        reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug}),
+        json.dumps(
+            {
+                "source": broken.pk,
+                "target": spare.pk,
+                "since": local(tournament, 10),
+                "availability": "none",
+                "tokens": tokens,
+            }
+        ),
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.json()
+    late.refresh_from_db()
+    assert late.field == spare

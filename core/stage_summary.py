@@ -7,6 +7,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 
+from django.db.models.functions import Coalesce
+
 from core.models import StageRound
 from soccer.fixtures.single_elim import bracket_round_count
 from soccer.models import (
@@ -14,7 +16,9 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
+    MatchReferee,
 )
+from soccer.published import row_has_changes
 
 
 @dataclass
@@ -34,6 +38,10 @@ class FixtureSummary:
     # Timing, for the to-do list (#386): non-bye scheduled matches without a start time,
     # the earliest start of any match, and the earliest start among those not yet scored.
     unscheduled_count: int = 0
+    # Publication (2026-11-03): non-bye, non-cancelled matches still internal (staff only).
+    unpublished_count: int = 0
+    # Published matches whose working values differ from what is published (2026-11-04).
+    changed_count: int = 0
     first_start: datetime | None = None
     oldest_unscored_start: datetime | None = None
 
@@ -142,6 +150,11 @@ def _summarise(stage, rows, round_ids, planned_round_ids=frozenset()) -> Fixture
             row["status"] == Match.Status.SCHEDULED and row["scheduled_start"] is None
             for row in played
         ),
+        unpublished_count=sum(
+            row["visibility"] != "published" and row["status"] != Match.Status.CANCELLED
+            for row in played
+        ),
+        changed_count=sum(row_has_changes(row) for row in played if "published_snapshot" in row),
         first_start=min(
             (row["scheduled_start"] for row in played if row["scheduled_start"]), default=None
         ),
@@ -157,8 +170,12 @@ def _summarise(stage, rows, round_ids, planned_round_ids=frozenset()) -> Fixture
     )
 
 
-def fixture_summaries(stages) -> dict[int, FixtureSummary]:
+def fixture_summaries(stages, *, with_changes: bool = True) -> dict[int, FixtureSummary]:
     """``{stage_id: summary}`` for stages with matches, in two queries however many stages.
+
+    ``with_changes=False`` skips the published snapshots and the referee assignments they hold
+    (``changed_count`` stays 0): only the staff to-do list reads the count, so a visitor's
+    league page does not load a JSON column per match for it.
 
     The stages may belong to several leagues (the dashboard's to-do list reads a whole
     tournament at once).
@@ -166,18 +183,49 @@ def fixture_summaries(stages) -> dict[int, FixtureSummary]:
     stages = list(stages)
     stage_ids = [stage.id for stage in stages]
     rows_by_stage = defaultdict(list)
-    for row in Match.objects.filter(stage_id__in=stage_ids).values(
-        "stage_id",
-        "stage_round_id",
-        "code",
-        "group",
-        "home_team_id",
-        "away_team_id",
-        "status",
-        "is_bye",
-        "scheduled_start",
+    for row in (
+        Match.objects.filter(stage_id__in=stage_ids)
+        .annotate(
+            effective_duration=Coalesce(
+                "duration",
+                "stage__league__schedule_overrides__match_duration",
+                "stage__league__tournament__schedule_template__default_match_duration",
+            )
+        )
+        .values(
+            "effective_duration",
+            "id",
+            "stage_id",
+            "stage_round_id",
+            "code",
+            "group",
+            "home_team_id",
+            "away_team_id",
+            "status",
+            "is_bye",
+            "scheduled_start",
+            "visibility",
+            *(("published_snapshot",) if with_changes else ()),
+            "duration",
+            "field_id",
+            "home_placeholder",
+            "away_placeholder",
+            "hide_placeholders",
+        )
     ):
         rows_by_stage[row["stage_id"]].append(row)
+    # The snapshot holds the referee assignments (V8-10): only published rows need them.
+    if with_changes and any(
+        row["visibility"] == "published" for rows in rows_by_stage.values() for row in rows
+    ):
+        referees = defaultdict(list)
+        for match_id, referee_id, role in MatchReferee.objects.filter(
+            match__stage_id__in=stage_ids, match__visibility="published"
+        ).values_list("match_id", "referee_id", "role"):
+            referees[match_id].append([referee_id, role])
+        for rows in rows_by_stage.values():
+            for row in rows:
+                row["referees"] = sorted(referees[row["id"]])
     round_ids_by_stage = defaultdict(list)
     planned_ids_by_stage = defaultdict(set)
     for stage_id, round_id, paired_at in (

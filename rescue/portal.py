@@ -232,13 +232,11 @@ class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
         )
 
     def get(self, request, *args, **kwargs):
-        return render(
-            request,
-            "rescue/portal_regenerate.html",
-            {
-                "tournament": self.tournament,
-                "team": self._team(),
-            },
+        # The red confirmation now sits on the team row (W3-E2); an old bookmark of the former
+        # confirmation page lands on the team page, which holds it. Nothing changes on GET.
+        team = self._team()
+        return redirect(
+            "tournament:team_edit", slug=self.tournament.slug, abbrev=team.league.abbrev, pk=team.pk
         )
 
     def post(self, request, *args, **kwargs):
