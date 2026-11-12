@@ -127,7 +127,9 @@ uv run ruff format --check .
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
 checks on every commit; CI (`.github/workflows/ci.yml`) runs the same
-gate plus coverage on every push and PR.
+gate on every push and PR. The exhaustive route sweeps and migration
+tests (marker `sweep`, set in `conftest.py`) run in a separate,
+non-blocking `sweeps` job; `pytest -m "not sweep"` matches the gate.
 
 Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend

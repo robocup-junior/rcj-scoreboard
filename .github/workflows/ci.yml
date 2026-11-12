@@ -5,10 +5,64 @@ on:
   pull_request:
 
 jobs:
+  # A PR merged with its branch up to date lands on main with exactly the tree its branch push
+  # already tested (merge commit or squash alike), so rerunning the ~20 min suite there only
+  # delays the deploy. Look for a push run of this workflow on a commit with the same tree
+  # whose lint-and-test passed; if there is one, main skips lint-and-test and deploys right
+  # away. Any other main
+  # commit (a stale branch, a direct push) still runs the full suite before deploying.
+  tested-tree:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - id: check
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const tree = context.payload.head_commit?.tree_id;
+            if (!tree) {
+              core.info('The push has no head commit tree; running the suite.');
+              core.setOutput('tested', 'false');
+              return;
+            }
+            // No status filter: what counts is the lint-and-test job, and sweeps and
+            // browser-smoke keep a branch run in progress for a while after it passes.
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'ci.yml', event: 'push', per_page: 50,
+            });
+            const candidates = data.workflow_runs.filter(
+              (run) => run.head_sha !== context.sha && run.head_commit?.tree_id === tree,
+            );
+            for (const run of candidates) {
+              const { data: { jobs } } = await github.rest.actions.listJobsForWorkflowRun({
+                owner, repo, run_id: run.id, filter: 'latest',
+              });
+              const gate = jobs.find((job) => job.name === 'lint-and-test');
+              if (gate?.conclusion === 'success') {
+                core.notice(`Tree ${tree} already passed lint-and-test in ${run.html_url}; skipping the suite.`);
+                core.setOutput('tested', 'true');
+                return;
+              }
+            }
+            core.info(`No push run with tree ${tree} passed lint-and-test; running the suite.`);
+            core.setOutput('tested', 'false');
+
   lint-and-test:
+    needs: tested-tree
     # A PR from a branch in this repo is already tested by the push run of the same commit;
     # the pull_request run is only needed for PRs from forks (no push event here).
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    # tested-tree is skipped off main; !cancelled() keeps that from skipping this job too.
+    if: >-
+      !cancelled()
+      && needs.tested-tree.outputs.tested != 'true'
+      && (github.event_name == 'push'
+          || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: [self-hosted, linux, x64, portainer, docker]
     steps:
       - uses: actions/checkout@v6
@@ -72,8 +126,9 @@ jobs:
         run: uv run ruff format --check .
 
       # DATABASE_URL is exported to $GITHUB_ENV by "Start Postgres".
+      # The `sweep` tests (route sweeps, migration tests) run in the `sweeps` job below.
       - name: pytest
-        run: uv run pytest -v -n auto --cov
+        run: uv run pytest -v -n auto -m "not sweep"
 
       - name: Stop Postgres
         if: always()
@@ -89,12 +144,73 @@ jobs:
           df -i / /tmp
           docker system df
 
+  # The exhaustive archive-lock and access-matrix sweeps plus the migration tests (marked
+  # `sweep` by conftest.py): about half the suite's CPU time, so they run here, off the
+  # gate. Non-blocking: continue-on-error keeps a red run from failing the workflow, and
+  # deploy does not wait for it. It runs after lint-and-test, not beside it, because both
+  # would share the same CPUs on the runner host and slow the gate down.
+  sweeps:
+    needs: lint-and-test
+    # lint-and-test needs tested-tree, which is skipped off main; without this explicit
+    # condition the implicit success() would skip this job too.
+    if: ${{ !cancelled() && needs.lint-and-test.result == 'success' }}
+    runs-on: [self-hosted, linux, x64, portainer, docker]
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+
+      # Same Postgres setup as lint-and-test (see the comment there).
+      - name: Start Postgres
+        run: |
+          NAME="rcj-ci-pg-sweeps-${{ github.run_id }}-${{ github.run_attempt }}"
+          echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
+          docker rm -f "$NAME" 2>/dev/null || true
+          NET=$(docker inspect "$(hostname)" \
+            --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
+          docker run -d --name "$NAME" --network "$NET" \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=rcj_scoreboard_ci \
+            postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci
+          PG_IP=$(docker inspect "$NAME" \
+            --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}")
+          echo "DATABASE_URL=postgres://postgres:postgres@$PG_IP:5432/rcj_scoreboard_ci" >> "$GITHUB_ENV"
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: pytest (sweeps)
+        run: uv run pytest -v -n auto -m sweep
+
+      - name: Stop Postgres
+        if: always()
+        run: |
+          if [ -n "$PG_CONTAINER" ]; then
+            docker rm -f -v "$PG_CONTAINER" || true
+          fi
+
   # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
   # Non-blocking for now: continue-on-error keeps a red run from failing the workflow or the PR
   # check. To make it required, delete `continue-on-error` below and add "browser-smoke" to the
   # required checks in the branch protection rules (see README, "Browser smoke tests").
   browser-smoke:
     needs: lint-and-test
+    # lint-and-test needs tested-tree, which is skipped off main; without this explicit
+    # condition the implicit success() would skip this job too.
+    if: ${{ !cancelled() && needs.lint-and-test.result == 'success' }}
     runs-on: [self-hosted, linux, x64, portainer, docker]
     timeout-minutes: 30
     continue-on-error: true
@@ -154,8 +270,14 @@ jobs:
     # webhook URL is the stack's own webhook (Portainer > Stacks >
     # rcj-scoreboard > "Webhooks"); it pulls the repo and rebuilds.
     # See docs/deploy.md.
-    needs: [lint-and-test]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Deploys after a green suite, or right away when tested-tree found this tree already
+    # green. A failed tested-tree (API error) blocks the deploy rather than guessing.
+    needs: [tested-tree, lint-and-test]
+    if: >-
+      !cancelled()
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.tested-tree.result == 'success'
+      && (needs.tested-tree.outputs.tested == 'true' || needs.lint-and-test.result == 'success')
     runs-on: [self-hosted, linux, x64, portainer, docker]
     env:
       # Secrets are not usable in step-level `if:`; route through env
