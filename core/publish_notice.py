@@ -58,7 +58,7 @@ def apply(tournament, notice: str, match_pks, *, event_pks=(), now=None) -> int:
     rows = [
         st
         for plan in plans
-        for st in plan.save
+        for st in plan.pending_changes
         if st.pending_since is not None
         and (match_item_keys(st.item_key) in wanted or event_item_key(st.item_key) in wanted_events)
     ]

@@ -50,6 +50,8 @@ ACTIONS = (PUBLISH, UNPUBLISH, REPUBLISH)
 class PublishResult:
     action: str
     changed: int = 0
+    # Matches with changed published content, for applying notice choices.
+    changed_ids: list[int] = field(default_factory=list)
     #: Selected matches that were skipped, ``"SF1: no start time yet"``.
     skipped: list[str] = field(default_factory=list)
 
@@ -148,6 +150,13 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
                 # Answering the host's question by hand settles it.
                 "publish_prompt_pending": False,
             }
+            result.changed_ids = [
+                match.pk
+                for match in todo
+                if action != REPUBLISH
+                or match.publish_state == CHANGED
+                or match.published_snapshot is None
+            ]
             _update(todo, fields, actor)
             result.changed = len(todo)
             if publishing:

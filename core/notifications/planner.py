@@ -23,6 +23,7 @@ tables. ``plan_recipient`` is pure (no writes) so the "Why wasn't I notified?" l
 run the very same code.
 """
 
+import copy
 import datetime
 import hashlib
 import logging
@@ -129,6 +130,8 @@ class RecipientPlan:
     team_ids: dict[str, set[int]] = field(default_factory=dict)  # dedupe_key -> team ids
     save: list[NotifiedItemState] = field(default_factory=list)  # new or changed rows
     delete: list[NotifiedItemState] = field(default_factory=list)
+    # Dry runs retain changes before reminder and notice simulation consumes them.
+    pending_changes: list[NotifiedItemState] = field(default_factory=list)
     #: What the lookup shows: item key -> short status text.
     notes: dict[str, str] = field(default_factory=dict)
     held: str = ""  # why pending changes were not sent yet, for the lookup
@@ -297,6 +300,9 @@ def plan_recipient(
             st.current_fp = None
             st.pending_since = st.pending_since or now
             touched[key] = st
+
+    if ctx.with_upcoming:
+        plan.pending_changes = [copy.copy(st) for st in states.values() if st.pending_since]
 
     want_reminders = conf.reminders_enabled and aud.optin.reminders
     want_changes = conf.changes_enabled and aud.optin.changes

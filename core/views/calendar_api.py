@@ -510,17 +510,25 @@ class CalendarPublishView(_Api):
                 return _json(
                     {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
                 )
-            if mine:
-                result = publishing.set_visibility(self.tournament, mine, verb, actor=request.user)
-                changed, skipped = result.changed, result.skipped
-            if events:
-                try:
-                    done_events = publish_events(self.tournament, events, verb)
-                except TeamEventError as exc:
-                    raise _BadRequest(" ".join(exc.errors)) from exc
+            with transaction.atomic():
+                changed_ids = []
+                if mine:
+                    result = publishing.set_visibility(
+                        self.tournament, mine, verb, actor=request.user
+                    )
+                    changed, skipped, changed_ids = (
+                        result.changed,
+                        result.skipped,
+                        result.changed_ids,
+                    )
+                if events:
+                    try:
+                        done_events = publish_events(self.tournament, events, verb)
+                    except TeamEventError as exc:
+                        raise _BadRequest(" ".join(exc.errors)) from exc
             if verb in (publishing.PUBLISH, publishing.REPUBLISH) and (changed or done_events):
                 publish_notice.apply(
-                    self.tournament, notice, mine, event_pks=[e.pk for e in done_events]
+                    self.tournament, notice, changed_ids, event_pks=[e.pk for e in done_events]
                 )
         except TournamentArchived as exc:
             # Archived between the page load and the locked write: the same 423 as the other
