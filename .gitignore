@@ -60,3 +60,4 @@ logs/
 
 # User-uploaded media (robot photos)
 /media/
+test-results/

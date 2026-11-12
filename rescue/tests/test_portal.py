@@ -3,13 +3,17 @@
 portal home page shell that the document/survey/cabinet slices extend.
 """
 
+import json
+
 import pytest
+from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.models import RescueTeamProfile
 from rescue.portal import get_or_create_team_profile, team_portal_url
 from rescue.tests.test_views import _rescue_league
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -60,3 +64,35 @@ def test_team_portal_url_builds_absolute_link(rf):
     profile = RescueTeamProfile.objects.get(team=team)
     assert profile.access_token in url
     assert tournament.slug in url
+
+
+def test_regenerate_logs_link_issued_without_tokens(client):
+    tournament = TournamentFactory(is_public=False)
+    team = TeamFactory(league=_rescue_league(tournament))
+    actor = make_caller("host", tournament)
+    client.force_login(actor)
+    profile = get_or_create_team_profile(team)
+    old_token = profile.access_token
+    entries = LogEntry.objects.get_for_object(profile)
+    watermark = entries.latest("pk").pk
+
+    response = client.post(
+        reverse(
+            "rescue:team_portal_regenerate",
+            kwargs={"slug": tournament.slug, "team_pk": team.pk},
+        )
+    )
+
+    assert response.status_code == 302
+    profile.refresh_from_db()
+    assert profile.access_token != old_token
+    entry = entries.get(pk__gt=watermark)
+    assert entry.action == LogEntry.Action.UPDATE
+    assert entry.actor == actor
+    assert entry.additional_data["tournament_id"] == tournament.pk
+    assert entry.additional_data["event"] == "link_issued"
+    logged = json.dumps(
+        [entry.changes, entry.additional_data, entry.serialized_data, entry.object_repr]
+    )
+    assert old_token not in logged
+    assert profile.access_token not in logged

@@ -58,6 +58,7 @@ def _volunteers(sport: str) -> Tool:
     )
 
 
+# Rescue, OnStage, Soccer: the order the sidebar, pickers and filters list the sports in.
 SPORTS: tuple[Sport, ...] = (
     Sport(
         League.Type.RESCUE,
@@ -68,7 +69,7 @@ SPORTS: tuple[Sport, ...] = (
             Tool(
                 "Rounds",
                 "📌",
-                "Competition rounds shared by every rescue league.",
+                "Rounds shared by every Rescue league.",
                 "rescue:rounds",
                 ("rescue:round",),
                 Cap.LEAGUE_CONFIGURE,
@@ -84,7 +85,7 @@ SPORTS: tuple[Sport, ...] = (
             Tool(
                 "Documents",
                 "📄",
-                "Document submissions, reviewers and review status per league.",
+                "Documents, reviewers and review status per league.",
                 "rescue:document_admin",
                 ("rescue:document_",),
                 Cap.RESCUE_DOCS_CONFIGURE,
@@ -116,6 +117,7 @@ SPORTS: tuple[Sport, ...] = (
             _volunteers(League.Type.RESCUE),
         ),
     ),
+    Sport(League.Type.ONSTAGE, "◇", None, frozenset()),
     Sport(
         League.Type.SOCCER,
         "○",
@@ -156,7 +158,6 @@ SPORTS: tuple[Sport, ...] = (
             _volunteers(League.Type.SOCCER),
         ),
     ),
-    Sport(League.Type.ONSTAGE, "◇", None, frozenset()),
 )
 SPORTS_BY_KEY = {sport.key: sport for sport in SPORTS}
 

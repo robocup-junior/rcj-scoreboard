@@ -17,6 +17,7 @@ _KIND_LABELS = {
     "placeholder_dropped": "Dropped — fixtures with no teams assigned yet",
     "unknown_stage": "Skipped — stage type could not be recognized",
     "score_not_imported": "Score not imported (tied knockout)",
+    "field_not_usable": "Field not open to the match's league (imported without a field)",
 }
 
 
@@ -48,6 +49,56 @@ def _utc_offset_label(tz_name, ref_date):
     return f"UTC{sign}{hours}" + (f":{minutes:02d}" if minutes else "")
 
 
+_MAX_NAMED = 6
+
+
+def _named(label, names):
+    """'3 teams (A, B, C and 1 more)'; empty when there are none."""
+    if not names:
+        return ""
+    shown = ", ".join(names[:_MAX_NAMED])
+    more = len(names) - _MAX_NAMED
+    tail = f" and {more} more" if more > 0 else ""
+    noun = label if len(names) != 1 else label.rstrip("s")
+    return f"{len(names)} {noun} ({shown}{tail})"
+
+
+def replace_confirm_text(plan):
+    """What a confirmed import overwrites and with what, for the in-page confirmation.
+
+    Rows classified ``update`` are already in the database and take the CatiGoal values;
+    ``skip`` rows are unchanged, ``create`` rows are new.
+    """
+    updated = {
+        "leagues": [x.name for x in plan.leagues if x.action == "update"],
+        "stages": [f"{x.league_abbrev} {x.name}" for x in plan.stages if x.action == "update"],
+        "teams": [x.name for x in plan.teams if x.action == "update"],
+        "fields": [x.name for x in plan.fields if x.action == "update"],
+        "matches": [
+            f"{x.league_abbrev} {x.sequence}" for x in plan.matches if x.action == "update"
+        ],
+        "referees": [
+            f"{x.first_name} {x.last_name}".strip() for x in plan.referees if x.action == "update"
+        ],
+    }
+    parts = [text for text in (_named(k, v) for k, v in updated.items()) if text]
+    created = sum(
+        1
+        for attr in ("leagues", "stages", "teams", "fields", "matches", "referees")
+        for x in getattr(plan, attr)
+        if x.action == "create"
+    )
+    replaces = (
+        "; ".join(parts) + ". Their current values here are overwritten"
+        if parts
+        else "nothing that already exists here"
+    )
+    by = "what CatiGoal publishes now" + (
+        f", and {created} new row{'s' if created != 1 else ''} added" if created else ""
+    )
+    return {"replaces": replaces, "by": by}
+
+
 def plan_to_context(plan):
     warnings_by_kind = {}
     for w in plan.warnings:
@@ -66,6 +117,7 @@ def plan_to_context(plan):
         "timezone_offset": _utc_offset_label(timezone, plan.tournament_start_date),
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
+        "replace_confirm": replace_confirm_text(plan),
         "scored_count": sum(1 for m in plan.matches if m.status == "completed" and not m.is_bye),
         "warning_sections": [
             ("warning", "Needs your attention before importing", needs_resolution),

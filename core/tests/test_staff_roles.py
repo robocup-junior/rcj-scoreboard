@@ -64,7 +64,7 @@ def test_role_table_lists_every_capability_with_a_hosts_column(client, tournamen
     html = client.get(_panel(tournament)).content.decode()
 
     assert "What each role can do" in html
-    assert ">Hosts<" in html
+    assert ">Organizers<" in html
     for label in (*(r.label for r in ROLES.values()), *CAP_LABELS.values()):
         assert escape(label) in html
 
@@ -254,13 +254,12 @@ def test_new_role_holder_is_emailed_once(client, tournament, rl, mailoutbox):
 
 
 def test_grant_form_suggests_region_staff_but_not_strangers(client, tournament, rl):
-    from core.tests.factories import RegionFactory
-
     sibling = TournamentFactory(region=tournament.region)
     colleague = UserFactory(email="colleague@example.org")
     grant(colleague, sibling, "soccer.scorekeeper")
     stranger = UserFactory(email="stranger@example.org")
-    grant(stranger, TournamentFactory(region=RegionFactory()), "soccer.scorekeeper")
+    other_region = "usa" if tournament.region != "usa" else "japan"
+    grant(stranger, TournamentFactory(region=other_region), "soccer.scorekeeper")
     client.force_login(UserFactory(is_superuser=True))
 
     suggested = client.get(_panel(tournament)).context["known_accounts"]
@@ -703,3 +702,20 @@ def test_autosave_refusals_answer_json_and_change_nothing(client, tournament, rl
     assert set(StaffGrant.objects.filter(user=gone).values_list("role", flat=True)) == {
         "rescue.judge"
     }
+
+
+def test_granting_host_with_roles_already_held_is_not_a_server_error(client, tournament, rl):
+    person = UserFactory(email="both@example.org")
+    grant(person, tournament, "rescue.judge")
+    client.force_login(UserFactory(is_superuser=True))
+
+    response = client.post(
+        _panel(tournament),
+        {"action": "grant", "email": "both@example.org", "roles": ["host", "rescue.judge"]},
+        follow=True,
+    )
+    assert response.status_code == 200
+    assert TournamentMembership.objects.get(user=person, tournament=tournament).role == "host"
+    assert StaffGrant.objects.filter(user=person, tournament=tournament).count() == 1
+    shown = [str(m) for m in response.context["messages"]]
+    assert shown == ["both@example.org is now an organizer."]

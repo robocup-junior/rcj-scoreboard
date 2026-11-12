@@ -1,0 +1,35 @@
+{% extends "crud/form.html" %}
+{% load static team_tags %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
+<div class="team-ui team-workspace team-editor">
+  {% include "crud/_breadcrumbs.html" %}{% include "_back_link.html" %}
+  <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>Keep the team details and contact list up to date.</p></div>{% if object %}<div class="team-editor-primary-actions"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk %}">Schedule</a>{% team_portal_actions object %}</div>{% endif %}</header>
+  <form method="post" novalidate id="team-edit-form">
+    {% csrf_token %}{% include "_next_field.html" %}{% include "_error_summary.html" %}
+    {% if contact_formset.total_error_count %}
+      <div class="team-error-summary" role="alert" tabindex="-1" data-error-summary>
+        <h3>Contacts were not saved</h3><p>Fix the contact details below and save again.</p>
+        {{ contact_formset.non_form_errors }}
+        {% for contact in contact_formset %}{% if not contact.DELETE.value %}{% for field in contact %}{% for error in field.errors %}<p><a href="#{{ field.id_for_label }}">{{ field.label }}</a>: {{ error }}</p>{% endfor %}{% endfor %}{% endif %}{% endfor %}
+      </div>
+    {% endif %}
+    <section class="team-edit-section" aria-labelledby="team-details-title">
+      <div class="team-edit-section-head"><h2 id="team-details-title">Team details</h2></div>
+      <div class="team-details-grid">{% for field in form %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}</div>
+    </section>
+    <section class="team-edit-section" aria-labelledby="team-contacts-title">
+      <div class="team-edit-section-head"><div><h2 id="team-contacts-title">Team contacts</h2><p>Each address receives team messages and can sign in to My teams{% if object.league.league_type == 'rescue' or league.league_type == 'rescue' %} and this team's portal{% endif %}.</p></div><span class="team-contact-count" id="contact-count" aria-live="polite"></span></div>
+      {{ contact_formset.management_form }}
+      <div id="team-contacts">{% for contact in contact_formset %}{% include "team/_contact_row.html" %}{% endfor %}</div>
+      <template id="empty-contact">{% include "team/_contact_row.html" with contact=contact_formset.empty_form %}</template>
+      <div class="team-contact-toolbar"><button type="button" class="btn btn-outline-secondary" id="add-contact" hidden>Add contact</button><p id="contact-feedback" role="status" aria-live="polite">Contact changes apply when you save.</p></div>
+      <p class="team-contact-fallback" id="contact-fallback">Use the empty row to add a contact, then save to add another. Tick Remove to delete a contact.</p>
+    </section>
+    <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save changes{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a></div>
+  </form>
+  <details class="team-access-note"><summary>How contact permissions work</summary><p>Removing an address ends its account permissions when you save. Private links keep working until an organizer regenerates them.</p>{% if object %}{% team_portal_actions object %}{% endif %}</details>
+  {% if object.mentor_name or object.mentor_email or object.members %}<details class="team-access-note"><summary>Previous contact details (read only)</summary><p>These details are kept for reference. Use Team contacts above to manage message and sign-in access.</p><p>{{ object.mentor_name }} {{ object.mentor_email }}</p><div>{{ object.members|linebreaksbr }}</div></details>{% endif %}
+</div>
+<script src="{% static 'js/team_contacts.js' %}" defer></script>
+{% endblock %}

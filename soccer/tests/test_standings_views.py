@@ -112,9 +112,10 @@ def test_ranked_rows_with_last_updated_header(client, public_tournament, stage):
     assert "data-cut=" not in html
 
 
-def test_stage_without_matches_renders_empty_table(client, public_tournament, stage):
+def test_stage_without_matches_explains_no_fixtures(client, public_tournament, stage):
     html = body(client, stage)
-    assert "No standings to show" in html
+    assert "No fixtures yet" in html
+    assert "No standings to show" not in html
     assert "Updated" not in html
 
 
@@ -181,3 +182,115 @@ def test_league_detail_links_to_standings(client, public_tournament, stage):
     html = client.get(detail).content.decode()
     assert leaf_url(league) in html
     assert stage_url(stage) in html
+
+
+def stage_action_url(name, stage, namespace="tournament"):
+    league = stage.league
+    return reverse(
+        f"{namespace}:{name}",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+
+class TestEmptyStandingsExplanation:
+    def test_visitor_sees_neutral_text_before_fixtures(self, client, public_tournament, stage):
+        html = body(client, stage)
+        assert "No fixtures yet" in html
+        assert stage_action_url("entry_list", stage) not in html
+        assert stage_action_url("stage_progress", stage, "soccer") not in html
+
+    def test_host_is_pointed_at_teams_and_fixtures(self, client_for, stage):
+        html = body(client_for("host"), stage)
+        assert stage_action_url("entry_list", stage) in html
+        # Scorekeepers keep scores but cannot edit entries, so the link stays with
+        # league.configure.
+        assert stage_action_url("entry_list", stage) not in body(client_for("scorer"), stage)
+
+    def test_unreported_fixtures_link_progress_for_scorers(
+        self, client_for, public_tournament, stage
+    ):
+        alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
+        MatchFactory(stage=stage, home_team=alpha, away_team=bravo)
+        progress = stage_action_url("stage_progress", stage, "soccer")
+        visitor = body(client_for("anon"), stage)
+        assert "No results recorded yet" in visitor
+        assert progress not in visitor
+        # The zero-row table still lists the entered teams.
+        assert "Alpha" in visitor and "Bravo" in visitor
+        assert progress in body(client_for("scorer"), stage)
+
+    def test_no_explanation_once_a_result_is_in(self, client, public_tournament, stage):
+        completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 1, 0)
+        html = body(client, stage)
+        assert "No results recorded yet" not in html
+        assert "No fixtures yet" not in html
+
+    def test_teams_without_fixtures_show_no_ranked_table(self, client, public_tournament, stage):
+        entered_teams(stage, "Alpha", "Bravo")
+        html = body(client, stage)
+        assert "No fixtures yet" in html
+        assert "Alpha" not in html
+        assert 'class="table standings"' not in html
+
+    def test_single_elim_does_not_promise_a_table(self, client, public_tournament, stage):
+        stage.stage_type = "single_elim"
+        stage.save()
+        alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
+        MatchFactory(stage=stage, home_team=alpha, away_team=bravo)
+        html = body(client, stage)
+        assert "No results recorded yet" in html
+        assert "Standings fill in" not in html
+
+    def test_all_cancelled_does_not_promise_a_table(self, client, public_tournament, stage):
+        alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
+        MatchFactory(stage=stage, home_team=alpha, away_team=bravo, status=Match.Status.CANCELLED)
+        html = body(client, stage)
+        assert "No results recorded yet" in html
+        assert "Standings fill in" not in html
+
+
+def test_standings_headers_explain_their_abbreviations(client, public_tournament):
+    stage = StageFactory(league=LeagueFactory(tournament=public_tournament))
+    SoccerStageConfigFactory(stage=stage)
+    a, b = entered_teams(stage, "Alpha", "Beta")
+    completed(stage, a, b, 2, 1)
+    body = client.get(stage_url(stage)).content.decode()
+    for abbr, title in [
+        ("P", "Played"),
+        ("GF", "Goals for"),
+        ("GD", "Goal difference"),
+        ("Pts", "Points"),
+    ]:
+        assert f'<abbr title="{title}">{abbr}</abbr>' in body
+
+
+def _played_final(public_tournament, *, finish=True):
+    """A generated two-team knockout; the first team wins the final when ``finish``."""
+    from soccer.fixtures import generate_single_elim
+    from soccer.tests.factories import report_match
+
+    stage = StageFactory(
+        league=LeagueFactory(tournament=public_tournament), stage_type="single_elim", name="Finals"
+    )
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=2)
+    for seed, name in enumerate(("Alpha", "Beta"), start=1):
+        StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name=name), seed=seed)
+    (final,) = generate_single_elim(stage)
+    if finish:
+        report_match(final, 3, 1)
+    return stage
+
+
+def test_finished_knockout_shows_its_final_ranking(client, public_tournament):
+    stage = _played_final(public_tournament)
+    html = body(client, stage)
+    assert "Final ranking" in html and "Ranking so far" not in html
+    assert "No standings to show" not in html
+    assert html.index("Alpha") < html.index("Beta")
+    assert "Won the final" in html and "Lost the final" in html
+
+
+def test_knockout_without_results_keeps_the_empty_state(client, public_tournament):
+    html = body(client, _played_final(public_tournament, finish=False))
+    assert "No results recorded yet" in html
+    assert "Final ranking" not in html and "Ranking so far" not in html

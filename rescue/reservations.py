@@ -49,6 +49,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
+from core.archive import TournamentArchived, lock_tournament
 from core.models import League, Team
 from core.roles import Cap
 from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
@@ -192,8 +193,16 @@ def book_slot(slot, team):
     team) on ``RescueReservationBooking``, which is race-safe by
     construction even without the lock (a losing concurrent insert raises
     ``IntegrityError``, caught below).
+
+    The tournament row is locked first and its archive re-checked (#213): the
+    portal's archive check ran at dispatch, so an archive that committed since is
+    refused here, as a ``ReservationError`` like every other refusal.
     """
     with transaction.atomic():
+        try:
+            lock_tournament(team.league.tournament_id)
+        except TournamentArchived as exc:
+            raise ReservationError(str(exc)) from exc
         locked_slot = (
             RescueReservationSlot.objects.select_for_update()
             .select_related("reservation")
@@ -586,7 +595,7 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
             "rescue:team_reservation",
             slug=self.tournament.slug,
             team_pk=self.team.pk,
-            token=self.profile.access_token,
+            token=self.portal_token,
             reservation_pk=reservation.pk,
         )
 
@@ -601,6 +610,7 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "reservation": reservation,
                 "slots": slots,
                 "my_booking": self._my_booking(reservation),

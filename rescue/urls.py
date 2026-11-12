@@ -26,6 +26,16 @@ from rescue import (
 app_name = "rescue"
 
 urlpatterns = [
+    path(
+        "rescue/portal-access/<int:team_pk>/regenerate/",
+        portal.TeamPortalRegenerateView.as_view(),
+        name="team_portal_regenerate",
+    ),
+    path(
+        "rescue/portal-access/<int:team_pk>/create/",
+        portal.TeamPortalCreateView.as_view(),
+        name="team_portal_create",
+    ),
     path("rescue/", SportOverviewView.as_view(sport=League.Type.RESCUE), name="landing"),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(

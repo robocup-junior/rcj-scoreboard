@@ -6,20 +6,24 @@ preview and confirm safe.
 """
 
 from django.contrib import messages
-from django.shortcuts import get_object_or_404, redirect, render
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic import FormView
 
+from core.audit import import_context
 from core.crud import FailedSaveStatusMixin
 from core.forms.catigoal import CatigoalImportForm
 from core.mixins import CapabilityRequiredMixin, RegionAdminDenied, RegionAdminRequiredMixin
-from core.models import League, Region
+from core.models import League
+from core.regions import REGIONS
 from core.roles import Cap
 from core.scopes import can_create_tournament_in_region
 from soccer.catigoal.client import CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ImportParams
+from soccer.catigoal.plan import FIELD_NOT_USABLE
 from soccer.catigoal.planner import build_plan
 from soccer.catigoal.presenter import plan_to_context
 from soccer.catigoal.snapshot import load_snapshot
@@ -62,6 +66,24 @@ def _blocking_warning(plan, params):
     return None
 
 
+_MAX_WARNINGS_SHOWN = 5
+
+
+def _report_field_warnings(request, plan, result):
+    """Matches imported without their field because their league may not use it.
+
+    Confirm and refresh both plan from a fresh snapshot right before committing, so the
+    plan holds most refusals (a field restricted after the preview included) and the
+    committer only those restricted while the plan was built.
+    """
+    warnings = [w for w in plan.warnings if w.kind == FIELD_NOT_USABLE] + result.warnings
+    if not warnings:
+        return
+    shown = " ".join(w.message for w in warnings[:_MAX_WARNINGS_SHOWN])
+    more = len(warnings) - _MAX_WARNINGS_SHOWN
+    messages.warning(request, shown + (f" (and {more} more)" if more > 0 else ""))
+
+
 def _build_params(data, raw_slug, region_slug):
     return ImportParams(
         region_slug=region_slug,
@@ -89,7 +111,7 @@ class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin,
         cd = form.cleaned_data
         raw_slug = cd["slug"].strip()
         region = cd["region"]
-        params = _build_params(cd, raw_slug, region.slug)
+        params = _build_params(cd, raw_slug, region)
         try:
             plan, snapshot = _plan(raw_slug, params)
         except CatigoalError as exc:
@@ -102,13 +124,13 @@ class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin,
 
         self.request.session[SESSION_KEY] = {
             "raw_slug": raw_slug,
-            "region_slug": region.slug,
+            "region_slug": region,
             **{name: cd[name] for name in _STASHED_FIELDS},
         }
         has_local = snapshot.has_non_catigoal_matches
         ctx = {
             **plan_to_context(plan),
-            "region": region,
+            "region": REGIONS[region],
             "raw_slug": raw_slug,
             "has_non_catigoal": has_local,
             "needs_replace_ack": has_local and not params.replace_imported,
@@ -134,14 +156,16 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             return _restart(
                 request, "This preview is out of date (a newer import was previewed). Start again."
             )
-        region = get_object_or_404(Region, slug=stash["region_slug"])
+        region = stash["region_slug"]
+        if region not in REGIONS:
+            raise PermissionDenied
         if not can_create_tournament_in_region(request.user, region):
             raise RegionAdminDenied(
-                f"Only region admins of {region.name} and site admins can import there."
+                f"Only region admins of {REGIONS[region].name} and site admins can import there."
             )
 
         raw_slug = stash["raw_slug"]
-        params = _build_params(stash, raw_slug, region.slug)
+        params = _build_params(stash, raw_slug, region)
         try:
             plan, snapshot = _plan(raw_slug, params)
         except CatigoalError as exc:
@@ -156,7 +180,8 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
         if blocker:
             return _restart(request, f"{blocker[1]} Start the import again.")
         try:
-            result = commit_plan(plan, params, actor=request.user)
+            with import_context("catigoal"):
+                result = commit_plan(plan, params, actor=request.user)
         except ImportConflict as exc:
             return _restart(request, str(exc))
         request.session.pop(SESSION_KEY, None)
@@ -166,6 +191,7 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             f"Imported {result.created.get('matches', 0)} new match(es) from "
             f"CatiGoal ({raw_slug}).",
         )
+        _report_field_warnings(request, plan, result)
         # The committer resolves by CatiGoal identity, so a renamed tournament keeps its slug.
         return redirect("tournament:dashboard", slug=result.tournament_slug)
 
@@ -196,7 +222,7 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
         )
         scoring = soccer_league.scoring() if soccer_league is not None else tournament
         params = ImportParams(
-            region_slug=tournament.region.slug,
+            region_slug=tournament.region,
             slug=slug,
             # Pinned so a feed without a timezone does not re-trigger the missing-timezone gate.
             timezone=tournament.timezone,
@@ -211,7 +237,8 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
         )
         try:
             plan, _ = _plan(slug, params)
-            result = commit_plan(plan, params, actor=request.user)
+            with import_context("catigoal_refresh"):
+                result = commit_plan(plan, params, actor=request.user)
         except CatigoalError as exc:
             messages.error(request, f"Could not refresh from CatiGoal: {exc}")
             return dashboard
@@ -226,4 +253,5 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
             f"{result.updated.get('matches', 0)} updated, "
             f"{result.skipped.get('matches', 0)} unchanged.",
         )
+        _report_field_warnings(request, plan, result)
         return redirect("tournament:dashboard", slug=result.tournament_slug)

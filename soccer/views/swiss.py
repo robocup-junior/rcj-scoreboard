@@ -84,7 +84,7 @@ def _previous_round_check(stage, target_round_index, checks):
         checks.fail(
             label,
             f"Round {prev.previous_index} has no matches; the round row appears to be "
-            f"hand-created. Ask an operator to inspect or delete it.",
+            f"hand-created. Ask the site administrators to fix this round.",
         )
     elif prev.state == "incomplete":
         checks.fail(
@@ -137,7 +137,7 @@ def build_next_round_plan(stage) -> NextRoundPlan:
     )
     checks.check(
         active >= 2,
-        "At least 2 active entries",
+        "At least 2 active teams",
         f"{active} active",
         "Swiss needs 2+ active teams.",
         **manage_teams_fix(stage),
@@ -145,7 +145,7 @@ def build_next_round_plan(stage) -> NextRoundPlan:
     checks.check(
         current >= 1,
         "Round 1 has been generated",
-        fail_detail="Generate round 1 from Entries first.",
+        fail_detail="Generate round 1 from Fixtures first.",
         **fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate round 1"),
     )
     _previous_round_check(stage, target, checks)
@@ -236,10 +236,11 @@ class StageNextRoundView(StageActionView):
             )
             return self.render_error(
                 "A database integrity error occurred while generating the round. The stage "
-                "state appears corrupted; please contact an operator before retrying."
+                "state appears corrupted; please ask the site administrators to look at this stage before "
+                "retrying."
             )
         self.flash_autoplace_link(
             f"Generated round {round_.index} with {match_count(generated_match_count(round_))}.",
-            "Auto-place the new matches.",
+            "Schedule automatically the new matches.",
         )
         return redirect(self.url("soccer:stage_progress"))

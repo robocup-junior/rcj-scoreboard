@@ -5,6 +5,7 @@
   <span class="cur">{{ email.subject }}</span>
 {% endblock %}
 
+{% block page_title %}{{ email.subject }} · {% endblock %}
 {% block tournament_heading %}{{ email.subject }}{% endblock %}
 
 {% block tournament_content %}

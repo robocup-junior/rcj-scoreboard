@@ -419,7 +419,7 @@ def test_failed_survey_save_shows_summary_and_keeps_typed_json(client):
 
     assert resp.status_code == 400
     assert "data-error-summary" in html
-    assert '<a href="#id_questions_json" class="alert-link">Questions (JSON)</a>' in html
+    assert '<a href="#id_questions_json" class="alert-link jump-link">Questions (JSON)</a>' in html
     assert "[{&quot;type&quot;: &quot;nonsense&quot;</textarea>" in html
 
 

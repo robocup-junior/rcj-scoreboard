@@ -8,6 +8,7 @@ this challenge check runs.
 """
 
 import logging
+import re
 import secrets
 import smtplib
 
@@ -22,18 +23,21 @@ from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
+from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
 from core.ratelimit import client_ip
+from soccer.referee_link import link_referees
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
 
 SESSION_CHALLENGE_KEY = "login_challenge"
+_CHALLENGE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
-_GENERIC_SENT_MESSAGE = "If that email is registered, a login link has been sent."
+_GENERIC_SENT_MESSAGE = "If that email is registered, a sign-in link has been sent."
 
 
 def _normalise_email(raw):
@@ -41,25 +45,71 @@ def _normalise_email(raw):
 
 
 def _rate_limit_email_key(_group, request):
-    # Normalised so casing / whitespace variants share one per-email bucket.
-    return _normalise_email(request.POST.get("email"))
+    """One per-address bucket for every spelling that reaches the same mailbox.
+
+    Casing, surrounding whitespace and a ``+tag`` suffix (``victim+1@x``, ``victim+2@x``)
+    all land in ``victim@x``'s bucket. Dots are kept: some providers treat them as part
+    of the address.
+    """
+    local, at, domain = _normalise_email(request.POST.get("email")).rpartition("@")
+    if not at:
+        return domain
+    return f"{local.split('+', 1)[0]}@{domain}"
 
 
-def _get_or_create_user(email):
-    """Look up (case-insensitively) or create a passwordless user; ``None`` if invalid."""
+def _site_mail_key(_group, _request):
+    return "site"
+
+
+def _site_mail_rate(_group, _request):
+    return f"{settings.LOGIN_EMAILS_PER_HOUR}/h"
+
+
+def _new_account_ceiling_reached(request, *, count: bool) -> bool:
+    """Site-wide hourly ceiling on accounts created by login requests.
+
+    Only a login request that creates its account counts (``count=True``): that is the
+    spam risk. Existing accounts are limited per address and per client only. With
+    ``count=False`` it only reports whether the ceiling is already spent.
+    """
+    return is_ratelimited(
+        request,
+        group="login-mail-site",
+        key=_site_mail_key,
+        rate=_site_mail_rate,
+        increment=count,
+    )
+
+
+def _valid_email(email) -> bool:
     try:
         validate_email(email)
     except ValidationError:
-        return None
-    user = User.objects.filter(email__iexact=email).first()
-    if user is not None:
-        return user
+        return False
+    return True
+
+
+def _find_user(email):
+    return User.objects.filter(email__iexact=email).first()
+
+
+def _create_user(email):
+    """Create a passwordless user, or return the one a concurrent POST just created."""
     try:
         with transaction.atomic():
             return User.objects.create_user(email=email)
     except IntegrityError:
-        # A concurrent POST for the same new email won the insert.
-        return User.objects.filter(email__iexact=email).first()
+        return _find_user(email)
+
+
+def _get_or_create_user(email):
+    """Look up (case-insensitively) or create a passwordless user; ``None`` if invalid.
+
+    For staff-driven adds, which never count against the new-account ceiling.
+    """
+    if not _valid_email(email):
+        return None
+    return _find_user(email) or _create_user(email)
 
 
 def _send_login_link(request, user, email) -> None:
@@ -69,7 +119,7 @@ def _send_login_link(request, user, email) -> None:
     )
     try:
         send_mail(
-            subject="Your RCJ Scoreboard login link",
+            subject="Your RCJ Scoreboard sign-in link",
             message=(
                 "Click the link below to sign in. The link works only in the "
                 "browser where you requested it, and expires in 1 hour.\n\n"
@@ -94,38 +144,60 @@ def login_view(request):
         return render(request, "accounts/login.html")
     if getattr(request, "limited", False):
         return HttpResponse(
-            "Too many login requests. Please try again later.",
+            "Too many sign-in requests. Please try again later.",
             status=429,
             content_type="text/plain",
         )
     email = _normalise_email(request.POST.get("email"))
     # Timing parity: a PBKDF2 hash on every path swamps the lookup-vs-insert delta.
     make_password("dummy-for-timing-parity")
-    user = _get_or_create_user(email)
-    if user is not None:
-        _send_login_link(request, user, email)
+    user = None
+    if _valid_email(email):
+        user = _find_user(email)
+        if user is None:
+            if _new_account_ceiling_reached(request, count=True):
+                # No account, no mail. The sent page tells every visitor about the
+                # ceiling, so the reply does not reveal whether an account exists.
+                logger.warning("login account not created: new-account hourly ceiling reached")
+            else:
+                user = _create_user(email)
+        if user is not None:
+            _send_login_link(request, user, email)
     return HttpResponseRedirect(reverse("accounts:login_sent"))
 
 
 def login_sent(request):
-    return render(request, "accounts/login_sent.html", {"message": _GENERIC_SENT_MESSAGE})
+    # Shown to every visitor while the ceiling is spent, whether or not they have an
+    # account, so it says nothing about any one address.
+    busy = _new_account_ceiling_reached(request, count=False)
+    return render(
+        request,
+        "accounts/login_sent.html",
+        {"message": _GENERIC_SENT_MESSAGE, "new_accounts_busy": busy},
+    )
 
 
 @require_http_methods(["GET"])
 def verify_view(request):
-    # Popping first makes the challenge single-use.
-    session_challenge = request.session.pop(SESSION_CHALLENGE_KEY, None)
-    url_challenge = request.GET.get("challenge")
+    session_challenge = request.session.get(SESSION_CHALLENGE_KEY)
+    url_challenge = request.GET.get("challenge", "")
+    # token_urlsafe's alphabet only; compare_digest raises on non-ASCII text.
     if (
         not session_challenge
-        or not url_challenge
+        or not _CHALLENGE_RE.fullmatch(url_challenge)
         or not secrets.compare_digest(session_challenge, url_challenge)
     ):
+        # The pending challenge stays: a wrong one cannot be guessed into a match
+        # (256 bits), and burning it would let any link the browser is sent to
+        # (a cross-site navigation carries the session cookie) kill a genuine login.
         return render(request, "accounts/login_invalid.html", status=400)
+    # Popped on a match, so the challenge is still single-use.
+    del request.session[SESSION_CHALLENGE_KEY]
     user = get_user(request)
     if user is None:
         return render(request, "accounts/login_invalid.html", status=400)
     login(request, user)
+    link_referees(user, request)
     return HttpResponseRedirect(settings.LOGIN_REDIRECT_URL)
 
 

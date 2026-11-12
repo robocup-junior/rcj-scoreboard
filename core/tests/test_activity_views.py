@@ -193,9 +193,18 @@ def test_csv_matches_filtered_rows(host_client, tournament, team, host):
     assert response["Content-Type"].startswith("text/csv")
     assert "attachment" in response["Content-Disposition"]
     rows = list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
-    assert rows[0] == ["when", "who", "action", "kind", "object", "changes"]
+    assert rows[0] == [
+        "when",
+        "who",
+        "action",
+        "kind",
+        "object",
+        "changes",
+        "before",
+        "after",
+    ]
     assert len(rows) - 1 == page.context["page_obj"].paginator.count == 1
-    when, who, action, kind, obj, changes = rows[1]
+    when, who, action, kind, obj, changes, _before, _after = rows[1]
     assert who == host.email
     assert action == "updated"
     assert kind == "team"
@@ -359,10 +368,11 @@ def test_extreme_dates_are_no_bound(host_client, tournament, team, query):
 
 @pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])
 def test_csv_safe_guards_formula_prefixes(prefix):
-    from core.views.activity import _csv_safe
+    from core.csv_safe import csv_safe
 
-    assert _csv_safe(f"{prefix}cmd") == f"'{prefix}cmd"
-    assert _csv_safe("plain") == "plain"
+    assert csv_safe(f"{prefix}cmd") == f"'{prefix}cmd"
+    assert csv_safe("plain") == "plain"
+    assert csv_safe(None) == ""
 
 
 def test_deleted_actor_falls_back_to_stored_email(host_client, tournament, team):

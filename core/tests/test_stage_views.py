@@ -1,5 +1,6 @@
 """Stage create / edit / delete views."""
 
+import html
 from unittest import mock
 
 import pytest
@@ -7,7 +8,8 @@ from django.urls import reverse
 
 from core.mixins import StageScopedMixin
 from core.models import Stage
-from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from soccer.fixtures import generate_swiss_round
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -16,6 +18,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -143,7 +146,8 @@ def _add_entry(stage):
 
 
 def _open(stage):
-    Stage.objects.filter(pk=stage.pk).update(status=Stage.Status.OPEN)
+    with unlogged_writes("test data: an open stage"):
+        Stage.objects.filter(pk=stage.pk).update(status=Stage.Status.OPEN)
 
 
 def _seed_another_stage(stage):
@@ -196,6 +200,7 @@ def test_next_stage_form_prefills_a_four_team_bracket_and_names_the_source(host_
         "name": "Finals",
         "stage_type": STAGE_TYPE_SINGLE_ELIM,
         "se_bracket_size": 4,
+        "third_place_match": True,
     }
     assert "Seeding from <strong>Round 1</strong>" in response.content.decode()
     assert (
@@ -243,7 +248,8 @@ def _make_scheduled(stage):
 
 
 def _make_cancelled_only(stage):
-    Match.objects.filter(stage=stage).update(status=Match.Status.CANCELLED)
+    with unlogged_writes("test data: cancelled matches"):
+        Match.objects.filter(stage=stage).update(status=Match.Status.CANCELLED)
 
 
 @pytest.mark.parametrize(
@@ -256,6 +262,67 @@ def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil):
     assert response.redirect_chain[-1][0] == _url("league_detail", played.league)
     assert played.league.stages.count() == before
     assert len(_errors(response)) == 1
+
+
+def _swiss_with_rounds_left(league, *, report=True):
+    swiss = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
+    for _ in range(4):
+        StageEntryFactory(stage=swiss)
+    generate_swiss_round(swiss)
+    if report:
+        for match in swiss.matches.all():
+            report_match(match, 1, 0)
+    return swiss
+
+
+def test_next_stage_ends_a_swiss_source_early_and_warns_on_the_form(host_client, league):
+    swiss = _swiss_with_rounds_left(league)
+    page = host_client.get(_next_url(swiss))
+    assert page.context["early_exit"] == "Rounds 2\u20133"
+    assert "Rounds 2\u20133 won't be played" in html.unescape(page.content.decode())
+    host_client.post(_next_url(swiss), SINGLE_ELIM)
+    assert league.stages.filter(name="Finals").exists()
+
+
+def test_next_stage_form_has_no_early_exit_warning_for_a_finished_stage(host_client, played):
+    page = host_client.get(_next_url(played))
+    assert page.context["early_exit"] is None
+    assert "be played" not in page.content.decode()
+
+
+def test_next_stage_refuses_a_swiss_source_with_matches_scheduled(host_client, league):
+    swiss = _swiss_with_rounds_left(league, report=False)
+    response = host_client.post(_next_url(swiss), SINGLE_ELIM, follow=True)
+    assert league.stages.count() == 1
+    [message] = _errors(response)
+    assert "it still has 2 match(es) scheduled" in message
+    assert "Generate next stage now" in message
+    assert "lower the Swiss rounds in Edit" in message
+
+
+@pytest.mark.parametrize(
+    ("spoil", "cause"),
+    [
+        (_make_unplayed, "no matches yet"),
+        (_make_scheduled, "still has 1 match(es) scheduled."),
+        (_make_cancelled_only, "it has no reported matches (all were cancelled)"),
+    ],
+)
+def test_next_stage_refusal_names_only_the_cause_that_applies(host_client, played, spoil, cause):
+    spoil(played)
+    response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
+    [message] = _errors(response)
+    assert cause in message
+    assert "Swiss" not in message
+
+
+def test_next_stage_refuses_a_swiss_source_whose_round_count_is_missing(host_client, league):
+    swiss = _swiss_with_rounds_left(league)
+    SoccerStageConfig.objects.filter(stage=swiss).delete()
+    response = host_client.post(_next_url(swiss), SINGLE_ELIM, follow=True)
+    assert league.stages.count() == 1
+    assert "round count is missing" in _errors(response)[0]
 
 
 def test_next_stage_double_submit_creates_one_stage(host_client, played):
@@ -277,3 +344,55 @@ def test_next_stage_post_for_a_stage_of_another_league_404s(host_client, played)
     other = LeagueFactory(tournament=played.league.tournament, abbrev="VIS")
     assert host_client.post(_next_url(played, abbrev=other.abbrev), SINGLE_ELIM).status_code == 404
     assert not Stage.objects.filter(name="Finals").exists()
+
+
+def test_create_prefills_the_name_from_the_default_stage_type(host_client, league):
+    form = host_client.get(_url("stage_create", league)).context["form"]
+    assert form["name"].value() == "Group stage"
+    assert "rounds are created inside it" in form.fields["name"].help_text
+
+
+def test_first_stage_enters_every_league_team(host_client, league):
+    teams = TeamFactory.create_batch(3, league=league)
+    TeamFactory(league=LeagueFactory(tournament=league.tournament, abbrev="VIS"))
+    data = {"name": "Swiss", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 2}
+    response = host_client.post(_url("stage_create", league), data, follow=True)
+    stage = league.stages.get()
+    assert {e.team for e in stage.entries.all()} == set(teams)
+    assert f"Entered all 3 teams from {league.abbrev}" in response.content.decode()
+
+
+def test_later_stage_starts_without_entries(host_client, stage):
+    TeamFactory.create_batch(2, league=stage.league)
+    data = {"name": "Knockout", "stage_type": STAGE_TYPE_SINGLE_ELIM, "se_bracket_size": 4}
+    host_client.post(_url("stage_create", stage.league), data)
+    assert not stage.league.stages.get(name="Knockout").entries.exists()
+
+
+@pytest.mark.parametrize(("rounds", "created"), [(3, True), (4, False)])
+def test_first_swiss_stage_checks_rounds_against_the_league_teams(
+    host_client, league, rounds, created
+):
+    TeamFactory.create_batch(4, league=league)
+    data = {"name": "Swiss", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": rounds}
+    response = host_client.post(_url("stage_create", league), data)
+    assert league.stages.exists() is created
+    if not created:
+        assert "at most 3 rounds" in response.content.decode()
+
+
+@pytest.mark.parametrize("default", [True, False])
+def test_new_knockout_stage_form_starts_from_the_tournament_default(host_client, league, default):
+    league.tournament.has_third_place_match = default
+    league.tournament.save(update_fields=["has_third_place_match"])
+    response = host_client.get(_url("stage_create", league))
+    assert response.context["form"].initial["third_place_match"] is default
+
+
+def test_edit_form_shows_the_stage_choice_not_the_tournament_default(host_client, league):
+    league.tournament.has_third_place_match = True
+    league.tournament.save(update_fields=["has_third_place_match"])
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=4, third_place_match=False)
+    response = host_client.get(_url("stage_edit", league, stage))
+    assert response.context["form"].initial["third_place_match"] is False

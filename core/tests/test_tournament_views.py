@@ -1,6 +1,7 @@
 """Home, dashboard and tournament create / edit / delete views."""
 
 import datetime
+import json
 
 import pytest
 from auditlog.models import LogEntry
@@ -10,17 +11,21 @@ from django.urls import reverse
 
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
+from core.regions import region_choices
+from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
-    RegionFactory,
+    RegionAdminFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
+    VolunteerFactory,
 )
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -53,6 +58,94 @@ class TestHomeView:
     def test_create_button_only_for_region_admins(self, client_for, role, shown):
         body = client_for(role).get("/").content
         assert (reverse("core:tournament_create").encode() in body) is shown
+
+
+FINDER = b"Find your team's schedule"
+STAFF_KINDS = [
+    "host",
+    "region_admin",
+    "superuser",
+    "scorer",
+    *ROLES,
+    "reviewer_row",
+    "referee",
+]
+
+
+class TestScheduleFinder:
+    """#384: the finder is for teams and visitors; staff use the Teams lists instead."""
+
+    @pytest.fixture(autouse=True)
+    def team(self, tournament):
+        # A rescue league too, so ``reviewer_row`` gets its reviewer rows.
+        LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
+        return TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="SC"))
+
+    @pytest.mark.parametrize("role", STAFF_KINDS)
+    def test_staff_do_not_see_the_finder(self, client_for, public_tournament, role):
+        response = client_for(role).get(f"/t/{public_tournament.slug}/")
+        assert response.status_code == 200
+        assert FINDER not in response.content
+        assert not response.context["schedule_teams"]
+
+    def test_linked_volunteer_does_not_see_the_finder(self, client, public_tournament):
+        user = UserFactory()
+        VolunteerFactory(tournament=public_tournament, user=user)
+        client.force_login(user)
+        response = client.get(f"/t/{public_tournament.slug}/")
+        assert FINDER not in response.content
+        assert not response.context["schedule_teams"]
+
+    def test_volunteer_linked_elsewhere_sees_the_finder(self, client, public_tournament):
+        user = UserFactory()
+        VolunteerFactory(tournament=TournamentFactory(), user=user)
+        VolunteerFactory(tournament=public_tournament, user=None)
+        client.force_login(user)
+        assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
+
+    def test_referee_check_is_shared_with_the_sidebar(self, client_for, public_tournament):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        with CaptureQueriesContext(connection) as ctx:
+            client_for("referee").get(f"/t/{public_tournament.slug}/")
+        referee_queries = [
+            q for q in ctx if 'FROM "soccer_referee"' in q["sql"] and "LIMIT 1" in q["sql"]
+        ]
+        assert len(referee_queries) == 1
+
+    @pytest.mark.parametrize("role", ["anon", "viewer", "foreign_admin"])
+    def test_visitors_see_the_finder(self, client_for, public_tournament, team, role):
+        body = client_for(role).get(f"/t/{public_tournament.slug}/").content
+        assert FINDER in body
+        assert team.name.encode() in body
+
+    def test_team_contact_sees_the_finder(self, client, public_tournament, team):
+        contact = UserFactory()
+        team.contacts.create(email=contact.email, kind="mentor")
+        client.force_login(contact)
+        assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
+
+    def test_private_tournament_behaves_as_before(self, client_for, tournament, team):
+        url = f"/t/{tournament.slug}/"
+        assert client_for("anon").get(url).status_code == 404
+        assert client_for("anon").get(url, {"team": team.pk}).status_code == 404
+        assert FINDER in client_for("viewer").get(url).content
+        assert FINDER not in client_for("host").get(url).content
+
+    @pytest.mark.parametrize("role", ["anon", "host"])
+    def test_team_query_still_redirects_to_the_schedule(
+        self, client_for, public_tournament, team, role
+    ):
+        response = client_for(role).get(f"/t/{public_tournament.slug}/", {"team": team.pk})
+        assert response["Location"] == reverse(
+            "tournament:team_schedule",
+            kwargs={
+                "slug": public_tournament.slug,
+                "abbrev": team.league.abbrev,
+                "team_pk": team.pk,
+            },
+        )
 
 
 class TestDashboard:
@@ -89,7 +182,8 @@ class TestDashboard:
         tournament.save()
         # 23:30 UTC on the 27th is already the 28th in Tokyo.
         stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
-        Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
+        with unlogged_writes("test data: an archived tournament"):
+            Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
         body = host_client.get(f"/t/{tournament.slug}/").content
         assert b'title="Archived 2026-06-28"' in body
 
@@ -122,7 +216,7 @@ def _create_payload(home_region, **overrides):
     return {
         "name": "My Tournament",
         "slug": "my-tournament",
-        "region": home_region.pk,
+        "region": home_region,
         "start_date": "2026-06-01",
         "end_date": "2026-06-03",
         "timezone": "Europe/Bratislava",
@@ -179,7 +273,7 @@ class TestTournamentCreateView:
     @pytest.mark.parametrize("case", ["foreign_region", "invalid_slug", "duplicate_slug"])
     def test_invalid_submission_re_renders(self, client, region_admin, tournament, case):
         overrides = {
-            "foreign_region": {"region": RegionFactory().pk},
+            "foreign_region": {"region": "usa"},
             "invalid_slug": {"slug": "Invalid Slug!"},
             "duplicate_slug": {"slug": tournament.slug},
         }[case]
@@ -198,6 +292,93 @@ class TestTournamentCreateView:
         assert response.status_code == 400
         assert b"slug was just created" in response.content
         assert not Tournament.objects.filter(slug="my-tournament").exists()
+
+    def test_fresh_form_wires_slug_suggestion_and_browser_timezone(self, client, region_admin):
+        client.force_login(region_admin)
+        body = client.get(CREATE_URL).content
+        assert b'data-slugify-from="name"' in body
+        assert b"data-browser-timezone-default" in body
+        assert b"js/tournament_create.js" in body
+
+    @pytest.fixture
+    def debian_slim_zones(self, monkeypatch):
+        """The zone list without the legacy names, as on Debian without tzdata-legacy."""
+        field = TournamentCreateForm.base_fields["timezone"]
+        legacy = ("Asia/Calcutta", "America/Buenos_Aires", "US/Eastern")
+        monkeypatch.setattr(field, "choices", [c for c in field.choices if c[0] not in legacy])
+
+    def test_fresh_form_tells_the_browser_script_the_canonical_zone(
+        self, client, region_admin, debian_slim_zones
+    ):
+        # js/tournament_create.js pre-fills aliases["Asia/Calcutta"] when the list lacks it.
+        client.force_login(region_admin)
+        attrs = client.get(CREATE_URL).context["form"].fields["timezone"].widget.attrs
+        aliases = json.loads(attrs["data-timezone-aliases"])
+        assert aliases["Asia/Calcutta"] == "Asia/Kolkata"
+        assert aliases["America/Buenos_Aires"] == "America/Argentina/Buenos_Aires"
+        assert aliases["US/Eastern"] == "America/New_York"
+
+    def test_legacy_timezone_validates_as_the_canonical_one(
+        self, client, region_admin, tournament, debian_slim_zones
+    ):
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region, timezone="Asia/Calcutta")
+        assert client.post(CREATE_URL, payload).status_code == 302
+        assert Tournament.objects.get(slug="my-tournament").timezone == "Asia/Kolkata"
+
+    def test_unknown_timezone_is_still_rejected(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region, timezone="Mars/Olympus")
+        assert client.post(CREATE_URL, payload).status_code == 400
+
+    def test_re_render_keeps_slug_suggestion_but_not_timezone_default(
+        self, client, region_admin, tournament
+    ):
+        # The user already picked a timezone; the script must not overwrite it.
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region, slug=tournament.slug)
+        body = client.post(CREATE_URL, payload).content
+        assert b'data-slugify-from="name"' in body
+        assert b"data-browser-timezone-default" not in body
+
+    def test_region_picker_carries_timezones_and_keeps_its_order(self, client):
+        # js/tournament_create.js regroups the options; without JS the order is unchanged.
+        client.force_login(UserFactory(is_superuser=True, is_staff=True))
+        response = client.get(CREATE_URL)
+        attrs = response.context["form"].fields["region"].widget.attrs
+        zones = json.loads(attrs["data-region-timezones"])
+        assert zones["Europe/Berlin"] == ["germany"]
+        assert zones["America/Sao_Paulo"] == ["brazil"]
+        body = response.content.decode()
+        assert "<optgroup" not in body
+        positions = [body.index(f'<option value="{slug}"') for slug, _ in region_choices()]
+        assert positions == sorted(positions)
+
+    def test_region_timezones_cover_only_the_admins_regions(self, client):
+        grant = RegionAdminFactory(region="germany")
+        client.force_login(grant.user)
+        attrs = client.get(CREATE_URL).context["form"].fields["region"].widget.attrs
+        zones = json.loads(attrs["data-region-timezones"])
+        assert set(map(tuple, zones.values())) == {("germany",)}
+
+    def test_no_region_timezones_without_a_country_region(self, client, region_admin):
+        # The fixture tournament is in Global, which has no countries.
+        client.force_login(region_admin)
+        assert b"data-region-timezones" not in client.get(CREATE_URL).content
+
+    def test_re_render_keeps_the_chosen_region(self, client):
+        grant = RegionAdminFactory(region="germany")
+        RegionAdminFactory(user=grant.user, region="brazil")
+        client.force_login(grant.user)
+        response = client.post(CREATE_URL, _create_payload("brazil", slug="Invalid Slug!"))
+        assert response.status_code == 400
+        assert b'<option value="brazil" selected>' in response.content
+        assert b"data-region-timezones" in response.content
+
+    def test_update_form_has_no_create_hints(self):
+        form = TournamentUpdateForm(instance=TournamentFactory())
+        assert "data-slugify-from" not in form.fields["slug"].widget.attrs
+        assert "data-browser-timezone-default" not in form.fields["timezone"].widget.attrs
 
 
 def _update_payload(tournament, **overrides):
@@ -240,7 +421,7 @@ class TestTournamentUpdateView:
 
     def test_crafted_region_is_ignored(self, host_client, tournament, url):
         original_region = tournament.region
-        payload = _update_payload(tournament, region=RegionFactory().pk)
+        payload = _update_payload(tournament, region="usa")
         assert host_client.post(url, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.region == original_region
@@ -260,12 +441,11 @@ class TestTournamentUpdateView:
         assert tournament.slug != "new-slug"
 
 
-def _schedule_payload(match=25, period=10, half_time=5, brk=5, **extra):
+def _schedule_payload(match=40, period=10, half_time=5, **extra):
     return {
         "default_match_duration_minutes": match,
         "default_period_duration_minutes": period,
         "default_half_time_duration_minutes": half_time,
-        "break_between_matches_minutes": brk,
         **extra,
     }
 
@@ -285,20 +465,18 @@ class TestScheduleSettingsView:
         assert b'value="37"' in host_client.get(url).content
 
     def test_host_saves_minutes_as_durations(self, host_client, tournament, url):
-        response = host_client.post(url, _schedule_payload(match=34, period=14, half_time=6, brk=2))
+        response = host_client.post(url, _schedule_payload(match=34, period=14, half_time=6))
         assert response["Location"] == f"/t/{tournament.slug}/"
         template = ScheduleTemplate.objects.get(tournament=tournament)
         assert (
             template.default_match_duration,
             template.default_period_duration,
             template.default_half_time_duration,
-            template.break_between_matches,
             template.autoplace_enabled,  # unchecked box is absent from the POST
         ) == (
             datetime.timedelta(minutes=34),
             datetime.timedelta(minutes=14),
             datetime.timedelta(minutes=6),
-            datetime.timedelta(minutes=2),
             False,
         )
 
@@ -317,22 +495,22 @@ class TestScheduleSettingsView:
         assert response.status_code == 400
         assert error_field in response.context["form"].errors
         template = ScheduleTemplate.objects.get(tournament=tournament)
-        assert template.default_match_duration == datetime.timedelta(minutes=25)
+        assert template.default_match_duration == datetime.timedelta(minutes=40)
         assert template.default_period_duration == datetime.timedelta(minutes=10)
 
     def test_untouched_sub_minute_durations_survive_a_save(self, host_client, tournament, url):
         # The form shows whole minutes; a value it did not edit must not be rounded away.
-        ScheduleTemplate.objects.filter(tournament=tournament).update(
-            default_match_duration=datetime.timedelta(seconds=1050),
-            default_period_duration=datetime.timedelta(seconds=525),
-            default_half_time_duration=datetime.timedelta(0),
-        )
-        payload = _schedule_payload(match=18, period=9, half_time=0, brk=7)
+        with unlogged_writes("test data: durations the form cannot write"):
+            ScheduleTemplate.objects.filter(tournament=tournament).update(
+                default_match_duration=datetime.timedelta(seconds=1050),
+                default_period_duration=datetime.timedelta(seconds=525),
+                default_half_time_duration=datetime.timedelta(0),
+            )
+        payload = _schedule_payload(match=18, period=9, half_time=0)
         assert host_client.post(url, payload).status_code == 302
         template = ScheduleTemplate.objects.get(tournament=tournament)
         assert template.default_match_duration == datetime.timedelta(seconds=1050)
         assert template.default_period_duration == datetime.timedelta(seconds=525)
-        assert template.break_between_matches == datetime.timedelta(minutes=7)
 
     @pytest.mark.parametrize(("next_value", "back"), [("/back/", True), ("//evil.com/", False)])
     def test_round_trips_to_a_safe_next(self, host_client, tournament, url, next_value, back):
@@ -346,7 +524,7 @@ class TestScheduleSettingsView:
     def test_slot_equal_to_live_clock_and_zero_half_time_are_valid(self, host_client, url):
         payload = _schedule_payload(match=29, period=12, half_time=5)
         assert host_client.post(url, payload).status_code == 302
-        payload = _schedule_payload(match=20, period=10, half_time=0, brk=0)
+        payload = _schedule_payload(match=20, period=10, half_time=0)
         assert host_client.post(url, payload).status_code == 302
 
 

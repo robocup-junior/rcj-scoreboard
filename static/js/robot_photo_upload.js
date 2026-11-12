@@ -1,125 +1,105 @@
-// Robot photo upload: downscale/re-encode the chosen image in the browser
-// (max 1920px edge, JPEG 0.8) before POSTing, falling back to the original
-// file whenever that fails or does not shrink it.
+// Robot photo upload. The original photo is sent unchanged and the server makes
+// the thumbnail. A slot form submits as soon as a file is chosen. Only a photo
+// over the server's limit (data-max-bytes) is downscaled here, so the upload
+// still works; the server then says that a reduced copy was saved.
 (() => {
   "use strict";
 
-  const MAX_EDGE = 1920;
-  const JPEG_QUALITY = 0.8;
+  const MIN_EDGE = 1200;
+  const JPEG_QUALITY = 0.85;
 
-  function hasSupport() {
+  function canReduce() {
     const canvas = document.createElement("canvas");
-    return Boolean(window.FormData && window.URL && canvas.getContext && canvas.toBlob);
+    return Boolean(
+      window.DataTransfer && window.File && canvas.getContext && canvas.toBlob && window.createImageBitmap
+    );
   }
 
-  function jpgName(file) {
-    const base = (file.name || "robot-photo").replace(/\.[^.]*$/, "") || "robot-photo";
-    return `${base}.jpg`;
-  }
-
-  function loadImageFromFile(file) {
-    if (window.createImageBitmap) {
-      return window.createImageBitmap(file, { imageOrientation: "from-image" });
-    }
-    return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file);
-      const image = new Image();
-      image.onload = () => {
-        URL.revokeObjectURL(url);
-        resolve(image);
-      };
-      image.onerror = () => {
-        URL.revokeObjectURL(url);
-        reject(new Error("Could not decode image"));
-      };
-      image.src = url;
-    });
-  }
-
-  function dimensionsFor(width, height) {
-    const longest = Math.max(width, height);
-    if (longest <= MAX_EDGE) return { width, height };
-    const scale = MAX_EDGE / longest;
-    return {
-      width: Math.max(1, Math.round(width * scale)),
-      height: Math.max(1, Math.round(height * scale)),
-    };
-  }
-
-  function canvasToBlob(canvas) {
+  function toBlob(canvas, quality) {
     return new Promise((resolve, reject) => {
       canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error("Could not encode image"))),
         "image/jpeg",
-        JPEG_QUALITY
+        quality
       );
     });
   }
 
-  async function optimizeFile(file) {
-    if (!file || !file.type || !file.type.startsWith("image/")) return file;
-    const decoded = await loadImageFromFile(file);
-    const sourceWidth = decoded.width || decoded.naturalWidth;
-    const sourceHeight = decoded.height || decoded.naturalHeight;
-    if (!sourceWidth || !sourceHeight) return file;
-
-    const target = dimensionsFor(sourceWidth, sourceHeight);
-    const canvas = document.createElement("canvas");
-    canvas.width = target.width;
-    canvas.height = target.height;
-    const context = canvas.getContext("2d", { alpha: false });
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, target.width, target.height);
-    context.drawImage(decoded, 0, 0, target.width, target.height);
-    if (decoded.close) decoded.close();
-
-    const blob = await canvasToBlob(canvas);
-    if (blob.size >= file.size) return file;
-    return new File([blob], jpgName(file), { type: "image/jpeg", lastModified: Date.now() });
-  }
-
-  async function submitEnhanced(form, file) {
-    const formData = new FormData(form);
-    formData.set("image", file, file.name);
-    // redirect: "manual" keeps fetch from following the view's 302, which would
-    // drain the queued flash messages before the reload below renders them.
-    await fetch(form.action, {
-      method: "POST",
-      body: formData,
-      credentials: "same-origin",
-      redirect: "manual",
-    });
-    window.location.reload();
+  // Shrink until the JPEG fits under maxBytes (about 10% headroom for the form fields).
+  async function reduceToFit(file, maxBytes) {
+    const decoded = await window.createImageBitmap(file, { imageOrientation: "from-image" });
+    let edge = Math.min(Math.max(decoded.width, decoded.height), 4000);
+    for (;;) {
+      const scale = Math.min(1, edge / Math.max(decoded.width, decoded.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(decoded.width * scale));
+      canvas.height = Math.max(1, Math.round(decoded.height * scale));
+      const context = canvas.getContext("2d", { alpha: false });
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(decoded, 0, 0, canvas.width, canvas.height);
+      const blob = await toBlob(canvas, JPEG_QUALITY);
+      if (blob.size <= maxBytes * 0.9 || edge <= MIN_EDGE) {
+        if (decoded.close) decoded.close();
+        const base = (file.name || "robot-photo").replace(/\.[^.]*$/, "") || "robot-photo";
+        return new File([blob], `${base}.jpg`, { type: "image/jpeg", lastModified: Date.now() });
+      }
+      edge = Math.round(edge * 0.8);
+    }
   }
 
   function enhanceForm(form) {
     const input = form.querySelector("[data-robot-photo-input]");
-    if (!input || !hasSupport()) return;
+    if (!input) return;
     const status = form.querySelector("[data-robot-photo-status]");
     const button = form.querySelector('button[type="submit"]');
+    const maxBytes = Number(form.dataset.maxBytes) || 0;
+    const maxMb = form.dataset.maxMb || "";
     const setStatus = (message) => {
       if (status) status.textContent = message;
     };
-    const setBusy = (busy) => {
-      if (button) button.disabled = busy;
-    };
+    const isSlotForm = form.classList.contains("photo-slot-form");
+    let submitting = false;
 
     form.addEventListener("submit", async (event) => {
+      if (submitting) return;
       const file = input.files && input.files[0];
-      if (!file) return;
-
-      event.preventDefault();
-      setBusy(true);
-      setStatus("Preparing photo…");
-      const uploadFile = await optimizeFile(file).catch(() => file);
-      setStatus(uploadFile === file ? "Uploading original photo…" : "Uploading optimized photo…");
-      try {
-        await submitEnhanced(form, uploadFile);
-      } catch (_error) {
-        setBusy(false);
-        setStatus("Upload failed. Please try again.");
+      if (!file) {
+        event.preventDefault();
+        setStatus("Choose a photo first.");
+        return;
       }
+      submitting = true;
+      if (button) button.disabled = true;
+      if (maxBytes && file.size > maxBytes && canReduce()) {
+        event.preventDefault();
+        setStatus(`Photo was over ${maxMb} MB; uploading a reduced copy…`);
+        try {
+          const reduced = await reduceToFit(file, maxBytes);
+          const transfer = new DataTransfer();
+          transfer.items.add(reduced);
+          input.files = transfer.files;
+          const flag = document.createElement("input");
+          flag.type = "hidden";
+          flag.name = "reduced";
+          flag.value = "1";
+          form.appendChild(flag);
+        } catch (_error) {
+          // Fall through and send the original; the server reports "too large".
+        }
+        form.submit();
+        return;
+      }
+      setStatus("Uploading photo…");
     });
+
+    if (isSlotForm) {
+      // The slot form saves on file choice; the button stays as the no-JS fallback.
+      if (button) button.hidden = true;
+      input.addEventListener("change", () => {
+        if (input.files && input.files.length) form.requestSubmit();
+      });
+    }
   }
 
   document.addEventListener("DOMContentLoaded", () => {

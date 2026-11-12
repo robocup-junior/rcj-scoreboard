@@ -71,6 +71,7 @@ def test_private_tournament_visible_to_signed_in_accounts(client_for, tournament
     assert "Signed In" in get_html(client_for("viewer"), schedule_url(tournament))
 
 
+@pytest.mark.audit_unlogged("test setup: a reported result skips the write path")
 def test_row_shows_code_teams_kickoff_field_referees_and_score(client, auckland, stage):
     stage.name = "Group Alpha"
     stage.save(update_fields=["name"])
@@ -120,6 +121,7 @@ def test_referees_are_listed_main_then_assistant_then_reserve(client, public_tou
     assert re.search(r"Max Ref \(Main\),\s*Asa Ref \(Assistant\),\s*Rae Ref \(Reserve\)", html)
 
 
+@pytest.mark.audit_unlogged("test setup: an invalid zone the form would reject")
 def test_invalid_tournament_timezone_falls_back_to_utc(client, public_tournament, stage):
     type(public_tournament).objects.filter(pk=public_tournament.pk).update(
         timezone="Not/A/Real/Zone"

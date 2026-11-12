@@ -37,7 +37,7 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League
+from core.models import EventBlock, League
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -87,6 +87,7 @@ from soccer.tests.factories import (
     ModuleFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
+    RefereeTeamConflictFactory,
     RobotFactory,
     RobotPhotoFactory,
     make_soccer_stage,
@@ -135,6 +136,8 @@ class Route:
         shared league views both, everything else runs once (``None``)."""
         if self.name in SOCCER_ONLY:
             return (SOCCER,)
+        if self.name in BLOCK_OWNER_ROUTES:
+            return (SOCCER, RESCUE)
         module = self.view.__module__ if self.view else ""
         if module.startswith("soccer."):
             return (SOCCER,)
@@ -183,6 +186,10 @@ SOCCER_ONLY = frozenset(
 )
 
 
+# Routes whose league is the one the object (an event block) belongs to, not one in the URL.
+BLOCK_OWNER_ROUTES = frozenset({"tournament:event_block_edit", "tournament:event_block_delete"})
+
+
 @dataclass(frozen=True)
 class CapabilityRule:
     """Reviewed route policy, independent of the view declaration being tested."""
@@ -200,7 +207,15 @@ class CapabilityRule:
 CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
+    "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    # A block's own league decides who may change it (a block for every league: hosts only,
+    # tested in test_event_blocks.py); the matrix world's blocks are one per league.
+    "tournament:event_block_edit": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:event_block_delete": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
@@ -214,7 +229,7 @@ CAPABILITIES = {
     "tournament:entry_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_copy_from_league": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_populate_from_source": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:entry_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_bulk_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_withdraw": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_activate": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -229,12 +244,19 @@ CAPABILITIES = {
     "tournament:team_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:availability_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:availability_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:availability_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
+    "tournament:field_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_availability_create_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_availability_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_availability_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import_template": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
@@ -244,6 +266,11 @@ CAPABILITIES = {
     "tournament:referee_availability_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_availability_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_availability_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_conflict_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_conflict_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_conflict_reason": CapabilityRule(
+        Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS, SOCCER
+    ),
     "tournament:staff_roles": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
@@ -277,6 +304,7 @@ CAPABILITIES = {
     },
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "soccer:match_entry_row": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
     "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
@@ -294,6 +322,8 @@ CAPABILITIES = {
     "soccer:advance_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_preview": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:match_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:inspection_modules": CapabilityRule(
         Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),
@@ -320,6 +350,7 @@ CAPABILITIES = {
     "rescue:cabinet_browse": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:cabinet_league": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:cabinet_team": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:team_portal_create": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:cabinet_file": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:document_config": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
     "rescue:survey_list": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
@@ -352,8 +383,11 @@ PUBLIC = frozenset(
         "tournament:entry_list",
         "tournament:team_list",
         "tournament:team_list_all",
+        "tournament:team_schedule",
         "tournament:field_list",
         "tournament:field_detail",
+        "tournament:field_list_all",
+        "tournament:field_detail_all",
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
@@ -454,13 +488,13 @@ EXCEPTIONS: dict[str, Rule] = {
     "rescue:document_review_file": _DOCS,
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, hosts too)",
+        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
-        "the caller has a document reviewer row (404 for everyone else, hosts too)",
+        "the caller has a document reviewer row (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
     ),
 }
@@ -468,9 +502,9 @@ EXCEPTIONS: dict[str, Rule] = {
 # Root-mounted routes: name -> how they are gated.
 G_PUBLIC = "public"  # no gate
 G_LOGOUT = "logout"  # POST signs out and goes to the login page; GET is a 405
+G_SIGNED_IN = "signed in"  # any account; a visitor goes to the login page
 G_REGION_ADMIN = "region admin"  # admin of some region, or a site admin
 G_SITE_ADMIN = "site admin"  # superuser
-G_SIGNED_IN = "signed in"  # any account; a visitor goes to the login page
 G_DJANGO_ADMIN = "django admin"  # is_staff, framework-owned
 G_API_TOKEN = "api token"  # Authorization: Bearer, never the session
 G_DEBUG_MEDIA = "debug media"  # only mounted under DEBUG
@@ -488,6 +522,7 @@ GLOBAL = {
     "accounts:login_sent": G_PUBLIC,
     "accounts:verify": G_PUBLIC,
     "accounts:logout": G_LOGOUT,
+    "core:my_teams": G_SIGNED_IN,  # the teams the user is a contact of
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:tournament_create": G_REGION_ADMIN,
     "core:catigoal_import": G_REGION_ADMIN,
@@ -588,6 +623,7 @@ class World:
     match_referee: object
     referee: object
     referee_availability: object
+    referee_conflict: object
     field: object
     field_availability: object
     robot: object
@@ -609,6 +645,19 @@ class World:
     volunteer: object
     volunteer_role: object
     volunteer_event: object
+    event_block: dict  # sport -> a block scoped to that sport's league
+
+
+def _event_block(tournament, league):
+    return EventBlock.objects.create(
+        tournament=tournament,
+        league=league,
+        name="Block",
+        date=tournament.start_date,
+        starts_at=datetime.time(9),
+        ends_at=datetime.time(10),
+        grid_after="keep",
+    )
 
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
@@ -670,6 +719,10 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         match_referee=MatchRefereeFactory(match=match, referee=referee),
         referee=referee,
         referee_availability=RefereeAvailabilityFactory(referee=referee),
+        # A team with no match against ``referee``'s assignment, so its row can be removed.
+        referee_conflict=RefereeTeamConflictFactory(
+            referee=referee, team=TeamFactory(league=so), reason="Sibling plays here"
+        ),
         field=field,
         field_availability=FieldAvailabilityFactory(field=field),
         robot=robot,
@@ -695,11 +748,16 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         volunteer=VolunteerFactory(tournament=tournament),
         volunteer_role=VolunteerRoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
+        event_block={
+            SOCCER: _event_block(tournament, so),
+            RESCUE: _event_block(tournament, rl),
+        },
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/blocks/<int:pk>/", "event_block"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -746,6 +804,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
+            "event_block": world.event_block[sport],
         }[kind].pk
 
     def file_pk():
@@ -762,6 +821,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,
         "code": world.match.code,
         "mr_pk": world.match_referee.pk,
+        "cid": world.referee_conflict.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
         "number": world.robot.number,

@@ -1,5 +1,7 @@
 """Team roster (per-league and tournament-wide) and CRUD views."""
 
+import re
+
 import pytest
 from django.urls import reverse
 
@@ -18,6 +20,8 @@ from tests.helpers import assert_access
 pytestmark = pytest.mark.django_db
 
 BLANK = {
+    "contacts-TOTAL_FORMS": "0",
+    "contacts-INITIAL_FORMS": "0",
     "start_number": "",
     "seed": "",
     "mentor_name": "",
@@ -172,7 +176,9 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
         raise IntegrityError("simulated race")
 
     monkeypatch.setattr(Team, "save", racing_save)
-    response = host_client.post(_url("team_create", league), {"name": "X", "country": "SK"})
+    response = host_client.post(
+        _url("team_create", league), {"name": "X", "country": "SK", **BLANK}
+    )
     assert response.status_code == 400
     assert "name or start_number" in str(response.context["form"].non_field_errors())
 
@@ -192,7 +198,11 @@ def test_update_prefills_and_saves(host_client, league):
     assert response.status_code == 302
     team.refresh_from_db()
     assert (team.name, team.country.code) == ("Renamed", "US")
-    assert (team.mentor_name, team.mentor_email, team.members) == ("", "", "")
+    assert (team.mentor_name, team.mentor_email, team.members) == (
+        "Old Mentor",
+        "old@example.test",
+        "Alice Jr; Bob Jr",
+    )
 
 
 def test_update_collision_rerenders(host_client, league, team):
@@ -263,3 +273,64 @@ def test_delete_blocked_message_names_the_blockers(
     error = response.context["delete_error"]
     assert all(text in error for text in present)
     assert not any(text in error for text in absent)
+
+
+# The per-team button; the sidebar's tournament-wide "Schedule" tool also ends in ">Schedule</a>".
+SCHEDULE_BUTTON = re.compile(r'/teams/\d+/schedule/"\s*>Schedule</a>')
+
+
+def _links_volunteer(client, tournament):
+    from core.tests.factories import VolunteerFactory
+
+    user = UserFactory()
+    VolunteerFactory(tournament=tournament, user=user)
+    client.force_login(user)
+    return client
+
+
+@pytest.mark.parametrize("role", ["referee", "soccer.scorekeeper", "host", "linked_volunteer"])
+@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
+def test_lists_link_every_team_row_to_its_schedule_for_staff(
+    client, client_for, public_tournament, league, team, role, name
+):
+    """Staff without ``league.configure`` get the button too: the dashboard finder is gone."""
+    other = TeamFactory(league=league, name="Other")
+    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
+    caller = (
+        _links_volunteer(client, public_tournament)
+        if role == "linked_volunteer"
+        else client_for(role)
+    )
+    body = caller.get(url).content.decode()
+    assert len(SCHEDULE_BUTTON.findall(body)) == 2
+    for row_team in (team, other):
+        schedule = _url("team_schedule", league, team_pk=row_team.pk)
+        assert f'href="{schedule}">Schedule</a>' in " ".join(body.split())
+
+
+@pytest.mark.parametrize("role", ["anon", "viewer"])
+@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
+def test_lists_keep_visitors_on_the_team_name_link(
+    client_for, public_tournament, league, team, role, name
+):
+    """Visitors get no Schedule button and no Actions column; the name links to the schedule."""
+    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
+    body = client_for(role).get(url).content.decode()
+    assert not SCHEDULE_BUTTON.search(body)
+    assert ">Actions</th>" not in body
+    assert f'href="{_url("team_schedule", league, team_pk=team.pk)}"' in body
+
+
+def test_team_page_links_to_the_team_schedule(host_client, league, team):
+    body = host_client.get(_url("team_edit", league, pk=team.pk)).content.decode()
+    schedule = _url("team_schedule", league, team_pk=team.pk)
+    assert f'href="{schedule}">Schedule</a>' in body
+    assert host_client.get(schedule).status_code == 200
+
+
+def test_new_team_page_has_no_schedule_link(host_client, league):
+    assert not SCHEDULE_BUTTON.search(host_client.get(_url("team_create", league)).content.decode())
+
+
+def _tournament_url(name, league):
+    return reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug})

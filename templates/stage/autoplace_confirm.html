@@ -1,21 +1,71 @@
 {% extends "stage/action_confirm.html" %}
 
+{% block before_preconditions %}
+  {# Today's rule is one number; #382 turns it into a minimum with more referees on higher-ranked matches. #}
+  <div class="panel" id="referee-staffing">
+    <div class="panel-head"><div class="panel-title">Referees</div></div>
+    <div style="padding:12px 18px">
+      <div>
+        Referees per match: <strong>{{ plan.required_referee_count }}</strong>
+        <span class="muted">
+          {% if plan.referee_count_source == "stage" %}
+            · set for this stage only (the tournament default is {{ plan.tournament_referee_count }})
+          {% else %}
+            · the tournament default
+          {% endif %}
+        </span>
+      </div>
+      <div class="muted">
+        {% if plan.required_referee_count %}Automatic scheduling gives every match this many referees.{% else %}Matches are scheduled without referees; assign them later on the stage schedule.{% endif %}
+      </div>
+      {% if plan.understaffed_warning %}
+        <div class="alert alert-warning" role="status" style="margin:10px 0 0">
+          {{ plan.understaffed_warning }}
+          <a href="{{ plan.referee_list_url }}">Add referees</a>
+          {% if can_change_settings %}
+            or
+            <form method="post" action="{{ post_url }}" class="precondition-alt" style="display:inline">
+              {% csrf_token %}
+              <button type="submit" name="action" value="without_referees" class="btn btn-sm btn-outline-secondary">Schedule this stage without referees</button>
+            </form>
+          {% else %}
+            or ask an organizer to schedule this stage without referees.
+          {% endif %}
+        </div>
+      {% endif %}
+      <div style="margin-top:8px">
+        {% if can_change_settings %}
+          {% if plan.referee_count_source == "stage" %}
+            <form method="post" action="{{ post_url }}" style="display:inline">
+              {% csrf_token %}
+              <button type="submit" name="action" value="default_referees" class="btn btn-sm">Use the tournament default</button>
+            </form>
+          {% endif %}
+          <a class="btn btn-sm" href="{{ plan.referee_settings_url }}">Change the tournament default</a>
+        {% else %}
+          <span class="muted">Ask an organizer to change it.</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
 {% block after_preconditions %}
   {% if plan.proposed_placed %}
     <div class="panel">
       <div class="panel-head">
-        <div class="panel-title">Will place — {{ plan.proposed_placed|length }} match{{ plan.proposed_placed|length|pluralize:"es" }}</div>
+        <div class="panel-title">Will schedule — {{ plan.proposed_placed|length }} match{{ plan.proposed_placed|length|pluralize:"es" }}</div>
       </div>
       <div class="table-wrap">
         <table class="table table-sm">
-          <thead><tr><th>Match</th><th>Start</th><th>Field</th><th>Referees</th></tr></thead>
+          <thead><tr><th>Match</th><th>Time</th><th>Field</th><th>Referees</th></tr></thead>
           <tbody>
             {% for row in plan.proposed_placed %}
               <tr>
                 <td class="mono">{{ row.match_code }}</td>
-                <td class="mono">{{ row.start_iso }}</td>
+                <td class="mono"><time datetime="{{ row.start_iso }}">{{ row.time_label }}</time></td>
                 <td>{{ row.field_name }}</td>
-                <td class="muted">{{ row.referee_names }}</td>
+                <td class="muted">{{ row.referee_names }}{% if row.staffing_label %} <span class="pill warn">{{ row.staffing_label }}</span>{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -24,12 +74,36 @@
     </div>
   {% endif %}
 
+  {% if plan.understaffed_rows %}
+    <div class="alert alert-warning" role="status">
+      {{ plan.understaffed_rows|length }} match{{ plan.understaffed_rows|length|pluralize:"es" }} will be understaffed
+      ({% for row in plan.understaffed_rows %}{{ row.match_code }}: {{ row.staffing_label }}{% if not forloop.last %}; {% endif %}{% endfor %}).
+    </div>
+  {% endif %}
+
   {% if plan.proposed_unplaced %}
     <div class="panel">
       <div class="panel-head">
-        <div class="panel-title">Won't place — {{ plan.proposed_unplaced|length }} match{{ plan.proposed_unplaced|length|pluralize:"es" }}</div>
+        <div class="panel-title">Won't schedule — {{ plan.proposed_unplaced|length }} match{{ plan.proposed_unplaced|length|pluralize:"es" }}</div>
       </div>
       {% include "stage/_unplaced_table.html" with rows=plan.proposed_unplaced only %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block after_actions %}
+  {% if plan.can_reset %}
+    <div class="panel" id="clear-and-rerun">
+      <div class="panel-head"><div class="panel-title">Start over</div></div>
+      <form method="post" action="{{ post_url }}" style="padding:12px 18px">
+        {% csrf_token %}
+        <p style="margin:0 0 10px">
+          Removes the time, field and referees from the {{ plan.clearable_match_count }}
+          match{{ plan.clearable_match_count|pluralize:"es" }} in this stage without a result,
+          then places them again. Changes made by hand are lost; matches with a result keep theirs.
+        </p>
+        <button type="submit" name="action" value="reset" class="btn btn-outline-danger">Clear the schedule and re-run</button>
+      </form>
     </div>
   {% endif %}
 {% endblock %}

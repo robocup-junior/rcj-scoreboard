@@ -2,7 +2,6 @@ from django import forms
 from django_countries import countries
 
 from core.forms import TIMEZONE_CHOICES, RegionPickerMixin
-from core.models import Region
 
 
 class CatigoalImportForm(RegionPickerMixin, forms.Form):
@@ -11,7 +10,7 @@ class CatigoalImportForm(RegionPickerMixin, forms.Form):
     slug = forms.CharField(
         label="CatiGoal tournament code", help_text="The code in the CatiGoal URL, e.g. RCJI25."
     )
-    region = forms.ModelChoiceField(queryset=Region.objects.none())
+    region = forms.ChoiceField()
     default_country = forms.ChoiceField(
         required=False,
         choices=[("", "— none (leave blank, flag for manual fix) —"), *countries],

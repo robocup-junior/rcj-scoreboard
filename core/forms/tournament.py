@@ -1,10 +1,12 @@
 import datetime
+import json
 import re
 
 from django import forms
 from django.db import transaction
 
-from core.forms import TIMEZONE_CHOICES, RegionPickerMixin
+from core.default_roles import configured_keys
+from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
     SOCCER_POINTS_DRAW_DEFAULT,
@@ -16,16 +18,23 @@ from core.models import (
     Team,
     Tournament,
 )
+from core.regions import timezone_aliases
+from core.roles import ROLES
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
+    KNOCKOUT_BRACKET,
+    KNOCKOUT_FINAL_THIRD,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
-    SUPPORTED_SE_BRACKET_SIZES,
+    LeagueScheduleOverrides,
     ScheduleTemplate,
     SoccerStageConfig,
+    knockout_choice_for,
+    knockout_choices,
     max_rounds_for,
+    parse_knockout_choice,
 )
 
 
@@ -41,7 +50,20 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
             "description": forms.Textarea(attrs={"rows": 3}),
         }
 
-    timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
+    timezone = TimezoneField()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Hooks for js/tournament_create.js. The browser-timezone default is
+        # fresh-form only, so a re-render keeps the zone the user picked.
+        self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
+        if not self.is_bound and not self.initial.get("timezone"):
+            tz = self.fields["timezone"]
+            tz.widget.attrs["data-browser-timezone-default"] = ""
+            # Legacy names browsers still report (Asia/Calcutta) that the list lacks.
+            aliases = timezone_aliases(value for value, _ in tz.choices)
+            if aliases:
+                tz.widget.attrs["data-timezone-aliases"] = json.dumps(aliases)
 
 
 class TournamentUpdateForm(forms.ModelForm):
@@ -58,13 +80,27 @@ class TournamentUpdateForm(forms.ModelForm):
             "has_third_place_match",
             "is_public",
             "description",
+            "default_roles_for_self_added",
         ]
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),
         }
+        labels = {
+            "default_roles_for_self_added": (
+                "Also apply to people who added themselves or were added by another volunteer"
+            ),
+        }
         help_texts = {
+            "has_third_place_match": (
+                "The default for new knockout stages. Each stage keeps its own "
+                "setting, which you can change in the stage's settings."
+            ),
+            "default_roles_for_self_added": (
+                "For open sign-up and invites from other volunteers, once they exist. "
+                "People you add yourself always get the default roles."
+            ),
             "is_public": (
                 "Public: anyone can view the schedule, standings and results "
                 "without logging in. Private: visible only to you and members "
@@ -72,7 +108,30 @@ class TournamentUpdateForm(forms.ModelForm):
             ),
         }
 
-    timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
+    timezone = TimezoneField()
+    default_roles = forms.MultipleChoiceField(
+        label="Default roles for people added to this tournament",
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        choices=[
+            (key, f"{role.label} ({role.sport.value.title()})") for key, role in ROLES.items()
+        ],
+        help_text=(
+            "Pre-ticked wherever someone is added: the volunteer manager, its CSV import, "
+            "Volunteer Accounts, and when a referee's sign-in is linked. Whoever adds a person can "
+            "untick any, and can only give roles they may grant. Organizer is never a default."
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["default_roles"] = configured_keys(self.instance)
+
+    def save(self, commit=True):
+        # The checklist shows the roles given by default; the unticked ones are stored.
+        chosen = set(self.cleaned_data["default_roles"])
+        self.instance.default_roles_excluded = [key for key in ROLES if key not in chosen]
+        return super().save(commit=commit)
 
 
 _SOCCER_SCORING_DEFAULTS = {
@@ -96,7 +155,7 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
     if existing:
         submitted = cleaned_data.get("league_type")
         if submitted is not None and submitted != instance.league_type and add_error is not None:
-            add_error("league_type", "The league type cannot be changed after creation.")
+            add_error("league_type", "What a league plays cannot be changed after creation.")
         cleaned_data["league_type"] = instance.league_type
     league_type = cleaned_data.get("league_type")
     if league_type == League.Type.SOCCER:
@@ -143,12 +202,13 @@ class LeagueForm(forms.ModelForm):
     ``Upper(abbrev)`` unique index.
     """
 
-    abbrev = forms.CharField(max_length=10)
+    abbrev = forms.CharField(max_length=10, label="Short code")
     league_type = forms.ChoiceField(
-        choices=League.Type.choices,
+        choices=League.Type.ordered_choices(),
         initial=League.Type.SOCCER,
+        label="What does this league play?",
         help_text=(
-            "Choose Soccer, Rescue, or OnStage before setting app-specific options. "
+            "Soccer, Rescue or OnStage: choose before setting league-specific options. "
             "Cannot be changed after the league is created."
         ),
     )
@@ -156,27 +216,47 @@ class LeagueForm(forms.ModelForm):
         initial=SOCCER_POINTS_WIN_DEFAULT,
         required=False,
         min_value=0,
-        help_text="Soccer only: points awarded for a win.",
+        label="Win points",
     )
     points_draw = forms.IntegerField(
         initial=SOCCER_POINTS_DRAW_DEFAULT,
         required=False,
         min_value=0,
-        help_text="Soccer only: points awarded for a draw.",
+        label="Draw points",
     )
     points_loss = forms.IntegerField(
         initial=SOCCER_POINTS_LOSS_DEFAULT,
         required=False,
         min_value=0,
-        help_text="Soccer only: points awarded for a loss.",
+        label="Loss points",
     )
     bye_home_goals = forms.IntegerField(
         initial=10,
         required=False,
         min_value=0,
-        help_text="Soccer only: goals credited to the team that gets a bye.",
+        label="Goals awarded for a bye",
+        help_text="Credited to the team that gets a bye.",
     )
     rescue_subleague = rescue_subleague_field()
+    match_duration_minutes = forms.IntegerField(
+        min_value=1,
+        required=False,
+        label="Slot length (minutes)",
+        help_text=(
+            "Soccer only. The time one match reserves on its field, setup and buffer included. "
+            "Leave blank to use the tournament default."
+        ),
+    )
+
+    grid_anchor = forms.TimeField(
+        required=False,
+        label="Grid start",
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+        help_text=(
+            "Soccer only. When this league's first slot of the day starts. "
+            "Blank uses the tournament's grid start."
+        ),
+    )
 
     class Meta:
         model = League
@@ -188,13 +268,22 @@ class LeagueForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "table_type",
         ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
+        self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
+        self.initial.setdefault(
+            "grid_anchor",
+            getattr(getattr(self.instance, "schedule_overrides", None), "grid_anchor", None),
+        )
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
+            self.fields["league_type"].help_text = "Fixed when the league was created."
+            self.fields["table_type"].label = "Field type"
             del self.fields["rescue_subleague"]
             if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
@@ -202,8 +291,38 @@ class LeagueForm(forms.ModelForm):
                         self.initial.setdefault(field_name, default)
 
     def clean(self):
-        return clean_league_type_scoring(
+        cleaned = clean_league_type_scoring(
             super().clean(), instance=self.instance, add_error=self.add_error
+        )
+        # Tables are a soccer notion.
+        if cleaned.get("league_type") != League.Type.SOCCER:
+            cleaned["table_type"] = ""
+        return cleaned
+
+    def save(self, commit=True):
+        with transaction.atomic():
+            league = super().save(commit=commit)
+            if commit:
+                self.save_schedule_overrides(league)
+        return league
+
+    @staticmethod
+    def _override_minutes(value):
+        if value is None:
+            return None
+        return max(1, round(value.total_seconds() / 60))
+
+    def save_schedule_overrides(self, league):
+        if league.league_type != League.Type.SOCCER:
+            return
+        minutes = self.cleaned_data.get("match_duration_minutes")
+        stored = getattr(getattr(league, "schedule_overrides", None), "match_duration", None)
+        if stored is not None and minutes == self._override_minutes(stored):
+            duration = stored
+        else:
+            duration = None if minutes is None else datetime.timedelta(minutes=minutes)
+        set_league_overrides(
+            league, match_duration=duration, grid_anchor=self.cleaned_data.get("grid_anchor")
         )
 
     def clean_abbrev(self):
@@ -219,13 +338,21 @@ _STAGE_TYPE_CHOICES = [
     (STAGE_TYPE_SINGLE_ELIM, "Single elimination"),
 ]
 
+# Suggested stage names, used while the host hasn't typed one.
+_STAGE_DEFAULT_NAMES = {
+    STAGE_TYPE_ROUND_ROBIN: "Group stage",
+    STAGE_TYPE_SWISS: "Swiss",
+    STAGE_TYPE_SINGLE_ELIM: "Knockout",
+}
+
 
 class StageForm(forms.ModelForm):
     """Stage name + type, plus the type's value on the one-to-one ``SoccerStageConfig``.
 
     ``league`` / ``order`` / ``league_app`` are set by the view and ``status`` by
     the fixture pipeline. Only the config field matching ``stage_type`` is
-    required; ``save()`` writes it and nulls the other two.
+    required; ``save()`` writes it and nulls the other two. On create, a blank
+    ``name`` falls back to the type's suggested name.
     """
 
     stage_type = forms.ChoiceField(
@@ -247,12 +374,23 @@ class StageForm(forms.ModelForm):
         label="Swiss rounds",
         help_text="Total number of Swiss rounds to run.",
     )
-    se_bracket_size = forms.TypedChoiceField(
-        choices=[(n, str(n)) for n in SUPPORTED_SE_BRACKET_SIZES],
-        coerce=int,
+    # Holds a bracket size ("4") or a format name; ``clean`` turns it into the stored pair.
+    se_bracket_size = forms.ChoiceField(
+        choices=knockout_choices(),
         required=False,
-        label="Bracket size",
-        help_text="Number of bracket slots (a power of 2). Byes fill any gap.",
+        label="Knockout starts with",
+        help_text=(
+            "The first round of the knockout. Byes fill any gap. A page playoff takes 3 teams, "
+            "or 4 with a third-place match; final and third place takes exactly 4."
+        ),
+    )
+    third_place_match = forms.BooleanField(
+        required=False,
+        label="Play a third-place match",
+        help_text=(
+            "The two semi-final losers play for third place. "
+            "New knockout stages start from the tournament's setting."
+        ),
     )
 
     class Meta:
@@ -261,6 +399,20 @@ class StageForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        name = self.fields["name"]
+        name.help_text = (
+            "A stage is one phase of the league, such as Swiss or knockout; "
+            "its rounds are created inside it."
+        )
+        if self.instance.pk is None:
+            # Suggest a name on create only; an edit keeps the stored name required.
+            name.required = False
+            # stage_config_toggle.js swaps the suggestion while the name is untouched;
+            # a re-rendered (bound) form shows the host's submitted name, so no swap.
+            if not self.is_bound:
+                name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
+            stage_type = self.initial.get("stage_type", _STAGE_TYPE_CHOICES[0][0])
+            self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
         if self.is_bound:
             # Drop the other types' values (stale JS-hidden inputs) before field
             # validation, or an invalid one would block a submit on a hidden field.
@@ -274,9 +426,25 @@ class StageForm(forms.ModelForm):
             for name in _STAGE_TYPE_CONFIG_FIELD.values():
                 if getattr(config, name) is not None:
                     self.initial.setdefault(name, getattr(config, name))
+            self.initial["third_place_match"] = config.third_place_match
+            if config.se_bracket_size is not None:
+                self.initial["se_bracket_size"] = knockout_choice_for(config)
+        if self.instance.pk is not None and self.instance.matches.exists():
+            # The bracket was generated with this value; changing it needs an unfreeze.
+            third = self.fields["third_place_match"]
+            third.disabled = True
+            # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
+            third.widget.attrs["data-locked"] = "true"
+            third.help_text = "Fixtures exist; unlock the team list to change."
 
     def clean(self):
         cleaned = super().clean()
+        if (
+            self.instance.pk is None
+            and not cleaned.get("name")
+            and cleaned.get("stage_type") in _STAGE_DEFAULT_NAMES
+        ):
+            cleaned["name"] = _STAGE_DEFAULT_NAMES[cleaned["stage_type"]]
         field = _STAGE_TYPE_CONFIG_FIELD.get(cleaned.get("stage_type"))
         # A field that failed its own validation is absent from cleaned_data;
         # don't stack a misleading "required" error on top.
@@ -286,14 +454,34 @@ class StageForm(forms.ModelForm):
             self.add_error(field, "This field is required for this stage type.")
         elif field == "swiss_rounds":
             self._check_swiss_rounds_feasible(cleaned[field])
+        elif field == "se_bracket_size":
+            knockout_format, size = parse_knockout_choice(
+                cleaned[field], third_place_match=cleaned.get("third_place_match")
+            )
+            cleaned["knockout_format"], cleaned[field] = knockout_format, size
+            if knockout_format == KNOCKOUT_FINAL_THIRD:
+                cleaned["third_place_match"] = True  # the format is a final plus a third place
         return cleaned
 
-    def _check_swiss_rounds_feasible(self, swiss_rounds):
+    def check_entry_count(self, entry_count):
+        """Check Swiss rounds for a new stage the view fills with ``entry_count`` teams.
+
+        Called by the view under its lock, after ``is_valid()``; returns whether the
+        form is still valid.
+        """
+        rounds = self.cleaned_data.get("swiss_rounds")
+        if self.cleaned_data.get("stage_type") == STAGE_TYPE_SWISS and rounds is not None:
+            self._check_swiss_rounds_feasible(rounds, entry_count)
+        return not self.errors
+
+    def _check_swiss_rounds_feasible(self, swiss_rounds, n=None):
         # Only checkable once the stage has >= 2 active entries; before that the
-        # fixture generator is the gate, as in SoccerStageConfig.clean().
-        if self.instance.pk is None:
-            return
-        n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
+        # fixture generator is the gate, as in SoccerStageConfig.clean(). A new
+        # stage has none unless the view passes the count it will enter.
+        if n is None:
+            if self.instance.pk is None:
+                return
+            n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
         if n >= 2 and swiss_rounds > max_rounds_for(n):
             self.add_error(
                 "swiss_rounds",
@@ -318,6 +506,10 @@ class StageForm(forms.ModelForm):
         defaults = dict.fromkeys(_STAGE_TYPE_CONFIG_FIELD.values())
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         defaults[field_name] = self.cleaned_data[field_name]
+        defaults["knockout_format"] = KNOCKOUT_BRACKET
+        if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+            defaults["knockout_format"] = self.cleaned_data["knockout_format"]
+            defaults["third_place_match"] = self.cleaned_data["third_place_match"]
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
 
 
@@ -344,15 +536,118 @@ class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
             )
 
 
+def blank_if_none(value) -> str:
+    return "" if value is None else str(value)
+
+
+class StageEntryBulkForm(forms.ModelForm):
+    """Inline group / seed of one entry (#374).
+
+    ``orig_group`` / ``orig_seed`` carry the values the page was rendered with, so
+    the view can tell "the host changed this" from "someone else changed it meanwhile".
+    """
+
+    orig_group = forms.CharField(required=False, widget=forms.HiddenInput)
+    orig_seed = forms.CharField(required=False, widget=forms.HiddenInput)
+
+    class Meta:
+        model = StageEntry
+        fields = ["group", "seed"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        instance = self.instance
+        self.initial.setdefault("orig_group", blank_if_none(instance.group))
+        self.initial.setdefault("orig_seed", blank_if_none(instance.seed))
+        name = instance.team.name if instance.team_id else "entry"
+        for field_name, label in (("group", "Group"), ("seed", "Seed")):
+            widget = self.fields[field_name].widget
+            widget.attrs.update(
+                {"min": 0, "class": "form-control form-control-sm", "form": "bulk-form"}
+            )
+            widget.attrs["aria-label"] = f"{label} for {name}"
+            self.fields[field_name].label = f"{label} ({name})"
+        for field_name in ("orig_group", "orig_seed"):
+            self.fields[field_name].widget.attrs["form"] = "bulk-form"
+
+    conflict = False
+
+    def _flag_invalid(self, names):
+        """Mark the inputs ``is-invalid`` and point them at their (visually hidden) message."""
+        for name in names:
+            widget = self.fields[name].widget
+            widget.attrs["class"] = f"{widget.attrs.get('class', '')} is-invalid".strip()
+            widget.attrs["aria-invalid"] = "true"
+            widget.attrs["aria-describedby"] = f"{self[name].auto_id}_errors"
+
+    def full_clean(self):
+        super().full_clean()
+        if self.is_bound:
+            self._flag_invalid([name for name in ("group", "seed") if name in self.errors])
+
+    def mark_conflict(self):
+        """Highlight a row someone else changed since the page was rendered."""
+        self.conflict = True
+        self._flag_invalid(("group", "seed"))
+
+    def changed_fields(self) -> list[str]:
+        """The fields the host edited: submitted value differs from the rendered original."""
+        return [
+            name
+            for name in ("group", "seed")
+            if blank_if_none(self.cleaned_data.get(name))
+            != (self.cleaned_data.get(f"orig_{name}") or "").strip()
+        ]
+
+
+class _BaseStageEntryBulkFormSet(forms.BaseModelFormSet):
+    def add_fields(self, form, index):
+        super().add_fields(form, index)
+        # The inputs sit in the team table, outside the one <form id="bulk-form">.
+        form.fields["id"].widget.attrs["form"] = "bulk-form"
+
+
+StageEntryBulkFormSet = forms.modelformset_factory(
+    StageEntry,
+    form=StageEntryBulkForm,
+    formset=_BaseStageEntryBulkFormSet,
+    extra=0,
+    can_delete=False,
+)
+
+
+def set_league_overrides(league, **values):
+    """Write the league's soccer overrides, dropping the row once nothing is overridden.
+
+    Saves instance by instance so each change reaches the audit log.
+    """
+    override = LeagueScheduleOverrides.objects.filter(league=league).first()
+    if override is None:
+        if all(value is None for value in values.values()):
+            return
+        override = LeagueScheduleOverrides(league=league)
+    changed = False
+    for name, value in values.items():
+        if getattr(override, name) != value:
+            setattr(override, name, value)
+            changed = True
+    if all(getattr(override, name) is None for name in ("match_duration", "grid_anchor")):
+        if override.pk:
+            override.delete()
+    elif changed:
+        override.save()
+
+
 class ScheduleTemplateForm(forms.ModelForm):
     """Edits the tournament's existing template (created by signal) in whole minutes."""
 
     default_match_duration_minutes = forms.IntegerField(
         min_value=1,
-        label="Default match duration (minutes)",
+        label="Default slot length (minutes)",
         help_text=(
-            "Applied to matches with no explicit duration of their own. "
-            "Also drives referee availability checks and auto-placement."
+            "The time each match reserves on its field, including setup, half-time and a buffer. "
+            "Applied to matches with no slot length of their own; also drives referee "
+            "availability checks and automatic scheduling."
         ),
     )
     default_period_duration_minutes = forms.IntegerField(
@@ -368,39 +663,53 @@ class ScheduleTemplateForm(forms.ModelForm):
         label="Half-time duration (minutes)",
         help_text="Referee-app break between the two periods.",
     )
-    break_between_matches_minutes = forms.IntegerField(
-        min_value=0,
-        label="Break between matches (minutes)",
-        help_text="Gap the auto-placer leaves between matches on a field.",
+    grid_anchor = forms.TimeField(
+        required=False,
+        label="Grid start (all leagues)",
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+        help_text=(
+            "When the first slot of each playing day starts; later slots follow every slot "
+            "length. Blank: the earliest opening of a field the league can use that day. "
+            "A league can have its own start."
+        ),
     )
-
+    apply_grid_anchor_to_leagues = forms.BooleanField(
+        required=False,
+        label="Set this start on every soccer league now",
+        help_text="Replaces any league-specific start, so all leagues share one grid.",
+    )
     DURATION_FIELDS = {
         "default_match_duration": "default_match_duration_minutes",
         "default_period_duration": "default_period_duration_minutes",
         "default_half_time_duration": "default_half_time_duration_minutes",
-        "break_between_matches": "break_between_matches_minutes",
     }
 
     field_order = [
         "default_match_duration_minutes",
         "default_period_duration_minutes",
         "default_half_time_duration_minutes",
-        "break_between_matches_minutes",
+        "grid_anchor",
+        "apply_grid_anchor_to_leagues",
+        "referees_per_match",
         "autoplace_enabled",
     ]
 
     class Meta:
         model = ScheduleTemplate
-        fields = ["autoplace_enabled"]
+        fields = ["grid_anchor", "referees_per_match", "autoplace_enabled"]
         help_texts = {
             "autoplace_enabled": (
-                "When on, auto-placement may schedule this tournament's "
-                "matches. Turn off to place every match manually."
+                "When on, automatic scheduling may schedule this tournament's "
+                "matches. Turn off to schedule every match manually."
             ),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Preserve settings when an older form omits the newly added referee count.
+        if self.is_bound and "referees_per_match" not in self.data:
+            self.data = self.data.copy()
+            self.data["referees_per_match"] = self.instance.referees_per_match
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
 
@@ -433,4 +742,14 @@ class ScheduleTemplateForm(forms.ModelForm):
     def save(self, commit=True):
         for attr in self.DURATION_FIELDS:
             setattr(self.instance, attr, self._duration(attr))
-        return super().save(commit=commit)
+        if not commit:
+            return super().save(commit=False)
+        with transaction.atomic():
+            template = super().save(commit=True)
+            if self.cleaned_data.get("apply_grid_anchor_to_leagues"):
+                leagues = League.objects.filter(
+                    tournament=template.tournament, league_type=League.Type.SOCCER
+                )
+                for league in leagues:
+                    set_league_overrides(league, grid_anchor=template.grid_anchor)
+        return template

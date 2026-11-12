@@ -1,23 +1,31 @@
 """Volunteer manager views. Host-only throughout: these rows hold personal data."""
 
 import logging
+import secrets
+import uuid
 from collections import Counter
 from functools import cached_property
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
+from core.archive import lock_tournament
+from core.audit import import_context
 from core.builtin_roles import (
     assign_roles,
     assigned_tokens,
+    grant_staff_defaults,
+    grantable_keys,
     group_options,
     holding,
     merge_into_builtin,
@@ -26,13 +34,16 @@ from core.builtin_roles import (
     without_roles,
 )
 from core.crud import ConfirmDeleteView, FormPageMixin
+from core.csv_import import MAX_ROWS
 from core.csv_import_volunteer import (
     CSV_TEMPLATE_HEADER,
     csv_template,
+    needs_staff_confirmation,
     new_role_specs,
     parse_volunteers_csv,
     spec_key,
 )
+from core.default_roles import default_role_keys_for
 from core.forms.team import CsvUploadForm
 from core.forms.volunteer import (
     VolunteerEventForm,
@@ -62,8 +73,9 @@ def _session_key_for(tournament) -> str:
 def _notify(request, granted) -> None:
     """Mail each ``(volunteer, newly granted staff keys)`` pair's account."""
     for volunteer, keys in granted:
-        for key in keys:
-            notify_grant(request, volunteer.user, volunteer.tournament, ROLES[key].label)
+        if keys:
+            labels = [ROLES[key].label for key in keys]
+            notify_grant(request, volunteer.user, volunteer.tournament, labels)
 
 
 class _VolunteerScopedMixin(_VolunteerManagerMixin):
@@ -172,7 +184,15 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         not_set = Case(
             When(league_type="", then=Value(1)), default=Value(0), output_field=IntegerField()
         )
-        return qs.distinct().order_by(not_set, "league_type", "last_name", "first_name", "id")
+        by_type = Case(
+            *(
+                When(league_type=key, then=Value(position))
+                for position, (key, _label) in enumerate(League.Type.ordered_choices())
+            ),
+            default=Value(99),
+            output_field=IntegerField(),
+        )
+        return qs.distinct().order_by(not_set, by_type, "last_name", "first_name", "id")
 
     @cached_property
     def layout(self) -> str:
@@ -189,7 +209,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         )
         ctx["filters"] = self.filters
         ctx["filter_roles"] = self.options
-        ctx["filter_league_types"] = League.Type.choices
+        ctx["filter_league_types"] = League.Type.ordered_choices()
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
         tokens = assigned_tokens(self.tournament, ctx["volunteers"])
@@ -339,14 +359,27 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
 
         types = {v.pk: request.POST.get(f"row_type_{v.pk}", "") for v in volunteers}
         valid_types = {"", *League.Type.values}
-        unknown = next((v for v in volunteers if types[v.pk] not in valid_types), None)
-        if unknown is not None:
-            return self.respond(request, f"Unknown league type for {unknown.full_name}.", ok=False)
+        for volunteer in volunteers:
+            if types[volunteer.pk] not in valid_types:
+                return self.respond(
+                    request,
+                    f"Unknown choice of Soccer, Rescue or OnStage for {volunteer.full_name}.",
+                    ok=False,
+                )
+            if not self.is_host and types[volunteer.pk] != self.sport:
+                # A committee assigns within its own sport; moving a volunteer out is the host's call.
+                return self.respond(
+                    request,
+                    f"Only organizers can move {volunteer.full_name} out of {self.sport}.",
+                    ok=False,
+                )
 
         held = assigned_tokens(self.tournament, volunteers)
+        grantable = grantable_keys(request.user, self.tournament)
+        granted = []
         try:
             with transaction.atomic():
-                granted = [self.save_row(v, types[v.pk], held[v.pk]) for v in volunteers]
+                granted = [self.save_row(v, types[v.pk], held[v.pk], grantable) for v in volunteers]
         except ValidationError as exc:
             return self.respond(request, " ".join(exc.messages), ok=False)
         except IntegrityError:
@@ -370,7 +403,7 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
             message = f"Saved {len(volunteers)} row(s)."
         return self.respond(request, message, ok=True)
 
-    def save_row(self, volunteer, league_type: str, held: set[str]) -> tuple:
+    def save_row(self, volunteer, league_type: str, held: set[str], grantable) -> tuple:
         """Write one row's league type and roles; returns ``(volunteer, newly granted keys)``.
 
         ``held`` is what the volunteer holds now: roles this page doesn't show carry over.
@@ -386,7 +419,9 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         # The staff roles this row displayed: only a change against those is meant, so a
         # stale page never revokes what another tab granted since.
         shown = {t for t in posted.getlist(f"shown_{volunteer.pk}") if t in ROLES}
-        keys = assign_roles(volunteer, wanted, granted_by=self.request.user, shown=shown)
+        keys = assign_roles(
+            volunteer, wanted, granted_by=self.request.user, shown=shown, grantable=grantable
+        )
         return volunteer, keys
 
     def respond(self, request, message: str, *, ok: bool):
@@ -424,7 +459,11 @@ class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
     template_name = "volunteer/form.html"
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "actor": self.request.user,
+        }
 
     def form_valid(self, form):
         try:
@@ -470,7 +509,7 @@ class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
     def get_confirm_warning(self):
         return (
             "Their preferences, assignments and ticked experience go with them. Staff "
-            "roles stay with their login account: remove those under Users & roles."
+            "roles stay with their sign-in account: remove those under Volunteer Accounts."
         )
 
 
@@ -481,7 +520,9 @@ class VolunteerImportTemplateView(_VolunteerManagerMixin, View):
 
     def get(self, request, *args, **kwargs):
         response = HttpResponse(csv_template(self.tournament), content_type="text/csv")
-        response["Content-Disposition"] = 'attachment; filename="volunteers-template.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename="volunteers-template.csv"
+        )
         return response
 
 
@@ -502,21 +543,36 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         return self.url("tournament:volunteer_list")
 
     def get_context_data(self, **kwargs):
-        return {**super().get_context_data(**kwargs), "csv_header": CSV_TEMPLATE_HEADER}
+        return {
+            **super().get_context_data(**kwargs),
+            "csv_header": CSV_TEMPLATE_HEADER,
+            "max_rows": MAX_ROWS,
+        }
 
     def form_valid(self, form):
         # A stash from an earlier upload must never outlive a newer, failing one: the old
         # Confirm button would import the old file.
         self.request.session.pop(_session_key_for(self.tournament), None)
-        parsed = parse_volunteers_csv(form.cleaned_data["csv_file"], self.tournament)
+        default_keys = default_role_keys_for(self.tournament, self.request.user)
+        parsed = parse_volunteers_csv(
+            form.cleaned_data["csv_file"],
+            self.tournament,
+            grantable=grantable_keys(self.request.user, self.tournament),
+            default_keys=default_keys,
+        )
         if parsed.file_errors:
             return self.render_to_response(
                 self.get_context_data(form=form, file_errors=parsed.file_errors)
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)
+        preview_id = None
+        people = [] if has_errors else self.people_who_get_roles(parsed.rows, default_keys)
         if not has_errors:
+            # Bound to this preview: a confirm from an older tab carries another id.
+            preview_id = uuid.uuid4().hex
             self.request.session[_session_key_for(self.tournament)] = {
+                "preview_id": preview_id,
                 "tournament_pk": self.tournament.pk,
                 "rows": [
                     {
@@ -532,13 +588,135 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         return render(
             self.request,
             "volunteer/import_preview.html",
-            {
-                **self.scope_context(),
-                "rows": parsed.rows,
-                "summary": parsed.summary,
-                "has_errors": has_errors,
-            },
+            _preview_context(
+                self,
+                parsed.rows,
+                parsed.summary,
+                has_errors=has_errors,
+                preview_id=preview_id,
+                default_roles=[ROLES[key] for key in default_keys],
+                people=people,
+            ),
         )
+
+    def people_who_get_roles(self, rows, default_keys) -> list[dict]:
+        """New volunteers with an email who get a login account and a roles email on Confirm.
+
+        That is every new volunteer with an email when the tournament has default roles, and
+        otherwise the ones whose row names a staff role. Updated volunteers get neither.
+        """
+        wanted = [
+            row
+            for row in rows
+            if row.action == "create"
+            and row.data["email"]
+            and (default_keys or any(spec["builtin"] for spec in row.data["assigned_role_specs"]))
+        ]
+        known = {
+            email.lower()
+            for email in get_user_model()
+            .objects.filter(email__in={row.data["email"] for row in wanted})
+            .values_list("email", flat=True)
+        }
+        return [
+            {
+                "name": f"{row.data['first_name']} {row.data['last_name']}".strip(),
+                "email": row.data["email"],
+                "has_account": row.data["email"].lower() in known,
+            }
+            for row in wanted
+        ]
+
+
+_VOLUNTEER_DIFF = (
+    ("external_id", "ID"),
+    ("first_name", "first name"),
+    ("last_name", "last name"),
+    ("email", "email"),
+    ("gender", "gender"),
+    ("age", "age"),
+    ("country", "country"),
+    ("english_proficiency", "English"),
+    ("notes", "notes"),
+    ("preferences", "preferences"),
+)
+
+
+def _row_attr(row, name):
+    return row[name] if isinstance(row, dict) else getattr(row, name)
+
+
+def volunteer_replace_text(rows, tournament) -> dict:
+    """What Confirm overwrites on existing volunteers, with the values that replace them.
+
+    A blank cell leaves a field alone, and assigned roles of existing volunteers are never
+    touched, so only filled, different cells are listed. Rows may be parsed rows or the
+    stashed dicts.
+    """
+    updates = [r for r in rows if _row_attr(r, "action") == "update"]
+    pks = [_row_attr(r, "existing_pk") for r in updates]
+    existing = Volunteer.objects.in_bulk(pks)
+    notes = []
+    for row in updates:
+        volunteer = existing.get(_row_attr(row, "existing_pk"))
+        if volunteer is None:
+            continue
+        data = _row_attr(row, "data")
+        changes = []
+        for field_name, label in _VOLUNTEER_DIFF:
+            new = data.get(field_name)
+            if new in (None, ""):
+                continue
+            old = getattr(volunteer, field_name)
+            if str(old) != str(new):
+                changes.append(f"{label} {str(old) or 'empty'} to {new}")
+        if data.get("experience_pks"):
+            changes.append(
+                f"past tournaments replaced by the {len(data['experience_pks'])} in the file"
+            )
+        if changes:
+            notes.append(f"{volunteer.full_name} ({'; '.join(changes)})")
+        else:
+            notes.append(f"{volunteer.full_name} (no change)")
+    created = sum(1 for r in rows if _row_attr(r, "action") == "create")
+    if notes:
+        shown = ", ".join(notes[:8])
+        more = len(notes) - 8
+        replaces = f"{len(notes)} existing volunteer{'s' if len(notes) != 1 else ''}: {shown}" + (
+            f", and {more} more" if more > 0 else ""
+        )
+    else:
+        replaces = "nothing: every row is a new volunteer"
+    by = "the values from your file; blank cells and assigned roles are left as they are"
+    if created:
+        by += f"; {created} new volunteer{'s' if created != 1 else ''} added"
+    return {"replaces": replaces, "by": by}
+
+
+def _preview_context(view, rows, summary, *, has_errors=False, **extra) -> dict:
+    return {
+        "replace_confirm": volunteer_replace_text(rows, view.tournament)
+        if not has_errors
+        else None,
+        **view.scope_context(),
+        "rows": rows,
+        "summary": summary,
+        "has_errors": has_errors,
+        "needs_staff_confirmation": needs_staff_confirmation(summary),
+        **extra,
+    }
+
+
+class _Unconfirmed(Exception):
+    """Rolls back an unticked confirm that grants staff roles the preview did not count.
+
+    That happens when a grant is revoked or an account removed after the preview, or for
+    a stash saved before the preview counted them. ``effects`` are the real counts.
+    """
+
+    def __init__(self, effects):
+        super().__init__()
+        self.effects = effects
 
 
 def _where(row) -> str:
@@ -568,19 +746,59 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
     )
 
     def post(self, request, *args, **kwargs):
-        # Popped up front: every outcome (success or failure) consumes the stash.
-        stash = request.session.pop(_session_key_for(self.tournament), None)
+        key = _session_key_for(self.tournament)
+        stash = request.session.get(key)
+        ticked = request.POST.get("confirm_staff") == "on"
+        if stash and not secrets.compare_digest(
+            str(request.POST.get("preview_id", "")), str(stash.get("preview_id", ""))
+        ):
+            # Another tab uploaded a newer file: show that preview, keep its stash, and
+            # import nothing from this older page.
+            return self.ask_to_confirm(
+                stash,
+                stash["summary"],
+                confirm_error="This preview is out of date because a newer file was "
+                "uploaded. Check the latest preview below and confirm that one.",
+            )
+        # Keep the role selection separate from the staff-confirmation checkbox.
+        self.default_keys = default_role_keys_for(self.tournament, request.user)
+        if request.POST.get("default_roles_shown"):
+            selected = set(request.POST.getlist("default_roles"))
+            self.default_keys = [key for key in self.default_keys if key in selected]
+        if stash and not ticked and needs_staff_confirmation(stash["summary"]):
+            return self.ask_to_confirm(stash, stash["summary"], default_keys=self.default_keys)
+        # Popped up front: every other outcome (success or failure) consumes the stash.
+        request.session.pop(key, None)
         if not stash:
             return self.fail("Import session expired; please re-upload your CSV.")
 
         row = None
         self.created_roles = 0
         self.granted = []
+        self.grantable = grantable_keys(request.user, self.tournament)
+        users = get_user_model().objects
         try:
-            with transaction.atomic():
+            with import_context("volunteer_csv"), transaction.atomic():
+                # The archive is re-checked on the locked tournament row (#213), before
+                # anything else is read or written.
+                lock_tournament(self.tournament.pk)
+                accounts_before = users.count()
                 self.role_pks = self.ensure_roles(stash["rows"])
                 for row in stash["rows"]:
                     self.apply_row(row)
+                grants = sum(len(keys) for _, keys in self.granted)
+                if grants and not ticked:
+                    new_accounts = users.count() - accounts_before
+                    raise _Unconfirmed(
+                        {"staff_grants": grants, "new_accounts": new_accounts, "emails": grants}
+                    )
+        except _Unconfirmed as unconfirmed:
+            request.session[key] = stash
+            return self.ask_to_confirm(
+                stash,
+                {**stash["summary"], **unconfirmed.effects},
+                default_keys=self.default_keys,
+            )
         except Volunteer.DoesNotExist:
             return self.fail(f"Import failed{_where(row)}: volunteer was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:
@@ -611,6 +829,24 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         )
         return redirect(self.url("tournament:volunteer_list"))
 
+    def ask_to_confirm(self, stash, summary, confirm_error=None, *, default_keys=None):
+        """The preview again, with the staff box; the stash stays so a ticked retry works."""
+        return render(
+            self.request,
+            "volunteer/import_preview.html",
+            _preview_context(
+                self,
+                stash["rows"],
+                summary,
+                preview_id=stash.get("preview_id"),
+                default_roles_shown=default_keys is not None,
+                selected_default_roles=default_keys or [],
+                confirm_error=confirm_error
+                or "Tick the box to confirm the staff roles, accounts and emails before importing.",
+            ),
+            status=400,
+        )
+
     def apply_row(self, row):
         data = row["data"]
         creating = row["action"] == "create"
@@ -636,8 +872,23 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 volunteer,
                 {self.role_token(spec) for spec in data["assigned_role_specs"]},
                 granted_by=self.request.user,
+                grantable=self.grantable,
             )
             self.granted.append((volunteer, keys))
+        # New people get the tournament's default roles too (#413), on top of the file's.
+        # Best effort: no email, or an account that cannot hold roles, just gets none.
+        if creating and volunteer.email:
+            keys = grant_staff_defaults(
+                volunteer,
+                self.default_keys,
+                granted_by=self.request.user,
+            )
+            if keys:
+                previous = next((g for g in self.granted if g[0] is volunteer), None)
+                if previous is not None:
+                    previous[1].extend(keys)
+                else:
+                    self.granted.append((volunteer, keys))
 
     def ensure_roles(self, rows) -> dict[tuple, int]:
         """Custom roles named in the file but missing here are created, not rejected.
@@ -731,6 +982,10 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
         key = form.cleaned_data.get("merge_into")
         if not key:
             return super().form_valid(form)
+        if self.request.POST.get("confirm_replace") != "1":
+            return self.render_to_response(
+                self.get_context_data(form=form, replace_confirm=self.merge_confirm(key))
+            )
         # The stored role, not the form's edited copy: nothing else is saved on a replace.
         role = VolunteerRole.objects.select_related("league").get(pk=self.object.pk)
         label = role.label
@@ -748,6 +1003,33 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
         )
         return redirect(self.get_success_url())
 
+    def merge_confirm(self, key) -> dict:
+        """What replacing this custom role by the built-in role ``key`` takes and gives."""
+        role = VolunteerRole.objects.select_related("league").get(pk=self.object.pk)
+        holders = list(
+            Volunteer.objects.filter(assignments__role=role).distinct().order_by("last_name")
+        )
+        names = ", ".join(v.full_name for v in holders[:8])
+        if len(holders) > 8:
+            names += f" and {len(holders) - 8} more"
+        if holders:
+            who = f"held by {len(holders)} volunteer{'s' if len(holders) != 1 else ''} ({names})"
+        else:
+            who = "held by nobody"
+        built_in = ROLES[key].label
+        return {
+            "replaces": f"the custom role {role.label}, {who}. The role is deleted with its assignments.",
+            "by": (
+                f"the built-in role {built_in}: "
+                + (
+                    "each of those volunteers gets it, with its permissions"
+                    if holders
+                    else "nobody gets it, because nobody holds the custom role"
+                )
+            ),
+            "confirm": f"Yes, replace {role.label} by {built_in}",
+        }
+
 
 class VolunteerRoleDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
     """Custom roles only: the built-in roles belong to the app and are not stored here."""
@@ -762,19 +1044,19 @@ class VolunteerRoleDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
 class VolunteerEventCreateView(_SetupFormMixin, CreateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
-    noun = "past event"
+    noun = "past tournament"
     submit_label = "Create"
 
 
 class VolunteerEventUpdateView(_SetupFormMixin, UpdateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
-    noun = "past event"
+    noun = "past tournament"
 
 
 class VolunteerEventDeleteView(_SetupDeleteMixin, ConfirmDeleteView):
     model = VolunteerEvent
-    noun = "past event"
+    noun = "past tournament"
 
     def get_confirm_warning(self):
-        return f"{self.object.volunteers.count()} volunteer(s) have this event ticked."
+        return f"{self.object.volunteers.count()} volunteer(s) have this past tournament ticked."

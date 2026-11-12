@@ -11,6 +11,7 @@ from core.tests.factories import TeamFactory, UserFactory
 from soccer.fixtures.common import actor_context
 from soccer.services.match_writes import log_result_change, snapshot
 from soccer.tests.factories import MatchFactory
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -32,21 +33,21 @@ def _receivers():
 
 
 def test_signal_entry_gets_the_markers_and_its_tournament():
-    with audit_context(additional_data={"event": "x"}):
+    with audit_context(additional_data={"operation": "x"}):
         team = TeamFactory()
-    assert _latest_entry().additional_data == {
-        "event": "x",
+    assert entry_markers(_latest_entry()) == {
+        "operation": "x",
         "tournament_id": team.league.tournament_id,
     }
 
 
 def test_log_change_entry_gets_the_markers_and_its_tournament():
     match = MatchFactory()
-    with audit_context(additional_data={"event": "x", "via": "outer"}):
+    with audit_context(additional_data={"operation": "x", "via": "outer"}):
         entry = log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"via": "own"})
     # An explicit marker wins over the context's; the tournament always comes from the object.
-    assert entry.additional_data == {
-        "event": "x",
+    assert entry_markers(entry) == {
+        "operation": "x",
         "via": "own",
         "tournament_id": match.stage.league.tournament_id,
     }
@@ -81,12 +82,12 @@ def test_nested_context_inherits_and_then_restores_the_request_context():
         TeamFactory(league=team.league)
         after = _latest_entry()
     tournament_id = team.league.tournament_id
-    assert (nested.actor_id, nested.remote_addr, nested.additional_data) == (
+    assert (nested.actor_id, nested.remote_addr, entry_markers(nested)) == (
         user.pk,
         "10.0.0.1",
         {"via": "app", "tournament_id": tournament_id},
     )
-    assert (after.actor_id, after.remote_addr, after.additional_data) == (
+    assert (after.actor_id, after.remote_addr, entry_markers(after)) == (
         None,
         "10.0.0.1",
         {"tournament_id": tournament_id},
@@ -116,7 +117,7 @@ def test_an_exited_context_is_not_inherited():
 
 def test_nested_additional_data_merges_with_the_outer_one_and_is_restored():
     with audit_context(additional_data={"via": "app"}):
-        with audit_context(additional_data={"event": "x"}):
+        with audit_context(additional_data={"operation": "x"}):
             team = TeamFactory()
         nested = _latest_entry()
         with audit_context(additional_data=None):
@@ -124,9 +125,9 @@ def test_nested_additional_data_merges_with_the_outer_one_and_is_restored():
         kept = _latest_entry()
     TeamFactory(league=team.league)
     tournament_id = team.league.tournament_id
-    assert nested.additional_data == {"via": "app", "event": "x", "tournament_id": tournament_id}
-    assert kept.additional_data == {"via": "app", "tournament_id": tournament_id}
-    assert _latest_entry().additional_data == {"tournament_id": tournament_id}
+    assert entry_markers(nested) == {"via": "app", "operation": "x", "tournament_id": tournament_id}
+    assert entry_markers(kept) == {"via": "app", "tournament_id": tournament_id}
+    assert entry_markers(_latest_entry()) == {"tournament_id": tournament_id}
 
 
 def test_explicit_result_marker_survives_an_active_context():
@@ -135,8 +136,21 @@ def test_explicit_result_marker_survives_an_active_context():
     match.home_goals = (match.home_goals or 0) + 1
     with audit_context(additional_data={"via": "app"}):
         log_result_change(match, before, None, additional_data={"event": "match_reopen"})
-    assert _latest_entry().additional_data == {
+    assert entry_markers(_latest_entry()) == {
         "via": "app",
         "event": "match_reopen",
         "tournament_id": match.stage.league.tournament_id,
     }
+
+
+def test_result_entries_read_like_signal_written_ones():
+    match = MatchFactory(home_goals=None, away_goals=None)
+    reporter = UserFactory()
+    before = snapshot(match)
+    match.home_goals = 2
+    match.reported_by = reporter
+    log_result_change(match, before, None)
+    changes = _latest_entry().changes_dict
+    assert changes["home_goals"] == ["None", "2"]
+    assert changes["reported_by"] == ["None", str(reporter.pk)]
+    assert "reported_by_id" not in changes

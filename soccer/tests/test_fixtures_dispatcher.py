@@ -18,6 +18,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests.factories import make_soccer_stage
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -69,7 +70,8 @@ def test_refuses_config_whose_type_field_was_nulled_by_update(stage_type):
     stage, _ = make_soccer_stage(stage_type, entries=4)
     # Swap to another type field so the exactly-one CheckConstraint still holds.
     other_field = "swiss_rounds" if field != "swiss_rounds" else "rr_legs"
-    SoccerStageConfig.objects.filter(stage=stage).update(**{field: None, other_field: 1})
+    with unlogged_writes("test data: a config no form would save"):
+        SoccerStageConfig.objects.filter(stage=stage).update(**{field: None, other_field: 1})
     with pytest.raises(FixtureGenerationError, match=f"no {field}"):
         generate_fixtures(Stage.objects.get(pk=stage.pk))
 
@@ -81,7 +83,7 @@ def test_refuses_config_whose_type_field_was_nulled_by_update(stage_type):
 def test_refuses_unsupported_config_value(stage_type, field, value):
     """The DB CHECK blocks these values, so the config is faked in memory."""
     stage, _ = make_soccer_stage(stage_type, entries=3)
-    fake = mock.MagicMock(spec=stage.soccer_config, **{field: value})
+    fake = mock.MagicMock(spec=stage.soccer_config, knockout_format="bracket", **{field: value})
     with (
         mock.patch.object(
             Stage, "soccer_config", new_callable=mock.PropertyMock, return_value=fake
@@ -119,7 +121,8 @@ def test_stage_lock_names_explicit_targets(stage_type):
     assert captured
     expected = {
         STAGE_TYPE_ROUND_ROBIN: ("self",),
-        STAGE_TYPE_SINGLE_ELIM: ("self", "league", "league__tournament"),
+        # The tournament row is locked first, by core.archive.lock_tournament.
+        STAGE_TYPE_SINGLE_ELIM: ("self", "league"),
         STAGE_TYPE_SWISS: ("self", "league"),
     }[stage_type]
     assert all(of == expected for of in captured), captured

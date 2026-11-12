@@ -1,27 +1,32 @@
-"""StageEntry list / CRUD / withdraw / bulk-copy / unfreeze views.
+"""StageEntry list / inline group+seed / CRUD / withdraw / bulk-copy / unfreeze views.
 
 Every mutation takes the per-stage write lock (``_lock_stage_for_write``) and
-re-checks the freeze under it; the pre-lock freeze redirects are UX only.
-Lock order is always Stage -> StageEntry.
+re-checks the freeze under it; the pre-lock freeze redirects are UX only. That lock
+takes the tournament row first and re-checks the archive on it (#213), so an archive
+that commits after dispatch's check still answers 423 (``refusing_late_archive``).
+Lock order is always Tournament -> Stage -> StageEntry.
 """
 
 from auditlog.models import LogEntry
 from django.contrib import messages
 from django.db import connection, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views import View
-from django.views.generic import ListView
-from django.views.generic.edit import CreateView, UpdateView
+from django.views.generic import ListView, TemplateView
+from django.views.generic.edit import CreateView
 
+from core.archive import lock_tournament
 from core.audit import created_changes, log_bulk, not_yet_logged
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.forms.tournament import StageEntryForm
+from core.forms.tournament import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScopedMixin
 from core.models import Stage, StageEntry, StageRound
 from core.roles import Cap
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.views.progress import rerunnable_count, stage_match_sections, unplaced_count
 
 # Statuses owned by the fixtures pipeline; the UI never overwrites them.
 _PIPELINE_STATUSES = frozenset({StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED})
@@ -32,7 +37,11 @@ def _stage_has_frozen_entries(stage) -> bool:
 
 
 def _lock_stage_for_write(stage):
-    """Row-lock the stage; every StageEntry writer (and fixture generation) takes it."""
+    """Row-lock the tournament, then the stage; every StageEntry writer takes them.
+
+    Raises ``core.archive.TournamentArchived`` when the locked tournament is archived.
+    Fixture generation takes the same two locks in the same order (``lock_stage``).
+    """
     # select_for_update is silently a no-op outside a transaction on SQLite,
     # so guard explicitly to catch a broken call site in tests too.
     if not connection.in_atomic_block:
@@ -40,6 +49,7 @@ def _lock_stage_for_write(stage):
             "_lock_stage_for_write() must be called inside transaction.atomic(); "
             "callers depend on the lock serialising with the subsequent write."
         )
+    lock_tournament(stage.league.tournament_id)
     Stage.objects.select_for_update().filter(pk=stage.pk).get()
 
 
@@ -84,22 +94,194 @@ class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
         ]
 
 
-class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
+class _FixturesPageMixin:
+    """Context of the Fixtures page; the list GET and a failed bulk save render the same page."""
+
     template_name = "stage_entry/list.html"
+
+    def can_edit_inline(self) -> bool:
+        return Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league) and not (
+            _stage_has_frozen_entries(self.stage)
+        )
+
+    def bulk_queryset(self):
+        return self.stage.entries.select_related("team").exclude(status__in=_PIPELINE_STATUSES)
+
+    def build_bulk_formset(self, data=None):
+        return StageEntryBulkFormSet(data, queryset=self.bulk_queryset())
+
+    def get_context_data(self, bulk_formset=None, bulk_errors=(), **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        entries = list(self.stage.entries.select_related("team").order_by("group", "seed", "id"))
+        ctx["entries"] = entries
+        ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
+        ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
+        matches, ctx["fixture_sections"] = stage_match_sections(self.stage)
+        ctx["fixture_count"] = len(matches)
+        ctx["unplaced_count"] = unplaced_count(matches)
+        ctx["rerunnable_count"] = rerunnable_count(matches)
+        ctx["pipeline_statuses"] = _PIPELINE_STATUSES
+        ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
+            self.stage, can_configure=Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
+        )
+        if self.can_edit_inline():
+            formset = bulk_formset or self.build_bulk_formset()
+            by_pk = {form.instance.pk: form for form in formset}
+            for entry in entries:
+                entry.bulk_form = by_pk.get(entry.pk)
+            ctx["bulk_formset"] = formset
+            ctx["bulk_errors"] = list(bulk_errors)
+        return ctx
+
+
+class StageEntryListView(_FixturesPageMixin, PublicOrMemberMixin, StageScopedMixin, ListView):
     context_object_name = "entries"
 
     def get_queryset(self):
         return self.stage.entries.select_related("team").order_by("group", "seed", "id")
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
-        ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
-        ctx["pipeline_statuses"] = _PIPELINE_STATUSES
-        ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
-            self.stage, can_configure=Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
+
+class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView):
+    """Saves the inline group / seed inputs of the Fixtures page (one button, no JS needed)."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        stage = self.stage
+        formset = self.build_bulk_formset(request.POST)
+        if _stage_has_frozen_entries(stage):
+            return self.refuse_frozen()
+        if not formset.is_valid():
+            return self.render_to_response(
+                self.get_context_data(bulk_formset=formset, bulk_errors=self.error_lines(formset))
+            )
+        if any(form.instance.pk is None for form in formset):
+            # An id outside this stage's editable rows (tampered, or the row left meanwhile).
+            return self.render_to_response(
+                self.get_context_data(
+                    bulk_formset=self.rebuild_formset(formset),
+                    bulk_errors=[
+                        "The team list changed meanwhile, so nothing was saved. "
+                        "The page now shows the current rows with your values kept."
+                    ],
+                ),
+                status=409,
+            )
+        with transaction.atomic():
+            _lock_stage_for_write(stage)
+            if _stage_has_frozen_entries(stage):
+                return self.refuse_frozen()
+            locked = {e.pk: e for e in self.bulk_queryset().select_for_update(of=("self",))}
+            edits, conflicts = [], []
+            for form in formset:
+                fields = form.changed_fields()
+                if not fields:
+                    continue
+                row = locked.get(form.instance.pk)
+                if row is None:
+                    conflicts.append((form.instance.pk, form.instance.team.name))
+                    continue
+                if any(
+                    blank_if_none(getattr(row, f)) != form.cleaned_data[f"orig_{f}"].strip()
+                    for f in fields
+                ):
+                    conflicts.append((row.pk, row.team.name))
+                    continue
+                edits.append((row, form, fields))
+            if not conflicts:
+                for row, form, fields in edits:
+                    for f in fields:
+                        setattr(row, f, form.cleaned_data[f])
+                    row.save(update_fields=fields)
+        if conflicts:
+            return self.render_to_response(
+                self.get_context_data(
+                    bulk_formset=self.rebuild_formset(formset, {pk for pk, _ in conflicts}),
+                    bulk_errors=[
+                        f"{', '.join(name for _, name in conflicts)} changed meanwhile, so "
+                        "nothing was saved. Your values are kept and the changed rows are "
+                        "highlighted; save again to overwrite them."
+                    ],
+                ),
+                status=409,
+            )
+        if not edits:
+            messages.info(request, "No changes to save.")
+        else:
+            messages.success(
+                request, f"Saved group and seed for {len(edits)} team{pluralize(len(edits))}."
+            )
+            for group in self.duplicate_seed_groups():
+                where = f"group {group}" if group is not None else "the ungrouped teams"
+                messages.warning(
+                    request, f"Two or more teams in {where} share a seed. Saved anyway."
+                )
+        return redirect(self.list_url())
+
+    def refuse_frozen(self):
+        messages.error(
+            self.request,
+            "This stage's team list is locked. Unlock the team list first if you intend to change groups or "
+            "seeds; no changes were saved.",
         )
-        return ctx
+        return redirect(self.list_url())
+
+    def rebuild_formset(self, submitted, conflict_pks=frozenset()):
+        """A bound formset over the *current* rows that keeps the host's submitted values.
+
+        Rows that left the stage are dropped (the management form stays consistent with
+        the inputs rendered). A conflicting row's "original" is reset to what is stored
+        now, so saving again is an explicit overwrite instead of another conflict.
+        """
+        sent = {f.instance.pk: f for f in submitted if f.instance.pk is not None}
+        rows = [f.instance for f in self.build_bulk_formset()]
+        data = {
+            "form-TOTAL_FORMS": str(len(rows)),
+            "form-INITIAL_FORMS": str(len(rows)),
+            "form-MIN_NUM_FORMS": "0",
+            "form-MAX_NUM_FORMS": "1000",
+        }
+        for i, row in enumerate(rows):
+            form = sent.get(row.pk)
+            group, seed = row.group, row.seed
+            o_group, o_seed = group, seed
+            if form is not None:
+                group, seed = form.cleaned_data["group"], form.cleaned_data["seed"]
+                if row.pk not in conflict_pks:
+                    o_group = form.cleaned_data["orig_group"].strip()
+                    o_seed = form.cleaned_data["orig_seed"].strip()
+            data.update(
+                {
+                    f"form-{i}-id": str(row.pk),
+                    f"form-{i}-group": blank_if_none(group),
+                    f"form-{i}-seed": blank_if_none(seed),
+                    f"form-{i}-orig_group": blank_if_none(o_group),
+                    f"form-{i}-orig_seed": blank_if_none(o_seed),
+                }
+            )
+        rebuilt = self.build_bulk_formset(data)
+        for form in rebuilt:
+            if form.instance.pk in conflict_pks:
+                form.mark_conflict()
+        return rebuilt
+
+    def error_lines(self, formset):
+        lines = [str(e) for e in formset.non_form_errors()]
+        for form in formset:
+            for field_name, errors in form.errors.items():
+                label = form.fields[field_name].label or field_name
+                lines.extend(f"{label}: {error}" for error in errors)
+        return lines
+
+    def duplicate_seed_groups(self):
+        counts = {}
+        for group, seed in self.stage.entries.filter(seed__isnull=False).values_list(
+            "group", "seed"
+        ):
+            counts[(group, seed)] = counts.get((group, seed), 0) + 1
+        return sorted(
+            {g for (g, _), n in counts.items() if n > 1}, key=lambda g: (g is None, g or 0)
+        )
 
 
 class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
@@ -113,7 +295,7 @@ class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
             return None
         messages.error(
             self.request,
-            "This stage is frozen. Withdraw teams instead, or use 'Unfreeze' on the "
+            "This stage's team list is locked. Withdraw teams instead, or use 'Unlock the team list' on the "
             "league page if you intend to regenerate fixtures.",
         )
         return redirect(self.list_url())
@@ -137,7 +319,7 @@ class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
             return None
         form.add_error(
             None,
-            "This stage was frozen while you were editing. "
+            "This stage was locked while you were editing. "
             f"Reload the page; {self.frozen_outcome}.",
         )
         return self.form_invalid(form)
@@ -156,33 +338,6 @@ class StageEntryCreateView(_EntryFormMixin, UniqueRaceMixin, CreateView):
             return self.frozen_refusal(form) or super().form_valid(form)
 
 
-class StageEntryUpdateView(_EntryFormMixin, UpdateView):
-    """Edits ``group`` / ``seed`` only; the form drops ``team`` on update."""
-
-    frozen_outcome = "no changes were saved"
-
-    def get_queryset(self):
-        return self.stage.entries.all()
-
-    def get_form_title(self):
-        return f"Edit entry: {self.object.team.name}"
-
-    def form_valid(self, form):
-        with transaction.atomic():
-            refusal = self.frozen_refusal(form)
-            if refusal:
-                return refusal
-            # Re-fetch under the lock: a concurrent delete 404s instead of an
-            # UPDATE-of-nothing resurrecting the row, and update_fields keeps a
-            # concurrent status flip intact.
-            locked = get_object_or_404(self.stage.entries.select_for_update(), pk=self.object.pk)
-            locked.group = form.cleaned_data.get("group")
-            locked.seed = form.cleaned_data.get("seed")
-            locked.save(update_fields=["group", "seed"])
-            self.object = locked
-        return redirect(self.list_url())
-
-
 class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
     """Hard delete, pre-freeze only; once frozen the host must Withdraw instead."""
 
@@ -199,20 +354,49 @@ class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
     def check_deletable(self):
         if _stage_has_frozen_entries(self.stage):
             return (
-                "This stage is frozen. Hard delete is unavailable once fixtures have been "
-                "generated — withdraw the team instead (their already-played matches stay "
-                "intact)."
+                "This stage has fixtures, so Remove is unavailable. Withdraw the team "
+                "instead (their already-played matches stay intact)."
+            )
+        team_id = self.object.team_id
+        if (
+            Match.objects.filter(stage=self.stage, status__in=Match.REPORTED_STATUSES)
+            .filter(Q(home_team_id=team_id) | Q(away_team_id=team_id))
+            .exists()
+        ):
+            return (
+                f"{self.object.team.name} has a reported match in this stage, so it can't "
+                "be removed. Withdraw the team instead."
             )
         return None
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        # A direct GET of the URL must not promise a removal the POST would refuse:
+        # show the refusal instead of the confirm box and button.
+        refusal = self.check_deletable()
+        if refusal:
+            ctx["delete_error"] = refusal
+            ctx["confirm_refused"] = True
+        return ctx
 
     def get_confirm_heading(self):
         return f"Remove {self.object.team.name} from {self.stage.name}?"
 
     def get_confirm_warning(self):
-        return (
-            "This hard-deletes the entry. If fixtures have already been generated, use "
-            "Withdraw instead so already-played matches keep their results."
+        entry = self.object
+        warning = (
+            f"Removes {entry.team.name} from {self.stage.name}. Nothing else is deleted: "
+            f"the stage has no fixtures yet, and {entry.team.name} stays in "
+            f"{self.stage.league.abbrev}."
         )
+        extras = []
+        if entry.group:
+            extras.append(f"group {entry.group}")
+        if entry.seed is not None:
+            extras.append(f"seed {entry.seed}")
+        if extras:
+            warning += f" Its {' and '.join(extras)} in this stage is dropped too."
+        return warning
 
     def get_breadcrumbs(self):
         return self.entry_breadcrumbs("Remove entry")
@@ -236,8 +420,11 @@ class _EntryStatusView(_EntryPageMixin, View):
                 messages.error(
                     request,
                     f"Cannot change status of {entry.team.name}: the fixtures pipeline "
-                    f"marked it '{status_label}'. Override manually through the admin only "
-                    "if you know the invariant is still satisfied.",
+                    f"marked it '{status_label}'. The status follows the stage's fixtures and results, "
+                    "and a change by hand can leave the stage inconsistent (an invariant: for "
+                    "example a team marked as advanced that has no match to show it). Only a "
+                    "site administrator should change it, in the Django admin, and only after "
+                    "checking that the fixtures and results still agree with the new status.",
                 )
             elif entry.status == self.target_status:
                 messages.info(request, f"{entry.team.name} is already {status_label}.")
@@ -267,7 +454,7 @@ class StageEntryBulkCopyView(_EntryPageMixin, View):
             if _stage_has_frozen_entries(stage):
                 messages.error(
                     request,
-                    "This stage is frozen. Unfreeze it first if you intend to regenerate fixtures.",
+                    "This stage's team list is locked. Unlock the team list first if you intend to regenerate fixtures.",
                 )
                 return redirect(self.list_url())
             new_entries = [
@@ -310,7 +497,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
             self.template_name,
             {
                 **self.scope_context(),
-                "breadcrumbs": self.entry_breadcrumbs("Unfreeze"),
+                "breadcrumbs": self.entry_breadcrumbs("Unlock the team list"),
                 "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
                 "match_count": Match.objects.filter(stage=stage).count(),
             },
@@ -332,15 +519,15 @@ class StageUnfreezeView(_EntryPageMixin, View):
 
         count = len(entries)
         if count == 0 and match_count == 0:
-            messages.info(request, "Nothing to unfreeze on this stage.")
+            messages.info(request, "Nothing to unlock on this stage.")
         elif match_count == 0:
             messages.success(
-                request, f"Unfroze {count} entry/entries. Regenerate fixtures from Entries."
+                request, f"Unfroze {count} entry/entries. Regenerate fixtures from Fixtures."
             )
         else:
             messages.success(
                 request,
                 f"Unfroze {count} entry/entries and removed {match_count} "
-                f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Entries.",
+                f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Fixtures.",
             )
         return redirect(self.list_url())

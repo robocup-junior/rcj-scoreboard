@@ -44,7 +44,8 @@ up; it is never created here -- the CMS ``Competition`` document has no
 region/start_date/end_date/timezone, which scoreboard's Tournament
 requires and only a human can sensibly choose). On success the
 Tournament is stamped with ``external_ref["cms_competition_id"]`` so a
-tournament can only ever be linked to one source competition.
+tournament can only ever be linked to one source competition. An archived
+Tournament is read-only and refused.
 
 ``--dry-run`` runs the entire import inside a savepoint and rolls it
 back at the end, after printing the summary that WOULD have been
@@ -69,6 +70,8 @@ from django.db.models import Max
 from django_countries import countries
 from pymongo.errors import ConfigurationError, PyMongoError
 
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import import_context
 from core.models import League, Stage, Team, Tournament
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
@@ -810,7 +813,15 @@ class Command(BaseCommand):
 
         stats = ImportStats()
 
-        with transaction.atomic():
+        with import_context("rescue_cms"), transaction.atomic():
+            # Under the row lock, like the CatiGoal committer: an archive that commits
+            # while Mongo is read still stops the import.
+            try:
+                tournament = lock_tournament(tournament.pk)
+            except TournamentArchived as exc:
+                raise CommandError(
+                    f"Tournament {tournament.slug!r} is archived and read-only; unarchive it first."
+                ) from exc
             sid = transaction.savepoint()
 
             _stamp_tournament_provenance(tournament, competition_id, stats)

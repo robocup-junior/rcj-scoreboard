@@ -30,6 +30,7 @@ from soccer.tests.factories import (
     RobotFactory,
     RobotPhotoFactory,
 )
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -202,7 +203,7 @@ class TestDashboard:
         assert "No inspection profile configured for this league." in page
         profile_link = f'<a href="{league_url("soccer:inspection_profile", league)}">'
         assert (profile_link in page) is configurer
-        assert ("Ask a tournament host" in page) is not configurer
+        assert ("Ask an organizer of the tournament" in page) is not configurer
 
     def test_marks_each_robots_result_for_the_day(self, inspector_client, profile, team):
         profile.robots_per_team = 3
@@ -316,7 +317,10 @@ class TestDashboardFirstMatch:
                 assert ("Started" in self.page(inspector_client, league)) is started
 
     def test_started_pill_is_amber_until_the_team_is_cleared(self, inspector_client, tokyo, league):
-        cleared, pending = TeamFactory(league=league), TeamFactory(league=league)
+        # Fixed names: both teams share the first match, so the page lists them by name, and
+        # the factory's "Team N" sequence sorts "Team 10" before "Team 9" (a flaky order).
+        cleared = TeamFactory(league=league, name="Alpha")
+        pending = TeamFactory(league=league, name="Bravo")
         self.match(tokyo, cleared, pending, 2026, 6, 28, 1, 0)
         self.page(inspector_client, league)
         InspectionFactory(robot=cleared.robots.get(), inspection_date=self.DAY, result=PASS)
@@ -334,6 +338,39 @@ class TestDashboardFirstMatch:
             self.page(inspector_client, league)
         match_queries = [q for q in ctx.captured_queries if '"soccer_match"' in q["sql"]]
         assert len(match_queries) == 1
+
+
+class TestArchived:
+    """GETs on an archived tournament must not mint placeholder robots."""
+
+    @pytest.fixture(autouse=True)
+    def _archive(self, tournament):
+        tournament.is_archived = True
+        tournament.save()
+
+    def test_dashboard_mints_nothing(self, inspector_client, profile, team):
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        assert inspector_client.get(url).status_code == 200
+        assert not team.robots.exists()
+
+    def test_robot_page_needs_an_existing_row(self, inspector_client, profile, team):
+        assert inspector_client.get(robot_url(team)).status_code == 404
+        assert not team.robots.exists()
+        RobotFactory(team=team, number=1)
+        assert inspector_client.get(robot_url(team)).status_code == 200
+
+    def test_links_only_to_existing_robots(self, inspector_client, profile, team):
+        # The profile grew after robot 1's row was made; robot 2 has no row and would
+        # 404, so neither page may link to it.
+        RobotFactory(team=team, number=1)
+        profile.robots_per_team = 2
+        profile.save()
+        robot_2 = robot_url(team, 2)
+        assert robot_2 not in inspector_client.get(robot_url(team)).content.decode()
+        dashboard = league_url("soccer:inspection_dashboard", profile.league)
+        page = inspector_client.get(dashboard).content.decode()
+        assert robot_url(team) in page
+        assert robot_2 not in page
 
 
 class TestScanForward:
@@ -449,7 +486,7 @@ class TestRecording:
         assert resp.status_code == 400
         page = html(resp)
         assert "data-error-summary" in page
-        assert '<a href="#id_result" class="alert-link">' in page
+        assert '<a href="#id_result" class="alert-link jump-link">' in page
         assert not Inspection.objects.exists()
 
     def test_foreign_or_unfielded_robots_404(self, inspector_client, profile, team):
@@ -482,10 +519,10 @@ class TestRecording:
         InspectionMeasurement.objects.create(
             inspection=inspection, criterion_key="weight_g", value_number=1400, passed=True
         )
-        photo = RobotPhotoFactory(robot=robot, inspection=inspection)
+        photo = RobotPhotoFactory(robot=robot, inspection=inspection, photo_date=past)
         page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
         assert "read-only" in page
-        assert "Save inspection" not in page
+        assert "Save checklist" not in page
         assert "1400" in page and "looked good" in page
         assert robot_url(team, name="soccer:robot_photo_image", photo_pk=photo.pk) in page
 
@@ -499,7 +536,8 @@ class TestRecording:
         )
         # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo.
         stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
-        Inspection.objects.filter(pk=inspection.pk).update(updated_at=stamp)
+        with unlogged_writes("test data: a fixed edit time"):
+            Inspection.objects.filter(pk=inspection.pk).update(updated_at=stamp)
         page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
         assert "last updated 2026-06-28 08:30" in page
 
@@ -509,9 +547,10 @@ class TestRecording:
         robot = RobotFactory(team=team, number=1)
         photo = RobotPhotoFactory(robot=robot)
         stale = RobotPhotoFactory(robot=robot)
-        type(stale).objects.filter(pk=stale.pk).update(
-            created_at=stale.created_at - datetime.timedelta(days=3)
-        )
+        with unlogged_writes("test data: a photo from an earlier day"):
+            type(stale).objects.filter(pk=stale.pk).update(
+                created_at=stale.created_at - datetime.timedelta(days=3)
+            )
         entries = LogEntry.objects.get_for_object(photo)
         logged = entries.count()
 
@@ -533,9 +572,9 @@ class TestRecording:
         profile.robots_per_team = 2
         profile.save()
         resp = inspector_client.post(robot_url(team), FULL_PASS, follow=True)
-        assert resp.redirect_chain == [(robot_url(team), 302)]
+        assert resp.redirect_chain == [(robot_url(team) + "?saved=checklist#checklist", 302)]
         page = html(resp)
-        assert "Inspection saved for robot 1." in page
+        assert "Checklist saved for robot 1" in page
         assert robot_url(team, 2) in page
         # The breadcrumb's bare <a href>; the sidebar's dashboard link carries a class.
         dashboard = league_url("soccer:inspection_dashboard", profile.league)

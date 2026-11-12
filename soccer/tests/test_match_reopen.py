@@ -14,7 +14,8 @@ from soccer.models import Match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import MatchFactory
-from tests.helpers import assert_access, make_scorer
+from tests.audit_guard import unlogged_writes
+from tests.helpers import assert_access, entry_markers, make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -79,7 +80,8 @@ def test_reopen_clears_result(stage, actor, status):
 
 @pytest.mark.parametrize("status", [Match.Status.SCHEDULED, Match.Status.WITHDRAWN_FORFEIT])
 def test_non_reopenable_status_is_terminal_mismatch(match, actor, status):
-    Match.objects.filter(pk=match.pk).update(status=status)
+    with unlogged_writes("test data: a match in a non-reopenable status"):
+        Match.objects.filter(pk=match.pk).update(status=status)
     match.refresh_from_db()
     outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
     assert (outcome.ok, outcome.reason) == (False, "terminal_mismatch")
@@ -115,7 +117,8 @@ def test_no_toast_when_actor_is_reporter(match, reporter):
 
 
 def test_null_reporter_logs_and_skips_toast(match, actor, caplog):
-    Match.objects.filter(pk=match.pk).update(reported_by=None, reported_at=None)
+    with unlogged_writes("test data: a result with no reporter"):
+        Match.objects.filter(pk=match.pk).update(reported_by=None, reported_at=None)
     match.refresh_from_db()
 
     with caplog.at_level(logging.WARNING, logger="soccer.services.match_reopen"):
@@ -131,7 +134,7 @@ def test_reopen_audit_entry_is_tagged(match, actor):
     reopen_match(match=match, actor=actor, submitted_version=pre_version)
 
     entry = LogEntry.objects.get(actor=actor)
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "event": "match_reopen",
         "tournament_id": match.stage.league.tournament_id,
     }
@@ -232,7 +235,8 @@ def test_propagation_failure_does_not_fail_reopen(host_client, match, monkeypatc
     ],
 )
 def test_reopen_button_on_edit_page(client_for, match, role, status, visible):
-    Match.objects.filter(pk=match.pk).update(status=status)
+    with unlogged_writes("test data: a reported match"):
+        Match.objects.filter(pk=match.pk).update(status=status)
     response = client_for(role).get(_url("match_edit", match))
     assert response.status_code == 200
     assert (b"Reopen match" in response.content) is visible
@@ -252,3 +256,38 @@ def test_reporter_sees_toast_once_and_row_is_back(client, host, tournament, matc
     assert b"was reopened by" in first.content
     assert b"was reopened by" not in second.content
     assert f'data-submit-url="{_url("match_result_json", match)}"'.encode() in first.content
+
+
+def test_reopen_refused_when_the_field_no_longer_serves_the_league(
+    host_client, match, actor, tournament
+):
+    from core.models import Field
+    from core.tests.factories import FieldFactory, LeagueFactory
+
+    other = LeagueFactory(tournament=tournament, abbrev="OTH")
+    field = FieldFactory(tournament=tournament, name="Table 1")
+    field.leagues.set([match.stage.league, other])
+    with unlogged_writes("test data: the match was played on the shared field"):
+        Match.objects.filter(pk=match.pk).update(field=field)
+    field.leagues.set([other])  # the league was removed from the field afterwards
+    assert not Field.usable_by(match.stage.league).filter(pk=field.pk).exists()
+    match.refresh_from_db()
+
+    outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
+    assert outcome.reason == "field_not_shared"
+    assert outcome.message == (
+        f"Field Table 1 no longer serves league {match.stage.league.abbrev}: share the field "
+        f"with {match.stage.league.abbrev} again or move the match first."
+    )
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+    response = host_client.post(
+        _url("match_reopen", match), {"version": match.version}, follow=True
+    )
+    assert "no longer serves league" in response.content.decode()
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+    field.leagues.set([match.stage.league])  # shared again: reopen works
+    assert reopen_match(match=match, actor=actor, submitted_version=match.version).ok

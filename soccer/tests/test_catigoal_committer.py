@@ -5,10 +5,17 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, Stage, StageEntry, Team, Tournament, TournamentMembership
+from core.models import (
+    Field,
+    League,
+    Stage,
+    StageEntry,
+    Team,
+    Tournament,
+    TournamentMembership,
+)
 from core.tests.factories import (
     LeagueFactory,
-    RegionFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -17,6 +24,7 @@ from soccer import standings
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import build_plan
+from soccer.catigoal.presenter import plan_to_context
 from soccer.catigoal.snapshot import load_snapshot
 from soccer.models import (
     Match,
@@ -27,6 +35,7 @@ from soccer.models import (
 )
 from soccer.tests.catigoal_fixtures import feed
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -35,14 +44,13 @@ REPUBLISHED = "2099-01-01T10:00:00"
 
 @pytest.fixture
 def actor():
-    RegionFactory(slug="europe")
     return UserFactory()
 
 
 def _import(actor, slug, fixture=None, **params):
     """Plan ``fixture`` (default: the cached feed) against the current DB and commit it."""
     params = ImportParams(
-        **{"region_slug": "europe", "slug": slug, "default_country": "BR", **params}
+        **{"region_slug": "germany", "slug": slug, "default_country": "BR", **params}
     )
     plan = build_plan(fixture or feed(slug), params, load_snapshot(slug))
     return commit_plan(plan, params, actor=actor)
@@ -96,7 +104,7 @@ def test_first_import_creates_the_graph(actor, slug, leagues, stages, teams, mat
     assert Team.objects.filter(league__tournament=t).count() == teams
     assert Match.objects.filter(stage__league__tournament=t).count() == matches
     assert Referee.objects.filter(tournament=t).count() == referees
-    assert result.created["matches"] == matches
+    assert (result.created["matches"], result.updated["matches"]) == (matches, 0)
     assert not Match.objects.filter(code="").exists()
 
 
@@ -113,7 +121,7 @@ def test_imported_stages_are_first_class_soccer_stages(actor):
     assert (bye.status, bye.home_goals, bye.away_goals) == ("completed", 10, 0)
     assert bye.code
 
-    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+    params = ImportParams(region_slug="germany", slug="RCJI25", default_country="BR")
     plan = build_plan(feed("RCJI25"), params, load_snapshot("RCJI25"))
     for planned in plan.stages:
         if planned.stage_type == "swiss":
@@ -136,7 +144,8 @@ def test_unchanged_reimport_is_a_noop(actor):
     _import(actor, "RCJE26")
     matches, officials = Match.objects.count(), MatchReferee.objects.count()
     result = _import(actor, "RCJE26")
-    assert (result.created["matches"], result.skipped["matches"]) == (0, 140)
+    assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
+    assert result.created["matches"] == 0
     assert (Match.objects.count(), MatchReferee.objects.count()) == (matches, officials)
 
 
@@ -281,6 +290,17 @@ class TestOfficials:
             ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
         }
 
+    def test_referee_only_republish_counts_as_updated_without_a_version_bump(self, actor):
+        _import(actor, "RCJI25")
+        before = _versions()
+        officials = [{"first_name": "Paulo", "last_name": "Torda"}]
+        result = _import(
+            actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials))
+        )
+        assert (result.updated["matches"], result.skipped["matches"]) == (1, 187)
+        assert _officials(_match("rcji25", 1)) == {("Paulo", "Torda"): MatchReferee.Role.MAIN}
+        assert _versions() == before
+
     def test_bye_never_gets_officials(self, actor):
         bye_numbers = []
 
@@ -385,10 +405,22 @@ class TestTournamentIdentity:
         TournamentFactory(slug="rcje26")
         with pytest.raises(ImportConflict):
             _import(actor, "RCJE26")
-        RegionFactory(slug="other")
         _import(actor, "RCJI25")
         with pytest.raises(ImportConflict):
-            _import(actor, "RCJI25", region_slug="other")
+            _import(actor, "RCJI25", region_slug="austria")
+
+    def test_refuses_to_reimport_into_an_archived_tournament(self, actor):
+        _import(actor, "RCJE26")
+        t = Tournament.objects.get(slug="rcje26")
+        t.is_archived = True
+        t.save()
+        before = Match.objects.filter(stage__league__tournament=t).count()
+        with pytest.raises(ImportConflict, match="archived"):
+            _import(actor, "RCJE26", import_scores=True)
+        assert Match.objects.filter(stage__league__tournament=t).count() == before
+        assert not Match.objects.filter(
+            stage__league__tournament=t, status=Match.Status.COMPLETED
+        ).exists()
 
     def test_reimport_follows_catigoal_identity_and_timezone(self, actor):
         _import(actor, "RCJE26")
@@ -414,9 +446,10 @@ class TestTournamentIdentity:
 
 def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):
     _import(actor, "RCJE26")
-    League.objects.filter(abbrev="1V1ST").update(
-        league_type=League.Type.RESCUE, points_win=None, points_draw=None, points_loss=None
-    )
+    with unlogged_writes("test data: a non-soccer league"):
+        League.objects.filter(abbrev="1V1ST").update(
+            league_type=League.Type.RESCUE, points_win=None, points_draw=None, points_loss=None
+        )
     with pytest.raises(ImportConflict):
         _import(actor, "RCJE26")
     league = League.objects.get(abbrev="1V1ST")
@@ -434,3 +467,73 @@ def test_snapshot_reads_only_catigoal_keyed_rows():
     assert snapshot.tournament == t
     assert snapshot.league_pk_by_abbrev == {"OPEN": league.pk}
     assert snapshot.team_pk_by_cid == {2163: team.pk}
+
+
+class TestFieldLeagues:
+    """A match only lands on a field ``Field.usable_by`` lets its league use."""
+
+    PITCH = "Field 5 (1vs1 Standard Kit)"
+
+    def _restrict_pitch_away_from_match_1(self):
+        """Pin the pitch to a league other than match 1's."""
+        match = _match("rcje26", 1)
+        other = League.objects.filter(tournament=match.stage.league.tournament).exclude(
+            pk=match.stage.league_id
+        )[0]
+        Field.objects.get(name=self.PITCH).leagues.set([other])
+        return match
+
+    def test_plan_reports_the_field_and_leaves_it_unset(self, actor):
+        _import(actor, "RCJE26")
+        match = self._restrict_pitch_away_from_match_1()
+        before = match.field_id
+        params = ImportParams(region_slug="germany", slug="RCJE26", default_country="BR")
+        fixture = feed("RCJE26", edit_matches=_republish(1, pitch=self.PITCH))
+        plan = build_plan(fixture, params, load_snapshot("RCJE26"))
+
+        refused = [w.message for w in plan.warnings if w.kind == "field_not_usable"]
+        assert len(refused) == 1 and "Match 1 " in refused[0] and self.PITCH in refused[0]
+        assert next(m for m in plan.matches if m.sequence == 1).field_name is None
+        sections = {label: kinds for _, label, kinds in plan_to_context(plan)["warning_sections"]}
+        assert "field_not_usable" in {
+            k["kind"] for k in sections["Needs your attention before importing"]
+        }
+
+        result = commit_plan(plan, params, actor=actor)
+        match.refresh_from_db()
+        assert match.field_id is None and before is not None
+        assert result.warnings == []  # the plan already reported it
+
+    def test_commit_refuses_a_field_restricted_after_the_preview(self, actor):
+        _import(actor, "RCJE26")
+        # Match 1 is new to this import: drop it locally so the plan creates it again.
+        Match.objects.filter(pk=_match("rcje26", 1).pk).delete()
+        params = ImportParams(region_slug="germany", slug="RCJE26", default_country="BR")
+        fixture = feed("RCJE26", edit_matches=_republish(1, pitch=self.PITCH))
+        plan = build_plan(fixture, params, load_snapshot("RCJE26"))
+        assert not [w for w in plan.warnings if w.kind == "field_not_usable"]
+        planned = next(m for m in plan.matches if m.sequence == 1)
+        assert planned.action == "create" and planned.field_name == self.PITCH
+
+        # The field is pinned to another league between preview and confirm.
+        league_of_1 = League.objects.get(
+            tournament__slug="rcje26", abbrev=planned.league_abbrev.upper()
+        )
+        other = League.objects.filter(tournament__slug="rcje26").exclude(pk=league_of_1.pk)[0]
+        Field.objects.get(name=self.PITCH).leagues.set([other])
+
+        result = commit_plan(plan, params, actor=actor)
+        assert _match("rcje26", 1).field_id is None
+        assert [w.kind for w in result.warnings] == ["field_not_usable"]
+        assert "Match 1 " in result.warnings[0].message
+
+    def test_a_field_listing_the_league_is_still_assigned(self, actor):
+        _import(actor, "RCJE26")
+        match = _match("rcje26", 1)
+        Field.objects.get(name=self.PITCH).leagues.set([match.stage.league])
+        result = _import(
+            actor, "RCJE26", feed("RCJE26", edit_matches=_republish(1, pitch=self.PITCH))
+        )
+        match.refresh_from_db()
+        assert match.field.name == self.PITCH
+        assert result.warnings == []

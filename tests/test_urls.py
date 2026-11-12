@@ -46,6 +46,11 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=SCHEDULE_EDIT)": {
         "rescue:stage_runs",
         "rescue:stage_schedule",
+        "tournament:event_block_list",
+    },
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {
+        "tournament:event_block_delete",
+        "tournament:event_block_edit",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "rescue:stage_create",
@@ -60,8 +65,8 @@ EXPECTED_GATES = {
         "tournament:entry_copy_from_league",
         "tournament:entry_create",
         "tournament:entry_delete",
-        "tournament:entry_edit",
         "tournament:entry_populate_from_source",
+        "tournament:entry_bulk_update",
         "tournament:entry_withdraw",
         "tournament:league_edit",
         "tournament:stage_create",
@@ -75,6 +80,7 @@ EXPECTED_GATES = {
         "tournament:team_edit",
         "tournament:team_import",
         "tournament:team_import_confirm",
+        "tournament:team_import_template",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
         "rescue:field_delete",
@@ -86,6 +92,8 @@ EXPECTED_GATES = {
         "tournament:referee_availability_create",
         "tournament:referee_availability_delete",
         "tournament:referee_availability_edit",
+        "tournament:referee_conflict_create",
+        "tournament:referee_conflict_delete",
         "tournament:referee_create",
         "tournament:referee_delete",
         "tournament:referee_edit",
@@ -117,6 +125,7 @@ EXPECTED_GATES = {
         "rescue:survey_answers",
         "rescue:survey_edit",
         "rescue:survey_list",
+        "rescue:team_portal_create",
     },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
@@ -136,10 +145,18 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer; capability_league=MatchResultJSONView)": {
         "soccer:match_result_json",
     },
+    "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer; capability_league=MatchEntryRowView)": {
+        "soccer:match_entry_row",
+    },
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchScheduleView)": {
+        "soccer:match_schedule",
+    },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
+        "tournament:event_block_create",
         "soccer:advance_confirm",
         "soccer:advance_preview",
         "soccer:advance_report",
+        "soccer:stage_schedule",
         "tournament:stage_autoplace_confirm",
         "tournament:stage_autoplace_report",
         "tournament:stage_generate_fixtures_confirm",
@@ -214,9 +231,18 @@ EXPECTED_GATES = {
         "tournament:availability_create",
         "tournament:availability_delete",
         "tournament:availability_edit",
+        "tournament:field_availability_create_all",
+        "tournament:field_availability_delete_all",
+        "tournament:field_availability_edit_all",
         "tournament:field_create",
+        "tournament:field_create_all",
         "tournament:field_delete",
+        "tournament:field_delete_all",
         "tournament:field_edit",
+        "tournament:field_edit_all",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_REFEREE_CONFLICT_REASONS; sport=soccer)": {
+        "tournament:referee_conflict_reason",
     },
     "CapabilityRequiredMixin(TOURNAMENT_ACTIVITY_VIEW)": {
         "tournament:activity",
@@ -231,11 +257,14 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "rescue:team_portal_regenerate",
+        "tournament:archive",
         "tournament:delete",
         "tournament:edit",
         "tournament:schedule_settings",
     },
     "LoginRequiredMixin": {
+        "core:my_teams",
         "core:sport_order",
     },
     "LoginRequiredVisibleMixin": {
@@ -251,6 +280,7 @@ EXPECTED_GATES = {
         "soccer:match_referee_remove",
     },
     "PublicOrMemberMixin": {
+        "tournament:team_schedule",
         "rescue:landing",
         "soccer:landing",
         "rescue:league",
@@ -265,7 +295,9 @@ EXPECTED_GATES = {
         "tournament:dashboard",
         "tournament:entry_list",
         "tournament:field_detail",
+        "tournament:field_detail_all",
         "tournament:field_list",
+        "tournament:field_list_all",
         "tournament:league_detail",
         "tournament:league_list",
         "tournament:referee_detail",

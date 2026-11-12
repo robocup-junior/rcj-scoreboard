@@ -14,7 +14,12 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
 
-from core.builtin_roles import BUILTIN_BY_LABEL, DEACTIVATED, LINKED_ELSEWHERE
+from core.builtin_roles import (
+    BUILTIN_BY_LABEL,
+    DEACTIVATED,
+    LINKED_ELSEWHERE,
+    refused_message,
+)
 from core.csv_import import (
     _COUNTRY_CODES,
     _EXTRA_CELLS_KEY,
@@ -25,6 +30,7 @@ from core.csv_import import (
     read_csv,
     summarize,
 )
+from core.csv_safe import csv_safe, csv_unsafe
 from core.models import StaffGrant, Volunteer
 
 # Documented order for the header row shown on the upload page.
@@ -53,14 +59,16 @@ _ROLE_QUALIFIERS = ("·", "/", " - ")
 _AMBIGUOUS = object()
 
 
-def _put(index: dict, key: str, value):
+def _put(index: dict, key: str | tuple, value):
     """Second entry under one key makes it ambiguous, never a silent overwrite."""
-    key = key.strip().lower()
+    if isinstance(key, str):
+        key = key.strip().lower()
     index[key] = _AMBIGUOUS if key in index else value
 
 
-def _name_key(first: str, last: str) -> str:
-    return f"{first}\x00{last}".lower()
+def _name_key(first: str, last: str) -> tuple[str, str]:
+    """A tuple, so no character inside a name can shift where first ends and last begins."""
+    return first.strip().lower(), last.strip().lower()
 
 
 def _split_role(entry: str) -> tuple[str, str]:
@@ -80,7 +88,9 @@ def _role_key(league: str, name: str) -> str:
 class _Catalog:
     """Every name a row may reference, loaded once instead of per row."""
 
-    def __init__(self, tournament, emails=()):
+    def __init__(self, tournament, emails=(), grantable=None):
+        # Staff role keys the importing user may grant; None: no limit (parser tests).
+        self.grantable = grantable
         self.events: dict[str, object] = {}
         for event in tournament.volunteer_events.all():
             _put(self.events, f"{event.name} ({event.year})", event.pk)
@@ -112,7 +122,7 @@ class _Catalog:
 
         self.by_external_id: dict[str, int] = {}
         self.by_email: dict[str, int] = {}
-        self.by_name: dict[str, object] = {}
+        self.by_name: dict[tuple[str, str], object] = {}
         for pk, first, last, email, external_id in tournament.volunteers.values_list(
             "pk", "first_name", "last_name", "email", "external_id"
         ):
@@ -151,6 +161,13 @@ class _Catalog:
             return DEACTIVATED.format(email=email)
         return ""
 
+    def new_grants(self, email: str, role_keys) -> list[str]:
+        """The staff roles a new volunteer row would actually add (each one is mailed)."""
+        account = self.accounts.get(email)
+        if account is None:
+            return list(role_keys)
+        return [key for key in role_keys if (account[0], key) not in self.staff_grants]
+
 
 def _match_choice(value: str, choices, field_name: str, errors: dict) -> str:
     if not value:
@@ -174,16 +191,17 @@ def _resolve_events(entries, events, errors) -> list[int]:
         found = events.get(entry.lower())
         if found is None:
             errors.setdefault(
-                "experience", f"Unknown event: {entry!r}. Add it under Volunteers → Setup first."
+                "experience",
+                f"Unknown past tournament: {entry!r}. Add it under Volunteers → Setup first.",
             )
         elif found is _AMBIGUOUS:
             errors.setdefault(
                 "experience",
-                f"Ambiguous event: {entry!r} matches more than one entry; "
+                f"Ambiguous past tournament: {entry!r} matches more than one entry; "
                 "qualify it or rename one of them.",
             )
         elif found in pks:
-            errors.setdefault("experience", f"Repeated event: {entry!r}.")
+            errors.setdefault("experience", f"Repeated past tournament: {entry!r}.")
         else:
             pks.append(found)
     return pks
@@ -272,7 +290,7 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
     errors: dict[str, str] = {}
 
     def cell(key: str) -> str:
-        return (raw.get(key) or "").strip()
+        return csv_unsafe((raw.get(key) or "").strip())
 
     if any((extra or "").strip() for extra in raw.get(_EXTRA_CELLS_KEY) or []):
         errors["__all__"] = "Row has extra cells beyond the header columns."
@@ -340,11 +358,13 @@ def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
     if row.action != "create" or not staff_keys:
         return
     email = row.data["email"]
-    problem = (
-        catalog.staff_account_problem(email, staff_keys)
-        if email
-        else "Staff roles are given to a login account, which needs an email address."
-    )
+    refused = set(staff_keys) - catalog.grantable if catalog.grantable is not None else set()
+    if refused:
+        problem = refused_message(refused)
+    elif not email:
+        problem = "Staff roles are given to a sign-in account, which needs an email address."
+    else:
+        problem = catalog.staff_account_problem(email, staff_keys)
     if problem:
         row.action = "error"
         row.errors["assigned_roles"] = problem
@@ -434,18 +454,49 @@ def _flag_file_duplicates(rows: list[ParsedRow]) -> None:
             row.errors["first_name"] = f"Same person as row(s) {others} in this file."
 
 
-def parse_volunteers_csv(file_like: IO[bytes], tournament) -> ParsedImport:
+def parse_volunteers_csv(
+    file_like: IO[bytes], tournament, grantable=None, default_keys=()
+) -> ParsedImport:
+    """``grantable``: the staff role keys the importing user may grant (``None``: any);
+    a row giving any other staff role is an error, as it would be on Users & roles.
+    ``default_keys``: the tournament's default roles (#413), which every new volunteer with
+    an email also gets on confirm, so the preview counts them as staff grants."""
     data_rows = read_csv(file_like, EXPECTED_COLUMNS)
     if isinstance(data_rows, ParsedImport):
         return data_rows
 
     emails = {(raw.get("email") or "").strip().lower() for raw in data_rows} - {""}
-    catalog = _Catalog(tournament, emails)
+    catalog = _Catalog(tournament, emails, grantable)
     rows = [_parse_row(raw, idx, catalog) for idx, raw in enumerate(data_rows, start=2)]
     _flag_file_duplicates(rows)
     summary = summarize(rows)
     summary["new_roles"] = len(new_role_specs(row.data for row in rows if row.action != "error"))
+    summary.update(_staff_effects(rows, catalog, default_keys))
     return ParsedImport(rows=rows, file_errors=[], summary=summary)
+
+
+def _staff_effects(rows, catalog, default_keys=()) -> dict:
+    """What confirming would do beyond the volunteer rows: staff roles granted, login
+    accounts created, and the role notification mails sent (one per granted role)."""
+    grants = 0
+    new_accounts = set()
+    for row in rows:
+        if row.action != "create":
+            continue
+        keys = [spec["builtin"] for spec in row.data["assigned_role_specs"] if spec["builtin"]]
+        if row.data["email"]:
+            keys += [key for key in default_keys if key not in keys]
+        if not keys:
+            continue
+        grants += len(catalog.new_grants(row.data["email"], keys))
+        if row.data["email"] not in catalog.accounts:
+            new_accounts.add(row.data["email"])
+    return {"staff_grants": grants, "new_accounts": len(new_accounts), "emails": grants}
+
+
+def needs_staff_confirmation(summary: dict) -> bool:
+    """Whether confirming grants staff roles, creates accounts or sends mail."""
+    return bool(summary.get("staff_grants") or summary.get("new_accounts") or summary.get("emails"))
 
 
 def new_role_specs(rows_data) -> list[dict]:
@@ -476,9 +527,12 @@ def csv_template(tournament) -> str:
         "age": "31",
         "country": "GB",
         "english_proficiency": "fluent",
-        "experience": str(event) if event else "",
+        # Host-typed names: made spreadsheet-safe below like every non-literal cell.
+        "experience": csv_safe(event) if event else "",
         "preferences": "Maze judge first, otherwise referee",
-        "assigned_roles": f"{league.name} · Maze Judge" if league else "Registration Desk",
+        "assigned_roles": csv_safe(f"{league.name} · Maze Judge")
+        if league
+        else "Registration Desk",
         "notes": "Available from Friday",
     }
     buffer = io.StringIO()

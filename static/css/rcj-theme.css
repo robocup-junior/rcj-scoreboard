@@ -48,6 +48,12 @@
 
 /* Base */
 *, *::before, *::after { box-sizing: border-box; }
+/* Heights of what covers the viewport edges: the 48px site header plus the sticky .main-head
+   (22+14 padding, eyebrow, wrapped title and actions), and the sticky bottom bar (a wrapped
+   status line, the batch rows and the safe-area inset). Generous on purpose: a focused field
+   scrolled into view must clear them. */
+:root { --head-h: 160px; --bar-h: 144px; }
+html { scroll-padding-top: var(--head-h); scroll-padding-bottom: var(--bar-h); }
 html, body {
   background: var(--bg);
   color: var(--ink);
@@ -473,6 +479,11 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 
 /* Page head */
 .main-head {
+  /* Sticks under the 48px site header; solid so rows scrolling beneath never show through. */
+  position: sticky;
+  top: 48px;
+  z-index: 15;
+  background: var(--bg);
   padding: 22px 28px 14px;
   display: flex;
   align-items: flex-start;
@@ -542,7 +553,7 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
   border-radius: 0;
 }
 .volunteer-grid th, .volunteer-grid td { background: var(--surface); }
-.volunteer-grid thead th { position: sticky; z-index: 2; }
+.volunteer-grid thead th { position: sticky; z-index: 2; } /* stays inside .volunteer-grid-wrap's own scroll box, below .main-head (15) */
 .volunteer-grid thead tr:first-child th { top: 0; height: 2.25rem; }
 .volunteer-grid thead tr:last-child th { top: 2.25rem; }
 .volunteer-grid .grid-group { text-align: center; white-space: nowrap; font-size: 12px; }
@@ -820,15 +831,76 @@ main .table:not(.table-borderless) {
 .btn:disabled, .btn[disabled], button.btn:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.4); }
 .btn:disabled:hover, .btn[disabled]:hover, button.btn:disabled:hover { background: inherit; border-color: inherit; color: inherit; }
 
-/* Form action row */
+/* Action bar (#386): sticky at the bottom of the page, Back/Cancel left, the one primary right.
+   Sticky rather than fixed, so the last row of the page is never covered. .form-actions is a
+   compatibility alias for the in-form rows that have not moved to the bar. */
+.page-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 28px calc(10px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -3px 10px rgb(44 26 16 / 5%);
+}
+.page-actions .page-actions-status { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink-2); text-align: right; }
+.page-actions .page-actions-primary { margin-left: auto; }
+.page-actions .page-actions-status + .page-actions-primary { margin-left: 0; }
+.page-actions form { margin: 0; display: contents; }
 .form-actions { display: flex; align-items: center; gap: 10px; padding: 14px 0 0; margin-top: 6px; }
-.form-actions .form-actions-help {
+.form-actions .form-actions-help,
+.page-actions .form-actions-help {
   flex: 1;
   font-size: 12.5px;
   color: var(--ink-2);
   text-align: right;
   padding-right: 4px;
 }
+/* A phone in landscape is wider than 760px but too short for two sticky bars. */
+@media (max-height: 600px) {
+  .main-head { position: static; }
+  :root { --head-h: 60px; --bar-h: 100px; }
+}
+@media screen and (max-width: 760px) {
+  :root { --head-h: 72px; --bar-h: 144px; }
+  .page-actions { padding-left: 14px; padding-right: 14px; flex-wrap: wrap; }
+  .page-actions .page-actions-status { flex: 0 0 100%; order: -1; text-align: left; }
+  .main-head { position: static; padding: 12px 14px 8px; gap: 8px; }
+  .main-head .eyebrow { display: none; }
+  .main-head h1 { font-size: 18px; }
+}
+
+/* Scroll hints (#386): an arrow shows on an edge while there is more to see there.
+   scroll_hints.js toggles has-more-{top,bottom,left,right}; the arrows are decorative. */
+.scroll-hint { display: none; position: absolute; z-index: 3; width: 28px; height: 28px; align-items: center; justify-content: center;
+  border-radius: 50%; background: var(--surface); border: 1px solid var(--line-2); color: var(--ink-2); font-size: 14px; line-height: 1;
+  box-shadow: 0 2px 6px rgb(44 26 16 / 12%); cursor: pointer; }
+.scroll-frame { position: relative; }
+.has-more-top ~ .scroll-hint-top, .has-more-bottom ~ .scroll-hint-bottom,
+.has-more-left ~ .scroll-hint-left, .has-more-right ~ .scroll-hint-right { display: flex; }
+.scroll-hint-top { top: 6px; left: 50%; margin-left: -14px; }
+.scroll-hint-bottom { bottom: 6px; left: 50%; margin-left: -14px; }
+.scroll-hint-left { left: 6px; top: 50%; margin-top: -14px; }
+.scroll-hint-right { right: 6px; top: 50%; margin-top: -14px; }
+.scroll-sentinel { height: 1px; margin: 0; pointer-events: none; }
+.page-actions .scroll-hint-page { display: none; position: static; flex: none; margin: 0; }
+.page-actions.has-more-bottom .scroll-hint-page { display: flex; }
+@media (prefers-reduced-motion: no-preference) {
+  .has-more-bottom ~ .scroll-hint-bottom, .page-actions.has-more-bottom .scroll-hint-page { animation: scroll-hint-bob 1.6s ease-in-out infinite; }
+  @keyframes scroll-hint-bob { 50% { transform: translateY(2px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-hint { animation: none; }
+}
+/* The in-panel save row of the teams list (a plain button: the page's one primary is in the bar). */
+.teams-save-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.teams-save-help { flex: 1; font-size: 12.5px; color: var(--ink-2); text-align: right; padding-right: 4px; }
+/* A precondition's second fix, posted back to the confirm page (auto-place: no referees). */
+.precondition-alt { margin: 6px 0 0; }
+.autoplace-report-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* List group */
 .list-group {
@@ -1095,6 +1167,7 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 .status-cancelled { color: var(--mute); border-color: var(--line-2); background: var(--surface-2); }
 .status-withdrawn_forfeit { color: var(--danger); border-color: rgba(77, 11, 24, 0.28); background: var(--danger-soft); }
 @media screen and (max-width: 760px) {
+  .progress-team { white-space: normal; overflow-wrap: anywhere; }
   .progress-table-wrap { overflow-x: visible; }
   .progress-table { min-width: 0; }
   .progress-table, .progress-table tbody, .progress-table tr, .progress-table td { display: block; width: 100% !important; }
@@ -1454,49 +1527,37 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-ghost {
-  list-style: none;
-  margin: 0 28px 16px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.mre-ghost-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  background: var(--ok-soft);
-  border: 1px solid rgba(21, 128, 61, 0.3);
-  border-radius: 8px;
-  font-size: 13px;
+.mre-unscored-toggle { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.mre-unscored-toggle input { margin: 0; }
+/* Unscored rows: a left accent plus the "To score" label (text, not colour alone). */
+.mre-row.is-unscored { box-shadow: inset 3px 0 0 var(--accent); }
+.mre-meta .mre-todo { color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; font-size: 10.5px; }
+/* Scored rows from the server are muted; a row saved this session is green until reload. */
+.mre-row.is-scored { color: var(--mute); }
+.mre-row.is-scored .mre-team { color: var(--ink-2); font-weight: 500; }
+.mre-row.is-scored .mre-result { font-size: 20px; font-weight: 700; color: var(--ink); min-width: 96px; text-align: center; }
+.mre-row.is-fresh, .mre-row.is-fresh:hover { background: var(--ok-soft); }
+.mre-row.is-fresh .match-stepper-input { color: var(--ok); }
+/* Disabled steppers (a saved row, or one locked after a 409): no hover, no pointer. */
+.mre-row .match-stepper button:disabled,
+.mre-row .match-stepper button:disabled:hover { cursor: default; background: var(--surface); color: var(--dim); }
+.mre-row.is-fresh .mre-save.btn { background: var(--ok); border-color: var(--ok); color: #fff; opacity: 1; filter: none; }
+.mre-meta .mre-saved-note { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
+.mre-saved-note a {
   color: var(--ink-2);
-}
-.mre-ghost-item .lg-code { font-size: 11.5px; padding: 2px 7px; }
-.mre-ghost-item strong {
-  font-family: 'Geist Mono', monospace;
-  font-weight: 600;
-  color: var(--ok);
-  font-size: 13px;
-}
-.mre-ghost-item a {
-  margin-left: auto;
-  color: var(--ink-2);
-  font-size: 12.5px;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-ghost-item .mre-countdown { font-family: 'Geist Mono', monospace; font-size: 11.5px; color: var(--mute); }
-.mre-ghost-item .mre-warn { color: var(--warn); font-weight: 500; }
+.mre-status .mre-warn { color: var(--warn); font-weight: 500; }
 .mre-empty { padding: 32px 18px; text-align: center; color: var(--mute); font-size: 13px; }
 @media screen and (max-width: 760px) {
   .mre-row { grid-template-columns: 1fr; row-gap: 8px; padding: 14px 14px 12px; }
   .mre-team-home, .mre-team-away { text-align: left; padding: 0; }
   .mre-score { justify-content: center; }
+  .mre-state { justify-self: start; }
   .mre-save.btn { width: 100%; justify-content: center; }
   .mre-toolbar { padding-left: 14px; padding-right: 14px; }
-  .mre-ghost { margin-left: 14px; margin-right: 14px; }
 }
 
 /* Form layout */
@@ -1544,6 +1605,24 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .photo-list { list-style: none; margin: 0; padding: 0 16px 14px; display: flex; flex-wrap: wrap; gap: 14px; }
 .photo-item { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .photo-item img { border-radius: 6px; border: 1px solid var(--line); display: block; }
+
+/* Photo slots (Top/Front/Bottom) */
+.photo-hint { margin: 0; padding: 10px 16px 0; font-size: 13px; }
+.photo-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; padding: 10px 16px 14px; }
+.photo-tile { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.photo-tile-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; width: 100%; }
+.photo-thumb { display: block; max-width: 100%; height: auto; max-height: 220px; border-radius: 6px; border: 1px solid var(--line); }
+.photo-empty { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 110px; border: 1px dashed var(--line); border-radius: 6px; font-size: 13px; }
+.photo-slot-form { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.photo-slot-form .form-control { max-width: none; }
+.photo-list-flush { padding: 8px 0 14px; }
+.photo-num { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border-radius: 11px; background: var(--ink, #1a1a1a); color: #fff; font-size: 12px; font-weight: 600; }
+.just-saved { animation: just-saved-flash 3s ease-out 1; border-radius: 8px; }
+@keyframes just-saved-flash {
+  0%, 40% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); background-color: rgba(26, 140, 70, 0.12); }
+  100% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0); background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .just-saved { animation: none; box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
 
 /* Row actions */
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
@@ -1710,6 +1789,30 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .photo-upload-row { flex-direction: column; align-items: stretch; }
   .photo-upload-row .form-control, .photo-upload-row .form-select, .photo-upload-row .module-combobox { width: 100%; max-width: none; flex: none; }
   .photo-upload-row .btn { width: 100%; justify-content: center; }
+}
+
+/* Activity: the whole record before / after an entry, in the table's last two columns */
+.record > summary { white-space: nowrap; }
+.record-fields { margin: 0; padding-top: 8px; min-width: 18rem; font-size: 12.5px; }
+.record-fields > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) 1fr;
+  gap: 0 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.record-fields dt { font-weight: 500; color: var(--ink-2); }
+.record-fields dd { margin: 0; overflow-wrap: anywhere; }
+.record-fields > .record-changed { background: var(--accent-soft); }
+.record-fields > .record-changed dt { color: var(--ink); font-weight: 600; }
+.record-unknown { color: var(--mute); font-style: italic; }
+@media screen and (max-width: 760px) {
+  /* On a card: two collapsed sections at the bottom, full width. */
+  /* :not(.hide-sm): a side the entry has no record for stays hidden on a card. */
+  .table.stack > tbody > tr > td.record-cell:not(.hide-sm) { display: block; text-align: left; }
+  .record-fields { min-width: 0; }
+  /* One flex item, so the change reads as a sentence instead of a row of fragments. */
+  .activity-change { text-align: left; }
 }
 
 /* MAC QR scanner */
@@ -2410,6 +2513,47 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .chip:hover .x { color: var(--accent); }
 .side-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
 .side-item .count + .dot { margin-left: 0; }
+
+/* Ctrl+K match popup (kbar.js): one results-entry row in a native dialog. */
+.match-popup {
+  width: min(680px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(20, 16, 10, 0.28);
+}
+.match-popup::backdrop { background: rgba(20, 16, 10, 0.45); }
+.match-popup-title { margin: 0; padding: 14px 52px 10px 18px; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.match-popup-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.match-popup-body .mre-row { border-top: 0; }
+.match-popup-close {
+  position: absolute; top: 8px; right: 10px; width: 32px; height: 32px;
+  border: 0; border-radius: 6px; background: none; color: var(--mute);
+  font-size: 22px; line-height: 1; cursor: pointer;
+}
+.match-popup-close:hover { background: var(--surface-2); color: var(--ink); }
+.match-popup-close:focus-visible { outline: 2px solid var(--accent); }
+/* A code that matched nothing, shown under the jump box that was used. */
+.jump-miss {
+  z-index: 60; max-width: min(360px, calc(100vw - 16px));
+  padding: 6px 10px; border-radius: 6px;
+  background: var(--danger-soft); border: 1px solid rgba(77, 11, 24, 0.18);
+  color: var(--danger); font-size: 12.5px;
+}
+/* Referee page: the "Add conflicts" team list can be long. */
+.referee-conflict-teams .form-check-input + .form-check-label { overflow-wrap: anywhere; }
+.referee-conflict-teams [id$="teams"] { max-height: 20rem; overflow-y: auto; columns: 16rem; column-gap: 24px; }
+.referee-conflict-teams [id$="teams"] > .mb-2 { break-inside: avoid; }
+
+/* In-page jump links (error summary): marked with a down arrow, smooth scroll */
+.jump-link::after { content: " ↓"; }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
 .side-tool .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 4px; vertical-align: middle; }
 
 /* Print: schedule and standings as plain tables without the app chrome. The phone

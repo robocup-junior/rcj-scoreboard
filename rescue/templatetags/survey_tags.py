@@ -21,7 +21,7 @@ register = template.Library()
 
 
 @register.filter(name="targeted_surveys")
-def targeted_surveys(team):
+def targeted_surveys(team, portal_token=None):
     """Every enabled Survey visible to ``team`` (leagues/teams targeting,
     or tournament-wide when both are empty -- see
     ``rescue.surveys.Survey.targets_team``), as a list of small dicts for
@@ -59,7 +59,7 @@ def targeted_surveys(team):
             kwargs={
                 "slug": team.league.tournament.slug,
                 "team_pk": team.pk,
-                "token": profile.access_token,
+                "token": portal_token or profile.access_token,
                 "survey_pk": survey.pk,
             },
         )

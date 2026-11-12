@@ -146,7 +146,7 @@ def test_referee_import_entries_redact_conflict_reasons(host_client, tournament,
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
 
     # An overwrite whose file clears ``cannot_host`` drops the conflict.
-    body = b"first_name,last_name,cannot_host,position\nMia,Schulz,,4\n"
+    body = b"first_name,last_name,cannot_host,experience\nMia,Schulz,,4\n"
     host_client.post(
         reverse("tournament:referee_import", kwargs={"slug": tournament.slug}),
         {"file": SimpleUploadedFile("refs.csv", body)},

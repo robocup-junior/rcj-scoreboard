@@ -5,10 +5,11 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from core.models import Tournament
-from core.tests.factories import RegionFactory, TournamentFactory, UserFactory
+from core.tests.factories import TournamentFactory, UserFactory
 from soccer.catigoal.client import CatigoalError
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -18,13 +19,12 @@ FETCH = "soccer.management.commands.import_catigoal.fetch_feed"
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
     monkeypatch.setattr(FETCH, fake_fetch)
-    RegionFactory(slug="europe")
     UserFactory(email="importer@example.test")
 
 
 def _run(slug, **options):
     out = io.StringIO()
-    options = {"region": "europe", "actor_email": "importer@example.test", **options}
+    options = {"region": "germany", "actor_email": "importer@example.test", **options}
     call_command("import_catigoal", slug, stdout=out, **options)
     return out.getvalue()
 
@@ -77,3 +77,17 @@ def test_every_audit_entry_names_the_importer():
     )
     assert entries.exists()
     assert set(entries.values_list("actor__email", flat=True)) == {"importer@example.test"}
+    # #399: an import is a source of its own, for the Activity filters.
+    assert {
+        (e.additional_data.get("source"), e.additional_data.get("import")) for e in entries
+    } == {("cli", "catigoal")}  # a command-line run is source cli, with its import kind
+
+
+def test_archived_tournament_is_not_reimported():
+    _run("RCJE26")
+    with unlogged_writes("test data: archive the imported tournament"):
+        Tournament.objects.filter(slug="rcje26").update(
+            is_archived=True, archived_at="2026-06-01T00:00Z"
+        )
+    with pytest.raises(CommandError, match="archived"):
+        _run("RCJE26")

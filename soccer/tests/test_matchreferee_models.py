@@ -15,6 +15,7 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
 )
 from soccer.tests.scheduling_helpers import MIN25, at, eligible_referee, scheduled_match
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -75,7 +76,10 @@ def _template_duration_outlasts_window(match, ref):
     template.default_match_duration = _minutes(30)
     template.save()
     match.duration = None
-    ref.availability.update(starts_at=match.scheduled_start, ends_at=match.scheduled_start + MIN25)
+    with unlogged_writes("test data: a short availability window"):
+        ref.availability.update(
+            starts_at=match.scheduled_start, ends_at=match.scheduled_start + MIN25
+        )
 
 
 def _home_conflict(match, ref):
@@ -89,7 +93,7 @@ def _home_conflict(match, ref):
         (_bye, "match", "bye match"),
         (_other_tournament, "referee", "same tournament"),
         (_template_duration_outlasts_window, "referee", "availability window covering"),
-        (_home_conflict, "referee", "conflict with the home team."),
+        (_home_conflict, "referee", "has a conflict of interest with the home team ("),
     ],
 )
 def test_clean_rejects(match, ref, breakage, field, message):

@@ -2,7 +2,7 @@
 
 One table, read by ``core.context_processors.nav``, so the topbar crumb and the highlighted
 sidebar item agree on every nested page. ``landing`` must be reversible from the tournament
-slug alone; sections without such a page (fields, inspection) carry ``None`` and render as
+slug alone; sections without such a page (inspection) carry ``None`` and render as
 plain text.
 """
 
@@ -24,13 +24,14 @@ _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
-_STAFF = Section("staff", "Users & roles", "tournament:staff_roles")
-_MAIL = Section("mail", "Mail", "tournament:mail_sent_log")
+_STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
+_MAIL = Section("mail", "Messages", "tournament:mail_sent_log")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
-_FIELDS = Section("fields", "Fields", None)
+_FIELDS = Section("fields", "Fields", "tournament:field_list_all")
 _INSPECTION = Section("inspection", "Inspection", None)
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
 _SETTINGS = Section("settings", "Settings", "tournament:edit")
+_EVENT_BLOCKS = Section("event_blocks", "Calendar item blocks", "tournament:event_block_list")
 
 # Exact names that their prefix would file under the wrong section.
 _EXACT: dict[str, Section] = {
@@ -59,6 +60,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:referee_", _REFEREES),
     ("tournament:volunteer_", _VOLUNTEERS),
     ("tournament:mail_", _MAIL),
+    ("tournament:event_block_", _EVENT_BLOCKS),
     ("rescue:", _RESCUE),
     # Field time windows, not referee ones (those are ``referee_availability_*``).
     ("tournament:field_", _FIELDS),

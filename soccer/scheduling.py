@@ -11,13 +11,19 @@ from typing import Literal, TypedDict
 
 from auditlog.models import LogEntry
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
+from django.utils import timezone
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
-from core.models import Field, Stage, User
+from core.models import EventBlock, Field, Stage, User
+from core.numbering import natural_name_key
 from soccer.fixtures.common import actor_context
+from soccer.grid import Block, Grid, resolve_anchor
 from soccer.models import (
     SOCCER_LEAGUE_APP,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
     MatchReferee,
@@ -26,11 +32,16 @@ from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
     ScheduleTemplate,
+    SoccerStageConfig,
 )
 
 logger = logging.getLogger(__name__)
 
 Interval = tuple[datetime.datetime, datetime.datetime]
+
+# Stage types whose later matches depend on earlier results: a Swiss round is paired from
+# the previous round, a knockout match is fed by the earlier ones. Round robin is not.
+_RESULT_ORDERED_STAGE_TYPES = frozenset({STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM})
 
 
 @dataclass(frozen=True)
@@ -47,10 +58,31 @@ class MatchTiming:
 
 
 def effective_match_duration(match: Match) -> datetime.timedelta:
-    """``match.duration`` or the tournament template default."""
+    """Resolve the match override, league override, then tournament default."""
     if match.duration is not None:
         return match.duration
-    return match.stage.league.tournament.schedule_template.default_match_duration
+    league = match.stage.league
+    override = getattr(league, "schedule_overrides", None)
+    if override is not None and override.match_duration is not None:
+        return override.match_duration
+    return league.tournament.schedule_template.default_match_duration
+
+
+def league_slot(league) -> datetime.timedelta:
+    """The league's own slot length: the grid step. A per-match slot never changes it."""
+    override = getattr(league, "schedule_overrides", None)
+    if override is not None and override.match_duration is not None:
+        return override.match_duration
+    return league.tournament.schedule_template.default_match_duration
+
+
+def league_grid_anchor(league, window_starts: list[datetime.time]) -> datetime.time | None:
+    override = getattr(league, "schedule_overrides", None)
+    return resolve_anchor(
+        league_anchor=override.grid_anchor if override is not None else None,
+        tournament_anchor=league.tournament.schedule_template.grid_anchor,
+        window_starts=window_starts,
+    )
 
 
 def effective_match_timing(match: Match) -> MatchTiming:
@@ -70,6 +102,8 @@ class UnplacedReason(enum.Enum):
     TEAMS_NOT_RESOLVED = "teams_not_resolved"
     NO_VALID_SLOT = "no_valid_slot"
     INSUFFICIENT_REFEREES = "insufficient_referees"
+    # An earlier round / feeder match / seed stage still has no time, so the floor is unknown.
+    WAITS_FOR_SCHEDULE = "waits_for_schedule"
 
 
 class InsufficientRefereesDetail(TypedDict):
@@ -93,6 +127,12 @@ class PlannedPlacement:
     start: datetime.datetime
     field: Field
     assignments: list[tuple[Referee, MatchReferee.Role]]
+    # Referees the stage asked for; fewer ``assignments`` means the match is understaffed.
+    required: int = 0
+
+    @property
+    def understaffed(self) -> bool:
+        return len(self.assignments) < self.required
 
 
 @dataclass
@@ -100,6 +140,10 @@ class AutoplaceReport:
     placed_count: int
     unplaced: list[Unplaced]
     placed: list[PlannedPlacement] = field(default_factory=list)
+
+    @property
+    def understaffed(self) -> list[PlannedPlacement]:
+        return [p for p in self.placed if p.understaffed]
 
 
 @dataclass
@@ -115,6 +159,8 @@ class SchedulingState:
     ref_eligible_league_ids: dict[int, list[int]]
     ref_availability: dict[int, list[Interval]]
     ref_team_conflicts: dict[int, list[int]]
+    # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
+    blocks: list[Block] = field(default_factory=list)
 
     def add_placement(self, placement: PlannedPlacement) -> None:
         match, field = placement.match, placement.field
@@ -132,8 +178,13 @@ def _overlaps(start, end, intervals):
     return any(not (end <= s or start >= e) for s, e in intervals)
 
 
-def _ref_eligible_for_slot(ref: Referee, match: Match, start, duration, state) -> bool:
-    """In-memory mirror of ``MatchReferee.clean``; keep the two in step."""
+def _ref_eligible_for_slot(
+    ref: Referee, match: Match, start, duration, state, *, ignore_conflicts=False
+) -> bool:
+    """In-memory mirror of ``MatchReferee.clean``; keep the two in step.
+
+    ``ignore_conflicts`` is for a referee whose conflict was confirmed on assignment.
+    """
     if not ref.active:
         return False
     if match.stage.league_id not in state.ref_eligible_league_ids.get(ref.id, ()):
@@ -141,10 +192,42 @@ def _ref_eligible_for_slot(ref: Referee, match: Match, start, duration, state) -
     end = start + duration
     if not any(ws <= start and we >= end for ws, we in state.ref_availability.get(ref.id, [])):
         return False
-    conflicts = state.ref_team_conflicts.get(ref.id, ())
+    conflicts = () if ignore_conflicts else state.ref_team_conflicts.get(ref.id, ())
     if match.home_team_id in conflicts or match.away_team_id in conflicts:
         return False
     return not _overlaps(start, end, state.ref_occupancy.get(ref.id, []))
+
+
+def field_slot_blockers(start, end, occupancy):
+    """Return the end of every occupied span that overlaps ``[start, end)`` on the field."""
+    return [
+        other_end
+        for other_start, other_end in occupancy
+        if not (end <= other_start or start >= other_end)
+    ]
+
+
+def _day_blocks(league, day, state) -> tuple[Block, ...]:
+    """The blocked periods that apply to ``league`` on the local ``day``."""
+    return tuple(
+        block for block in state.blocks if block.applies_to(league.pk) and block.start.date() == day
+    )
+
+
+def _grid_for(league, window_start, state, blocks=()) -> Grid | None:
+    """The league's grid on the local day of ``window_start`` (None when it has no anchor)."""
+    day = window_start.date()
+    starts = [
+        ws.timetz().replace(tzinfo=None)
+        for _pitch, windows in state.eligible_fields
+        for ws, _we in windows
+        if ws.date() == day
+    ]
+    anchor = league_grid_anchor(league, starts)
+    if anchor is None:
+        return None
+    start = datetime.datetime.combine(day, anchor, tzinfo=window_start.tzinfo)
+    return Grid(start, league_slot(league), blocks)
 
 
 def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
@@ -160,21 +243,23 @@ def _earliest_valid_start(
     duration: datetime.timedelta,
     field_occupancy_in_window: list[Interval],
     team_occupancy_combined: list[Interval],
-    break_between_matches: datetime.timedelta,
+    grid: Grid | None = None,
+    blocked: list[Interval] | None = None,
 ) -> datetime.datetime | None:
-    """Earliest whole-minute start in the window clear of field (+break) and team blockers."""
-    start = window_start
+    """Earliest start in the window clear of field, team and blocked-period blockers.
+
+    On the ``grid`` when there is one, else on whole minutes.
+    """
+    snap = grid.snap_up if grid is not None else _round_up_to_minute
+    start = snap(window_start)
     while start + duration <= window_end:
         end = start + duration
-        blockers = [
-            ve + break_between_matches
-            for vs, ve in field_occupancy_in_window
-            if not (end + break_between_matches <= vs or start >= ve + break_between_matches)
-        ] + [te for ts, te in team_occupancy_combined if not (end <= ts or start >= te)]
+        blockers = field_slot_blockers(start, end, field_occupancy_in_window)
+        blockers.extend(te for ts, te in team_occupancy_combined if not (end <= ts or start >= te))
+        blockers.extend(be for bs, be in blocked or () if not (end <= bs or start >= be))
         if not blockers:
-            rounded = _round_up_to_minute(start)
-            return rounded if rounded + duration <= window_end else None
-        start = max(blockers)
+            return start
+        start = snap(max(blockers))
     return None
 
 
@@ -190,16 +275,39 @@ def _span(match) -> Interval:
     return (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
 
 
-def _build_preload(stage):
+def _load_blocks(tournament, tz) -> list[Block]:
+    blocks = []
+    for row in EventBlock.objects.filter(tournament=tournament, kind=EventBlock.Kind.BLOCKED):
+        custom = row.custom_start
+        blocks.append(
+            Block(
+                name=row.name,
+                league_id=row.league_id,
+                start=datetime.datetime.combine(row.date, row.starts_at, tzinfo=tz),
+                end=datetime.datetime.combine(row.date, row.ends_at, tzinfo=tz),
+                grid_after=row.grid_after,
+                custom_start=(
+                    datetime.datetime.combine(row.date, custom, tzinfo=tz) if custom else None
+                ),
+                id=row.pk,
+            )
+        )
+    return blocks
+
+
+def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     """Load every tournament-wide fact the fill loop needs in a handful of queries."""
     tournament = stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
     eligible_fields = []
-    for pitch in tournament.fields.prefetch_related("leagues", "availability"):
-        league_ids = [lg.id for lg in pitch.leagues.all()]
-        if league_ids and stage.league_id not in league_ids:
-            continue
+    pitches = (
+        Field.usable_by(stage.league).prefetch_related("availability")
+        if not include_all_fields
+        else tournament.fields.prefetch_related("availability")
+    )
+    # Table 2 is tried before Table 10; the name order in the database is text order.
+    for pitch in sorted(pitches, key=natural_name_key):
         windows = [
             (
                 datetime.datetime.combine(va.date, va.starts_at, tzinfo=tz),
@@ -211,12 +319,25 @@ def _build_preload(stage):
 
     scheduled = list(
         Match.objects.filter(
-            stage__league__tournament=tournament, scheduled_start__isnull=False, field__isnull=False
-        ).select_related("stage")
+            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
+        )
+        .exclude(pk__in=exclude_match_ids)
+        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .select_related(
+            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
+        )
     )
-    assignments = MatchReferee.objects.filter(
-        match__stage__league__tournament=tournament, match__scheduled_start__isnull=False
-    ).select_related("match")
+    assignments = (
+        MatchReferee.objects.filter(
+            match__stage__league__tournament=tournament, match__scheduled_start__isnull=False
+        )
+        .exclude(match_id__in=exclude_match_ids)
+        .exclude(match__status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .select_related(
+            "match__stage__league__tournament__schedule_template",
+            "match__stage__league__schedule_overrides",
+        )
+    )
     per_ref = {"referee__tournament": tournament}
     eligibilities = RefereeLeagueEligibility.objects.filter(**per_ref)
     conflicts = RefereeTeamConflict.objects.filter(**per_ref)
@@ -224,7 +345,9 @@ def _build_preload(stage):
     return SchedulingState(
         template=tournament.schedule_template,
         eligible_fields=eligible_fields,
-        field_occupancy=_grouped((m.field_id, _span(m)) for m in scheduled),
+        field_occupancy=_grouped(
+            (m.field_id, _span(m)) for m in scheduled if m.field_id is not None
+        ),
         team_occupancy=_grouped(
             (tid, _span(m))
             for m in scheduled
@@ -241,39 +364,44 @@ def _build_preload(stage):
             )
         ),
         ref_team_conflicts=_grouped(conflicts.values_list("referee_id", "team_id")),
+        blocks=_load_blocks(tournament, tz),
     )
 
 
-def _earliest_slot(match, state: SchedulingState):
-    """Earliest ``(start, field)`` across eligible fields (ties -> lowest field pk), or None."""
+def _earliest_slot(match, state: SchedulingState, *, not_before=None):
+    """Earliest ``(start, field)`` across eligible fields, or None.
+
+    A tie goes to the field that comes first in ``state.eligible_fields``: lowest number
+    first ("Table 2" before "Table 10").
+    """
     duration = effective_match_duration(match)
     team_combined = state.team_occupancy.get(match.home_team_id, []) + state.team_occupancy.get(
         match.away_team_id, []
     )
     candidates = []
-    for pitch, windows in state.eligible_fields:
+    for rank, (pitch, windows) in enumerate(state.eligible_fields):
         for ws, we in windows:
+            day_blocks = _day_blocks(match.stage.league, ws.date(), state)
             start = _earliest_valid_start(
-                window_start=ws,
+                window_start=max(ws, not_before) if not_before is not None else ws,
                 window_end=we,
                 duration=duration,
-                field_occupancy_in_window=[
-                    (vs, ve)
-                    for vs, ve in state.field_occupancy.get(pitch.id, [])
-                    if ve > ws and vs < we
-                ],
+                field_occupancy_in_window=state.field_occupancy.get(pitch.id, []),
                 team_occupancy_combined=[
                     (ts, te) for ts, te in team_combined if te > ws and ts < we
                 ],
-                break_between_matches=state.template.break_between_matches,
+                grid=_grid_for(match.stage.league, ws, state, day_blocks),
+                blocked=[(block.start, block.end) for block in day_blocks],
             )
             if start is not None:
-                candidates.append((start, pitch))
-    return min(candidates, key=lambda c: (c[0], c[1].pk), default=None)
+                candidates.append((start, rank, pitch))
+    best = min(candidates, key=lambda c: (c[0], c[1]), default=None)
+    return None if best is None else (best[0], best[2])
 
 
 def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
-    """Up to N eligible referees, fewest scheduled matches first; the first is MAIN."""
+    """Up to N eligible referees, fewest scheduled matches first, then the most experienced;
+    the most experienced of those picked is MAIN."""
     duration = effective_match_duration(match)
     eligible = [
         ref
@@ -283,16 +411,23 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
     eligible.sort(
         key=lambda r: (
             len(state.ref_occupancy.get(r.id, ())),
-            r.position is None,
-            r.position or 0,
+            r.experience_level is None,
+            -(r.experience_level or 0),
             r.last_name,
             r.first_name,
             r.id,
         )
     )
+    picked = eligible[:n_referees_per_match]
+    # Most experienced leads (unrated last); ``sorted`` is stable, so ties keep pick order.
+    main = min(
+        picked,
+        key=lambda r: (r.experience_level is None, -(r.experience_level or 0)),
+        default=None,
+    )
     return [
-        (ref, MatchReferee.Role.MAIN if i == 0 else MatchReferee.Role.ASSISTANT)
-        for i, ref in enumerate(eligible[:n_referees_per_match])
+        (ref, MatchReferee.Role.MAIN if ref is main else MatchReferee.Role.ASSISTANT)
+        for ref in picked
     ]
 
 
@@ -307,25 +442,162 @@ def _place_match(placement: PlannedPlacement) -> None:
     log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
-def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unplaced:
-    """Decide one match without mutating state or the DB."""
+def _stage_team_ends(stage) -> dict:
+    """Ends of the stage's placed matches, for ordering (#385).
+
+    ``{team_id: [(sequence, end), ...]}`` per team, ``{("round", index): [end, ...]}`` per
+    Swiss round, and ``{"source": [end, ...]}`` for the stage the stage is seeded from.
+    """
+    ends: dict = {}
+    config = SoccerStageConfig.objects.filter(stage=stage).only("seed_source_stage").first()
+    if config is not None and config.seed_source_stage_id is not None:
+        ends["source"] = [
+            _span(m)[1]
+            for m in Match.objects.filter(
+                stage_id=config.seed_source_stage_id, scheduled_start__isnull=False, is_bye=False
+            )
+            .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+            .select_related(
+                "stage__league__tournament__schedule_template",
+                "stage__league__schedule_overrides",
+            )
+        ]
+    placed = (
+        Match.objects.filter(stage=stage, scheduled_start__isnull=False, is_bye=False)
+        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .select_related(
+            "stage_round",
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+        )
+    )
+    for m in placed:
+        _record_team_end(ends, m, m.scheduled_start)
+    return ends
+
+
+def _record_team_end(ends, match, start) -> None:
+    end = start + effective_match_duration(match)
+    for tid in (match.home_team_id, match.away_team_id):
+        if tid is not None:
+            ends.setdefault(tid, []).append((match.sequence, end))
+    if match.stage_round_id is not None:
+        ends.setdefault(("round", match.stage_round.index), []).append(end)
+
+
+def _dependency_floor(match, ends) -> datetime.datetime | None:
+    """When the match may start at the earliest (#385).
+
+    After either team's earlier-sequence matches in the stage (a knockout match's feeders),
+    for a Swiss round after every match of the earlier rounds (it is paired from their
+    results), and after every match of the stage this stage is seeded from.
+    """
+    floors = list(ends.get("source", ()))
+    floors += [
+        end
+        for tid in (match.home_team_id, match.away_team_id)
+        for sequence, end in ends.get(tid, ())
+        if sequence < match.sequence
+    ]
+    if match.stage_round_id is not None:
+        floors += [
+            end
+            for key, round_ends in ends.items()
+            if isinstance(key, tuple) and key[0] == "round" and key[1] < match.stage_round.index
+            for end in round_ends
+        ]
+    return max(floors, default=None)
+
+
+def _unscheduled_source_matches(stage) -> list:
+    """Matches of the stage this one is seeded from that could still be given a time (#385).
+
+    Played matches without a time (entered by hand) do not block: their result is known.
+    """
+    config = SoccerStageConfig.objects.filter(stage=stage).only("seed_source_stage").first()
+    if config is None or config.seed_source_stage_id is None:
+        return []
+    return list(
+        Match.objects.filter(
+            stage_id=config.seed_source_stage_id,
+            status=Match.Status.SCHEDULED,
+            scheduled_start__isnull=True,
+            is_bye=False,
+        ).select_related("stage")
+    )
+
+
+def _waits_for(match, unscheduled, source_unscheduled) -> str | None:
+    """What the match must wait for because it has no time yet, or None (#385).
+
+    The floor only knows matches that already have a time; an earlier Swiss round, a feeder
+    match or the seed stage that is still unscheduled would let this match be placed first.
+    """
+    if source_unscheduled:
+        return f"stage {source_unscheduled[0].stage.name!r}"
+    rounds = [
+        other.stage_round.index
+        for other in unscheduled
+        if match.stage_round_id is not None
+        and other.stage_round_id is not None
+        and other.stage_round.index < match.stage_round.index
+    ]
+    if rounds:
+        return f"round {min(rounds)}"
+    teams = {match.home_team_id, match.away_team_id} - {None}
+    for other in unscheduled:
+        if other.sequence < match.sequence and teams & {other.home_team_id, other.away_team_id}:
+            return f"match {other.code}"
+    return None
+
+
+def _attempt_match(
+    match, state, n_referees_per_match, *, not_before=None
+) -> PlannedPlacement | Unplaced:
+    """Decide one match without mutating state or the DB.
+
+    ``not_before``: the match may not start earlier (the end of the teams' previous round).
+    """
     if match.home_team_id is None or match.away_team_id is None:
         return Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED)
-    slot = _earliest_slot(match, state)
+    slot = _earliest_slot(match, state, not_before=not_before)
     if slot is None:
         return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
     start, field = slot
     assignments = _pick_referees(match, start, state, n_referees_per_match)
-    if len(assignments) < n_referees_per_match:
-        detail: InsufficientRefereesDetail = {
-            "available": len(assignments),
-            "required": n_referees_per_match,
-            "attempted_start_iso": start.isoformat(),
-            "attempted_field_id": field.id,
-            "attempted_field_name": field.name,
+    # A referee may become free after the earliest field slot. Try those finite
+    # boundaries rather than giving up or scanning every minute of the event.
+    boundaries = sorted(
+        {
+            boundary
+            for intervals in (state.ref_availability.values(), state.ref_occupancy.values())
+            for spans in intervals
+            for span in spans
+            for boundary in span
+            if boundary > start
         }
-        return Unplaced(match=match, reason=UnplacedReason.INSUFFICIENT_REFEREES, detail=detail)
-    return PlannedPlacement(match=match, start=start, field=field, assignments=assignments)
+    )
+    for boundary in boundaries:
+        if len(assignments) >= n_referees_per_match:
+            break
+        later = _earliest_slot(
+            match, state, not_before=max(boundary, not_before) if not_before else boundary
+        )
+        if later is None:
+            break
+        later_start, later_field = later
+        later_assignments = _pick_referees(match, later_start, state, n_referees_per_match)
+        if len(later_assignments) >= n_referees_per_match:
+            start, field, assignments = later_start, later_field, later_assignments
+    # The show must go on: with too few free referees the match is still placed with the ones
+    # available (``PlannedPlacement.understaffed``), not left unplaced.
+    return PlannedPlacement(
+        match=match,
+        start=start,
+        field=field,
+        assignments=assignments,
+        required=n_referees_per_match,
+    )
 
 
 def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
@@ -335,23 +607,56 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         ).delete()
         scheduled = Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED)
         cleared = list(scheduled.filter(Q(scheduled_start__isnull=False) | Q(field__isnull=False)))
-        scheduled.update(scheduled_start=None, field=None)
+        scheduled.update(
+            scheduled_start=None, field=None, version=F("version") + 1, updated_at=timezone.now()
+        )
         log_bulk(
             cleared,
             action=LogEntry.Action.UPDATE,
             changes_for=lambda match: updated_changes(match, scheduled_start=None, field=None),
         )
     state = _build_preload(stage)
-    pending = (
+    pending = list(
         Match.objects.filter(
             stage=stage, status=Match.Status.SCHEDULED, scheduled_start__isnull=True
         )
-        .select_related("stage__league__tournament", "home_team", "away_team")
+        .select_related(
+            "stage__league__tournament",
+            "stage__league__schedule_overrides",
+            "stage_round",
+            "home_team",
+            "away_team",
+        )
         .order_by("sequence", "id")
     )
     report = AutoplaceReport(placed_count=0, unplaced=[])
+    team_ends = _stage_team_ends(stage)
+    # Swiss and knockout stages are ordered by results; round-robin matches are independent.
+    ordered = stage.stage_type in _RESULT_ORDERED_STAGE_TYPES
+    unscheduled = [m for m in pending if not m.is_bye] if ordered else []
+    source_unscheduled = _unscheduled_source_matches(stage) if ordered else []
     for match in pending:
-        outcome = _attempt_match(match, state, n_referees_per_match)
+        if ordered and match.home_team_id is not None and match.away_team_id is not None:
+            waits = _waits_for(
+                match, [m for m in unscheduled if m.pk != match.pk], source_unscheduled
+            )
+            if waits is not None:
+                outcome = Unplaced(
+                    match=match,
+                    reason=UnplacedReason.WAITS_FOR_SCHEDULE,
+                    detail={"message": f"waits for {waits} to be scheduled"},
+                )
+            else:
+                outcome = None
+        else:
+            outcome = None
+        if outcome is None:
+            outcome = _attempt_match(
+                match,
+                state,
+                n_referees_per_match,
+                not_before=_dependency_floor(match, team_ends) if ordered else None,
+            )
         if isinstance(outcome, Unplaced):
             # Dry runs fire on every confirm-page GET, so log them quietly.
             (logger.warning if persist else logger.debug)(
@@ -366,20 +671,28 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         if persist:
             _place_match(outcome)
         state.add_placement(outcome)
+        unscheduled = [m for m in unscheduled if m.pk != match.pk]
+        if ordered:
+            _record_team_end(team_ends, match, outcome.start)
         report.placed.append(outcome)
         report.placed_count += 1
     return report
 
 
 def _lock_tournament_rows(stage) -> None:
+    """Lock the tournament and its schedule rows; ``TournamentArchived`` if archived."""
     tournament = stage.league.tournament
+    # Every schedule mutation shares the tournament lock, including different stages.
+    # The archive toggle takes it too: is_archived is re-read on the locked row.
+    lock_tournament(tournament.pk)
     for rows in (
-        Stage.objects.filter(pk=stage.pk),
-        Match.objects.filter(stage=stage),
+        Match.objects.filter(stage__league__tournament=tournament),
         FieldAvailability.objects.filter(field__tournament=tournament),
         RefereeAvailability.objects.filter(referee__tournament=tournament),
     ):
-        list(rows.select_for_update().order_by("pk"))
+        # Joined filters must not lock Stage/League ancestors: fixture writers
+        # already hold those rows before reading the tournament configuration.
+        list(rows.select_for_update(of=("self",)).order_by("pk"))
 
 
 def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceReport:
@@ -394,9 +707,13 @@ def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceRep
         persist,
     )
     if persist:
-        with transaction.atomic(), actor_context(actor):
-            _lock_tournament_rows(stage)
-            report = _fill(stage, n_referees_per_match, mode, persist)
+        try:
+            with transaction.atomic(), actor_context(actor):
+                _lock_tournament_rows(stage)
+                report = _fill(stage, n_referees_per_match, mode, persist)
+        except TournamentArchived as exc:
+            # ValueError is what autoplace's callers already show as a refusal.
+            raise ValueError(str(exc)) from exc
     else:
         report = _fill(stage, n_referees_per_match, mode, persist)
     log(
@@ -410,8 +727,10 @@ def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceRep
 
 
 def _validate_inputs(stage, n_referees_per_match):
-    if n_referees_per_match < 1:
-        raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
+    if not isinstance(n_referees_per_match, int) or not 0 <= n_referees_per_match <= 5:
+        raise ValueError(
+            f"n_referees_per_match must be between 0 and 5, got {n_referees_per_match}"
+        )
     if stage.league_app != SOCCER_LEAGUE_APP:
         raise ValueError(
             f"stage.league_app must be {SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}"
@@ -421,7 +740,7 @@ def _validate_inputs(stage, n_referees_per_match):
         template = tournament.schedule_template
     except ScheduleTemplate.DoesNotExist as exc:
         raise ValueError(
-            f"tournament {tournament.pk} has no ScheduleTemplate; cannot auto-place."
+            f"tournament {tournament.pk} has no ScheduleTemplate; cannot schedule automatically."
         ) from exc
     if not template.autoplace_enabled:
         raise ValueError("autoplace_enabled is False for this tournament's schedule template")
@@ -430,25 +749,46 @@ def _validate_inputs(stage, n_referees_per_match):
     except zoneinfo.ZoneInfoNotFoundError as exc:
         raise ValueError(
             f"tournament {tournament.pk} has invalid timezone "
-            f"{tournament.timezone!r}; cannot auto-place."
+            f"{tournament.timezone!r}; cannot schedule automatically."
+        ) from exc
+
+
+def referees_per_match_for(stage: Stage) -> tuple[int, str]:
+    """``(count, source)`` auto-place uses for ``stage``; source is ``"stage"`` or ``"tournament"``.
+
+    A stage's own ``SoccerStageConfig.referees_per_match`` wins over the tournament's schedule
+    setting.
+    """
+    config = SoccerStageConfig.objects.filter(stage=stage).only("referees_per_match").first()
+    if config is not None and config.referees_per_match is not None:
+        return config.referees_per_match, "stage"
+    try:
+        return stage.league.tournament.schedule_template.referees_per_match, "tournament"
+    except ScheduleTemplate.DoesNotExist as exc:
+        raise ValueError(
+            "Tournament has no ScheduleTemplate; cannot schedule automatically."
         ) from exc
 
 
 def autoplace_stage(
     stage: Stage,
     *,
-    n_referees_per_match: int = 1,
+    n_referees_per_match: int | None = None,
     mode: Literal["fill", "reset"] = "fill",
     actor: User | None = None,
 ) -> AutoplaceReport:
     """Place the stage's unscheduled matches; ``reset`` first clears scheduled ones."""
+    if n_referees_per_match is None:
+        n_referees_per_match = referees_per_match_for(stage)[0]
     _validate_inputs(stage, n_referees_per_match)
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
     return _run(stage, n_referees_per_match, mode, persist=True, actor=actor)
 
 
-def predict_autoplace(stage: Stage, *, n_referees_per_match: int = 1) -> AutoplaceReport:
+def predict_autoplace(stage: Stage, *, n_referees_per_match: int | None = None) -> AutoplaceReport:
     """Dry run of ``autoplace_stage(mode="fill")``: no writes, locks or audit entries."""
+    if n_referees_per_match is None:
+        n_referees_per_match = referees_per_match_for(stage)[0]
     _validate_inputs(stage, n_referees_per_match)
     return _run(stage, n_referees_per_match, "fill", persist=False)

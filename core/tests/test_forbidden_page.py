@@ -14,7 +14,7 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 SCOPE = ", its region admins and site admins."
-TOURNAMENT_ADVICE = "ask a host of the tournament"
+TOURNAMENT_ADVICE = "ask an organizer of the tournament"
 REGION_ADVICE = "ask a site admin to make your account a region admin"
 
 
@@ -25,7 +25,7 @@ def test_403_names_account_role_and_way_back(client, tournament, league):
     response = client.get(url)
     assert response.status_code == 403
     body = response.content.decode()
-    assert f"This page is only for hosts of {tournament.name}{SCOPE}" in body
+    assert f"This page is only for organizers of {tournament.name}{SCOPE}" in body
     assert f"signed in as <strong>{scorer.email}</strong>" in body
     assert reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) in body
 
@@ -61,7 +61,7 @@ def test_result_staff_roles_are_named(client, public_tournament):
     client.force_login(make_caller("viewer", public_tournament))
     response = client.get(reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug}))
     assert response.status_code == 403
-    expected = "only for Soccer committee, Scorekeeper and hosts of "
+    expected = "only for Soccer committee, Scorekeeper and organizers of "
     assert f"{expected}{public_tournament.name}{SCOPE}" in response.content.decode()
 
 
@@ -97,7 +97,9 @@ def test_403_for_a_missing_role_suggests_asking_for_one(client, tournament, leag
     assert TOURNAMENT_ADVICE in client.get(url).content.decode()
 
 
-def test_403_for_a_read_only_system_template_skips_role_advice(client, tournament):
+def test_403_for_a_read_only_system_template_skips_role_advice(
+    client, tournament, system_mail_templates
+):
     client.force_login(make_caller("host", tournament))
     template = MailTemplate.objects.filter(is_system=True).first()
     url = reverse(

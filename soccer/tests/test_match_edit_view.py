@@ -19,6 +19,7 @@ from core.tests.factories import (
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access, make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -72,13 +73,15 @@ def _write_elsewhere(match, reporter=None, **fields):
         "version": F("version") + 1,
         **fields,
     }
-    Match.objects.filter(pk=match.pk).update(**values)
+    with unlogged_writes("stands in for a concurrent writer"):
+        Match.objects.filter(pk=match.pk).update(**values)
 
 
 def _cancel_elsewhere(match):
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.CANCELLED, version=F("version") + 1
-    )
+    with unlogged_writes("stands in for a concurrent writer"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.CANCELLED, version=F("version") + 1
+        )
 
 
 # -- GET ------------------------------------------------------------------------------
@@ -94,7 +97,8 @@ def test_get_renders_form_with_allowed_statuses(scorer_client, match):
 
 
 def test_get_terminal_match_renders_readonly(scorer_client, match):
-    Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
+    with unlogged_writes("test data: a cancelled match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
     response = scorer_client.get(_url(match))
     assert response.status_code == 200
     assert b"terminal" in response.content.lower()
@@ -109,7 +113,8 @@ def test_scheduled_start_renders_in_tournament_timezone(scorer_client, tournamen
     fields = {"scheduled_start": datetime(2026, 6, 27, 23, 30, tzinfo=UTC)}
     if terminal:
         fields["status"] = Match.Status.CANCELLED
-    Match.objects.filter(pk=match.pk).update(**fields)
+    with unlogged_writes("test data: a scheduled start"):
+        Match.objects.filter(pk=match.pk).update(**fields)
     content = scorer_client.get(_url(match)).content
     assert b"Scheduled: 2026-06-28 08:30" in content
     assert b"2026-06-27 23:30" not in content
@@ -246,7 +251,7 @@ def test_completed_without_goals_rerenders_with_errors(scorer_client, match):
     assert b"Required for this status." in response.content
     content = response.content.decode()
     assert "data-error-summary" in content
-    assert '<a href="#id_home_goals" class="alert-link">' in content
+    assert '<a href="#id_home_goals" class="alert-link jump-link">' in content
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
     assert match.version == 0

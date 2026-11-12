@@ -1,0 +1,56 @@
+"""Link referees to their login account by the email a host typed on the referee form."""
+
+from auditlog.models import LogEntry
+from django.db import IntegrityError, transaction
+
+from core.default_roles import HOST_ADDED, grant_default_roles
+from soccer.models import Referee
+
+
+def link_referees(user, request=None) -> int:
+    """Link every unlinked referee whose ``login_email`` is ``user``'s email; returns how many.
+
+    Called when the person logs in (the magic link proves they own the address). A
+    tournament that already has a referee on this account keeps that one.
+
+    A new link counts as host-added (#413): the person gets the tournament's default
+    non-committee roles that the referee's creator may grant, and one mail when ``request``
+    is given. The creation audit entry identifies the actor; without one, only the account
+    is linked. Nothing is granted in an archived tournament.
+    """
+    email = (user.email or "").strip()
+    if not email:
+        return 0
+    linked = 0
+    pending = Referee.objects.select_related("tournament").filter(
+        user__isnull=True, login_email__iexact=email
+    )
+    for referee in pending.order_by("pk"):
+        taken = Referee.objects.filter(tournament_id=referee.tournament_id, user=user).exists()
+        if taken:
+            continue
+        try:
+            with transaction.atomic():
+                referee.user = user
+                referee.save(update_fields=["user"])
+        except IntegrityError:  # a concurrent login linked another row first
+            continue
+        linked += 1
+        created = (
+            LogEntry.objects.get_for_object(referee)
+            .filter(action=LogEntry.Action.CREATE)
+            .select_related("actor")
+            .first()
+        )
+        if created is None or created.actor is None:
+            continue
+        grant_default_roles(
+            request,
+            referee.tournament,
+            user,
+            actor=created.actor,
+            added_by=HOST_ADDED,
+            reason="referee sign-in link",
+            skip_committee=True,
+        )
+    return linked

@@ -27,6 +27,7 @@ class Cap(StrEnum):
     # Generic, read in the sport of the league (or page) being checked.
     LEAGUE_CONFIGURE = "league.configure"  # league settings, stages, entries, teams, maps, fields
     TEAMS_PII_VIEW = "teams.pii.view"  # team member names, emails
+    TEAMS_AFFILIATION_VIEW = "teams.affiliation.view"  # team school / region (not public)
     SCHEDULE_VIEW = "schedule.view"  # internal schedule, run list, stage progress
     SCHEDULE_EDIT = "schedule.edit"  # generate fixtures / schedules, delete runs
     RESULTS_ENTER = "results.enter"  # score matches and runs, judge screens
@@ -56,8 +57,9 @@ class Cap(StrEnum):
     TOURNAMENT_CATIGOAL_REFRESH = "tournament.catigoal.refresh"  # re-sync from CatiGoal
     TOURNAMENT_MAPS_COPY = "tournament.maps.copy"  # rescue map Save As
     TOURNAMENT_HOSTS_MANAGE = "tournament.hosts.manage"  # add / remove hosts
-    TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
     TOURNAMENT_ACTIVITY_VIEW = "tournament.activity.view"  # activity log and its CSV export
+    TOURNAMENT_REFEREE_CONFLICT_REASONS = "tournament.referees.conflict_reasons"  # why, per team
+    TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
 
 
 RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
@@ -68,6 +70,7 @@ TOURNAMENT_CAPS = frozenset(c for c in Cap if c.value.startswith("tournament."))
 CAP_LABELS: dict[Cap, str] = {
     Cap.LEAGUE_CONFIGURE: "Set up leagues, stages, entries, teams, maps and fields",
     Cap.TEAMS_PII_VIEW: "See team members and contacts",
+    Cap.TEAMS_AFFILIATION_VIEW: "See each team's school and region",
     Cap.SCHEDULE_VIEW: "See the internal schedule and run list",
     Cap.SCHEDULE_EDIT: "Generate and change schedules",
     Cap.RESULTS_ENTER: "Enter scores",
@@ -79,18 +82,21 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.RESCUE_DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.RESCUE_DOCS_REVIEW: "Review assigned team documents",
     Cap.RESCUE_TEAM_SERVICES: "Manage cabinet, reservations and surveys",
-    Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
-    Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
-    Cap.MAIL_SEND: "Email teams of the sport and read the sent log",
+    Cap.SOCCER_INSPECT: "Inspect robots and assign them communication modules",
+    Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
+    Cap.MAIL_SEND: "Email teams of the sport and read the outgoing messages",
     Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
     Cap.TOURNAMENT_LEAGUES_MANAGE: "Create, delete and reorder leagues",
     Cap.TOURNAMENT_FIELDS_MANAGE: "Create and change fields and their availability",
     Cap.TOURNAMENT_CATIGOAL_REFRESH: "Re-sync the tournament from CatiGoal",
     Cap.TOURNAMENT_MAPS_COPY: "Copy rescue maps (Save As) into other tournaments",
-    Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove hosts",
-    Cap.TOURNAMENT_VOLUNTEERS_MANAGE: "Manage volunteers, their roles and imports",
+    Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove organizers",
     Cap.TOURNAMENT_ACTIVITY_VIEW: "See every change made in the tournament",
+    Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS: (
+        "See and edit why a referee has a conflict of interest with a team"
+    ),
+    Cap.TOURNAMENT_VOLUNTEERS_MANAGE: "Manage volunteers, their roles and imports",
 }
 
 
@@ -153,7 +159,7 @@ ROLES: dict[str, Role] = {
             Sport.SOCCER,
             "Scorekeeper",
             "Results desk: enters and corrects unsigned match results for every match.",
-            frozenset({Cap.RESULTS_ENTER, Cap.SCHEDULE_VIEW}),
+            frozenset({Cap.RESULTS_ENTER, Cap.SCHEDULE_VIEW, Cap.TEAMS_AFFILIATION_VIEW}),
         ),
         Role(
             "soccer.inspector",

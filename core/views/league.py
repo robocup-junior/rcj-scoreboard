@@ -1,7 +1,5 @@
 """League list / detail / CRUD / reorder views."""
 
-from collections import Counter, defaultdict
-from dataclasses import dataclass
 from itertools import pairwise
 
 from django.db import transaction
@@ -11,6 +9,7 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
 from core.mixins import (
@@ -18,107 +17,18 @@ from core.mixins import (
     LeagueScopedMixin,
     PublicOrMemberMixin,
 )
-from core.models import League, StageEntry, StageRound
+from core.models import League, StageEntry
 from core.roles import Cap
+from core.stage_summary import fixture_summaries
+from core.todo import TodoContext, league_todo, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
-from soccer import standings
-from soccer.models import (
-    STAGE_TYPE_ROUND_ROBIN,
-    STAGE_TYPE_SINGLE_ELIM,
-    STAGE_TYPE_SWISS,
-    Match,
-)
+from soccer import ranking, standings
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.views.advance import _advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
-
-
-@dataclass
-class _FixtureSummary:
-    match_count: int
-    round_count: int | None
-    # Counted like soccer.run_state's Progress header: byes excluded,
-    # cancelled matches in neither bucket.
-    reported_count: int = 0
-    outstanding_count: int = 0
-
-
-def _se_round_count(rows) -> int | None:
-    buckets = set()
-    for row in rows:
-        code = row["code"]
-        if not code or ":" not in code:
-            continue
-        # Split on the first colon only: labels such as "R16:3" contain another.
-        label = code.partition(":")[2]
-        if label.startswith(("QF", "SF")):
-            buckets.add(label[:2])
-        elif label.startswith("R") and ":" in label:
-            buckets.add(label.split(":", 1)[0])
-        else:
-            buckets.add(label)
-    return len(buckets) or None
-
-
-def _rr_round_count(rows) -> int | None:
-    # Derived from the generated matches rather than the mutable rr_legs
-    # config, so a post-freeze config edit cannot shift the displayed count.
-    group_teams = defaultdict(set)
-    for row in rows:
-        if row["home_team_id"] is not None and row["away_team_id"] is not None:
-            group_teams[row["group"]].update((row["home_team_id"], row["away_team_id"]))
-    sizes = {len(teams) for teams in group_teams.values()}
-    if len(sizes) != 1:
-        return None
-    n = sizes.pop()
-    if n < 2:
-        return None
-    legs, remainder = divmod(len(rows), len(group_teams) * n * (n - 1) // 2)
-    if remainder or legs not in (1, 2):
-        return None
-    return legs * (n if n % 2 else n - 1)
-
-
-def _summarise(stage, rows, stage_round_count) -> _FixtureSummary:
-    played = [row for row in rows if not row["is_bye"]]
-    if stage.stage_type == STAGE_TYPE_SWISS:
-        round_count = stage_round_count
-    elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        round_count = _se_round_count(rows)
-    elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
-        round_count = _rr_round_count(rows)
-    else:
-        round_count = None
-    return _FixtureSummary(
-        match_count=len(rows),
-        round_count=round_count,
-        reported_count=sum(row["status"] in Match.REPORTED_STATUSES for row in played),
-        outstanding_count=sum(row["status"] == Match.Status.SCHEDULED for row in played),
-    )
-
-
-def _fixture_summaries(league, stages) -> dict[int, _FixtureSummary]:
-    """``{stage_id: summary}`` for stages with matches, in two queries for the whole league."""
-    rows_by_stage = defaultdict(list)
-    for row in Match.objects.filter(stage__league=league).values(
-        "stage_id", "code", "group", "home_team_id", "away_team_id", "status", "is_bye"
-    ):
-        rows_by_stage[row["stage_id"]].append(row)
-    rounds_by_stage = Counter(
-        StageRound.objects.filter(stage__league=league).values_list("stage_id", flat=True)
-    )
-    return {
-        stage.id: _summarise(stage, rows_by_stage[stage.id], rounds_by_stage[stage.id])
-        for stage in stages
-        if rows_by_stage.get(stage.id)
-    }
-
-
-def next_stage_ready(summary) -> bool:
-    """A source stage can seed a next stage once it has results and nothing left to play."""
-    return summary is not None and summary.reported_count > 0 and summary.outstanding_count == 0
 
 
 class _LeagueOrderMixin:
@@ -152,8 +62,15 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
         return reverse("tournament:league_list", kwargs={"slug": self.tournament.slug})
 
 
+# Create and reorder lock the tournament (the order parent): they re-check the archive
+# on the locked row (#213).
 class LeagueCreateView(
-    CapabilityRequiredMixin, _LeagueOrderMixin, AppendOrderMixin, _LeagueFormMixin, CreateView
+    TournamentLockedPostMixin,
+    CapabilityRequiredMixin,
+    _LeagueOrderMixin,
+    AppendOrderMixin,
+    _LeagueFormMixin,
+    CreateView,
 ):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     submit_label = "Create"
@@ -186,12 +103,21 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             )
             .order_by("order")
         )
-        summaries = _fixture_summaries(self.league, stages)
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff, leagues=[self.league])
+        todo_items = league_todo(self.league, ctx=todo_ctx)
+        summaries = (
+            todo_ctx.data["soccer"].summaries
+            if "soccer" in todo_ctx.data
+            else fixture_summaries(stages)
+        )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
-            stage.can_generate_next = False
+            # The row's one plain link: next round, Advance or Final ranking (the engine).
+            stage.next_step = stage_step(todo_items, stage, self.staff)
+            stage.can_end_early = False
+            stage.can_add_after = False
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
         if can_schedule_edit:
             for stage, nxt in pairwise(stages):
@@ -200,16 +126,24 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stage.advance_state = _advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
-            # Only the last stage can spawn a next one; earlier ones have the Advance CTA.
-            if stages and stages[-1].league_app == "soccer":
-                stages[-1].can_generate_next = next_stage_ready(stages[-1].fixture_summary)
+        # Only the last stage can end early into a new stage; earlier ones use Advance.
+        if stages and stages[-1].fixture_summary is not None:
+            stages[-1].can_end_early = stages[-1].fixture_summary.can_end_early
+        # Only a finished last stage can take a new one after it, through "More".
+        last = stages[-1] if stages else None
+        if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
+            last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
         if featured is not None:
             ctx["featured_stage"] = featured
-            ctx["featured_standings_rows"] = standings.compute(featured)
+            if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
+                featured_ranking = ranking.final_ranking(featured)
+                ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None
+            else:
+                ctx["featured_standings_rows"] = standings.compute(featured)
 
         upcoming = list(
             Match.objects.filter(
@@ -278,5 +212,7 @@ class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDelete
         return self.url("tournament:league_detail")
 
 
-class LeagueReorderView(CapabilityRequiredMixin, _LeagueOrderMixin, ReorderMixin, View):
+class LeagueReorderView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _LeagueOrderMixin, ReorderMixin, View
+):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE

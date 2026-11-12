@@ -581,7 +581,7 @@ def _render_questions(survey, answer, team, errors=None, answers=None):
     errors = errors or {}
     if answers is None:
         answers = answer.answers
-    files_by_qid = {f.question_id: f for f in answer.files.all()}
+    files_by_qid = {f.question_id: f for f in answer.files.all()} if answer.pk else {}
     rendered = []
     for question in survey.questions:
         qid = question["question_id"]
@@ -698,6 +698,10 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         return survey
 
     def _answer(self, survey):
+        if self.request.method != "POST" and self.tournament.is_archived:
+            # Archived: no writes, so no row. An unsaved blank stands in (nothing submitted).
+            existing = SurveyAnswer.objects.filter(survey=survey, team=self.team).first()
+            return existing or SurveyAnswer(survey=survey, team=self.team)
         answer, _created = SurveyAnswer.objects.get_or_create(survey=survey, team=self.team)
         return answer
 
@@ -709,7 +713,9 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         is_staff = self.staff_can(Cap.RESCUE_TEAM_SERVICES)
         if not is_staff and not survey.is_open():
             return self._render_not_open(request, survey)
-        editable = is_staff or (survey.is_writable() and (survey.allow_reedit or not answer.fixed))
+        editable = not self.tournament.is_archived and (
+            is_staff or (survey.is_writable() and (survey.allow_reedit or not answer.fixed))
+        )
         return self._render(request, survey, answer, editable=editable)
 
     def post(self, request, *args, **kwargs):
@@ -780,7 +786,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
             "rescue:team_survey",
             slug=self.tournament.slug,
             team_pk=self.team.pk,
-            token=self.profile.access_token,
+            token=self.portal_token,
             survey_pk=survey.pk,
         )
 
@@ -792,6 +798,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "survey": survey,
                 "not_yet_open": True,
             },
@@ -805,6 +812,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "survey": survey,
                 "answer": answer,
                 "editable": editable,

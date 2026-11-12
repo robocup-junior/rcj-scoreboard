@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% load form_extras %}
 {% block tournament_content %}
 <h2 class="h4 mb-3">Preview import — {{ league.abbrev }}</h2>
 
@@ -26,8 +27,10 @@
       <th scope="col">Country</th>
       <th scope="col" class="text-end">Start #</th>
       <th scope="col" class="text-end">Seed</th>
+      <th scope="col">School / region</th>
       <th scope="col">Mentor</th>
       <th scope="col">Members</th>
+      <th scope="col">Contacts</th>
     </tr>
   </thead>
   <tbody>
@@ -42,22 +45,34 @@
           {% if r.action == 'create' %}<span class="badge bg-success">New</span>
           {% elif r.action == 'update' %}
             <span class="badge bg-warning text-dark">Update #{{ r.existing_pk }}</span>
+            {% if r.change_note %}<div class="small">{{ r.change_note }}</div>{% endif %}
+          {% elif r.action == 'contact' %}<span class="badge bg-secondary">Contact</span>
           {% elif r.action == 'error' %}<span class="badge bg-danger">Error</span>
           {% endif %}
         </td>
-        <td>{{ r.data.name }}</td>
-        <td>{{ r.data.country }}</td>
-        <td class="text-end">{{ r.data.start_number|default:"—" }}</td>
-        <td class="text-end">{{ r.data.seed|default:"—" }}</td>
+        {% if "team" in r.data %}
+          <td colspan="7" class="text-muted ps-4">&#8627; {{ r.data.team }}</td>
+        {% else %}
+          <td>{{ r.data.name }}</td>
+          <td>{{ r.data.country }}</td>
+          <td class="text-end">{{ r.data.start_number|default:"—" }}</td>
+          <td class="text-end">{{ r.data.seed|default:"—" }}</td>
+          <td>{% for org in r.data.organizations %}<div>{{ org }}</div>{% endfor %}{% if r.data.regions %}<small class="text-muted">{{ r.data.regions|region_names }}</small>{% endif %}{% if not r.data.organizations and not r.data.regions %}—{% endif %}</td>
+          <td>
+            {{ r.data.mentor_name }}
+            {% if r.data.mentor_email %}<br><small class="text-muted">{{ r.data.mentor_email }}</small>{% endif %}
+          </td>
+          <td><small>{{ r.data.members|default:""|truncatechars:80 }}</small></td>
+        {% endif %}
         <td>
-          {{ r.data.mentor_name }}
-          {% if r.data.mentor_email %}<br><small class="text-muted">{{ r.data.mentor_email }}</small>{% endif %}
+          {% for contact in r.contacts %}
+            <div>{{ contact.kind }}: {{ contact.name }} <small class="text-muted">{{ contact.email }}</small></div>
+          {% endfor %}
         </td>
-        <td><small>{{ r.data.members|default:""|truncatechars:80 }}</small></td>
       </tr>
       {% if r.errors %}
         <tr class="table-danger">
-          <td colspan="8">
+          <td colspan="10">
             <small>
               {% for field, msg in r.errors.items %}
                 <strong>{{ field }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
@@ -77,7 +92,7 @@
           action="{% url 'tournament:team_import_confirm' slug=tournament.slug abbrev=league.abbrev %}"
           class="d-inline">
       {% csrf_token %}
-      <button type="submit" class="btn btn-primary">Confirm import</button>
+      {% include "_replace_confirm.html" with label="Confirm import" replaces=replace_confirm.replaces by=replace_confirm.by confirm="Yes, import" kind="primary" %}
     </form>
   {% endif %}
   <a class="btn btn-outline-secondary"

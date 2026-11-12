@@ -15,6 +15,7 @@ pytestmark = pytest.mark.django_db
     [
         # Exact names a plain prefix would file under the wrong section.
         ("tournament:catigoal_refresh", "dashboard"),
+        ("tournament:league_list", "leagues"),
         ("tournament:league_detail", "leagues"),
         ("soccer:stage_progress", "leagues"),
         ("soccer:stage_standings", "leagues"),
@@ -23,7 +24,15 @@ pytestmark = pytest.mark.django_db
         ("rescue:volunteers", "rescue"),
         ("soccer:landing", "soccer"),
         ("soccer:volunteers", "soccer"),
+        ("tournament:field_detail", "fields"),
+        ("tournament:field_list_all", "fields"),
+        ("tournament:field_edit_all", "fields"),
+        ("tournament:field_availability_create_all", "fields"),
+        ("tournament:availability_create", "fields"),
+        ("soccer:inspection_dashboard", "inspection"),
+        ("soccer:robot_inspection", "inspection"),
         ("soccer:results_entry", "results"),
+        ("tournament:event_block_edit", "event_blocks"),
         ("tournament:edit", "settings"),
         ("tournament:schedule_settings", "settings"),
         ("tournament:my_matches", "my_matches"),
@@ -68,10 +77,13 @@ def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(
     referee = RefereeFactory(tournament=tournament)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     response = host_client.get(url)
-    landing = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+    crumbs = _crumbs(response)
 
-    assert landing in _crumbs(response)
-    assert f'side-tool active" href="{landing}"' in response.content.decode()
+    assert "Referees" in crumbs
+    assert reverse("tournament:referee_list", kwargs={"slug": tournament.slug}) in crumbs
+    body = response.content.decode()
+    marker = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+    assert f'side-tool active" href="{marker}"' in body
 
 
 def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):
@@ -114,7 +126,7 @@ def test_the_results_desk_button_stays_off_rescue_pages(host_client, tournament,
 
 @pytest.mark.parametrize(
     ("view_name", "label"),
-    [("tournament:mail_compose", "Mail"), ("rescue:fields", "Rescue")],
+    [("tournament:mail_compose", "Messages"), ("rescue:fields", "Rescue")],
 )
 def test_the_section_label_appears_once_in_the_crumbs(host_client, tournament, view_name, label):
     """The base template emits the section crumb; pages must not repeat it."""

@@ -10,6 +10,7 @@ from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
 from soccer.standings import Row, compute
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -179,7 +180,8 @@ def test_reported_points_drive_the_fold(status, goals, points, home, away):
 
 def test_withdrawn_team_stays_in_the_table():
     stage, teams = _stage("A", "B")
-    StageEntry.objects.filter(team=teams["B"]).update(status=StageEntry.Status.WITHDRAWN)
+    with unlogged_writes("test data: a withdrawn team"):
+        StageEntry.objects.filter(team=teams["B"]).update(status=StageEntry.Status.WITHDRAWN)
     _play(stage, teams, ("A", "B", 3, 0))
     match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
     report_match(match, 0, 0, status=Match.Status.WITHDRAWN_FORFEIT, home_points=WIN, away_points=0)
@@ -226,7 +228,8 @@ class TestBulkPathShapes:
     def test_completed_row_with_null_points_derives_them_from_goals(self):
         stage, teams = _stage("A", "B")
         [match] = _play(stage, teams, ("A", "B", 2, 1))
-        Match.objects.filter(pk=match.pk).update(home_points=None, away_points=None)
+        with unlogged_writes("test data: a result shape save() would refuse"):
+            Match.objects.filter(pk=match.pk).update(home_points=None, away_points=None)
         rows = _by_name(stage)
         assert (rows["A"].points, rows["B"].points) == (WIN, LOSS)
         assert (rows["A"].won, rows["B"].lost) == (1, 1)
@@ -237,11 +240,13 @@ class TestBulkPathShapes:
         report_match(
             match, 0, 0, status=Match.Status.WITHDRAWN_FORFEIT, home_points=WIN, away_points=0
         )
-        Match.objects.filter(pk=match.pk).update(home_points=None, away_points=None)
+        with unlogged_writes("test data: a result shape save() would refuse"):
+            Match.objects.filter(pk=match.pk).update(home_points=None, away_points=None)
         assert {_stats(row) for row in compute(stage)} == {(0,) * 7}
 
     def test_scored_row_with_a_null_team_is_skipped(self):
         stage, teams = _stage("A", "B")
         [match] = _play(stage, teams, ("A", "B", 3, 0))
-        Match.objects.filter(pk=match.pk).update(away_team=None)
+        with unlogged_writes("test data: a result shape save() would refuse"):
+            Match.objects.filter(pk=match.pk).update(away_team=None)
         assert _stats(_by_name(stage)["A"]) == (0,) * 7

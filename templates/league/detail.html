@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% block page_title %}{{ league.abbrev }} {{ league.name }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   {{ league.name }}
@@ -83,23 +84,43 @@
                         style="font-family:'Geist Mono',monospace;user-select:none">⋮⋮</span></td>
             {% endif %}
             <td class="mono hide-sm" data-label="#" style="color:var(--mute)">{{ forloop.counter }}</td>
-            <td class="stack-title" style="color:var(--ink);font-weight:500">{{ stage.name }}</td>
+            <td class="stack-title" style="color:var(--ink);font-weight:500">
+              {% if stage.league_app == "rescue" %}
+                <a href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+              {% elif "schedule.view" in caps %}
+                <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+              {% else %}
+                <a href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+              {% endif %}
+            </td>
             <td data-label="Type">
-              <span class="pill mute">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
+              <span class="pill mute">{% if stage.stage_type == "single_elim" %}Knockout{% if stage.soccer_config.knockout_format != "bracket" %} · {{ stage.soccer_config.get_knockout_format_display }}{% endif %}{% else %}{{ stage.get_stage_type_display|default:stage.stage_type }}{% endif %}</span>
             </td>
             <td data-label="Status" style="white-space:nowrap">
               {# Derived from fixture_summary: stage.status is never advanced by any view. #}
               {% if not stage.fixture_summary %}
-                <span class="pill mute" title="Generate fixtures from Teams &amp; fixtures">○ Pending fixtures</span>
+                <span class="pill mute" title="Generate fixtures from Fixtures">○ Pending fixtures</span>
               {% elif stage.fixture_summary.outstanding_count %}
-                <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.match_count }} done</span>
-              {% else %}
+                <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.progress_total }} done</span>
+              {% elif stage.fixture_summary.rounds_left %}
+                <span class="pill accent" title="{{ stage.fixture_summary.rounds_left }} round{{ stage.fixture_summary.rounds_left|pluralize }} still to generate">● Round {{ stage.fixture_summary.current_round }} of {{ stage.fixture_summary.round_count }} done</span>
+              {% elif stage.fixture_summary.round_plan_unknown %}
+                <span class="pill mute" title="This Swiss stage has no round count; set one in Edit">Rounds unknown</span>
+              {% elif stage.fixture_summary.is_complete %}
                 <span class="pill ok" title="Every match in this stage has a result">● Complete</span>
+              {% else %}
+                <span class="pill mute" title="Every match in this stage was cancelled">No results</span>
               {% endif %}
             </td>
-            <td data-label="Fixtures" style="white-space:nowrap">
+            <td data-label="Fixtures">
               {% if stage.fixture_summary %}
-                <span class="mono" style="color:var(--mute)">{{ stage.fixture_summary.match_count }} match{{ stage.fixture_summary.match_count|pluralize:"es" }}{% if stage.fixture_summary.round_count %} · {{ stage.fixture_summary.round_count }} round{{ stage.fixture_summary.round_count|pluralize }}{% endif %}</span>
+                {% with summary=stage.fixture_summary %}
+                  {% if summary.current_round is not None %}
+                    <span class="mono" style="color:var(--mute)">{{ summary.generated_match_count }} of {{ summary.planned_match_count }} match{{ summary.planned_match_count|pluralize:"es" }} · round {{ summary.current_round }}{% if summary.round_count %} of {{ summary.round_count }}{% endif %}</span>
+                  {% else %}
+                    <span class="mono" style="color:var(--mute)">{{ summary.match_count }} match{{ summary.match_count|pluralize:"es" }}{% if summary.round_count %} · {{ summary.round_count }} round{{ summary.round_count|pluralize }}{% endif %}</span>
+                  {% endif %}
+                {% endwith %}
                 {% if stage.has_frozen_entries %}
                   <span class="pill warn" title="Teams are locked — fixtures generated" style="margin-left:6px">❄</span>
                 {% endif %}
@@ -109,6 +130,10 @@
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
               <span class="row-actions">
+                {% if not stage.fixture_summary and stage.league_app != "rescue" %}
+                  <a class="btn btn-sm"
+                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
+                {% endif %}
                 {% if stage.league_app == "rescue" %}
                   <a class="btn btn-sm"
                      href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Rescue</a>
@@ -119,25 +144,36 @@
                   {% endif %}
                   <a class="btn btn-sm"
                      href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
-                  {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}{% if state.is_eligible %}
-                    <a class="btn btn-sm btn-primary"
-                       href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">
-                      Advance to {{ stage.advance_target_name }}
-                    </a>
-                  {% endif %}{% endwith %}{% endif %}
-                  {% if stage.can_generate_next %}
-                    <a class="btn btn-sm btn-primary"
-                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate next stage</a>
+                  {% if stage.next_step %}
+                    <a class="stage-step" style="font-weight:500;white-space:nowrap" href="{{ stage.next_step.url }}">{{ stage.next_step.title }} →</a>
                   {% endif %}
                 {% endif %}
               </span>
+              {# "More" holds the fixtures link once fixtures exist, plus staff-only soccer actions. #}
+              {% if stage.fixture_summary or "league.configure" in caps and stage.league_app != "rescue" or "schedule.edit" in caps and stage.advance_state %}
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
-                  <a class="btn btn-sm"
-                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+                  {% if stage.fixture_summary and stage.league_app != "rescue" %}
+                    <a class="btn btn-sm"
+                       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
+                  {% endif %}
+                  {% if stage.can_end_early and "league.configure" in caps %}
+                    <a class="btn btn-sm"
+                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+                       title="Ends {{ stage.name }} before its remaining rounds">Generate next stage now</a>
+                  {% endif %}
+                  {% if stage.can_add_after and "league.configure" in caps %}
+                    <a class="btn btn-sm"
+                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add a stage after this…</a>
+                  {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}
-                    {% if state.reason == "source_incomplete" %}
+                    {% if state.is_eligible and stage.next_step.step == "swiss_round" %}
+                      {# Swiss rounds remain: advancing now ends this stage early. #}
+                      <a class="btn btn-sm"
+                         href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}"
+                         title="Ends {{ stage.name }} before its remaining rounds">Advance to {{ stage.advance_target_name }} now</a>
+                    {% elif state.reason == "source_incomplete" %}
                       <a class="btn btn-sm btn-outline-muted"
                          href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
                          title="{{ state.blocking_count }} match(es) outstanding — open Progress">
@@ -153,7 +189,7 @@
                   {% if "league.configure" in caps and stage.league_app != "rescue" %}
                     {% if stage.has_frozen_entries %}
                       <a class="btn btn-sm btn-outline-warning"
-                         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
+                         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
                     {% endif %}
                     <a class="btn btn-sm"
                        href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>
@@ -162,6 +198,7 @@
                   {% endif %}
                 </div>
               </details>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}
@@ -217,7 +254,20 @@
   </div>
 {% endif %}
 
-{% if featured_stage %}
+{% if featured_stage and featured_ranking %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">
+        {% if featured_ranking.complete %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+      </div>
+      <a class="btn btn-sm"
+         href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
+        Full ranking
+      </a>
+    </div>
+    {% include "soccer/standings/_ranking_table.html" with ranking=featured_ranking only %}
+  </div>
+{% elif featured_stage and featured_stage.stage_type != "single_elim" %}
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">

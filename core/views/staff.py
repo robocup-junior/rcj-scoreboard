@@ -17,6 +17,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
 from core.builtin_roles import add_grant, notify_grant, remove_grant
+from core.default_roles import default_role_keys_for
 from core.mixins import CapabilityRequiredMixin
 from core.models import RegionAdmin, StaffGrant, TournamentMembership
 from core.roles import CAP_LABELS, REVIEWER_ROLE, ROLES, Cap, Role, Sport
@@ -42,19 +43,15 @@ def _known_accounts(tournament) -> list:
 
     in_scope = Q(tournament=tournament)
     reviewer_scope = Q(league__tournament=tournament)
-    if tournament.region_id:
-        in_scope |= Q(tournament__region_id=tournament.region_id)
-        reviewer_scope |= Q(league__tournament__region_id=tournament.region_id)
+    if tournament.region:
+        in_scope |= Q(tournament__region=tournament.region)
+        reviewer_scope |= Q(league__tournament__region=tournament.region)
     ids = (
         set(TournamentMembership.objects.filter(in_scope).values_list("user", flat=True))
         | set(StaffGrant.objects.filter(in_scope).values_list("user", flat=True))
         | set(RescueDocumentReviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
         | set(Referee.objects.filter(in_scope, user__isnull=False).values_list("user", flat=True))
-        | set(
-            RegionAdmin.objects.filter(region_id=tournament.region_id).values_list(
-                "user", flat=True
-            )
-        )
+        | set(RegionAdmin.objects.filter(region=tournament.region).values_list("user", flat=True))
     )
     return list(
         get_user_model()
@@ -62,6 +59,12 @@ def _known_accounts(tournament) -> list:
         .order_by("email")
         .only("email", "first_name", "last_name")
     )
+
+
+def _join(labels: list[str]) -> str:
+    if len(labels) > 1:
+        return ", ".join(labels[:-1]) + " and " + labels[-1]
+    return labels[0] if labels else ""
 
 
 class StaffRolesView(CapabilityRequiredMixin, TemplateView):
@@ -124,13 +127,11 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             .select_related("user")
             .order_by("user__email")
         )
-        inherited = RegionAdmin.objects.filter(region_id=tournament.region_id).select_related(
-            "user"
-        )
+        inherited = RegionAdmin.objects.filter(region=tournament.region).select_related("user")
 
         option_groups = []
         if is_host:
-            option_groups.append(("Tournament", [(HOST_OPTION, "Host — whole tournament")]))
+            option_groups.append(("Tournament", [(HOST_OPTION, "Organizer — whole tournament")]))
         for sport in Sport:
             roles = [r for r in self.grantable.values() if r.sport == sport]
             if roles:
@@ -169,6 +170,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 "inherited_admins": inherited,
                 "grant_rows": grant_rows,
                 "option_groups": option_groups,
+                "default_keys": set(default_role_keys_for(tournament, self.request.user)),
                 "filter_roles": sorted({row["role"].label for row in grant_rows}),
                 "capability_rows": [
                     {
@@ -206,20 +208,19 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         if account == "other":
             account = ""
         email = (request.POST.get("email") or account).strip().lower()
-        choice = request.POST.get("assignment", "")
+        # The role checkboxes; the older single "assignment" select still works.
+        choices = request.POST.getlist("roles") or [request.POST.get("assignment", "")]
+        make_host = HOST_OPTION in choices
+        role_keys = sorted({c for c in choices if c != HOST_OPTION})
 
         # Authorise and validate everything before an account is created for the email.
-        role_key = None
-        if choice == HOST_OPTION:
-            if Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
-                raise PermissionDenied("Only hosts can add hosts.")
-        else:
-            role_key = choice
-            if role_key not in ROLES:
-                messages.error(request, "Pick a role.")
-                return self.render_to_response(self.get_context_data(email=email), status=400)
-            if role_key not in self.grantable:
-                raise PermissionDenied("You cannot grant this role.")
+        if make_host and Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
+            raise PermissionDenied("Only organizers can add organizers.")
+        if (not make_host and not role_keys) or any(k not in ROLES for k in role_keys):
+            messages.error(request, "Pick a role.")
+            return self.render_to_response(self.get_context_data(email=email), status=400)
+        if any(k not in self.grantable for k in role_keys):
+            raise PermissionDenied("You cannot grant this role.")
 
         with transaction.atomic():
             person = _get_or_create_user(email) if email else None
@@ -230,25 +231,31 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             if not person.is_active:
                 messages.error(request, f"{person.email} is deactivated. Pick an active account.")
                 return self.render_to_response(self.get_context_data(email=email), status=400)
-            if role_key is None:
+            labels = []
+            if make_host:
                 _, created = TournamentMembership.objects.update_or_create(
                     user=person,
                     tournament=tournament,
                     defaults={"role": TournamentMembership.Role.HOST},
                 )
-                label = "a host"
-            else:
-                _, created = add_grant(tournament, person, role_key, request.user)
-                label = ROLES[role_key].label
-        if role_key is None:
-            messages.success(request, f"{person.email} is now a host.")
-            if created:
-                notify_grant(request, person, tournament, label)
-        elif created:
-            messages.success(request, f"{person.email} is now {label}.")
-            notify_grant(request, person, tournament, label)
-        else:
-            messages.info(request, f"{person.email} already is {label}.")
+                if created:
+                    labels.append("an organizer")
+            for key in role_keys:
+                _, created = add_grant(tournament, person, key, request.user)
+                if created:
+                    labels.append(ROLES[key].label)
+        if make_host:
+            messages.success(request, f"{person.email} is now an organizer.")
+        if labels:
+            # Newly granted roles only: with Host new and every other role already held, the
+            # list is empty and only "is now a host" is said.
+            roles = [ROLES[k].label for k in role_keys if ROLES[k].label in labels]
+            if roles:
+                messages.success(request, f"{person.email} is now {_join(roles)}.")
+            notify_grant(request, person, tournament, labels)
+        elif not make_host:
+            names = _join([ROLES[k].label for k in role_keys])
+            messages.info(request, f"{person.email} already is {names}.")
         return redirect(self.url("tournament:staff_roles"))
 
     def _revoke(self, request):
@@ -258,7 +265,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         kind = request.POST.get("kind")
         pk = request.POST.get("pk", "")
         if kind not in ("grant", "reviewer", "membership"):
-            return HttpResponseBadRequest("Unknown kind of access.")
+            return HttpResponseBadRequest("Unknown kind of permission.")
         if not pk.isdigit():
             raise Http404
         if kind == "grant":
@@ -276,12 +283,12 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         else:
             membership = get_object_or_404(TournamentMembership, pk=pk, tournament=tournament)
             if Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
-                raise PermissionDenied("Only hosts can remove hosts.")
+                raise PermissionDenied("Only organizers can remove organizers.")
             if membership.user_id == request.user.pk:
-                messages.error(request, "You cannot remove your own host access.")
+                messages.error(request, "You cannot remove your own organizer permissions.")
                 return redirect(self.url("tournament:staff_roles"))
             membership.delete()
-        messages.success(request, "Access removed.")
+        messages.success(request, "Permissions removed.")
         return redirect(self.url("tournament:staff_roles"))
 
     def _set_roles(self, request):
@@ -325,8 +332,8 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     newly_granted.append(key)
             for key in sorted(removed):
                 remove_grant(tournament, held[key])
-        for key in newly_granted:
-            notify_grant(request, person, tournament, ROLES[key].label)
+        if newly_granted:
+            notify_grant(request, person, tournament, [ROLES[k].label for k in newly_granted])
         if not wanted:
             message = f"{person.email} holds no roles here any more."
         elif added or removed:

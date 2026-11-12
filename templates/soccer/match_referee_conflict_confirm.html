@@ -1,0 +1,45 @@
+{% extends "tournament/_base_confirm.html" %}
+{% comment %}
+  Second step of a manual assign that hits a conflict of interest (soccer.views.match_edit).
+  Names the conflicted teams, never the host-only reason.
+{% endcomment %}
+
+{% block title %}Assign {{ referee }} to {{ match.code }}? · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block confirm_heading %}Assign {{ referee }} to {{ match.code }}?{% endblock %}
+
+{% block confirm_lead %}
+  <p>{{ match.home_team|default:match.home_placeholder }} vs {{ match.away_team|default:match.away_placeholder }}</p>
+{% endblock %}
+
+{% block confirm_warning %}
+  <strong>{{ referee }} has a {{ conflict }}.</strong>
+  Automatic scheduling never picks them for this match. Assign them only if no other referee can take it.
+  The activity log records that you confirmed it.
+{% endblock %}
+
+{% block confirm_error %}
+  {% if confirm_error %}
+    <div id="confirm_error" class="alert alert-danger" role="alert">{{ confirm_error }}</div>
+  {% endif %}
+{% endblock %}
+
+{% block confirm_form_extra %}
+  <input type="hidden" name="referee" value="{{ referee.pk }}">
+  <input type="hidden" name="role" value="{{ role }}">
+  <input type="hidden" name="confirm_step" value="1">
+  <div class="form-check mb-3">
+    <input class="form-check-input{% if confirm_error %} is-invalid{% endif %}" type="checkbox"
+           name="confirm_conflict" id="confirm_conflict" value="on" required
+           {% if confirm_error %}aria-invalid="true" aria-describedby="confirm_error"{% endif %}>
+    <label class="form-check-label" for="confirm_conflict">
+      I confirm that {{ referee }} referees {{ match.code }} despite the conflict of interest.
+    </label>
+  </div>
+{% endblock %}
+
+{% block confirm_submit %}
+  <button type="submit" class="btn btn-warning">Assign anyway</button>
+{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'soccer:match_edit' slug=tournament.slug code=match.code %}{% endblock %}

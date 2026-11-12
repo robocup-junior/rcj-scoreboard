@@ -26,6 +26,7 @@ from soccer.services import AutoSeedError, AutoSeedTieAtCut, ConfirmedCutSnapsho
 from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source
 from soccer.standings import Row
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from tests.audit_guard import unlogged_writes
 
 
 def _rows(*specs):
@@ -48,6 +49,8 @@ def _rows(*specs):
             3,
             "BCD",
         ),
+        # A page playoff cuts at 3: the tie sits across the 3rd/4th boundary.
+        (_rows(("A", 9, 3), ("B", 6, 1), ("C", 4, 0), ("D", 4, 0, True), ("E", 0, -3)), 3, "CD"),
     ],
 )
 def test_detect_cut_tie(rows, n, tied):
@@ -55,16 +58,18 @@ def test_detect_cut_tie(rows, n, tied):
 
 
 def _link(target, source):
-    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
+    config = SoccerStageConfig.objects.get(stage=target)
+    config.seed_source_stage = source
+    config.save()
 
 
-def _target(source, size=4, *, league=None, order=None):
+def _target(source, size=4, *, league=None, order=None, **config):
     target = StageFactory(
         stage_type=STAGE_TYPE_SINGLE_ELIM,
         league=league or source.league,
         order=source.order + 1 if order is None else order,
     )
-    SoccerStageConfigFactory(stage=target, se_bracket_size=size)
+    SoccerStageConfigFactory(stage=target, se_bracket_size=size, **config)
     _link(target, source)
     return target
 
@@ -98,7 +103,8 @@ class TestRefusals:
     def test_target_without_bracket_size(self):
         source, _ = _source(2)
         target = _target(source)
-        SoccerStageConfig.objects.filter(stage=target).update(se_bracket_size=None, rr_legs=1)
+        with unlogged_writes("test data: a config no form would save"):
+            SoccerStageConfig.objects.filter(stage=target).update(se_bracket_size=None, rr_legs=1)
         with pytest.raises(AutoSeedError, match="no se_bracket_size"):
             auto_seed_from_source(Stage.objects.get(pk=target.pk))
 
@@ -130,7 +136,8 @@ class TestRefusals:
         source, _ = _source(2)
         target = _target(source)
         entry = StageEntryFactory(stage=target)
-        StageEntry.objects.filter(pk=entry.pk).update(frozen_at=timezone.now())
+        with unlogged_writes("test data: a frozen entry"):
+            StageEntry.objects.filter(pk=entry.pk).update(frozen_at=timezone.now())
         with pytest.raises(AutoSeedError, match="frozen"):
             auto_seed_from_source(target)
 
@@ -138,7 +145,8 @@ class TestRefusals:
         """bulk_create skips StageEntry.clean, so the service re-checks the league itself."""
         source, teams = _source(4)
         foreign = TeamFactory(league=LeagueFactory(), name="Foreign")
-        source.entries.filter(team=teams[0]).update(team=foreign)
+        with unlogged_writes("test data: a team from another league"):
+            source.entries.filter(team=teams[0]).update(team=foreign)
         target = _target(source)
         with pytest.raises(AutoSeedError, match="different league"):
             auto_seed_from_source(target)
@@ -160,15 +168,23 @@ class TestSeeding:
         target.soccer_config.refresh_from_db()
         assert target.soccer_config.auto_seeded_at is not None
 
+    @pytest.mark.parametrize(("size", "third"), [(3, False), (4, True)])
+    def test_seeds_a_page_playoff_with_three_or_four_teams(self, size, third):
+        source, _ = _source(6)
+        target = _target(source, size=size, knockout_format="page_playoff", third_place_match=third)
+        result = auto_seed_from_source(target)
+        assert [name for name, _seed in _seeded(result)] == [f"T{i}" for i in range(1, size + 1)]
+
     def test_source_with_only_cancelled_matches_is_complete(self):
         source, _ = _source(2)
-        Match.objects.filter(stage=source).update(
-            status=Match.Status.CANCELLED,
-            home_goals=None,
-            away_goals=None,
-            home_points=None,
-            away_points=None,
-        )
+        with unlogged_writes("test data: cancelled matches"):
+            Match.objects.filter(stage=source).update(
+                status=Match.Status.CANCELLED,
+                home_goals=None,
+                away_goals=None,
+                home_points=None,
+                away_points=None,
+            )
         assert len(auto_seed_from_source(_target(source, size=2)).entries) == 2
 
     def test_rerun_replaces_entries_and_follows_new_results(self):

@@ -35,7 +35,7 @@ def assert_not_saved(response, field_id=None):
     assert "data-error-summary" in html
     assert "Not saved" in html
     if field_id:
-        assert f'<a href="#{field_id}" class="alert-link">' in html
+        assert f'<a href="#{field_id}" class="alert-link jump-link">' in html
 
 
 def make_caller(kind, tournament, *, match=None):
@@ -45,7 +45,7 @@ def make_caller(kind, tournament, *, match=None):
     """
     from django.contrib.auth.models import AnonymousUser
 
-    from core.tests.factories import RegionAdminFactory, RegionFactory, UserFactory
+    from core.tests.factories import RegionAdminFactory, UserFactory
     from core.tests.factories import TournamentMembershipFactory as Membership
 
     if kind == "anon":
@@ -60,7 +60,7 @@ def make_caller(kind, tournament, *, match=None):
     if kind == "region_admin":
         RegionAdminFactory(user=user, region=tournament.region)
     elif kind == "foreign_admin":
-        RegionAdminFactory(user=user, region=RegionFactory())
+        RegionAdminFactory(user=user, region="usa" if tournament.region != "usa" else "japan")
     elif kind == "scorer":
         make_scorer(tournament, user)
     elif kind in ("host", "inactive_host"):
@@ -118,3 +118,14 @@ CALLER_KINDS = (
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
 )
+
+
+#: What the audit layer derives for every tournament entry (``core.activity_tags``), on top
+#: of its markers. A named ``event`` is kept: a marker may set it, and it is rare.
+DERIVED_KEYS = frozenset({"unchanged", "involves", "category", "source", "tag_v"})
+
+
+def entry_markers(entry) -> dict:
+    """An audit entry's ``additional_data`` without the record snapshot (``unchanged``) and
+    the filter tags derived for every entry (``DERIVED_KEYS``)."""
+    return {k: v for k, v in entry.additional_data.items() if k not in DERIVED_KEYS}

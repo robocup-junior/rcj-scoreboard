@@ -1,7 +1,7 @@
 import pytest
 
 from core.forms.volunteer import VolunteerForm, VolunteerRoleCreateForm, VolunteerRoleForm
-from core.models import StaffGrant, User
+from core.models import StaffGrant, TournamentMembership, User
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
@@ -31,7 +31,12 @@ def _payload(**overrides):
 
 def _save(form):
     volunteer = form.save()
-    form.sync_related(volunteer, granted_by=UserFactory())
+    # Saved by a host, who may grant every staff role, as on Users & roles.
+    host = UserFactory()
+    TournamentMembership.objects.create(
+        user=host, tournament=volunteer.tournament, role=TournamentMembership.Role.HOST
+    )
+    form.sync_related(volunteer, granted_by=host)
     return volunteer
 
 

@@ -31,6 +31,7 @@ from rescue.models import (
     RescueDocumentConfig,
     RescueDocumentFile,
     RescueTeamDocument,
+    RescueTeamProfile,
 )
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
@@ -358,7 +359,7 @@ def test_host_gets_clear_error_for_malformed_json(client):
     )
     assert resp.status_code == 400
     assert b"Invalid JSON" in resp.content
-    assert b'<a href="#id_blocks_json" class="alert-link">' in resp.content
+    assert b'<a href="#id_blocks_json" class="alert-link jump-link">' in resp.content
     assert b'id="id_blocks_json"' in resp.content
     config = RescueDocumentConfig.objects.get(league=league)
     assert config.enabled is False
@@ -604,6 +605,26 @@ def test_host_can_edit_team_document_row(client):
     assert document.enabled is False  # checkbox omitted from POST => False
     assert document.public is True
     assert document.penalty_percent == 10
+
+
+def test_archived_team_document_list_links_only_existing_portals(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    linked = TeamFactory(league=league)
+    profile = get_or_create_team_profile(linked)
+    unlinked = TeamFactory(league=league)
+    tournament.is_archived = True
+    tournament.save()
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_teams_url(tournament))
+
+    assert resp.status_code == 200
+    urls = {row["team"]: row["portal_url"] for row in resp.context["rows"]}
+    assert profile.access_token in urls[linked]
+    assert urls[unlinked] is None
+    assert "No portal link" in resp.content.decode()
+    assert not RescueTeamProfile.objects.filter(team=unlinked).exists()
 
 
 def test_judge_forbidden_from_document_config_teams(client):

@@ -12,6 +12,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
 from core.ratelimit import client_ip
 from soccer.inspection import (
@@ -44,8 +45,26 @@ class _TokenRefused(Exception):
     """The token was revoked or expired after authentication; answer with the auth-failure shape."""
 
 
+class _Archived(Exception):
+    """The tournament was archived after the early check; answer 423 like that check."""
+
+
 def _json(status_code, **body):
     return JsonResponse(body, status=status_code)
+
+
+def _authenticate(request):
+    """``(token, None)``, or ``(None, response)`` for a rate-limited or unauthenticated call.
+
+    The rate-limit check comes first: the ``@ratelimit`` decorators on each handler have
+    already set ``request.limited``, and a limited caller must not reach the token lookup.
+    """
+    if getattr(request, "limited", False):
+        return None, _json(429, ok=False, reason="rate_limited")
+    token = authenticate_capability_token(request)
+    if token is None:
+        return None, _json(401, ok=False, reason="unauthorized")
+    return token, None
 
 
 def _lock_token(token):
@@ -224,11 +243,9 @@ class MatchDetailAPIView(View):
     @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="GET", block=False))
     @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="GET", block=False))
     def get(self, request):
-        if getattr(request, "limited", False):
-            return _json(429, ok=False, reason="rate_limited")
-        token = authenticate_capability_token(request)
-        if token is None:
-            return _json(401, ok=False, reason="unauthorized")
+        token, refusal = _authenticate(request)
+        if refusal is not None:
+            return refusal
         return _json(200, ok=True, **_match_payload(token.match))
 
 
@@ -237,11 +254,9 @@ class MatchResultAPIView(View):
     @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="POST", block=False))
     @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="POST", block=False))
     def post(self, request):
-        if getattr(request, "limited", False):
-            return _json(429, ok=False, reason="rate_limited")
-        token = authenticate_capability_token(request)
-        if token is None:
-            return _json(401, ok=False, reason="unauthorized")
+        token, refusal = _authenticate(request)
+        if refusal is not None:
+            return refusal
         body = parse_json_body(request)
         if body is None:
             return invalid_response({"__all__": ["malformed body"]})
@@ -251,17 +266,30 @@ class MatchResultAPIView(View):
         # Every write of the submission (the result, propagated bracket placeholders,
         # reconciled module MACs) names the link it came through: the actor alone is
         # ``token.created_by``, the same as a web-UI edit by the token's issuer.
-        marker = {"via_token": {"id": token.pk, "match": token.match.code}}
+        # The app runs during a game: robot lines it writes are gameplay and everything it
+        # touches (a reconciled module) involves this match.
+        marker = {
+            "via_token": {"id": token.pk, "match": token.match.code},
+            "context": "gameplay",
+            "context_match": {"id": token.match_id, "code": token.match.code},
+        }
         try:
             with audit_context(actor=token.created_by, additional_data=marker):
                 return self._submit(token, sub)
         except _TokenRefused:
             return _json(401, ok=False, reason="unauthorized")
+        except _Archived:
+            return _json(423, ok=False, reason="archived")
 
     def _submit(self, token, sub):
         replay = self._replay_response(token, sub)
         if replay is not None:
             return replay
+
+        # Replays above still answer: they report a write that landed before the archive.
+        # Fast path only; ``_commit`` re-checks under the tournament row lock.
+        if token.match.stage.league.tournament.is_archived:
+            return _json(423, ok=False, reason="archived")
 
         # Past here is NEW work, so a spent token must be refused before the CAS:
         # otherwise a consumed token with a fresh key could overwrite a reopened match.
@@ -314,8 +342,14 @@ class MatchResultAPIView(View):
     def _commit(self, match, payload, version, token):
         # The token lock spans the CAS: a revocation either commits first (nothing is
         # written) or waits and only governs later use. Expiry is not re-checked; it is
-        # not an operator action and the replay check already covers it.
+        # not an operator action and the replay check already covers it. The tournament
+        # row lock serialises the CAS with TournamentArchiveView the same way; it is taken
+        # first, as the tournament delete cascade does, so the two cannot deadlock.
         with transaction.atomic():
+            try:
+                lock_tournament(match.stage.league.tournament_id)
+            except TournamentArchived as exc:
+                raise _Archived from exc
             if _lock_token(token).revoked_at is not None:
                 raise _TokenRefused
             return commit_match_result_cas(
@@ -355,6 +389,9 @@ class MatchResultAPIView(View):
         current = Match.objects.get(pk=match.pk)
         if sub.matches_row(current, token.created_by_id):
             with transaction.atomic():
+                # Match revoke's tournament -> token order before propagation. This
+                # result already committed, so an archive must not refuse its reply.
+                lock_tournament(current.stage.league.tournament_id, refuse_archived=False)
                 locked = _lock_token(token)
                 if locked.revoked_at is not None:
                     raise _TokenRefused

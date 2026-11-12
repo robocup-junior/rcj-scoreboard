@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.utils import timezone
 
-from core.models import PendingToast, User, tournament_tz
+from core.archive import lock_tournament
+from core.models import Field, PendingToast, User, tournament_tz
 from soccer.models import Match
 from soccer.services.match_writes import (
     cleared_payload,
@@ -22,9 +23,11 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class ReopenOutcome:
-    """``reason`` is None on success, else ``"terminal_mismatch"`` or ``"version_mismatch"``."""
+    """``reason`` is None on success, else ``"terminal_mismatch"``, ``"version_mismatch"`` or
+    ``"field_not_shared"`` (``message`` says why)."""
 
     reason: str | None = None
+    message: str = ""
     toast_queued: bool = False
     propagation_failed: bool = False
 
@@ -38,12 +41,29 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
 
     ``durable=True`` makes a caller's surrounding ``atomic()`` fail loudly instead of
     turning the CAS + audit + toast into a savepoint. Propagation runs after the commit.
+    Raises ``core.archive.TournamentArchived`` when the tournament, read under its row
+    lock, is archived (#213); the view answers it like dispatch's archive check.
     """
     if not match.is_reopenable:
         return ReopenOutcome(reason="terminal_mismatch")
 
     before = snapshot(match)
     with transaction.atomic(durable=True):
+        # Field sharing edits and schedule writers hold this row too, so the field's
+        # leagues can't change between the check below and the reopen.
+        lock_tournament(match.stage.league.tournament_id)
+        if (
+            match.field_id
+            and not Field.usable_by(match.stage.league).filter(pk=match.field_id).exists()
+        ):
+            league = match.stage.league
+            return ReopenOutcome(
+                reason="field_not_shared",
+                message=(
+                    f"Field {match.field.name} no longer serves league {league.abbrev}: "
+                    f"share the field with {league.abbrev} again or move the match first."
+                ),
+            )
         updated = Match.objects.filter(
             pk=match.pk, version=submitted_version, status__in=Match.REOPENABLE_STATUSES
         ).update(**cleared_payload())

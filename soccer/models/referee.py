@@ -2,28 +2,28 @@
 
 import datetime
 import zoneinfo
+from decimal import Decimal
 
+from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxLengthValidator, MinValueValidator
+from django.core.validators import (
+    MaxLengthValidator,
+    MaxValueValidator,
+    MinValueValidator,
+)
 from django.db import models
+from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
+from core.affiliation import home_region, validate_organizations, validate_regions
+from core.audit import created_changes, log_bulk, not_yet_logged
 from soccer.models.match import Match
 
-#: What the audit log shows in place of host-only free text.
-REDACTED = "[redacted]"
-
-
-def redact_for_audit(value: str) -> str:
-    """auditlog ``mask_callable``: the default one keeps the second half of the text.
-
-    Blank values (``""``, or ``"None"`` for the missing side of a create/delete) stay
-    visible so the trail tells adding or clearing the text apart from editing it.
-    """
-    return value if value in ("", "None") else REDACTED
+#: 3.0 and up counts as experienced; the auto-placer and the labels read this one value.
+EXPERIENCED_LEVEL = Decimal("3.0")
 
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
@@ -43,11 +43,38 @@ class Referee(models.Model):
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100)
     active = models.BooleanField(default=True)
-    position = models.PositiveIntegerField(
+    experience_level = models.DecimalField(
+        max_digits=3,
+        decimal_places=1,
         null=True,
         blank=True,
-        validators=[MinValueValidator(1)],
-        help_text="Seniority ranking for display ordering (ties allowed).",
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
+        help_text="0–5, decimals allowed; 3.0 or more counts as experienced",  # noqa: RUF001
+    )
+    past_events = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="Past events refereed",
+        help_text="How many events this person has refereed before. For information only.",
+    )
+    organizations = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_organizations],
+        verbose_name="Organizations / schools",
+        help_text=(
+            "Schools or clubs this person belongs to (several allowed). Staff only, "
+            "never shown publicly."
+        ),
+    )
+    regions = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_regions],
+        help_text=(
+            "This person's RCJ regions, home region first (several allowed). Staff only, "
+            "never shown publicly."
+        ),
     )
     notes = models.TextField(
         blank=True,
@@ -55,11 +82,19 @@ class Referee(models.Model):
         max_length=1000,
         validators=[MaxLengthValidator(1000)],
         help_text=(
-            "Operational notes only. Do NOT store passport numbers, "
-            "emergency contacts, or other sensitive personal data."
+            "Internal notes for hosts. Don't enter ID or passport numbers, "
+            "health or emergency-contact data."
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    login_email = models.EmailField(
+        blank=True,
+        default="",
+        help_text=(
+            "Email the referee logs in with. The account is linked (``user``) when "
+            "they first log in with it; an existing account is linked at once."
+        ),
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -68,23 +103,50 @@ class Referee(models.Model):
         related_name="referee_records",
         help_text=(
             "Login account for this referee, used to show them their own "
-            "match schedule. Optional; set by linking an email on the form."
+            "match schedule. Optional; linked from ``login_email`` at first login."
         ),
     )
 
     class Meta:
         # nulls_last pinned explicitly so SQLite and PostgreSQL order alike.
-        ordering = [models.F("position").asc(nulls_last=True), "last_name", "first_name", "id"]
+        ordering = [
+            models.F("experience_level").desc(nulls_last=True),
+            "last_name",
+            "first_name",
+            "id",
+        ]
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(experience_level__isnull=True)
+                | models.Q(experience_level__gte=0, experience_level__lte=5),
+                name="referee_experience_level_0_to_5",
+            ),
             models.UniqueConstraint(
                 fields=["tournament", "user"],
                 condition=models.Q(user__isnull=False),
                 name="referee_one_account_per_tournament",
-            )
+            ),
+            # link_referees links one referee per login and skips the rest, so two
+            # referees in a tournament must not share a login email (any case).
+            models.UniqueConstraint(
+                models.F("tournament"),
+                Lower("login_email"),
+                condition=~models.Q(login_email=""),
+                name="referee_one_login_email_per_tournament",
+            ),
         ]
 
     def __str__(self):
         return f"{self.last_name}, {self.first_name}"
+
+    @property
+    def home_region(self) -> str:
+        """The first listed region, used for grouping and counting ("" when none)."""
+        return home_region(self.regions)
+
+    @property
+    def is_experienced(self) -> bool:
+        return self.experience_level is not None and self.experience_level >= EXPERIENCED_LEVEL
 
 
 class RefereeAvailability(models.Model):
@@ -312,19 +374,31 @@ def has_covering_availability(referee, match) -> bool:
     ).exists()
 
 
-def team_conflict_message(referee, match) -> str | None:
-    """Names every conflicted side, so a host doesn't fix one and then discover the other."""
-    sides = {"home": match.home_team_id, "away": match.away_team_id}
-    conflicted = set(
-        referee.conflicts.filter(
-            team_id__in=[tid for tid in sides.values() if tid is not None]
-        ).values_list("team_id", flat=True)
-    )
-    names = [side for side, tid in sides.items() if tid in conflicted]
-    if not names:
+def conflict_of_interest_label(match, team_ids) -> str | None:
+    """``"conflict of interest with the home team (Alpha)"`` for ``match``'s sides in ``team_ids``.
+
+    The one wording of the conflict rule (match page, schedule editor, model validation).
+    Names every conflicted side, so a host doesn't fix one and then discover the other,
+    and never the host-only ``reason``.
+    """
+    sides = [
+        f"{side} team ({getattr(match, f'{side}_team').name})"
+        for side in ("home", "away")
+        if getattr(match, f"{side}_team_id") is not None
+        and getattr(match, f"{side}_team_id") in team_ids
+    ]
+    if not sides:
         return None
-    suffix = "s" if len(names) > 1 else ""
-    return f"Referee has a conflict with the {' and '.join(names)} team{suffix}."
+    return f"conflict of interest with the {' and '.join(sides)}"
+
+
+def team_conflict_message(referee, match) -> str | None:
+    team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
+    conflicted = set(
+        referee.conflicts.filter(team_id__in=team_ids).values_list("team_id", flat=True)
+    )
+    label = conflict_of_interest_label(match, conflicted)
+    return f"Referee has a {label}." if label else None
 
 
 @receiver(m2m_changed, sender=MatchReferee)
@@ -338,3 +412,19 @@ def _validate_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **
     else:
         for r in Referee.objects.filter(pk__in=pk_set):
             MatchReferee(match=instance, referee=r).clean()
+
+
+@receiver(m2m_changed, sender=MatchReferee)
+def _log_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **kwargs):
+    """The add writes its rows with ``bulk_create``, which skips auditlog: log each one.
+
+    Removes need nothing: they delete the rows one by one, with signals.
+    """
+    if action != "post_add" or not pk_set:
+        return
+    rows = (
+        MatchReferee.objects.filter(referee=instance, match_id__in=pk_set)
+        if reverse
+        else MatchReferee.objects.filter(match=instance, referee_id__in=pk_set)
+    )
+    log_bulk(not_yet_logged(rows), action=LogEntry.Action.CREATE, changes_for=created_changes)

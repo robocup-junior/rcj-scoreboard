@@ -3,19 +3,44 @@
 {% block error_summary %}{% include "_error_summary.html" with summary_errors=file_errors %}{% endblock %}
 
 {% block form_fields %}
-<div class="alert alert-secondary">
-  <strong>CSV format:</strong> UTF-8 encoded, header row required, max 1 MB / 500 rows.
-  <br>
-  <strong>Columns (all required, any order):</strong>
-  <code>name</code>, <code>country</code>, <code>seed</code>,
-  <code>start_number</code>, <code>mentor_name</code>,
-  <code>mentor_email</code>, <code>members</code>.
-  <br>
-  <strong>Country:</strong> ISO-2 code (e.g. <code>SK</code>, <code>JP</code>).
-  <br>
-  <strong>Upsert:</strong> rows matching an existing team's name update it in place;
-  blank cells on updates leave the existing value alone.
-</div>
-
+<p class="small">
+  One row per team, with each further contact on its own line below it. Rows whose name
+  matches a team in {{ league.abbrev }} update it in place, and their blank cells leave the
+  existing value alone.
+</p>
 {{ block.super }}
+<div class="d-flex align-items-center gap-2 mb-2">
+  <span class="small text-muted">Not sure about the format?</span>
+  <a class="btn btn-sm btn-outline-secondary"
+     href="{% url 'tournament:team_import_template' slug=tournament.slug abbrev=league.abbrev %}" download>&darr; Download example CSV</a>
+</div>
+<details class="mb-3">
+  <summary class="small" style="cursor: pointer">What goes in each column</summary>
+  <p class="small mt-2 mb-1">
+    Every column except the three contact columns must be in the header row, in any order.
+  </p>
+  <table class="table table-sm small mb-2">
+    <tbody>
+      <tr><td style="width: 34%"><strong>name</strong></td><td>Required.</td></tr>
+      <tr><td><strong>country</strong></td><td>Required for new teams. Two-letter country code, e.g. <code>DE</code>, <code>SK</code>, <code>JP</code>.</td></tr>
+      <tr><td><strong>seed</strong>, <strong>start_number</strong></td><td>Optional whole numbers. Start numbers must be unique in the league.</td></tr>
+      <tr><td><strong>organizations</strong></td><td>Optional. Schools or clubs, separated by a semicolon. Blank leaves an existing team's list alone. Staff only, never shown publicly.</td></tr>
+      <tr><td><strong>regions</strong></td><td>Optional. RCJ regions by name or code, separated by <code>;</code>, e.g. <code>Germany; new-zealand</code>. The first is the home region. Anything not on the region list is an error. Blank leaves an existing team's regions alone.</td></tr>
+      <tr><td><strong>mentor_name</strong>, <strong>mentor_email</strong></td><td>Optional. For a team without contact lines, the email is added as a mentor contact.</td></tr>
+      <tr><td><strong>members</strong></td><td>Optional free text, saved for new teams only. For a team without contact lines, email addresses in it are added as member contacts.</td></tr>
+      <tr><td><strong>contact_kind</strong></td><td><code>mentor</code> or <code>member</code>.</td></tr>
+      <tr><td><strong>contact_name</strong></td><td>Optional.</td></tr>
+      <tr><td><strong>contact_email</strong></td><td>Required for a contact. Each address once per team.</td></tr>
+    </tbody>
+  </table>
+  <p class="small mb-1">
+    The team row can hold the team's first contact. Put each further contact on the next line,
+    with the team columns left empty. If a team has contact lines, they replace its contacts.
+    Without any, its contacts are kept.
+  </p>
+  <p class="small mb-0">
+    Older files with a quoted <code>contacts</code> cell (<code>mentor | Name | email@example.org</code>,
+    one per line) still work, but a team cannot use both.
+  </p>
+</details>
 {% endblock %}

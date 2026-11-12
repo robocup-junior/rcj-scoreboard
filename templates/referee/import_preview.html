@@ -26,11 +26,14 @@
     This does not stop the import; check that the windows are what you meant.
   </div>
 {% endif %}
+{% for note in file_warnings %}
+  <div class="alert alert-warning" role="status">{{ note }}</div>
+{% endfor %}
 {% if confirm_error %}
   <div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
 {% endif %}
 
-<form method="post" action="{% url 'tournament:referee_import_confirm' slug=tournament.slug %}">
+<form id="import-form" method="post" action="{% url 'tournament:referee_import_confirm' slug=tournament.slug %}">
   {% csrf_token %}
   <input type="hidden" name="preview_id" value="{{ preview_id }}">
   {% if overwrites %}
@@ -63,7 +66,10 @@
         <th scope="col">Action</th>
         <th scope="col">Name</th>
         <th scope="col">Active</th>
-        <th scope="col">Position</th>
+        <th scope="col">Experience</th>
+        <th scope="col">Past tournaments</th>
+        <th scope="col">Organizations</th>
+        <th scope="col">Regions</th>
         <th scope="col">Leagues</th>
         <th scope="col">Available</th>
         <th scope="col">Can't referee</th>
@@ -86,14 +92,17 @@
             {% elif row.active %}yes
             {% else %}<span class="text-muted">—</span>{% endif %}
           </td>
-          <td>{% if row.position_change %}{{ row.position_change }}{% elif row.position %}{{ row.position }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td>{% if row.experience_change %}{{ row.experience_change }}{% elif row.experience %}{{ row.experience }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td>{% if row.past_events_change %}{{ row.past_events_change }}{% elif row.past_events is not None %}{{ row.past_events }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td>{% if row.organizations_change %}<span class="ri-wrap">{{ row.organizations_change }}</span>{% else %}{% for org in row.organizations %}<div class="ri-wrap" title="{{ org }}">{{ org }}</div>{% empty %}<span class="text-muted">—</span>{% endfor %}{% endif %}</td>
+          <td>{% if row.regions_change %}{{ row.regions_change }}{% elif row.regions %}{{ row.regions|join:", " }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td>{% for code in row.leagues %}<code>{{ code }}</code> {% empty %}<span class="text-muted">—</span>{% endfor %}</td>
           <td>{% for window in row.windows %}<div class="ri-window">{{ window }}</div>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
           <td>{% for team in row.teams %}<div class="ri-wrap" title="{{ team }}">{{ team }}</div>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
         </tr>
         {% if row.errors %}
           <tr class="table-danger">
-            <td colspan="8" class="ri-note">
+            <td colspan="11" class="ri-note">
               <small class="ri-note-text d-block">
                 {% for label, msg in row.errors %}
                   <strong>{{ label }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
@@ -104,7 +113,7 @@
         {% endif %}
         {% if row.warnings %}
           <tr class="table-warning">
-            <td colspan="8" class="ri-note">
+            <td colspan="11" class="ri-note">
               <small class="ri-note-text d-block">
                 {% for label, msg in row.warnings %}
                   &#9888; <strong>{{ label }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
@@ -118,23 +127,29 @@
   </table>
   </div>
 
-  <div class="form-actions">
-    {% if not has_errors and importable %}
-      <button type="submit" class="btn btn-primary" id="import-go"{% if overwrites %} disabled{% endif %}>Import {{ importable }} referee{{ importable|pluralize }}</button>
-    {% endif %}
-    <a class="btn btn-outline-secondary" href="{% url 'tournament:referee_import' slug=tournament.slug %}">Upload a different file</a>
-    <a class="btn btn-outline-secondary" href="{% url 'tournament:referee_list' slug=tournament.slug %}">Cancel</a>
-  </div>
+  <p style="margin:12px 0 0"><a class="btn" href="{% url 'tournament:referee_import' slug=tournament.slug %}">Upload a different file</a></p>
 </form>
+{% endblock %}
 
-<script>
-  (function () {
-    var box = document.getElementById("confirm-overwrite");
-    var go = document.getElementById("import-go");
-    if (box && go) {
-      go.disabled = !box.checked;  // a browser may restore the box ticked
-      box.addEventListener("change", function () { go.disabled = !box.checked; });
-    }
-  })();
-</script>
+{% block page_actions %}
+  {% url 'tournament:referee_list' slug=tournament.slug as cancel %}
+  {% if not has_errors and importable %}
+    <div class="page-actions" role="group" aria-label="Page actions">
+      <a class="btn btn-outline-secondary page-actions-back" href="{{ cancel }}">Cancel</a>
+      <button type="submit" form="import-form" class="btn btn-primary page-actions-primary" id="import-go"{% if overwrites %} disabled{% endif %}>Import {{ importable }} referee{{ importable|pluralize }}</button>
+    </div>
+  {% else %}
+    {% include "_page_actions.html" with back_url=cancel %}
+  {% endif %}
+  {# After the button: page_actions renders after the content block. #}
+  <script>
+    (function () {
+      var box = document.getElementById("confirm-overwrite");
+      var go = document.getElementById("import-go");
+      if (box && go) {
+        go.disabled = !box.checked;  // a browser may restore the box ticked
+        box.addEventListener("change", function () { go.disabled = !box.checked; });
+      }
+    })();
+  </script>
 {% endblock %}

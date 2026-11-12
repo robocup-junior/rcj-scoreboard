@@ -3,8 +3,10 @@
 
 {% block tournament_actions %}
   <a class="btn" href="{% url 'soccer:schedule' slug=tournament.slug %}">Schedule</a>
+  <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
+    <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Calendar item blocks</a>
   {% endif %}
   {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
     <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
@@ -17,12 +19,30 @@
     </form>
   {% endif %}
   {% if "tournament.settings" in caps %}
+    <a class="btn" href="{% url 'tournament:archive' slug=tournament.slug %}">
+      {% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %}
+    </a>
     <a class="btn btn-outline-danger"
        href="{% url 'tournament:delete' slug=tournament.slug %}">Delete</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
+{% if schedule_teams %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Find your team's schedule</div></div>
+  <form method="get" class="panel-body d-flex gap-2 align-items-end">
+    <div class="flex-grow-1">
+      <label class="form-label" for="schedule-team">Team</label>
+      <select id="schedule-team" class="form-select" name="team" required>
+        <option value="">Choose a team</option>
+        {% for schedule_team in schedule_teams %}<option value="{{ schedule_team.pk }}">{{ schedule_team.league.abbrev }} · {{ schedule_team.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary" type="submit">Show schedule</button>
+  </form>
+</div>
+{% endif %}
 {% if "results.enter" in nav_soccer_caps %}
   <div class="mb-3">
     <a class="btn btn-primary"
@@ -38,7 +58,7 @@
   </div>
   <dl class="kv">
     <dt>Region</dt>
-    <dd>{{ tournament.region.name }}</dd>
+    <dd>{{ tournament.get_region_display }}</dd>
 
     <dt>Dates</dt>
     <dd class="mono">
@@ -61,7 +81,7 @@
     </dd>
 
 
-    <dt>Soccer third place</dt>
+    <dt>Third-place match in new knockout stages</dt>
     <dd>
       {% if tournament.has_third_place_match %}
         <span class="pill ok">enabled</span>

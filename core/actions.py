@@ -36,7 +36,15 @@ class Checklist(list):
     def warn(self, label, detail=""):
         self.append(Precondition(label, WARN, detail))
 
-    def fail(self, label, detail="", *, fix_url=None, fix_label=None, fix_cap=None):
+    def fail(
+        self,
+        label,
+        detail="",
+        *,
+        fix_url=None,
+        fix_label=None,
+        fix_cap=None,
+    ):
         self.append(Precondition(label, FAIL, detail, fix_url, fix_label, fix_cap))
 
     def check(self, condition, label, ok_detail="", fail_detail="", **fail_kwargs):
@@ -61,6 +69,11 @@ class ActionPlan:
     @property
     def can_run(self) -> bool:
         return self.preconditions.passes
+
+    @property
+    def blocked_reason(self) -> str:
+        """Why the submit button is disabled; only read while ``can_run`` is false."""
+        return "Resolve the failing preconditions above to enable this action."
 
     @property
     def summary(self) -> list[tuple[str, object]]:
@@ -95,8 +108,8 @@ def edit_stage_fix(stage, back_to_name: str) -> dict:
 
 
 def manage_teams_fix(stage) -> dict:
-    """Fix link to the stage's Teams & fixtures page (no round-trip: it has its own actions)."""
-    return fix_link(stage, "tournament:entry_list", "Manage teams")
+    """Fix link to the stage's Fixtures page (no round-trip: it has its own actions)."""
+    return fix_link(stage, "tournament:entry_list", "Open fixtures")
 
 
 def stage_type_label(stage) -> str:
@@ -142,12 +155,17 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
     def render_error(self, message: str, *, plan=None):
         return self.render_to_response(self.get_context_data(plan=plan, error_message=message))
 
-    def flash_autoplace_link(self, text: str, link_text: str) -> None:
+    def flash_autoplace_link(self, text: str, link_text: str, *, fixtures_url: str = "") -> None:
+        """Success flash ending in an Auto-place link, optionally after a "View fixtures" one."""
+        view = (
+            format_html('<a href="{}">View fixtures</a> · ', fixtures_url) if fixtures_url else ""
+        )
         messages.success(
             self.request,
             format_html(
-                '{} <a href="{}">{}</a>',
+                '{} {}<a href="{}">{}</a>',
                 text,
+                view,
                 self.url("tournament:stage_autoplace_confirm"),
                 link_text,
             ),

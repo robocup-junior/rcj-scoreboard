@@ -6,12 +6,14 @@ import copy
 import json
 import logging
 
+from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F
 from django.http import JsonResponse
 from django.utils import timezone
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import log_change
 from core.models import Stage
 from soccer.fixtures import resolve_downstream_placeholders
@@ -47,11 +49,28 @@ SCHEDULED_WITH_TEAMS = {
 
 
 def resolve_downstream_placeholders_best_effort(
-    match, *, actor, expected_feeder_version: int
+    match, *, actor, expected_feeder_version: int, unlocked: list | None = None
 ) -> bool:
-    """Propagate a committed result to dependent bracket rows; False only on an exception."""
+    """Propagate a committed result to dependent bracket rows.
+
+    False on an exception, or when the tournament was archived after the feeder write
+    committed: the dependent rows are then left as they are (#213).
+    ``unlocked``, if given, receives the codes of matches the write made playable (both teams
+    now set); it stays empty when propagation fails or rolls back.
+    """
+    placed_codes: list[str] = []
     try:
         with transaction.atomic():
+            # Tournament before match rows, the order every referee assignment write takes:
+            # propagation may unassign a referee whose conflict a filled slot reveals.
+            try:
+                lock_tournament(match.stage.league.tournament_id)
+            except TournamentArchived:
+                logger.warning(
+                    "Tournament archived before propagation from feeder %s; skipped.",
+                    match.code,
+                )
+                return False
             try:
                 fresh = Match.objects.select_for_update().get(pk=match.pk)
             except Match.DoesNotExist:
@@ -66,13 +85,15 @@ def resolve_downstream_placeholders_best_effort(
                     fresh.version,
                 )
                 return True
-            resolve_downstream_placeholders(fresh, actor=actor)
+            resolve_downstream_placeholders(fresh, actor=actor, unlocked=placed_codes)
     except Exception:
         logger.exception(
             "Downstream placeholder resolution failed for feeder %s; feeder write stood.",
             match.code,
         )
         return False
+    if unlocked is not None:
+        unlocked.extend(placed_codes)
     return True
 
 
@@ -94,11 +115,21 @@ def snapshot(match):
 
 def log_result_change(match, before, actor, *, additional_data=None):
     """Explicit auditlog UPDATE for the fields that moved since ``before``."""
-    changes = {
-        f: [str(before[f]), str(getattr(match, f))]
-        for f in MATCH_RESULT_AUDIT_FIELDS
-        if before[f] != getattr(match, f)
-    }
+    # The same diff auditlog's signal would write (field names, ``None`` and datetimes as
+    # elsewhere in the log), so result entries read like every other entry.
+    was = copy.copy(match)
+    for name, value in before.items():
+        setattr(was, name, value)
+    changes = (
+        model_instance_diff(
+            was,
+            match,
+            fields_to_check=[
+                match._meta.get_field(name).name for name in MATCH_RESULT_AUDIT_FIELDS
+            ],
+        )
+        or {}
+    )
     log_change(
         match,
         action=LogEntry.Action.UPDATE,
@@ -111,11 +142,14 @@ def log_result_change(match, before, actor, *, additional_data=None):
 def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
     """``UPDATE ... WHERE pk AND version``; on success refresh ``match``, audit, return True.
 
+    Raises ``core.archive.TournamentArchived`` when the tournament, read under its row
+    lock, is archived: the view's dispatch check ran before that lock (#213).
     Markers for the log entry come from the caller's ``core.audit.audit_context``.
     """
     before = snapshot(match)
     filters = {"pk": match.pk, "version": submitted_version, **(extra_filters or {})}
     with transaction.atomic():
+        lock_tournament(match.stage.league.tournament_id)
         # Same lock as stage-level destructive operations (unfreeze, fixture generation),
         # so they cannot wipe the row between the CAS and the "Saved" response.
         Stage.objects.select_for_update().filter(pk=match.stage_id).get()

@@ -20,6 +20,7 @@ from soccer.tests.factories import (
     RobotFactory,
 )
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -93,8 +94,8 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "field": None,
         "venue": None,  # deprecated alias read by soccer-referee-app
         "scheduled_start": None,
-        "duration_seconds": 1500,
-        "slot_duration_seconds": 1500,
+        "duration_seconds": 2400,
+        "slot_duration_seconds": 2400,
         "period_duration_seconds": 600,
         "half_time_duration_seconds": 300,
         "play_duration_seconds": 1200,
@@ -197,7 +198,8 @@ def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
 def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
     match = _inspected_match(stage, [PASS], [PASS], home_notes=["seen yesterday"])
     yesterday = tournament_today(stage.league.tournament) - dt.timedelta(days=1)
-    Inspection.objects.filter(robot__team=match.home_team).update(inspection_date=yesterday)
+    with unlogged_writes("test data: an inspection from yesterday"):
+        Inspection.objects.filter(robot__team=match.home_team).update(inspection_date=yesterday)
     body = get_detail(match)
     assert body["home_inspection_status"] == "missing"
     assert body["home_inspection_notes"] == []

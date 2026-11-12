@@ -1,8 +1,22 @@
 from django import forms
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 
 from soccer.inspection import normalize_mac
-from soccer.inspection_criteria import NUMBER, template_for
-from soccer.inspection_photos import normalize_robot_photo_upload
+from soccer.inspection_criteria import (
+    BATTERY,
+    BOOL,
+    CELL_TYPES,
+    MAX_BATTERY_CELLS,
+    resolve_battery,
+    template_for,
+)
+from soccer.inspection_photos import (
+    ROBOT_PHOTO_MAX_BYTES,
+    make_thumbnail,
+    strip_metadata,
+    validate_original,
+)
 from soccer.models import Inspection, LeagueInspectionProfile, Module, RobotPhoto
 
 
@@ -20,6 +34,7 @@ class LeagueInspectionProfileForm(forms.ModelForm):
             or LeagueInspectionProfile.Category.choices
         )
         self.fields["category"].choices = self.allowed_category_choices
+        self.fields["robots_per_team"].required = False  # see clean_robots_per_team
 
         default_category = LeagueInspectionProfile.default_category_for_league_type(league_type)
         default_robots = LeagueInspectionProfile.default_robots_per_team_for_league_type(
@@ -43,7 +58,7 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         allowed_values = {value for value, _label in self.allowed_category_choices}
         if category not in allowed_values:
             raise forms.ValidationError(
-                "Inspection category is not available for this league type."
+                "Inspection category is not available for this kind of league."
             )
         # Measurements are keyed by the category's criteria; switching categories
         # would hide every recorded measurement on the history pages.
@@ -64,58 +79,187 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         )
         if default_robots is not None:
             return default_robots
-        return self.cleaned_data["robots_per_team"]
+        robots = self.cleaned_data.get("robots_per_team")
+        if robots is None:  # left out: the Entry leagues are 1v1, so one robot per team
+            robots = LeagueInspectionProfile.default_robots_per_team_for_category(
+                self.cleaned_data.get("category")
+            )
+        if robots is None:
+            raise forms.ValidationError(self.fields["robots_per_team"].error_messages["required"])
+        return robots
 
 
 class RobotPhotoForm(forms.ModelForm):
-    MAX_IMAGE_BYTES = 10 * 1024 * 1024
+    MAX_IMAGE_BYTES = ROBOT_PHOTO_MAX_BYTES
 
     class Meta:
         model = RobotPhoto
-        fields = ["image", "caption"]
+        fields = ["image", "caption", "slot"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["slot"].required = False
+        self.thumbnail = None
+
+    def clean_slot(self):
+        return self.cleaned_data.get("slot") or RobotPhoto.SLOT_OTHER
 
     def clean_image(self):
         image = self.cleaned_data["image"]
         if image.size > self.MAX_IMAGE_BYTES:
-            raise forms.ValidationError("Photo is too large (maximum 10 MB).")
+            raise forms.ValidationError(
+                f"Photo is too large (maximum {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
+            )
+        validate_original(image)
         try:
-            return normalize_robot_photo_upload(image)
-        except (OSError, ValueError) as exc:
+            # GPS, camera and owner metadata are dropped before anything is stored; the
+            # pixels are untouched. The thumbnail is made from the stripped bytes too.
+            image.seek(0)
+            image = SimpleUploadedFile(
+                image.name, strip_metadata(image.read()), content_type=image.content_type
+            )
+            self.thumbnail = make_thumbnail(image)
+        except Image.DecompressionBombError as exc:
+            raise forms.ValidationError("Photo has too many pixels.") from exc
+        except (OSError, ValueError, SyntaxError) as exc:
             raise forms.ValidationError("Upload a valid image file.") from exc
+        return image
+
+
+def _battery_fields(crit):
+    """The three ways to enter a battery voltage, as separate optional fields."""
+    key = f"crit_{crit.key}"
+    return {
+        f"{key}_cell_type": forms.ChoiceField(
+            label="Battery: cell type (chemistry)",
+            required=False,
+            choices=[("", "---------"), *((k, label) for k, (label, _n, _f) in CELL_TYPES.items())],
+            help_text=(
+                f"Enter the battery one way only. {crit.rule}. By cells the nominal voltage "
+                "is computed from the cell type and count. A measured voltage may reach the "
+                "full-charge voltage of the allowed pack of that cell type."
+            ),
+        ),
+        f"{key}_cells": forms.IntegerField(
+            label="Battery: number of cells",
+            required=False,
+            min_value=1,
+            max_value=MAX_BATTERY_CELLS,
+        ),
+        key: forms.DecimalField(
+            label=f"Battery: nominal voltage ({crit.unit})",
+            required=False,
+            min_value=0,
+            max_digits=7,
+            decimal_places=2,
+            help_text="Typed from the pack's label, not a meter reading.",
+        ),
+        f"{key}_measured": forms.DecimalField(
+            label=f"Battery: measured voltage ({crit.unit})",
+            required=False,
+            min_value=0,
+            max_digits=7,
+            decimal_places=2,
+        ),
+        f"{key}_tolerance": forms.DecimalField(
+            label="Battery: tolerance of the measurement (%), instead of the cell type",
+            required=False,
+            min_value=0,
+            max_value=50,
+            max_digits=5,
+            decimal_places=2,
+            help_text=(
+                "Optional alternative to the cell type: the measured voltage may exceed the "
+                "limit by this percentage."
+            ),
+        ),
+    }
 
 
 def build_inspection_form_class(category: str):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``."""
     fields = {}
     for crit in template_for(category):
-        if crit.kind == NUMBER:
-            fields[f"crit_{crit.key}"] = forms.DecimalField(
+        key = f"crit_{crit.key}"
+        if crit.kind == BATTERY:
+            fields.update(_battery_fields(crit))
+        elif crit.kind == BOOL:
+            fields[key] = forms.NullBooleanField(
+                label=crit.label, required=False, help_text=crit.rule
+            )
+        else:
+            fields[key] = forms.DecimalField(
                 label=f"{crit.label} ({crit.unit})" if crit.unit else crit.label,
                 required=False,
                 min_value=0,
                 max_digits=7,
                 decimal_places=2,
+                help_text=crit.rule,
             )
-        else:
-            fields[f"crit_{crit.key}"] = forms.NullBooleanField(label=crit.label, required=False)
 
     # Blank first choice so an untouched submit cannot certify the robot.
     fields["result"] = forms.ChoiceField(choices=[("", "---------"), *Inspection.Result.choices])
     fields["notes"] = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
+    def resolve_batteries(self):
+        """Resolve each battery criterion's inputs; a mixed or partial entry is an error."""
+        self.batteries = {}
+        for crit in template_for(category):
+            if crit.kind != BATTERY:
+                continue
+            key = f"crit_{crit.key}"
+            data = self.cleaned_data
+            try:
+                self.batteries[crit.key] = resolve_battery(
+                    nominal=data.get(key),
+                    cell_type=data.get(f"{key}_cell_type") or "",
+                    cells=data.get(f"{key}_cells"),
+                    measured=data.get(f"{key}_measured"),
+                    tolerance_pct=data.get(f"{key}_tolerance"),
+                    limit=crit.limit,
+                    measured_allowance=crit.measured_allowance,
+                )
+            except ValueError as exc:
+                self.add_error(key, str(exc))
+
+    def measurement_rows(self):
+        """``(criterion, values, passed, inputs)`` per criterion of the validated form."""
+        rows = []
+        for crit in template_for(category):
+            tolerance, max_allowed, inputs = None, None, {}
+            if crit.kind == BATTERY:
+                raw, tolerance, max_allowed, inputs = self.batteries.get(
+                    crit.key, (None, None, None, {})
+                )
+            else:
+                raw = self.cleaned_data.get(f"crit_{crit.key}")
+            values = crit.values(raw)
+            rows.append(
+                (
+                    crit,
+                    values,
+                    crit.evaluate(**values, tolerance_pct=tolerance, max_allowed=max_allowed),
+                    inputs,
+                )
+            )
+        return rows
+
     def clean(self):
         # PASS alongside a failing measurement is contradictory; CONDITIONAL is the override.
         cleaned = forms.Form.clean(self)
-        if cleaned.get("result") != Inspection.Result.PASS:
+        self.resolve_batteries()
+        if self.errors or cleaned.get("result") != Inspection.Result.PASS:
             return cleaned
-        for crit in template_for(category):
-            if crit.evaluate(**crit.values(cleaned.get(f"crit_{crit.key}"))) is False:
+        for crit, _values, passed, _inputs in self.measurement_rows():
+            if passed is False:
                 raise forms.ValidationError(
                     f"Result 'Pass' contradicts the failing measurement '{crit.label}'. "
                     "Record Fail, or Conditional for an explicit override."
                 )
         return cleaned
 
+    fields["resolve_batteries"] = resolve_batteries
+    fields["measurement_rows"] = measurement_rows
     fields["clean"] = clean
     return type("InspectionRecordForm", (forms.Form,), fields)
 

@@ -20,6 +20,7 @@ from soccer.fixtures import FixtureGenerationError
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -146,7 +147,8 @@ class TestConfirmPage:
     def test_withdrawn_team_left_out_of_standings_preview(self, host_client, swiss):
         stage, (winner, *others) = swiss(names=["A_winner", "B_active", "C_active", "D_active"])
         play_round(stage, 1, [(winner, others[0]), (others[1], others[2])])
-        stage.entries.filter(team=winner).update(status=StageEntry.Status.WITHDRAWN)
+        with unlogged_writes("test data: a withdrawn team"):
+            stage.entries.filter(team=winner).update(status=StageEntry.Status.WITHDRAWN)
         resp = host_client.get(_url(stage))
         names = [row.team_name for row in resp.context["plan"].top_standings]
         assert set(names) <= {"B_active", "C_active", "D_active"}
@@ -187,7 +189,8 @@ def _drop_config(stage, teams):
 
 
 def _leave_one_team(stage, teams):
-    stage.entries.exclude(team=teams[0]).update(status=StageEntry.Status.WITHDRAWN)
+    with unlogged_writes("test data: withdrawn teams"):
+        stage.entries.exclude(team=teams[0]).update(status=StageEntry.Status.WITHDRAWN)
 
 
 def _leave_round_1_open(stage, teams):
@@ -200,7 +203,8 @@ def _play_every_round(stage, teams):
 
 
 def _play_two_of_two_rounds(stage, teams):
-    SoccerStageConfig.objects.filter(stage=stage).update(swiss_rounds=2)
+    with unlogged_writes("test data: a two-round Swiss stage"):
+        SoccerStageConfig.objects.filter(stage=stage).update(swiss_rounds=2)
     for index in (1, 2):
         play_round(stage, index, [teams[:2], teams[2:]])
 
@@ -214,7 +218,7 @@ class TestFixLinks:
         ("tweak", "label", "url_name", "loops_back"),
         [
             (_drop_config, "Number of Swiss rounds", "tournament:stage_edit", True),
-            (_leave_one_team, "At least 2 active entries", "tournament:entry_list", False),
+            (_leave_one_team, "At least 2 active teams", "tournament:entry_list", False),
             (None, "Round 1 has been generated", "tournament:stage_generate_fixtures_confirm",
              False),
             (_leave_round_1_open, "Previous round complete", "soccer:stage_progress", False),
@@ -269,7 +273,7 @@ class TestPost:
         [flash] = [str(m) for m in get_messages(resp.wsgi_request)]
         assert "Generated round 2 with 2 matches." in flash
         assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in flash
-        assert "Auto-place the new matches." in flash
+        assert "Schedule automatically the new matches." in flash
 
     def test_odd_n_creates_bye(self, host_client, swiss):
         stage, teams = swiss(3, rounds=4)
@@ -347,7 +351,7 @@ class TestPostGeneratorErrors:
         body = resp.content.decode()
         assert resp.status_code == 200
         assert "database integrity error" in body
-        assert "contact an operator" in body
+        assert "site administrators" in body
         assert "secret-schema-detail" not in body
         assert any(
             "IntegrityError" in r.getMessage() and "secret-schema-detail" in r.getMessage()

@@ -8,6 +8,7 @@ from core.tests.factories import StageFactory
 from soccer import scheduling
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import MIN25, eligible_referee, scheduled_match
+from tests.audit_guard import unlogged_writes
 
 
 def _dt(h, m=0, s=0):
@@ -18,7 +19,7 @@ def _dt(h, m=0, s=0):
 @pytest.mark.parametrize(
     "override_seconds, expected_seconds",
     [
-        pytest.param(None, (1500, 600, 300), id="template-slot"),
+        pytest.param(None, (2400, 600, 300), id="template-slot"),
         pytest.param(1020, (1020, 510, 0), id="shorter-override-halves-the-slot"),
         pytest.param(1021, (1021, 510, 0), id="odd-second-slot-uses-whole-second-periods"),
         pytest.param(0, (0, 600, 300), id="zero-override-keeps-template-clock"),
@@ -42,13 +43,13 @@ def test_effective_match_timing(override_seconds, expected_seconds):
     [
         pytest.param((_dt(9, 0, 13), _dt(12)), [], [], _dt(9, 1), id="rounds-up-to-whole-minute"),
         pytest.param(
-            (_dt(9, 40), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 30), id="end-hits-blocker"
+            (_dt(9, 40), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 25), id="end-hits-blocker"
         ),
         pytest.param(
             (_dt(9, 30), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(9, 30), id="fits-before"
         ),
         pytest.param(
-            (_dt(10, 29), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 30), id="one-minute-early"
+            (_dt(10, 29), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 29), id="after-blocker"
         ),
     ],
 )
@@ -61,7 +62,6 @@ def test_earliest_valid_start(window, field_busy, team_busy, expected):
             duration=MIN25,
             field_occupancy_in_window=busy,
             team_occupancy_combined=team_busy,
-            break_between_matches=datetime.timedelta(minutes=5),
         )
         assert got == expected
 
@@ -80,7 +80,8 @@ def _no_availability(ref, match):
 
 
 def _short_availability(ref, match):
-    ref.availability.update(ends_at=match.scheduled_start + datetime.timedelta(minutes=10))
+    with unlogged_writes("test data: a short availability window"):
+        ref.availability.update(ends_at=match.scheduled_start + datetime.timedelta(minutes=10))
 
 
 def _home_conflict(ref, match):

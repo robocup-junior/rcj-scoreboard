@@ -2,12 +2,14 @@
 
 import csv
 from functools import cached_property
+from itertools import batched
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from auditlog.models import LogEntry
 from django.http import StreamingHttpResponse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.generic import ListView, View
 
 from core.activity import (
@@ -17,24 +19,21 @@ from core.activity import (
     activity_queryset,
     change_rows,
     filter_choices,
+    record_states,
     snapshot_rows,
     who_label,
 )
+from core.csv_safe import csv_safe
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 
 UPDATE = LogEntry.Action.UPDATE
 CREATE = LogEntry.Action.CREATE
-CSV_COLUMNS = ["when", "who", "action", "kind", "object", "changes"]
+CSV_COLUMNS = ["when", "who", "action", "kind", "object", "changes", "before", "after"]
 
 
 def _action(entry) -> tuple[str, str]:
     return ACTIONS.get(entry.action, (entry.get_action_display(), "mute"))
-
-
-def _csv_safe(value: str) -> str:
-    """Stop spreadsheets from running user-typed names that start like formulas."""
-    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
 class Echo:
@@ -64,6 +63,8 @@ class ActivityListView(_ActivityMixin, ListView):
         flt = self.activity_filter
         fk_names = {}
         tz = ZoneInfo(self.tournament.timezone)
+        # Before the Change column: it prefetches the foreign-key names both columns show.
+        states = record_states(ctx["page_obj"], fk_names, tz=tz)
         rows = []
         for entry in ctx["page_obj"]:
             # Updates show a diff, created rows a few of their values, deleted rows nothing.
@@ -78,6 +79,8 @@ class ActivityListView(_ActivityMixin, ListView):
                     "changes": changes,
                     "summary": values[:SUMMARY_FIELDS],
                     "more": max(len(values) - SUMMARY_FIELDS, 0),
+                    "before": states.get(entry.pk, (None, None))[0],
+                    "after": states.get(entry.pk, (None, None))[1],
                 }
             )
         ctx["rows"] = rows
@@ -95,28 +98,33 @@ class ActivityCsvView(_ActivityMixin, View):
             fk_names = {}
             writer = csv.writer(Echo())
             yield writer.writerow(CSV_COLUMNS)
-            for entry in self.get_queryset().iterator(chunk_size=500):
-                if entry.action == UPDATE:
-                    changes = "; ".join(
-                        f"{f}: {old} → {new}" for f, old, new in change_rows(entry, fk_names, tz=tz)
-                    )
-                else:
-                    changes = "; ".join(
-                        f"{f}: {value}" for f, value in snapshot_rows(entry, fk_names, tz=tz)
-                    )
-                yield writer.writerow(
-                    [
-                        timezone.localtime(entry.timestamp, tz).isoformat(),
-                        _csv_safe(who_label(entry)),
-                        _action(entry)[0],
-                        entry.content_type.name,
-                        _csv_safe(entry.object_repr),
-                        changes,
-                    ]
-                )
+            for chunk in batched(self.get_queryset().iterator(chunk_size=500), 500, strict=False):
+                states = record_states(chunk, fk_names, tz=tz)
+                for entry in chunk:
+                    yield writer.writerow(_csv_row(entry, states.get(entry.pk), fk_names, tz))
 
         response = StreamingHttpResponse(lines(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = (
-            f'attachment; filename="activity-{self.tournament.slug}.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"activity-{self.tournament.slug}.csv"
         )
         return response
+
+
+def _csv_row(entry, states, fk_names, tz) -> list[str]:
+    if entry.action == UPDATE:
+        changes = "; ".join(
+            f"{f}: {old} → {new}" for f, old, new in change_rows(entry, fk_names, tz=tz)
+        )
+    else:
+        changes = "; ".join(f"{f}: {value}" for f, value in snapshot_rows(entry, fk_names, tz=tz))
+    before, after = states or (None, None)
+    return [
+        timezone.localtime(entry.timestamp, tz).isoformat(),
+        csv_safe(who_label(entry)),
+        _action(entry)[0],
+        entry.content_type.name,
+        csv_safe(entry.object_repr),
+        csv_safe(changes),
+        csv_safe(before.text()) if before else "",
+        csv_safe(after.text()) if after else "",
+    ]

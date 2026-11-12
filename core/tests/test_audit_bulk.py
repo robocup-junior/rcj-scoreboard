@@ -14,7 +14,6 @@ from django.utils import timezone
 from core.models import League, StageEntry
 from core.tests.factories import (
     LeagueFactory,
-    RegionFactory,
     TeamFactory,
     UserFactory,
 )
@@ -27,7 +26,13 @@ from soccer.fixtures import generate_round_robin
 from soccer.models import Match, MatchReferee
 from soccer.services.match_reopen import reopen_match
 from soccer.tests.catigoal_fixtures import feed
-from soccer.tests.factories import MatchFactory, RefereeFactory, make_soccer_stage
+from soccer.tests.factories import (
+    MatchFactory,
+    ModuleFactory,
+    RefereeFactory,
+    RobotFactory,
+    make_soccer_stage,
+)
 from soccer.tests.scheduling_helpers import (
     eligible_referee,
     open_field,
@@ -35,6 +40,7 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
 )
 from soccer.tests.test_catigoal_committer import _import, _republish
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -99,6 +105,25 @@ def test_bulk_copy_entries_logs_create_per_entry(host_client, stage, host):
     assert new_entries(before, StageEntry, LogEntry.Action.CREATE).count() == 3
 
 
+def test_first_stage_logs_create_per_entered_team(host_client, league, host):
+    teams = TeamFactory.create_batch(3, league=league)
+    before = snapshot()
+    url = reverse(
+        "tournament:stage_create",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+
+    host_client.post(url, {"name": "Swiss", "stage_type": "swiss", "swiss_rounds": 2})
+
+    stage = league.stages.get()
+    created = new_entries(before, StageEntry, LogEntry.Action.CREATE)
+    assert sorted(e.object_pk for e in created) == sorted(str(e.pk) for e in stage.entries.all())
+    assert len(created) == len(teams)
+    assert {e.changes_dict["team"][1] for e in created} == {str(t.pk) for t in teams}
+    assert {e.additional_data["tournament_id"] for e in created} == {league.tournament_id}
+    assert {e.actor for e in created} == {host}
+
+
 def test_bulk_copy_does_not_log_a_racing_entry_twice(host_client, stage):
     racer, other = TeamFactory(league=stage.league), TeamFactory(league=stage.league)
     real_bulk_create = StageEntry.objects.bulk_create
@@ -132,10 +157,14 @@ def test_autoplace_reset_logs_cleared_schedule(tournament, stage):
     before = snapshot()
     actor = UserFactory()
 
-    # No eligible referee, so the cleared match stays unplaced.
+    # No eligible referee: the match is cleared, then placed again without one.
     scheduling.autoplace_stage(stage, mode="reset", actor=actor)
 
-    (entry,) = new_entries(before, Match, LogEntry.Action.UPDATE)
+    (entry,) = [
+        e
+        for e in new_entries(before, Match, LogEntry.Action.UPDATE)
+        if e.changes_dict.get("field", [None, None])[1] == "None"  # the clearing entry
+    ]
     assert entry.object_pk == str(match.pk)
     assert entry.changes_dict == {
         "scheduled_start": [old_start, "None"],
@@ -206,7 +235,6 @@ def test_auto_seed_logs_entries(host_client, league, host):
 
 
 def test_catigoal_new_matches_logged():
-    RegionFactory(slug="europe")
     actor = UserFactory()
     before = snapshot()
 
@@ -221,7 +249,6 @@ def test_catigoal_new_matches_logged():
 
 
 def test_catigoal_external_ref_only_change_is_logged():
-    RegionFactory(slug="europe")
     actor = UserFactory()
     _import(actor, "RCJE26")
     match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcje26")
@@ -251,7 +278,7 @@ def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
         kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
     )
     rows = "".join(
-        f"{round_.name},{t.name},{map_.name},{field.name},2026-07-17T09:0{i},1\n"
+        f"{round_.name},{t.name},{map_.name},{field.name},{tournament.start_date}T09:0{i},1\n"
         for i, t in enumerate(teams)
     )
     upload = io.BytesIO(("Round,Team,Map,Field,StartTime,NormalizationGroupId\n" + rows).encode())
@@ -283,7 +310,7 @@ def test_reopen_entry_is_scoped(stage):
     reopen_match(match=match, actor=actor, submitted_version=match.version)
 
     (entry,) = new_entries(before, Match)
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "event": "match_reopen",
         "tournament_id": stage.league.tournament_id,
     }
@@ -331,7 +358,6 @@ def test_autoplace_placement_logs_referee_create(tournament, league, stage):
 
 
 def test_catigoal_referee_sync_logs_create_and_role_change():
-    RegionFactory(slug="europe")
     actor = UserFactory()
     _import(actor, "RCJI25")
     match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcji25")
@@ -356,3 +382,56 @@ def test_catigoal_referee_sync_logs_create_and_role_change():
     for entry in (created, updated):
         assert entry.additional_data["tournament_id"] == tournament_id
         assert entry.actor == actor
+
+
+def test_field_delete_logs_the_cleared_match_field(host_client, tournament, stage, host):
+    field = open_field(tournament)
+    field.leagues.add(stage.league)
+    match = scheduled_match(stage, field=field)
+    other = MatchFactory(stage=stage)  # not on the field: untouched
+    before = snapshot()
+
+    response = host_client.post(
+        reverse(
+            "tournament:field_delete",
+            kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": field.pk},
+        )
+    )
+
+    assert response.status_code == 302
+    (entry,) = new_entries(before, Match, LogEntry.Action.UPDATE)
+    assert entry.object_pk == str(match.pk) != str(other.pk)
+    assert entry.changes_dict == {"field": [str(field.pk), "None"]}
+    assert entry.additional_data["tournament_id"] == tournament.pk
+    assert entry.actor == host
+
+
+def test_m2m_add_logs_the_new_referee_rows(stage, league):
+    match = scheduled_match(stage)
+    referee = eligible_referee(league)
+    before = snapshot()
+
+    match.referees.add(referee, through_defaults={"role": MatchReferee.Role.MAIN})
+
+    row = MatchReferee.objects.get(match=match, referee=referee)
+    (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
+    assert entry.object_pk == str(row.pk)
+    assert entry.changes_dict["role"] == ["None", "main"]
+
+
+def test_tournament_delete_logs_no_cleared_field_noise(host_client, tournament, stage, host):
+    field = open_field(tournament)
+    field.leagues.add(stage.league)
+    match = scheduled_match(stage, field=field)
+    robot = RobotFactory(team=match.home_team)
+    ModuleFactory(tournament=tournament, robot=robot)
+    before = snapshot()
+
+    response = host_client.post(
+        reverse("tournament:delete", kwargs={"slug": tournament.slug}),
+        {"confirm_slug": tournament.slug},
+    )
+
+    assert response.status_code == 302
+    updates = LogEntry.objects.exclude(pk__in=before).filter(action=LogEntry.Action.UPDATE)
+    assert [(e.content_type.model, e.changes_dict) for e in updates] == []

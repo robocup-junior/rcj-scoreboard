@@ -9,19 +9,25 @@ import io
 import logging
 import uuid
 import zoneinfo
+from decimal import Decimal
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.affiliation import region_name
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import import_context
 from core.crud import FormPageMixin
+from core.csv_safe import csv_safe
 from core.forms.referee import RefereeImportUploadForm
-from core.mixins import CapabilityRequiredMixin
-from core.models import League, Team, Tournament
+from core.mixins import CapabilityRequiredMixin, archived_response
+from core.models import League, Team
 from core.referee_import import (
     COLUMNS,
     assignment_problems,
@@ -32,11 +38,11 @@ from core.referee_import import (
     windows_from_iso,
 )
 from core.roles import Cap, Sport
+from soccer.assignments import UnassignNeedsConfirmation, update_conflicts
 from soccer.models import (
     Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
-    RefereeTeamConflict,
 )
 from soccer.models.referee import check_window_in_tournament, format_window
 
@@ -46,7 +52,10 @@ logger = logging.getLogger(__name__)
 _DIFF_LABELS = {
     "name": "name",
     "active": "active",
-    "position": "position",
+    "experience": "experience",
+    "past_events": "past tournaments",
+    "organizations": "organizations",
+    "regions": "regions",
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
@@ -56,18 +65,25 @@ _ERROR_LABELS = {
     "first_name": "First name",
     "last_name": "Last name",
     "active": "Active",
-    "position": "Position",
+    "experience": "Experience",
+    "past_events": "Past tournaments",
+    "organizations": "Organizations",
+    "regions": "Regions",
     "eligible_leagues": "Leagues",
     "available_windows": "Available",
     "cannot_host": "Can't referee",
     "name": "Name",
     "assignments": "Match assignments",
+    "unassign": "Unassigned",
     "__all__": "Row",
 }
 # ``ParsedRow.data`` key -> the file column that supplies it.
 _COLUMN_OF = {
     "active": "active",
-    "position": "position",
+    "experience": "experience",
+    "past_events": "past_events",
+    "organizations": "organizations",
+    "regions": "regions",
     "league_ids": "eligible_leagues",
     "windows": "available_windows",
     "conflict_team_ids": "cannot_host",
@@ -102,8 +118,14 @@ def _display_rows(rows, tournament) -> list[dict]:
                 # carries "before → after" when the file changes the value.
                 "active": data.get("active"),
                 "active_change": row.diff.get("active", ""),
-                "position": data.get("position"),
-                "position_change": row.diff.get("position", ""),
+                "experience": data.get("experience"),
+                "experience_change": row.diff.get("experience", ""),
+                "past_events": data.get("past_events"),
+                "past_events_change": row.diff.get("past_events", ""),
+                "organizations": data.get("organizations") or [],
+                "organizations_change": row.diff.get("organizations", ""),
+                "regions": [region_name(code) for code in data.get("regions") or []],
+                "regions_change": row.diff.get("regions", ""),
                 "errors": [(_ERROR_LABELS.get(key, key), text) for key, text in row.errors.items()],
                 "warnings": [
                     (_ERROR_LABELS.get(key, key), text) for key, text in row.warnings.items()
@@ -143,9 +165,21 @@ def template_rows(tournament) -> list[list[str]]:
     windows = [f"{day_one:%Y-%m-%d} 09:00-17:00"]
     if tournament.end_date > day_one:
         windows.append(f"{day_one + datetime.timedelta(days=1):%Y-%m-%d} 09:00-12:00")
+    # League codes are host-typed; everything else here is a literal or a date.
     return [
-        ["Mia", "Schulz", "yes", "1", ", ".join(codes[:2]), "; ".join(windows), ""],
-        ["Tim", "Roth", "yes", "", ", ".join(codes[:1]), "", ""],
+        [
+            "Mia",
+            "Schulz",
+            "yes",
+            "3.5",
+            "4",
+            "Gymnasium Nord; Robo Club Zilina",
+            "Slovakia",
+            csv_safe(", ".join(codes[:2])),
+            "; ".join(windows),
+            "",
+        ],
+        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", ""],
     ]
 
 
@@ -165,8 +199,8 @@ class RefereeImportTemplateView(_RefereeImportAccessMixin, View):
         writer.writerow(COLUMNS)
         writer.writerows(template_rows(self.tournament))
         response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = (
-            f'attachment; filename="referees-{self.tournament.slug}.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"referees-{self.tournament.slug}.csv"
         )
         return response
 
@@ -205,7 +239,13 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
 
         display_rows = _display_rows(parsed.rows, self.tournament)
         preview_id = uuid.uuid4().hex
-        context = _preview_context(self, display_rows, parsed.summary, preview_id=preview_id)
+        context = _preview_context(
+            self,
+            display_rows,
+            parsed.summary,
+            preview_id=preview_id,
+            file_warnings=parsed.file_warnings,
+        )
         if not context["has_errors"] and context["importable"]:
             self.request.session[_session_key_for(self.tournament)] = {
                 "preview_id": preview_id,
@@ -276,8 +316,10 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         # Popped before any work: every outcome (success or failure) consumes the stash.
         request.session.pop(key)
         try:
-            with transaction.atomic():
+            with import_context("referee_csv"), transaction.atomic():
                 self.apply(stash["rows"], set(stash["columns"]))
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
         except _ImportAborted as exc:
             return self.fail(f"Import aborted: {exc} No rows were committed.")
         except IntegrityError:
@@ -308,8 +350,9 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         # Unchanged rows matched the referee as it was at preview: nothing to write.
         rows = [row for row in rows if row["action"] in ("create", "update")]
         # Serialise concurrent confirms on this tournament, then re-check everything
-        # that could have changed since the preview before writing a single row.
-        tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+        # that could have changed since the preview before writing a single row,
+        # starting with an archive that landed after dispatch's check.
+        tournament = lock_tournament(self.tournament.pk)
         self.check_windows(tournament, rows, columns)
         updates = [row for row in rows if row["action"] == "update"]
         referees = {
@@ -355,9 +398,13 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             is_new = referee.pk is None
             fields = {"first_name": data["first_name"], "last_name": data["last_name"]}
             # A column the file lacks leaves that field as it is now, not as it was at preview.
-            for field in ("active", "position"):
+            for field in ("active", "experience", "past_events", "organizations", "regions"):
                 if is_new or field in columns:
                     fields[field] = data[field]
+            if fields.get("experience") is not None:
+                fields["experience"] = Decimal(fields["experience"])
+            if "experience" in fields:
+                fields["experience_level"] = fields.pop("experience")
             changed = (
                 fields if is_new else {k: v for k, v in fields.items() if getattr(referee, k) != v}
             )
@@ -414,14 +461,24 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 ),
             )
         if is_new or "cannot_host" in columns:
-            _sync(
-                referee.conflicts.all(),
-                key=lambda row: row.team_id,
-                wanted=data["conflict_team_ids"],
-                create=lambda team_id: RefereeTeamConflict.objects.create(
-                    referee=referee, team_id=team_id
-                ),
-            )
+            # The in-app rule: a new conflict unassigns the referee from upcoming matches
+            # of that team. Only the matches the preview listed may go.
+            wanted = set(data["conflict_team_ids"])
+            have = set(referee.conflicts.values_list("team_id", flat=True))
+            try:
+                update_conflicts(
+                    referee,
+                    add=wanted - have,
+                    remove=have - wanted,
+                    unassign=data.get("unassign_match_ids", []),
+                )
+            except UnassignNeedsConfirmation as exc:
+                codes = ", ".join(match.code for match in exc.matches)
+                raise _ImportAborted(
+                    f"{referee.first_name} {referee.last_name} is now also assigned to {codes} "
+                    "with a team the file marks as a conflict (not shown in the preview). "
+                    "Please re-upload."
+                ) from None
 
     def fail(self, message):
         logger.warning(

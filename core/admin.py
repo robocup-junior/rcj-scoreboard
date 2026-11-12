@@ -3,15 +3,16 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
+from core.archive import lock_tournament
 from core.forms.tournament import clean_league_type_scoring, rescue_subleague_field
 from core.models import (
     Field,
     League,
-    Region,
     RegionAdmin,
     Stage,
     StageEntry,
     Team,
+    TeamContact,
     Tournament,
     TournamentMembership,
     _leagues_error,
@@ -46,25 +47,13 @@ class UserModelAdmin(BaseUserAdmin):
     )
 
 
-@admin.register(Region)
-class RegionModelAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "country_list", "created_at")
-    search_fields = ("name", "slug")
-    prepopulated_fields = {"slug": ("name",)}
-    readonly_fields = ("created_at",)
-
-    @admin.display(description="Countries")
-    def country_list(self, obj):
-        return ", ".join(str(c) for c in obj.country_codes) or "\u2014"
-
-
 @admin.register(RegionAdmin)
 class RegionAdminModelAdmin(admin.ModelAdmin):
     list_display = ("user", "region", "granted_at")
     list_filter = ("region",)
-    list_select_related = ("user", "region")
-    search_fields = ("user__email", "region__name")
-    autocomplete_fields = ("user", "region")
+    list_select_related = ("user",)
+    search_fields = ("user__email", "region")
+    autocomplete_fields = ("user",)
     readonly_fields = ("granted_at",)
 
 
@@ -72,16 +61,14 @@ class RegionAdminModelAdmin(admin.ModelAdmin):
 class TournamentModelAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "region", "start_date", "end_date", "is_public", "is_archived")
     list_filter = ("is_public", "is_archived", "region")
-    list_select_related = ("region",)
     search_fields = ("name", "slug")
     prepopulated_fields = {"slug": ("name",)}
-    autocomplete_fields = ("region",)
     readonly_fields = ("archived_at", "created_at", "updated_at")
     fieldsets = (
         (None, {"fields": ("name", "slug", "region", "description")}),
         ("Schedule", {"fields": ("start_date", "end_date", "timezone")}),
         (
-            "Soccer fixtures",
+            "Soccer knockout defaults",
             {"fields": ("has_third_place_match",)},
         ),
         ("Visibility", {"fields": ("is_public", "is_archived", "archived_at")}),
@@ -177,17 +164,24 @@ class StageModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class TeamContactInline(admin.TabularInline):
+    model = TeamContact
+    extra = 1
+
+
 @admin.register(Team)
 class TeamModelAdmin(admin.ModelAdmin):
+    inlines = [TeamContactInline]
     list_display = ("name", "league", "country", "seed", "start_number")
     list_filter = ("league__tournament", "league", "country")
     list_select_related = ("league__tournament",)
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
-    readonly_fields = ("created_at",)
+    readonly_fields = ("created_at", "mentor_name", "mentor_email", "members")
     fieldsets = (
         (None, {"fields": ("league", "name", "country", "created_at")}),
         ("Seeding", {"fields": ("seed", "start_number")}),
+        ("Affiliation (staff only)", {"fields": ("organizations", "regions")}),
         ("Mentor / members (member-only)", {"fields": ("mentor_name", "mentor_email", "members")}),
         ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
     )
@@ -220,6 +214,17 @@ class FieldModelAdmin(admin.ModelAdmin):
     autocomplete_fields = ("tournament",)
     filter_horizontal = ("leagues",)
     readonly_fields = ("created_at",)
+
+    def save_model(self, request, obj, form, change):
+        # Which leagues may use a field is read under the tournament lock (the CatiGoal
+        # committer's usable-field check), so change it under that lock too. The admin
+        # changeform runs in one transaction, so the lock covers the leagues save.
+        tournaments = {obj.tournament_id}
+        if change:
+            tournaments.add(Field.objects.values_list("tournament_id", flat=True).get(pk=obj.pk))
+        for tournament_id in sorted(tournaments):
+            lock_tournament(tournament_id, refuse_archived=False)
+        super().save_model(request, obj, form, change)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         field_id = request.resolver_match.kwargs.get("object_id")

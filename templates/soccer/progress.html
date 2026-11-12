@@ -6,36 +6,57 @@
   <span class="cur">Progress</span>
 {% endblock %}
 
+{% block page_title %}{{ league.abbrev }} Progress · {{ stage.name }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   Progress · <span class="mono">{{ stage.name }}</span>
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if next_round_actionable %}
-    <a class="btn btn-primary" href="{% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate next round</a>
-  {% endif %}
+  {% if "schedule.edit" in caps %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule</a>{% endif %}
   <a class="btn" href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
   <a class="btn" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Refresh</a>
 {% endblock %}
 
 {% block tournament_content %}
-  {% if unscheduled_count and "schedule.edit" in caps %}
+  {% if autoplace_report %}
+    {% include "stage/autoplace_report.html" with report=autoplace_report %}
+  {% elif unscheduled_count and "schedule.edit" in caps %}
     <div class="alert alert-info" role="status">
       {{ unscheduled_count }} match{{ unscheduled_count|pluralize:"es" }} {{ unscheduled_count|pluralize:"is,are" }} not yet scheduled.
       <a href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        Auto-place schedule
+        Schedule automatically
       </a>
       to assign times, fields, and referees.
+    </div>
+  {% elif rerunnable_count and "schedule.edit" in caps %}
+    <div class="alert alert-info" role="status" id="rerun-autoplace">
+      Every match has a time.
+      <a href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule automatically again</a>
+      to clear the schedule and schedule the matches again.
     </div>
   {% endif %}
 
   <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">
-        {{ reported_count }} of {{ run_state.total }} matches reported · {{ run_state.blocking_count }} outstanding
+    {% if run_state.total %}
+      <div class="panel-head">
+        <div class="panel-title">
+          {{ reported_count }} of {{ run_state.total }} matches reported · {{ run_state.blocking_count }} outstanding
+        </div>
       </div>
-    </div>
+    {% elif active_entry_count and "schedule.edit" in caps %}
+      <div class="panel-empty">
+        {{ active_entry_count }} team{{ active_entry_count|pluralize }} entered, no fixtures yet.
+        <a href="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate fixtures</a>
+      </div>
+    {% elif not active_entry_count and "league.configure" in caps %}
+      <div class="panel-empty">
+        No teams entered in this stage yet.
+        <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add teams</a>
+      </div>
+    {% else %}
+      <div class="panel-empty">No fixtures yet for this stage.</div>
+    {% endif %}
 
     {% for title, rows in sections %}
       <div class="panel-subhead progress-section-head">
@@ -47,7 +68,7 @@
           <thead>
             <tr>
               <th scope="col">Match</th><th scope="col">Teams</th><th scope="col">Status / result</th>
-              <th scope="col">Kickoff</th><th scope="col">Field</th><th scope="col">Referees</th>
+              <th scope="col">Time</th><th scope="col">Field</th><th scope="col">Referees</th>
               <th scope="col" class="progress-action-head">Action</th>
             </tr>
           </thead>
@@ -66,8 +87,8 @@
                   <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
                   <span class="progress-result mono">{% if r.result_label %}{{ r.result_label }}{% else %}<span class="progress-missing">—</span>{% endif %}</span>
                 </td>
-                <td class="progress-nowrap" data-label="Kickoff">
-                  {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}{% else %}<span class="progress-missing">No kickoff</span>{% endif %}
+                <td class="progress-nowrap" data-label="Time">
+                  {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}{% elif r.is_unplaced %}<span class="progress-missing">Not scheduled</span>{% else %}<span class="progress-missing">—</span>{% endif %}
                 </td>
                 <td data-label="Field">
                   {% if r.field_name %}<span class="mono">{{ r.field_name }}</span>{% else %}<span class="progress-missing">No field</span>{% endif %}
@@ -76,6 +97,7 @@
                   {% if r.referee_initials %}<span class="mono">{{ r.referee_initials }}</span>{% else %}<span class="progress-missing">No refs</span>{% endif %}
                 </td>
                 <td class="progress-action" data-label="Action">
+                  {% if "schedule.edit" in caps and r.status == "scheduled" %}<a class="btn btn-sm" href="{% url 'soccer:match_schedule' slug=tournament.slug code=r.code %}">Schedule</a>{% endif %}
                   <a class="btn btn-sm" href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}"
                      aria-label="Open {{ r.code }}: {{ r.home_label|default:'—' }} vs {{ r.away_label|default:'—' }}">Open</a>
                 </td>
@@ -86,4 +108,17 @@
       </div>
     {% endfor %}
   </div>
+{% endblock %}
+
+{% block page_actions %}
+  {% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev as league_url %}
+  {% if next_round_actionable %}
+    {% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as next_url %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Generate next round" primary_url=next_url %}
+  {% elif autoplace_report and autoplace_report.placed and not autoplace_report.unplaced and "results.enter" in caps %}
+    {% url 'soccer:results_entry' slug=tournament.slug as results_url %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Enter results" primary_url=results_url %}
+  {% else %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
+  {% endif %}
 {% endblock %}

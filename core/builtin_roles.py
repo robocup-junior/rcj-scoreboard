@@ -23,6 +23,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef
 from django.urls import reverse
 
+from core import scopes
 from core.models import StaffGrant, Volunteer, VolunteerAssignment
 from core.roles import REVIEWER_ROLE, ROLES
 
@@ -31,7 +32,7 @@ logger = logging.getLogger(__name__)
 BUILTIN_GROUP_LABEL = "Built-in roles"
 GENERAL_GROUP_LABEL = "General roles"
 BUILTIN_BY_LABEL = {role.label.lower(): role for role in ROLES.values()}
-LINKED_ELSEWHERE = "{email}'s login account is already linked to another volunteer here."
+LINKED_ELSEWHERE = "{email}'s sign-in account is already linked to another volunteer here."
 DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
 
 
@@ -159,21 +160,35 @@ def without_roles(queryset, tournament):
 # -- staff grants -----------------------------------------------------------------
 
 
-def notify_grant(request, person, tournament, label: str) -> None:
+def notify_grant(
+    request, person, tournament, label: str | list[str], *, automatic: bool = False
+) -> None:
     """Tell a newly added person what they got and where to sign in.
 
     Login links only work in the browser that requested them, so this mail points at
     the sign-in page instead of carrying a link. A mail failure never undoes the grant.
+    ``label`` may be a list of roles: one mail per grant, not per role. ``automatic``
+    leaves out who made them, for grants nobody clicked.
     """
+    labels = [label] if isinstance(label, str) else list(label)
+    if not labels:
+        return
+    many = len(labels) > 1
+    label = ", ".join(labels[:-1]) + " and " + labels[-1] if many else labels[0]
     sign_in = request.build_absolute_uri(reverse("accounts:login"))
     dashboard = request.build_absolute_uri(
         reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     )
+    who = "You were made" if automatic else f"{request.user.email} made you"
     try:
         send_mail(
-            subject=f"You are now {label} at {tournament.name}",
+            subject=(
+                f"Your roles at {tournament.name}"
+                if many
+                else f"You are now {label} at {tournament.name}"
+            ),
             message=(
-                f"{request.user.email} made you {label} at {tournament.name}.\n\n"
+                f"{who} {label} at {tournament.name}.\n\n"
                 f"Sign in with this email address at {sign_in}\n"
                 f"then open {dashboard}\n"
             ),
@@ -232,7 +247,7 @@ def link_account(volunteer):
     if not email:
         raise ValidationError(
             f"{volunteer.full_name} needs an email address first: staff roles are given "
-            "to a login account, which is keyed on it."
+            "to a sign-in account, which is keyed on it."
         )
     user = account_for_email(email)
     if (
@@ -244,6 +259,21 @@ def link_account(volunteer):
     volunteer.user = user
     volunteer.save(update_fields=["user"])
     return user
+
+
+# -- who may assign which staff role -----------------------------------------------
+
+
+def grantable_keys(user, tournament) -> frozenset[str]:
+    """The staff role keys ``user`` may grant and revoke, exactly as on Users & roles."""
+    return frozenset(role.key for role in scopes.grantable_roles(user, tournament))
+
+
+def refused_message(keys) -> str:
+    labels = ", ".join(ROLES[key].label for key in sorted(keys))
+    return (
+        f"You cannot give or take away {labels}: Volunteer Accounts shows the roles you can grant."
+    )
 
 
 # -- assigning ------------------------------------------------------------------
@@ -262,6 +292,24 @@ def _grant_staff(volunteer, key: str, granted_by) -> bool:
     return True
 
 
+def grant_staff_defaults(volunteer, keys, *, granted_by) -> list[str]:
+    """Give the volunteer's account each of ``keys``, skipping what cannot be given.
+
+    For default roles (#413), which are a convenience: a missing email, an account
+    linked to another volunteer or a deactivated one yields no grant, never an error.
+    Returns the keys newly granted.
+    """
+    granted = []
+    for key in keys:
+        try:
+            with transaction.atomic():
+                if _grant_staff(volunteer, key, granted_by):
+                    granted.append(key)
+        except ValidationError:
+            break
+    return granted
+
+
 def _revoke_staff(volunteer, key: str) -> None:
     if volunteer.user_id is None:
         return
@@ -271,20 +319,28 @@ def _revoke_staff(volunteer, key: str) -> None:
         remove_grant(volunteer.tournament, grant)
 
 
-def assign_roles(volunteer, tokens, *, granted_by, shown=None) -> list[str]:
+def assign_roles(volunteer, tokens, *, granted_by, shown=None, grantable=None) -> list[str]:
     """Give ``volunteer`` exactly the roles ``tokens`` and return newly granted staff keys.
 
     Custom roles are replaced outright. Staff roles change by what differs from
     ``shown``, the ones the page displayed (default: what they hold now), so a page
     rendered before an account was linked never takes roles it could not show.
     Unknown custom pks must have been dropped by the caller.
+
+    A staff role ``granted_by`` could not grant or revoke on Users & roles is a
+    ``ValidationError``. ``grantable`` (``grantable_keys``) saves the lookup in a loop.
     """
     tokens = set(tokens)
-    VolunteerAssignment.sync(volunteer, {int(t) for t in tokens if t.isdigit()})
     wanted = tokens & ROLES.keys()
-    if shown is None:
-        shown = held_builtins(volunteer.tournament, [volunteer])[volunteer.pk]
-    shown = set(shown) & ROLES.keys()
+    held = held_builtins(volunteer.tournament, [volunteer])[volunteer.pk]
+    shown = set(held if shown is None else shown) & ROLES.keys()
+    changes = ((wanted - shown) - held) | ((shown - wanted) & held)
+    if changes:
+        if grantable is None:
+            grantable = grantable_keys(granted_by, volunteer.tournament)
+        if refused := changes - grantable:
+            raise ValidationError(refused_message(refused))
+    VolunteerAssignment.sync(volunteer, {int(t) for t in tokens if t.isdigit()})
     newly_granted = [
         key for key in sorted(wanted - shown) if _grant_staff(volunteer, key, granted_by)
     ]

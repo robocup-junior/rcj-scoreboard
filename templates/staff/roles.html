@@ -3,7 +3,7 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-1">Users &amp; roles</h2>
+<h2 class="h4 mb-1">Volunteer Accounts</h2>
 <p class="text-muted mb-3">
   Roles are fixed. Each one belongs to Rescue or Soccer and covers all of it, including leagues created later.
   {% if not is_host %}As a committee member you can grant your sport's other roles.{% endif %}
@@ -13,7 +13,7 @@
   <div class="card-body">
     <h3 class="h6">Give someone a role</h3>
     {% if option_groups %}
-      <form method="post" class="row g-2 align-items-end">
+      <form method="post" class="row g-3 align-items-start">
         {% csrf_token %}
         <input type="hidden" name="action" value="grant">
         <div class="col-md-5">
@@ -28,21 +28,23 @@
           <input class="form-control mt-2" type="email" id="staff-email" name="email" value="{{ email }}"
                  placeholder="name@example.org" autocomplete="off" aria-label="Email of someone else">
         </div>
-        <div class="col-md-5">
-          <label class="form-label" for="staff-assignment">Role</label>
-          <select class="form-select" id="staff-assignment" name="assignment" required>
-            <option value="">Choose…</option>
-            {% for group, options in option_groups %}
-              <optgroup label="{{ group }}">
-                {% for value, label in options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-              </optgroup>
+        <fieldset class="col-md-5">
+          <legend class="form-label fs-6">Roles</legend>
+          {% for group, options in option_groups %}
+            <div class="mb-1"><span class="text-muted small">{{ group }}</span></div>
+            {% for value, label in options %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="roles" id="staff-role-{{ value|slugify }}" value="{{ value }}"{% if value in default_keys %} checked{% endif %}>
+                <label class="form-check-label" for="staff-role-{{ value|slugify }}">{{ label }}</label>
+              </div>
             {% endfor %}
-          </select>
-        </div>
-        <div class="col-md-2">
+          {% endfor %}
+          <p class="form-text mb-0">Pre-ticked: this tournament's default roles. Untick any you do not want to give.</p>
+        </fieldset>
+        <div class="col-md-2 align-self-end">
           <button class="btn btn-primary btn-field w-100" type="submit">Grant</button>
         </div>
-        <p class="form-text mb-0">The list holds accounts already working in this tournament or another one of its region. For anyone else, pick "Someone else" and enter their email: a new email gets a passwordless account and signs in with a login link.</p>
+        <p class="form-text mb-0">The list holds accounts already working in this tournament or another one of its region. For anyone else, pick "Someone else" and enter their email: a new email gets a passwordless account and signs in with a sign-in link.</p>
         <script>
           (function () {
             var account = document.getElementById("staff-account");
@@ -198,17 +200,17 @@
 {% endif %}
 {% endif %}
 
-<h3 class="h6">Tournament access</h3>
+<h3 class="h6">Tournament permissions</h3>
 <div class="table-wrap mb-4">
 <table class="table table-sm align-middle stack">
   <thead>
-    <tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col">Source</th><th scope="col" class="text-end">Actions</th></tr>
+    <tr><th scope="col">Person</th><th scope="col">Permissions</th><th scope="col">Source</th><th scope="col" class="text-end">Actions</th></tr>
   </thead>
   <tbody>
     {% for m in memberships %}
       <tr>
         <td class="stack-title">{{ m.user.email }}</td>
-        <td data-label="Access">Host — everything</td>
+        <td data-label="Permissions">Organizer — everything</td>
         <td data-label="Source">Direct</td>
         <td class="text-end stack-actions" data-label="">
           {% if is_host and m.user_id != request.user.pk %}
@@ -226,7 +228,7 @@
     {% for ra in inherited_admins %}
       <tr>
         <td class="stack-title">{{ ra.user.email }}</td>
-        <td data-label="Access">Everything</td>
+        <td data-label="Permissions">Everything</td>
         <td data-label="Source"><span class="pill mute">Inherited: region admin</span></td>
         <td></td>
       </tr>
@@ -239,14 +241,14 @@
 </div>
 
 <h3 class="h6">What each role can do</h3>
-<p class="small text-muted">Generated from the roles defined in code. Hosts, region admins and site admins hold every capability.</p>
+<p class="small text-muted">Generated from the roles defined in code. Organizers, region admins and site admins hold every capability.</p>
 <div class="table-wrap mb-4">
 <table class="table table-sm align-middle">
   <thead>
     <tr>
       <th scope="col" rowspan="2">Capability</th>
       {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}" class="text-center">{{ group.sport }}</th>{% endfor %}
-      <th scope="col" rowspan="2" class="text-center">Hosts</th>
+      <th scope="col" rowspan="2" class="text-center">Organizers</th>
     </tr>
     <tr>
       {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.label }}</th>{% endfor %}{% endfor %}

@@ -18,12 +18,13 @@ from core.models import (
     PendingToast,
     RegionAdmin,
     Team,
+    Tournament,
     TournamentMembership,
     UserPreference,
 )
 from core.nav_sections import resolve_section
 from core.roles import Cap
-from core.scopes import staff_snapshot, tournaments_visible_to
+from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 
 logger = logging.getLogger(__name__)
@@ -76,9 +77,9 @@ def _account_context(user, is_region_admin):
 
 
 def _tournament_context(user, slug, is_region_admin, match, section_key):
-    """Signed-in tournament context, plus the page's league (reused by the breadcrumb trail)."""
+    """Signed-in tournament context, plus the page's league and the per-league caps lookup
+    (both reused by the breadcrumb trail)."""
     from rescue.models import RescueDocumentReviewer
-    from soccer.models import Referee
 
     membership_role = (
         TournamentMembership.objects.filter(user=user, tournament__slug=slug)
@@ -98,7 +99,9 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
     # Mirrors the site/region-admin branch of ``core.scopes.staff_snapshot``.
     is_tournament_region_admin = (
         is_region_admin
-        and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
+        and RegionAdmin.objects.filter(
+            user=user, region__in=Tournament.objects.filter(slug=slug).values("region")
+        ).exists()
     )
 
     # Skip the reviewer lookup when the tournament has no Rescue league to review in.
@@ -126,7 +129,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         ).values_list("key", "value")
         if value
     }
-    is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
+    is_referee = is_linked_referee(user, slug)
     if snapshot.everything:
         # A host's snapshot skips grants, but a host may still hold a reviewer grant.
         is_reviewer = bool(rescue_league_ids) and (

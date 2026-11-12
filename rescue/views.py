@@ -4,6 +4,7 @@ import copy
 import csv
 import io
 import json
+from contextlib import nullcontext
 from datetime import datetime
 
 from auditlog.models import LogEntry
@@ -15,16 +16,20 @@ from django.db.models import Count, Max, ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
-from core.audit import created_changes, log_bulk
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import created_changes, import_context, log_bulk
 from core.crud import FailedSaveStatusMixin
+from core.csv_import import ParsedImport, decode_upload
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
+    archived_response,
     role_denied_message,
 )
 from core.models import League, Stage, tournament_tz
@@ -132,11 +137,17 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        form = RescueRoundForm(request.POST, tournament=self.tournament)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Round added.")
-            return redirect("rescue:rounds", slug=self.tournament.slug)
+        # Re-checks the archive on the locked tournament row (#213).
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            form = RescueRoundForm(request.POST, tournament=self.tournament)
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Round added.")
+                return redirect("rescue:rounds", slug=self.tournament.slug)
         return self.render_to_response(self.get_context_data(form=form), status=400)
 
 
@@ -171,11 +182,17 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        form = RescueFieldForm(request.POST, tournament=self.tournament)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Field added.")
-            return redirect("rescue:fields", slug=self.tournament.slug)
+        # Re-checks the archive on the locked tournament row (#213).
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            form = RescueFieldForm(request.POST, tournament=self.tournament)
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Field added.")
+                return redirect("rescue:fields", slug=self.tournament.slug)
         return self.render_to_response(self.get_context_data(form=form), status=400)
 
 
@@ -291,6 +308,7 @@ class RescueStageCreateView(
         form.instance.league = league
         form.instance.league_app = RESCUE_APP_LABEL
         with transaction.atomic():
+            lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
             League.objects.select_for_update().filter(pk=league.pk).get()
             current_max = league.stages.aggregate(m=Max("order"))["m"] or 0
             form.instance.order = current_max + 1
@@ -457,9 +475,13 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         form = self._form_class(stage)(instance=map_)
         return render(request, self._template_name(stage), self._context(stage, map_, form))
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
-        map_ = self._get_map(stage)
+        lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
+        map_ = get_object_or_404(
+            RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
+        )
         back_to_editor = redirect(
             "rescue:stage_map_editor",
             slug=self.tournament.slug,
@@ -539,7 +561,11 @@ class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
         if not is_maze:
             payload["victims"] = {"live": map_.live_victims, "dead": map_.dead_victims}
         response = HttpResponse(json.dumps(payload, indent=2), content_type="application/json")
-        response["Content-Disposition"] = f'attachment; filename="{map_.name}.json"'
+        # Host-typed names: the helper quotes or RFC 5987-encodes them, so quotes, line
+        # breaks and non-ASCII letters cannot break the header.
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{map_.name}.json"
+        )
         return response
 
 
@@ -549,9 +575,13 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
-        map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
+        lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
+        map_ = get_object_or_404(
+            RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
+        )
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be imported after a run has started.")
         else:
@@ -583,7 +613,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
                     map_.dead_victims = int(data.get("victims", {}).get("dead", map_.dead_victims))
                 map_.definition = data
                 try:
-                    with transaction.atomic():
+                    with import_context("rescue_map_json"), transaction.atomic():
                         map_.save()
                 except IntegrityError:
                     messages.error(
@@ -723,8 +753,8 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         buffer = io.BytesIO()
         pages[0].save(buffer, format="PDF", save_all=True, append_images=pages[1:])
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
-        response["Content-Disposition"] = (
-            f'attachment; filename="{league.abbrev}-{stage.name}-maps.pdf"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{league.abbrev}-{stage.name}-maps.pdf"
         )
         return response
 
@@ -745,6 +775,10 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
 
     def _session_key(self, stage):
         return f"{_SESSION_PREVIEW_KEY}:{stage.pk}"
+
+    def _imported_key(self, stage):
+        """Set while the stashed preview came from a CSV (its runs are logged as imported)."""
+        return f"{self._session_key(stage)}:csv"
 
     def _schedule_redirect(self, stage):
         return redirect(
@@ -823,6 +857,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             for r in runs
         ]
         request.session[self._session_key(stage)] = preview
+        request.session.pop(self._imported_key(stage), None)
         messages.info(request, f"Generated {len(preview)} runs. Review, then Execute to commit.")
         return self._schedule_redirect(stage)
 
@@ -831,7 +866,11 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         if not form.is_valid():
             ctx = self.get_context_data(csv_form=form, tab="csv")
             return self.render_to_response(ctx, status=400)
-        raw = request.FILES["file"].read().decode("utf-8-sig", errors="replace")
+        raw = decode_upload(request.FILES["file"])
+        if isinstance(raw, ParsedImport):
+            form.add_error("file", " ".join(raw.file_errors))
+            ctx = self.get_context_data(csv_form=form, tab="csv")
+            return self.render_to_response(ctx, status=400)
         reader = csv.DictReader(io.StringIO(raw))
         base_columns = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}
         expected = base_columns | {"Map"} if _is_map_stage(stage) else base_columns
@@ -871,6 +910,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             return self.render_to_response(ctx, status=400)
 
         request.session[self._session_key(stage)] = preview
+        request.session[self._imported_key(stage)] = True
         messages.info(request, f"Parsed {len(preview)} rows. Review, then Execute to commit.")
         return self._schedule_redirect(stage)
 
@@ -881,49 +921,52 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             messages.error(request, "Nothing to execute -- generate or import a schedule first.")
             return self._schedule_redirect(stage)
 
-        tournament_id = stage.league.tournament_id
-        rounds_by_name = {
-            r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
-        }
-        fields_by_name = {
-            f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
-        }
-        maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
-        teams_by_name = {t.name: t for t in stage.league.teams.all()}
-        stage_needs_map = _is_map_stage(stage)
+        imported = request.session.get(self._imported_key(stage), False)
+        marker = import_context("rescue_csv") if imported else nullcontext()
+        with marker, transaction.atomic():
+            lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
+            tournament_id = stage.league.tournament_id
+            rounds_by_name = {
+                r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
+            }
+            fields_by_name = {
+                f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
+            }
+            maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
+            teams_by_name = {t.name: t for t in stage.league.teams.all()}
+            stage_needs_map = _is_map_stage(stage)
 
-        to_create = []
-        skipped = []
-        for row in preview:
-            field = fields_by_name.get(row["field"])
-            map_ = maps_by_name.get(row["map"]) if row["map"] else None
-            round_ = rounds_by_name.get(row["round"]) if row["round"] else None
-            team = teams_by_name.get(row["team"]) if row["team"] else None
-            reasons = []
-            if field is None:
-                reasons.append(f"unknown field '{row['field']}'")
-            if stage_needs_map and map_ is None:
-                reasons.append(f"unknown map '{row['map']}'")
-            if row["round"] and round_ is None:
-                reasons.append(f"unknown round '{row['round']}'")
-            if row["team"] and team is None:
-                reasons.append(f"unknown team '{row['team']}'")
-            if reasons:
-                skipped.append(f"row {len(skipped) + len(to_create) + 1}: {', '.join(reasons)}")
-                continue
-            to_create.append(
-                RescueRun(
-                    stage=stage,
-                    round=round_,
-                    team=team,
-                    field=field,
-                    map=map_,
-                    start_time=row["start_time"],
-                    normalization_group=str(row["normalization_group"]),
+            to_create = []
+            skipped = []
+            for row in preview:
+                field = fields_by_name.get(row["field"])
+                map_ = maps_by_name.get(row["map"]) if row["map"] else None
+                round_ = rounds_by_name.get(row["round"]) if row["round"] else None
+                team = teams_by_name.get(row["team"]) if row["team"] else None
+                reasons = []
+                if field is None:
+                    reasons.append(f"unknown field '{row['field']}'")
+                if stage_needs_map and map_ is None:
+                    reasons.append(f"unknown map '{row['map']}'")
+                if row["round"] and round_ is None:
+                    reasons.append(f"unknown round '{row['round']}'")
+                if row["team"] and team is None:
+                    reasons.append(f"unknown team '{row['team']}'")
+                if reasons:
+                    skipped.append(f"row {len(skipped) + len(to_create) + 1}: {', '.join(reasons)}")
+                    continue
+                to_create.append(
+                    RescueRun(
+                        stage=stage,
+                        round=round_,
+                        team=team,
+                        field=field,
+                        map=map_,
+                        start_time=row["start_time"],
+                        normalization_group=str(row["normalization_group"]),
+                    )
                 )
-            )
 
-        with transaction.atomic():
             RescueRun.objects.bulk_create(to_create)
             log_bulk(
                 to_create,
@@ -932,6 +975,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 changes_for=created_changes,
             )
             del request.session[key]
+            request.session.pop(self._imported_key(stage), None)
 
         if skipped:
             messages.warning(
@@ -1136,12 +1180,15 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
         )
         return render(request, self.template_name, ctx)
 
-    def post(self, request, *args, **kwargs):
+    def check_write_permission(self):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         if Cap.LEAGUE_CONFIGURE not in self.staff.caps(stage.league):
             raise PermissionDenied(
                 role_denied_message("Rescue committee and hosts", self.tournament)
             )
+
+    def post(self, request, *args, **kwargs):
+        stage = _require_run_stage(_require_rescue_stage(self.stage))
         config, _created = RescueRankingConfig.objects.get_or_create(stage=stage)
         form = RescueRankingConfigForm(request.POST, instance=config)
         if form.is_valid():

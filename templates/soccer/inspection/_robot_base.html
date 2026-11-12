@@ -8,6 +8,7 @@
   <span class="cur">{{ team.name }} · Robot {{ robot.number }}</span>
 {% endblock %}
 
+{% block page_title %}{{ league.abbrev }} {{ team.name }} — Robot {{ robot.number }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   {{ team.name }} — Robot {{ robot.number }}
@@ -22,28 +23,6 @@
 {% endblock %}
 
 {% block tournament_content %}
+  {% include "soccer/inspection/_robot_photos.html" %}
   {% block robot_body %}{% endblock %}
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Photos</div>
-    </div>
-    {% block photo_upload %}{% endblock %}
-    <ul class="photo-list">
-      {% for photo in photos %}
-        <li class="photo-item">
-          <img src="{% url 'soccer:robot_photo_image' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}" alt="" width="160">
-          <span class="muted">{{ photo.caption }}</span>
-          {% if not view_date %}
-            <form method="post"
-                  action="{% url 'soccer:robot_photo_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}">
-              {% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-            </form>
-          {% endif %}
-        </li>
-      {% empty %}
-        <li class="panel-empty muted">{% if view_date %}No photos from this day.{% else %}No photos yet.{% endif %}</li>
-      {% endfor %}
-    </ul>
-  </div>
 {% endblock %}

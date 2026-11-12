@@ -1,0 +1,27 @@
+{% extends "tournament/_base_confirm.html" %}
+
+{# Archive / unarchive confirm; posts the target state (see TournamentArchiveView). #}
+
+{% block confirm_heading %}{% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %} {{ tournament.name }}?{% endblock %}
+
+{% block confirm_warning %}
+  {% if tournament.is_archived %}
+    Unarchiving re-enables every edit: results, schedule, teams and settings.
+  {% else %}
+    Archiving makes the tournament read-only. Results, schedule, teams and
+    settings can no longer be changed, and the referee app stops accepting
+    results, until an organizer unarchives it.
+  {% endif %}
+{% endblock %}
+
+{% block confirm_form_extra %}
+  <input type="hidden" name="archive" value="{% if tournament.is_archived %}0{% else %}1{% endif %}">
+{% endblock %}
+
+{% block confirm_submit %}
+  <button type="submit" class="btn btn-primary">
+    {% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %}
+  </button>
+{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'tournament:dashboard' slug=tournament.slug %}{% endblock %}

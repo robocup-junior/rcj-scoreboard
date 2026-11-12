@@ -3,7 +3,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <title>{% block title %}RCJ Scoreboard{% endblock %}</title>
 
@@ -55,7 +55,8 @@
           {% block topbar_jump %}
             {% if nav_show_results_desk %}
               <form class="kbar" role="search" aria-label="Jump to match" method="get"
-                    action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
+                    action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}"
+                    data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug code='__CODE__' %}">
                 {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
                 {% if request.method == "GET" %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -78,12 +79,12 @@
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">
               {% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-secondary">Log out</button>
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Sign out</button>
             </form>
           </div>
         {% else %}
           <div class="topbar-actions">
-            <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:login' %}">Log in</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:login' %}">Sign in</a>
           </div>
         {% endif %}
       </header>
@@ -108,6 +109,8 @@
         {% endif %}
 
         {% block content %}{% endblock %}
+        {# Sticky bottom bar: Back/Cancel left, the one primary right (see _page_actions.html). #}
+        {% block page_actions %}{% endblock %}
       </main>
 
       <footer class="site-footer">
@@ -127,6 +130,17 @@
       </footer>
     </div>
 
+    {% if nav_show_results_desk %}
+      {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
+      {# home score, away score, Save; the close button comes last in the DOM. #}
+      <dialog id="match-popup" class="match-popup" aria-labelledby="match-popup-title">
+        <h2 id="match-popup-title" class="match-popup-title" tabindex="-1">Match</h2>
+        <div id="match-popup-body" class="match-popup-body"></div>
+        <button type="button" class="match-popup-close" data-popup-close aria-label="Close">&times;</button>
+      </dialog>
+      <script src="{% static 'js/match_stepper.js' %}" defer></script>
+      <script src="{% static 'js/match_results_entry.js' %}" defer></script>
+    {% endif %}
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'vendor/sortablejs/Sortable.min.js' %}" defer></script>
     <script src="{% static 'js/reorder.js' %}" defer></script>
@@ -134,9 +148,10 @@
     <script src="{% static 'js/kbar.js' %}" defer></script>
     <script src="{% static 'js/row-link.js' %}" defer></script>
     <script src="{% static 'js/error_summary.js' %}" defer></script>
+    <script src="{% static 'js/scroll_hints.js' %}" defer></script>
     <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/toasts.js' %}" defer></script>
-    <script src="{% static 'js/volunteer.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
+    <script src="{% static 'js/volunteer.js' %}" defer></script>
   </body>
 </html>

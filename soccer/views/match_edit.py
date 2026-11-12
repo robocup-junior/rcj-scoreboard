@@ -17,16 +17,20 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
+from core.archive import lock_tournament
 from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
 from soccer.assignments import (
     AssignmentError,
+    ConflictNeedsConfirmation,
+    assign_choices,
     assign_referee,
-    assignable_referees,
     assignment_warnings,
+    needs_referee,
     remove_referee,
+    required_referees,
 )
 from soccer.forms import MatchResultForm
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
@@ -91,6 +95,23 @@ class MatchEditAccessMixin(MatchMixin, RoleRequiredMixin):
         return can_edit_match(user, self.get_match())
 
 
+def _revocable_tokens_text(match) -> str:
+    """Plain-language count and owners of the referee-app links a revoke would cut off."""
+    rows = list(
+        match.capability_tokens.filter(revoked_at__isnull=True, expires_at__gt=timezone.now())
+        .select_related("created_by")
+        .order_by("created_at")
+    )
+    names = []
+    for token in rows:
+        who = token.created_by.get_full_name() or token.created_by.get_username()
+        if who not in names:
+            names.append(who)
+    noun = "link" if len(rows) == 1 else "links"
+    text = f"{len(rows)} referee app {noun} for this match"
+    return f"{text}, created by {', '.join(names)}" if names else text
+
+
 class MatchEditView(MatchEditAccessMixin, View):
     """Per-match result entry form with optimistic-lock conflict handling."""
 
@@ -106,17 +127,27 @@ class MatchEditView(MatchEditAccessMixin, View):
                 revoked_at__isnull=True, expires_at__gt=timezone.now()
             ).exists()
         )
+        context["revocable_app_tokens_text"] = SimpleLazyObject(
+            lambda: _revocable_tokens_text(match)
+        )
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
-            assignees = match.match_referees.select_related("referee").order_by(
-                "assigned_at", "referee__last_name", "referee__first_name"
+            assignees = list(
+                match.match_referees.select_related("referee").order_by(
+                    "assigned_at", "referee__last_name", "referee__first_name"
+                )
             )
+            choices = assign_choices(match)
+            required = required_referees(match.stage)
             context["referee_section"] = {
                 "assignees": [
                     {"mr": mr, "warnings": assignment_warnings(match, mr.referee)}
                     for mr in assignees
                 ],
-                "assignable": assignable_referees(match),
+                "assignable": choices,
+                "conflicted": [choice for choice in choices if choice["conflict"]],
                 "roles": MatchReferee.Role.choices,
+                "needs_referee": needs_referee(match, len(assignees), required),
+                "required": required,
             }
         return context
 
@@ -208,7 +239,10 @@ class MatchEditView(MatchEditAccessMixin, View):
         ):
             return self.dashboard(
                 f"Result saved, but downstream bracket propagation failed for "
-                f"{match.code}. Please contact the host."
+                f"{match.code}. Please contact an organizer."
+                if not _archived_meanwhile(match)
+                else f"Result saved, but the tournament was archived just now, so the "
+                f"bracket after {match.code} was not updated. Ask an organizer to unarchive it."
             )
         messages.success(request, f"Result saved for {match.code}.")
         return self.dashboard()
@@ -253,7 +287,7 @@ class MatchEditView(MatchEditAccessMixin, View):
 class _RefereeAssignmentView(MatchEditAccessMixin, View):
     """Referee assignment change on a scheduled match; always redirects to /edit/."""
 
-    required_role = "soccer committee and hosts"
+    required_role = "soccer committee and organizers"
 
     def has_required_role(self, user, tournament) -> bool:
         return Cap.REFEREES_MANAGE in self.staff.caps(self.get_match().stage.league)
@@ -261,7 +295,11 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
     def post(self, request, *args, **kwargs):
         match = self.get_match()
         if match.status == Match.Status.SCHEDULED:
-            self.change(request, match)
+            try:
+                if (response := self.change(request, match)) is not None:
+                    return response
+            except AssignmentError as exc:
+                messages.error(request, str(exc))
         else:
             messages.error(
                 request, "Referee assignments can only be changed for scheduled matches."
@@ -269,10 +307,13 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
         return redirect(self.edit_url(match))
 
     def change(self, request, match):
+        """Apply the change; return a response to show instead of the redirect, or None."""
         raise NotImplementedError
 
 
 class MatchRefereeAssignView(_RefereeAssignmentView):
+    """Assign a referee; a conflict of interest first asks for an explicit confirmation."""
+
     def change(self, request, match):
         raw_id = (request.POST.get("referee") or "").strip()
         referee = None
@@ -280,23 +321,46 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
             referee = Referee.objects.filter(pk=int(raw_id), tournament=self.tournament).first()
         if referee is None:
             messages.error(request, "Choose a referee to assign.")
-            return
+            return None
+        role = request.POST.get("role", MatchReferee.Role.MAIN)
         try:
             assign_referee(
-                match, referee, request.POST.get("role", MatchReferee.Role.MAIN), actor=request.user
+                match,
+                referee,
+                role,
+                actor=request.user,
+                confirm_conflict=request.POST.get("confirm_conflict") == "on",
             )
+        except ConflictNeedsConfirmation as exc:
+            return self.render_confirm(request, match, exc, role)
         except AssignmentError as exc:
             messages.error(request, str(exc))
-            return
+            return None
         messages.success(request, f"Assigned {referee} to {match.code}.")
         for warning in assignment_warnings(match, referee):
             messages.warning(request, warning)
+        return None
+
+    def render_confirm(self, request, match, exc, role):
+        """The second step: names the conflict (never its reason) and asks for a tick."""
+        confirm_error = None
+        if request.POST.get("confirm_step"):
+            confirm_error = "Tick the box to confirm, or cancel."
+        context = self.get_context_data(
+            match=match,
+            referee=exc.referee,
+            conflict=exc.label,
+            role=role,
+            confirm_error=confirm_error,
+        )
+        return render(request, "soccer/match_referee_conflict_confirm.html", context)
 
 
 class MatchRefereeRemoveView(_RefereeAssignmentView):
     def change(self, request, match):
         if remove_referee(match, self.kwargs["mr_pk"]):
             messages.success(request, "Referee unassigned.")
+        return None
 
 
 # The reopen service opens a ``durable`` transaction, which ATOMIC_REQUESTS would break.
@@ -343,6 +407,9 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
             return self.dashboard(
                 f"{match.code} is {match.get_status_display()} and cannot be reopened."
             )
+        if outcome.reason == "field_not_shared":
+            messages.error(request, outcome.message)
+            return self._render_confirm(request, match, conflict=False)
         if outcome.reason == "version_mismatch":
             return self._render_confirm(request, match, conflict=True)
         messages.success(request, f"Match {match.code} reopened.")
@@ -352,18 +419,29 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
             messages.warning(
                 request,
                 f"Downstream bracket propagation failed for {match.code}. "
-                f"Please check dependent matches.",
+                f"Please check dependent matches."
+                if not _archived_meanwhile(match)
+                else f"The tournament was archived just now, so the bracket after "
+                f"{match.code} was not updated. Ask an organizer to unarchive it.",
             )
         return self.dashboard()
+
+
+def _archived_meanwhile(match) -> bool:
+    """Whether the tournament is archived now: propagation then skips by design (#213), which
+    is not the failure that "contact the host" means."""
+    return League.objects.filter(pk=match.stage.league_id, tournament__is_archived=True).exists()
 
 
 def _lock_league_for_tokens(match):
     """Serialise mint against the revoke sweep so a mint cannot land between its SELECT and UPDATE.
 
     The league row is the shared lock, not the match or stage: the result API locks
-    token -> stage -> match, so taking a match or stage lock before token rows would invert
-    that order and risk deadlock.
+    tournament -> token -> stage -> match, so taking a match or stage lock before token
+    rows would invert that order and risk deadlock. The tournament row comes first, as
+    there, and is re-checked for an archive that landed after dispatch (#213).
     """
+    lock_tournament(match.stage.league.tournament_id)
     League.objects.select_for_update().get(pk=match.stage.league_id)
 
 
@@ -377,8 +455,19 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
             return redirect(self.edit_url(match))
         with transaction.atomic():
             _lock_league_for_tokens(match)
-            _token, raw = MatchCapabilityToken.mint(
+            token, raw = MatchCapabilityToken.mint(
                 match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
+            )
+            # The token model is not auditlog-registered. Log what the link is for, never its
+            # selector or secret (``raw`` and ``verifier_hash`` stay out of the entry).
+            log_change(
+                token,
+                action=LogEntry.Action.CREATE,
+                actor=request.user,
+                changes={
+                    "match": ["None", str(match.pk)],
+                    "expires_at": ["None", str(token.expires_at)],
+                },
             )
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.

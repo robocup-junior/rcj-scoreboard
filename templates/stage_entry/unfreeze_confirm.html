@@ -2,16 +2,16 @@
 
 {% block confirm_breadcrumb %}{% include "crud/_breadcrumbs.html" %}{% endblock %}
 
-{% block confirm_heading %}Unfreeze {{ stage.name }}?{% endblock %}
+{% block confirm_heading %}Unlock the team list of {{ stage.name }}?{% endblock %}
 
 {% block confirm_warning %}
   <strong>This is a destructive action.</strong>
   <p class="mb-2 mt-2">
-    Unfreezing resets this stage to its pre-generation state so you
-    can edit entries and regenerate fixtures.
+    Unlocking the team list resets this stage to its pre-generation state so you
+    can edit the teams and regenerate fixtures.
   </p>
   <ul class="mb-0">
-    <li>{{ frozen_count }} entry/entries currently frozen.</li>
+    <li>{{ frozen_count }} teams currently locked.</li>
     <li>
       {% if match_count %}
         <strong>{{ match_count }} match{{ match_count|pluralize:"es" }} will be deleted</strong>,
@@ -26,7 +26,7 @@
 
 {% block confirm_submit %}
   <button type="submit" class="btn btn-warning">
-    Yes, unfreeze {{ stage.name }}{% if match_count %} and delete {{ match_count }} match{{ match_count|pluralize:"es" }}{% endif %}
+    Yes, unlock the team list of {{ stage.name }}{% if match_count %} and delete {{ match_count }} match{{ match_count|pluralize:"es" }}{% endif %}
   </button>
 {% endblock %}
 

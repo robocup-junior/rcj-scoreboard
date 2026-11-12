@@ -26,13 +26,14 @@ from soccer.inspection import (
     rollup_status,
     tournament_today,
 )
-from soccer.inspection_criteria import template_for
+from soccer.inspection_criteria import BATTERY, describe_battery, template_for
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
     ModuleForm,
     RobotPhotoForm,
     build_inspection_form_class,
 )
+from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES
 from soccer.models import (
     Inspection,
     InspectionMeasurement,
@@ -79,7 +80,7 @@ class LeagueInspectionProfileView(
         return super().form_valid(form)
 
     def get_success_url(self):
-        return self.url("soccer:inspection_dashboard")
+        return self.url("tournament:league_detail")
 
 
 class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
@@ -94,9 +95,16 @@ class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, 
         teams = list(self.league.teams.order_by("name"))
         starts = first_match_starts((team.pk for team in teams), view_date, tz)
         profile = getattr(self.league, "inspection_profile", None)
-        if profile is not None:
+        archived = self.tournament.is_archived
+        if profile is not None and not archived:  # an archived tournament is read-only
             mint_robots(teams, profile)
         robots = league_inspection_robots(teams, profile, view_date)
+        if archived:  # the robot page 404s for a number without a row, so don't link to it
+            existing = _existing_robot_numbers(teams)
+            robots = {
+                pk: [row for row in rows if (pk, row["robot"]) in existing]
+                for pk, rows in robots.items()
+            }
         now = timezone.now()
         rows = []
         for team in teams:
@@ -166,6 +174,11 @@ class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         return robot
 
 
+def _existing_robot_numbers(teams) -> set:
+    """``{(team_id, number)}`` of the Robot rows that exist for ``teams``."""
+    return set(Robot.objects.filter(team__in=teams).values_list("team_id", "number"))
+
+
 class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
     """Resolve the URL's robot within this league's profile; anything foreign 404s."""
 
@@ -185,18 +198,49 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         if not 1 <= number <= self.profile.robots_per_team:
             raise Http404("No such robot in this league's inspection profile.")
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        if self.tournament.is_archived:  # read-only: a GET must not insert rows either
+            return get_object_or_404(Robot, team=team, number=number)
         robot, _ = Robot.objects.get_or_create(team=team, number=number)
         return robot
 
-    def redirect_to_robot(self):
+    def redirect_to_robot(self, saved=None, anchor=None):
+        """Back to the robot page; ``saved`` flashes that section, ``anchor`` scrolls to it."""
         kwargs = {"team_pk": self.kwargs["team_pk"], "number": self.kwargs["number"]}
-        return redirect(self.url("soccer:robot_inspection", **kwargs))
+        url = self.url("soccer:robot_inspection", **kwargs)
+        if saved:
+            url += f"?saved={saved}"
+        if anchor:
+            url += f"#{anchor}"
+        return redirect(url)
 
     def robot_context(self, **kwargs):
-        others = [n for n in range(1, self.profile.robots_per_team + 1) if n != self.robot.number]
+        numbers = range(1, self.profile.robots_per_team + 1)
+        if self.tournament.is_archived:  # only rows that exist; the rest would 404
+            existing = _existing_robot_numbers([self.robot.team])
+            numbers = [n for n in numbers if (self.robot.team_id, n) in existing]
+        others = [n for n in numbers if n != self.robot.number]
         return self.get_context_data(
             robot=self.robot, team=self.robot.team, other_robots=others, **kwargs
         )
+
+
+def photo_context(robot, day):
+    """The photos taken on ``day``: one per Top/Front/Bottom slot, plus numbered Others."""
+    photos = list(robot.photos.filter(photo_date=day).order_by("created_at", "pk"))
+    slots = {slot: None for slot in RobotPhoto.STANDARD_SLOTS}
+    others = []
+    for photo in photos:
+        if photo.slot in slots:
+            slots[photo.slot] = photo
+        else:
+            others.append(photo)
+    labels = dict(RobotPhoto.SLOT_CHOICES)
+    return {
+        "photo_slots": [(slot, labels[slot], photo) for slot, photo in slots.items()],
+        "other_photos": others,
+        "photo_max_bytes": ROBOT_PHOTO_MAX_BYTES,
+        "photo_max_mb": ROBOT_PHOTO_MAX_BYTES // (1024 * 1024),
+    }
 
 
 class RobotInspectionView(_RobotScopedMixin, TemplateView):
@@ -227,12 +271,11 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                     "inspected_by": request.user,
                 },
             )
-            for crit in template_for(self.profile.category):
-                values = crit.values(form.cleaned_data.get(f"crit_{crit.key}"))
+            for crit, values, passed, inputs in form.measurement_rows():
                 InspectionMeasurement.objects.update_or_create(
                     inspection=inspection,
                     criterion_key=crit.key,
-                    defaults={**values, "passed": crit.evaluate(**values)},
+                    defaults={**values, "passed": passed, "inputs": inputs},
                 )
             # Adopt photos taken earlier today; per-row save() so auditlog sees it.
             day_start, day_end = day_bounds(today, tournament_tz(self.tournament))
@@ -241,9 +284,15 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             ):
                 photo.inspection = inspection
                 photo.save(update_fields=["inspection"])
-        messages.success(request, f"Inspection saved for robot {self.robot.number}.")
+        messages.success(
+            request,
+            f"Checklist saved for robot {self.robot.number} ({inspection.get_result_display()}).",
+        )
         # Stay put: inspectors check the robot's photos before moving on (#201).
-        return self.redirect_to_robot()
+        return self.redirect_to_robot(saved="checklist", anchor="checklist")
+
+    def photo_context(self, day):
+        return photo_context(self.robot, day)
 
     def _initial_for(self, today):
         inspection = self.robot.inspections.filter(inspection_date=today).first()
@@ -252,15 +301,28 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         initial = {"result": inspection.result, "notes": inspection.notes}
         for m in inspection.measurements.all():
             value = m.value_number if m.value_number is not None else m.value_bool
-            if value is not None:
-                initial[f"crit_{m.criterion_key}"] = value
+            if value is None:
+                continue
+            key = f"crit_{m.criterion_key}"
+            mode = m.inputs.get("mode")
+            if mode == "cells":
+                initial[f"{key}_cell_type"] = m.inputs["cell_type"]
+                initial[f"{key}_cells"] = m.inputs["cells"]
+            elif mode == "measured":
+                initial[f"{key}_measured"] = value
+                initial[f"{key}_cell_type"] = m.inputs.get("cell_type", "")
+                initial[f"{key}_tolerance"] = m.inputs.get("tolerance_pct")
+            else:
+                initial[key] = value
         return initial
 
     def _render(self, form, status=200):
+        today = tournament_today(self.tournament)
         context = self.robot_context(
             form=form,
-            today=tournament_today(self.tournament),
-            photos=self.robot.photos.all(),
+            today=today,
+            **self.photo_context(today),
+            saved=self.request.GET.get("saved", ""),
             modules=self.robot.modules.order_by("mac_address"),
             unassigned_modules=Module.objects.filter(
                 tournament=self.tournament, robot__isnull=True
@@ -276,10 +338,18 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         context = self.robot_context(
             inspection=inspection,
             crit_rows=[
-                {"crit": crit, "measurement": measurements.get(crit.key)}
+                {
+                    "crit": crit,
+                    "measurement": measurements.get(crit.key),
+                    "how": describe_battery(
+                        measurements[crit.key].inputs, measurements[crit.key].value_number
+                    )
+                    if crit.kind == BATTERY and crit.key in measurements
+                    else "",
+                }
                 for crit in template_for(self.profile.category)
             ],
-            photos=inspection.photos.all() if inspection else [],
+            **self.photo_context(view_date),
             view_date=view_date,
             date_query=f"?date={view_date.isoformat()}",
             is_past=view_date < today,
@@ -290,36 +360,63 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
 class RobotPhotoUploadView(_RobotScopedMixin, View):
     def post(self, request, *args, **kwargs):
         form = RobotPhotoForm(request.POST, request.FILES)
-        if form.is_valid():
-            photo = form.save(commit=False)
-            photo.robot = self.robot
-            photo.uploaded_by = request.user
-            photo.inspection = self.robot.inspections.filter(
-                inspection_date=tournament_today(self.tournament)
-            ).first()
-            photo.save()
-            messages.success(request, "Photo uploaded.")
-        else:
+        if not form.is_valid():
             messages.error(request, f"Could not upload photo: {_form_error_text(form)}")
-        return self.redirect_to_robot()
+            return self.redirect_to_robot()
+        photo = form.save(commit=False)
+        photo.robot = self.robot
+        photo.uploaded_by = request.user
+        today = tournament_today(self.tournament)
+        photo.photo_date = today
+        photo.inspection = self.robot.inspections.filter(inspection_date=today).first()
+        photo.thumbnail.save(form.thumbnail.name, form.thumbnail, save=False)
+        label = photo.get_slot_display()
+        try:
+            with transaction.atomic():
+                if photo.slot in RobotPhoto.STANDARD_SLOTS:
+                    # A new photo replaces the slot's photo for today; per-row delete() so
+                    # auditlog sees it and both files go.
+                    for old in self.robot.photos.filter(photo_date=today, slot=photo.slot):
+                        old.delete()
+                photo.save()
+        except IntegrityError:  # two uploads to one slot raced
+            messages.error(request, f"Could not save the {label} photo; please try again.")
+            return self.redirect_to_robot(anchor=f"photo-{photo.slot}")
+        reduced = (
+            f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
+            if request.POST.get("reduced")
+            else ""
+        )
+        messages.success(request, f"{label} photo saved{reduced}.")
+        return self.redirect_to_robot(saved=photo.slot, anchor=f"photo-{photo.slot}")
 
 
 class RobotPhotoServeView(_RobotScopedMixin, View):
-    """Stream a photo behind the inspection gate; MEDIA_URL is not served in production."""
+    """Stream a photo behind the inspection gate; MEDIA_URL is not served in production.
+
+    ``?variant=thumb`` serves the thumbnail (the original when there is none yet).
+    """
 
     def get(self, request, *args, **kwargs):
         photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=self.robot)
+        field = (
+            photo.thumbnail
+            if request.GET.get("variant") == "thumb" and photo.thumbnail
+            else photo.image
+        )
         try:
-            return FileResponse(photo.image.open("rb"))
+            return FileResponse(field.open("rb"))
         except FileNotFoundError as exc:
             raise Http404("Photo file is missing from storage.") from exc
 
 
 class RobotPhotoDeleteView(_RobotScopedMixin, View):
     def post(self, request, *args, **kwargs):
-        get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=self.robot).delete()
-        messages.success(request, "Photo deleted.")
-        return self.redirect_to_robot()
+        photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=self.robot)
+        slot, label = photo.slot, photo.get_slot_display()
+        photo.delete()
+        messages.success(request, f"{label} photo deleted.")
+        return self.redirect_to_robot(anchor=f"photo-{slot}")
 
 
 def _save_module(module) -> bool:

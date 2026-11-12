@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Import from CatiGoal{% endblock %}
+{% load static %}
+{% block title %}Import from CatiGoal · RCJ Scoreboard{% endblock %}
 {% block content %}
 <div class="page">
   <h1>Import from CatiGoal</h1>
@@ -20,4 +21,5 @@
     </div>
   </form>
 </div>
+<script src="{% static 'js/tournament_create.js' %}" defer></script>
 {% endblock %}

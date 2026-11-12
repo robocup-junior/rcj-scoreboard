@@ -28,7 +28,12 @@ from django.utils import timezone
 from core.mail_models import OutboundEmail
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
-from rescue.models import RescueDocumentFile, RescueDocumentReview, RescueReviewAssignment
+from rescue.models import (
+    RescueDocumentFile,
+    RescueDocumentReview,
+    RescueReviewAssignment,
+    RescueTeamProfile,
+)
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
     RescueDocumentConfigFactory,
@@ -282,6 +287,21 @@ def test_csv_preview_missing_required_column_shows_error_no_session(client):
     assert _session_key(league) not in client.session
 
 
+def test_csv_preview_with_nul_shows_file_error_no_session(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload(["a@example.test\x00,Block"])
+
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
+    )
+    assert resp.status_code in (302, 303)
+    assert any("NUL" in m for m in _messages(resp))
+    assert _session_key(league) not in client.session
+    assert RescueReviewAssignment.objects.count() == 0
+
+
 def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -414,6 +434,23 @@ def test_status_post_sends_reminder_email_for_reviewer_with_pending_work(client)
     assert "1 pending" in row.subject
     assert "1 pending" in row.plain_body
     assert any("Sent reminder" in m for m in _messages(resp))
+
+
+def test_status_reminder_escapes_names_in_html_body_only(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league, name="<script>x</script>")
+    block = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(_status_url(tournament, league), {"reviewer_pk": reviewer.pk})
+    row = OutboundEmail.objects.get(to_email=reviewer.user.email)
+    assert "<script>" not in row.html_body
+    assert "&lt;script&gt;x&lt;/script&gt;" in row.html_body
+    assert "<br>" in row.html_body
+    assert "- <script>x</script> (" in row.plain_body
 
 
 def test_status_post_no_pending_work_sends_no_email_shows_info(client):
@@ -551,6 +588,49 @@ def test_form_host_sees_everything_regardless_of_assignment_state(client):
     assert resp.status_code == 200
     assert resp.context["unassigned"] is False
     assert [row["question"] for row in resp.context["questions"]] == [question]
+
+
+def _archive(tournament):
+    tournament.is_archived = True
+    tournament.save()
+
+
+def test_form_on_an_archived_tournament_shows_the_saved_review_and_inserts_nothing(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    question = RescueReviewQuestionFactory(review_block=RescueReviewBlockFactory(league=league))
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    document = RescueTeamDocumentFactory(profile=RescueTeamProfileFactory(team=team))
+    RescueDocumentReviewFactory(
+        document=document, reviewer=reviewer_user, scores={str(question.id): 3}
+    )
+    newcomer = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=newcomer)
+    _archive(tournament)
+
+    client.force_login(reviewer_user)
+    resp = client.get(_form_url(tournament, league, team))
+    assert resp.status_code == 200
+    assert [row["value"] for row in resp.context["questions"]] == [3]
+
+    client.force_login(newcomer)  # never opened it: a blank form, no review row
+    resp = client.get(_form_url(tournament, league, team))
+    assert resp.status_code == 200
+    assert [row["value"] for row in resp.context["questions"]] == [""]
+    assert RescueDocumentReview.objects.filter(document=document).count() == 1
+
+
+def test_form_on_an_archived_tournament_404s_a_team_without_a_document(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    _archive(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    assert client.get(_form_url(tournament, league, team)).status_code == 404
+    assert not RescueTeamProfile.objects.filter(team=team).exists()
 
 
 def test_queue_judge_without_reviewer_grant_forbidden(client):

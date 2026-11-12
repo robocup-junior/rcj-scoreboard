@@ -10,7 +10,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League
+from core.models import League, Tournament
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.api import reconcile
 from soccer.api import views as api_views
@@ -24,6 +24,8 @@ from soccer.tests.factories import (
 )
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.views import match_edit
+from tests.audit_guard import unlogged_writes
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -73,9 +75,14 @@ def submit(client, match, minted):
 
 
 def _complete(match, reporter, **fields):
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=reporter, **fields
-    )
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=reporter,
+            **fields,
+        )
 
 
 def _store(token, request_hash, body=None, key="k1"):
@@ -158,16 +165,21 @@ def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
     assert token.consumed_at is not None
     entry = LogEntry.objects.get_for_object(match).latest("id")
     _assert_from_the_referee_app(entry, token, match, scorer)
+    assert entry.additional_data["event"] == "result_entered"
 
 
 def _assert_from_the_referee_app(entry, token, match, scorer):
     """The marker, actor and address every write of a submission carries."""
     assert entry.actor_id == scorer.pk
     assert entry.remote_addr == "127.0.0.1"
-    assert entry.additional_data == {
+    markers = entry_markers(entry)
+    markers.pop("event", None)  # a named event (#399) depends on the write, not the link
+    assert markers.pop("context") == "gameplay"  # the app runs during a game
+    assert markers == {
         "via_token": {"id": token.pk, "match": match.code},
         "tournament_id": match.stage.league.tournament_id,
     }
+    assert entry.additional_data["source"] == "referee_app"
 
 
 def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
@@ -287,6 +299,59 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
+# -- archived tournament -----------------------------------------------------------
+
+
+def _archive(match):
+    tournament = match.stage.league.tournament
+    tournament.is_archived = True
+    tournament.save()
+
+
+def test_archived_tournament_refuses_new_results(submit, match, token):
+    _archive(match)
+    resp = submit()
+    assert resp.status_code == 423
+    assert resp.json() == {"ok": False, "reason": "archived"}
+    match.refresh_from_db()
+    token.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
+    assert token.consumed_at is None
+    assert not ResultSubmission.objects.filter(token=token).exists()
+
+
+def test_archived_tournament_still_replays_an_accepted_result(submit, match):
+    # The write landed before the archive; a retry that lost its reply must still hear 200.
+    first = submit()
+    _archive(match)
+    replay = submit()
+    assert replay.status_code == 200
+    assert replay.json() == first.json()
+
+
+def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeypatch):
+    # The archive commits after auth loaded the tournament: the commit must re-read it.
+    real_validate = api_views.shadow_validate_match_payload
+
+    def archive_then_validate(m, payload):
+        # Another request archiving the tournament mid-submit.
+        with unlogged_writes("test data: a concurrent archive"):
+            Tournament.objects.filter(pk=m.stage.league.tournament_id).update(
+                is_archived=True, archived_at=timezone.now()
+            )
+        return real_validate(m, payload)
+
+    monkeypatch.setattr(api_views, "shadow_validate_match_payload", archive_then_validate)
+    resp = submit()
+    assert resp.status_code == 423
+    assert resp.json() == {"ok": False, "reason": "archived"}
+    match.refresh_from_db()
+    token.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+    assert token.consumed_at is None
+    assert not ResultSubmission.objects.filter(token=token).exists()
+
+
 # -- CAS misses and recovery -------------------------------------------------------
 
 
@@ -337,13 +402,14 @@ def test_completed_elsewhere_is_409_terminal(
     submit, match, token, scorer, goals, own_write, stored_confirmed, request_confirmed
 ):
     reporter = scorer if own_write else UserFactory()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED,
-        home_goals=goals[0],
-        away_goals=goals[1],
-        reported_by=reporter,
-        home_confirmed=stored_confirmed,
-    )
+    with unlogged_writes("stands in for a concurrent writer"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=goals[0],
+            away_goals=goals[1],
+            reported_by=reporter,
+            home_confirmed=stored_confirmed,
+        )
     resp = submit(home_confirmed=request_confirmed)
     assert resp.status_code == 409
     assert resp.json() == {
@@ -374,6 +440,25 @@ def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, s
     assert body["propagation_failed"] is True
     token.refresh_from_db()
     assert token.consumed_at is not None
+
+
+def test_recovery_still_records_a_committed_result_after_archive(
+    submit, match, token, scorer, monkeypatch
+):
+    _complete(match, scorer)
+    real_recover = MatchResultAPIView._recover_after_cas_miss
+
+    def archive_before_recovery(self, tok, current, sub):
+        _archive(current)
+        return real_recover(self, tok, current, sub)
+
+    monkeypatch.setattr(MatchResultAPIView, "_recover_after_cas_miss", archive_before_recovery)
+    response = submit()
+    assert response.status_code == 200
+    assert response.json()["propagation_failed"] is True
+    token.refresh_from_db()
+    assert token.consumed_at is not None
+    assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
 def test_cas_miss_rechecks_a_concurrent_same_key_winner(submit, token, monkeypatch):
@@ -736,7 +821,11 @@ class TestRevocationLocks:
             return real_cas(**kwargs)
 
         monkeypatch.setattr(api_views, "commit_match_result_cas", slow_commit)
-        league_locked = self._signal(monkeypatch, match_edit, "_lock_league_for_tokens")
+        # Entered, not returned: the revoke view takes the tournament row first (#213),
+        # which the in-flight commit holds, so it waits there rather than on the tokens.
+        league_locked = self._signal(
+            monkeypatch, match_edit, "_lock_league_for_tokens", before=True
+        )
         host = Client()
         host.force_login(UserFactory(is_superuser=True))
         url = reverse(
@@ -756,6 +845,66 @@ class TestRevocationLocks:
         assert (submitted, revoked) == ([200], [302])
         match.refresh_from_db()
         assert match.status == Match.Status.COMPLETED
+        token.refresh_from_db()
+        assert token.consumed_at is not None
+        assert token.revoked_at is not None
+
+    def test_recovery_and_revocation_do_not_deadlock(
+        self, submit, match, token, scorer, monkeypatch
+    ):
+        _complete(match, scorer)
+        at_propagation, tournament_locked = threading.Event(), threading.Event()
+        real_propagate = api_views.resolve_downstream_placeholders_best_effort
+        real_lock = match_edit._lock_league_for_tokens
+
+        def gated_propagate(*args, **kwargs):
+            at_propagation.set()
+            # Before the fix, revoke can take the tournament while recovery holds
+            # the token. With consistent ordering it waits until recovery finishes.
+            tournament_locked.wait(timeout=5)
+            return real_propagate(*args, **kwargs)
+
+        def signal_tournament_locked(*args, **kwargs):
+            result = real_lock(*args, **kwargs)
+            tournament_locked.set()
+            return result
+
+        monkeypatch.setattr(
+            api_views, "resolve_downstream_placeholders_best_effort", gated_propagate
+        )
+        monkeypatch.setattr(match_edit, "_lock_league_for_tokens", signal_tournament_locked)
+        host = Client()
+        host.force_login(UserFactory(is_superuser=True))
+        url = reverse(
+            "soccer:match_referee_app_revoke",
+            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        )
+        responses, errors = [], []
+
+        def recover():
+            try:
+                responses.append(submit())
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=recover)
+        thread.start()
+        try:
+            assert at_propagation.wait(timeout=30)
+            try:
+                revoke = host.post(url)
+            except Exception as exc:
+                errors.append(exc)
+        finally:
+            thread.join(timeout=30)
+        assert not thread.is_alive()
+        assert errors == []
+        assert revoke.status_code == 302
+        assert len(responses) == 1
+        assert responses[0].status_code == 200
+        assert responses[0].json()["propagation_failed"] is False
         token.refresh_from_db()
         assert token.consumed_at is not None
         assert token.revoked_at is not None

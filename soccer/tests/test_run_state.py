@@ -22,6 +22,7 @@ from soccer.models import (
 from soccer.run_state import IneligibilityReason as Reason
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 S = Match.Status
@@ -174,7 +175,8 @@ def _gate_no_seed_source(source, monkeypatch):
 
 def _gate_other_seed_source(source, monkeypatch):
     other = StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    Stage.objects.filter(pk=source.pk).update(order=2)
+    with unlogged_writes("test data: the stage order"):
+        Stage.objects.filter(pk=source.pk).update(order=2)
     source.refresh_from_db()
     return _se_target(source, order=3, seed_from=other)
 
@@ -332,3 +334,13 @@ def test_tie_at_cut_reported_when_fallback_separates_teams():
     )
     assert rs.cut.tie_at_cut is True
     assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}
+
+
+def test_only_single_elim_stages_carry_a_final_ranking():
+    from soccer.tests.factories import make_soccer_stage
+
+    knockout, _ = make_soccer_stage("single_elim", entries=2, se_bracket_size=2)
+    league_table, _ = make_soccer_stage("round_robin", entries=2, rr_legs=1)
+    assert run_state.get_stage_run_state(knockout).final_ranking is not None
+    assert run_state.get_stage_run_state(knockout).standings_overall == []
+    assert run_state.get_stage_run_state(league_table).final_ranking is None

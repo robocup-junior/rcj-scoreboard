@@ -411,6 +411,12 @@ from rescue.surveys import (  # noqa: E402, F401
 # as the CabinetFile/RescueDocumentConfig imports above.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
+audit_register(
+    RescueTeamProfile,
+    tournament="team__league__tournament",
+    exclude_fields=["access_token"],  # a bearer secret: log that a link exists, not its value
+)
+
 for _model, _path in (
     (RescueRound, "tournament"),
     (RescueField, "tournament"),

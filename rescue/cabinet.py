@@ -257,6 +257,9 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
                 "team": self.team,
                 "files": self._folder_files().select_related("uploaded_by"),
                 "form": kwargs.get("form") or CabinetFileUploadForm(),
+                "folder_teams": self.league.teams.select_related("league__tournament")
+                if self.league
+                else [],
             }
         )
         return ctx
@@ -357,6 +360,7 @@ class TeamCabinetView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "files": files,
             },
         )

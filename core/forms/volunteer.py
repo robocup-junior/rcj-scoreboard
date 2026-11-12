@@ -7,9 +7,11 @@ inside its transaction; assignments go through ``core.builtin_roles``, which tur
 staff role into a ``StaffGrant``.
 """
 
+from auditlog.models import LogEntry
 from django import forms
 from django.contrib.auth import get_user_model
 
+from core.audit import created_changes, log_bulk
 from core.builtin_roles import (
     BUILTIN_BY_LABEL,
     account_for_email,
@@ -19,6 +21,7 @@ from core.builtin_roles import (
     league_label,
     role_options,
 )
+from core.default_roles import default_role_keys_for
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
 from core.models_volunteer import next_external_id
@@ -48,7 +51,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         required=False,
         help_text=(
             "If this custom role means one of the built-in roles, replace it: everyone who "
-            "holds it gets the staff role instead, with its access. This custom role is "
+            "holds it gets the staff role instead, with its permissions. This custom role is "
             "then removed."
         ),
     )
@@ -143,7 +146,7 @@ class VolunteerRoleCreateForm(forms.Form):
 
     def save(self) -> list[VolunteerRole]:
         data = self.cleaned_data
-        return VolunteerRole.objects.bulk_create(
+        roles = VolunteerRole.objects.bulk_create(
             VolunteerRole(
                 tournament=self.tournament,
                 league=league,
@@ -152,6 +155,9 @@ class VolunteerRoleCreateForm(forms.Form):
             )
             for league in (list(data["leagues"]) or [None])
         )
+        # bulk_create skips auditlog: one CREATE entry per league's role.
+        log_bulk(roles, action=LogEntry.Action.CREATE, changes_for=created_changes)
+        return roles
 
 
 class VolunteerEventForm(_TournamentPinnedForm):
@@ -166,19 +172,19 @@ class VolunteerForm(_TournamentPinnedForm):
         widget=forms.CheckboxSelectMultiple,
         required=False,
         label="RoboCup experience",
-        help_text="Tick every past event this volunteer worked at.",
+        help_text="Tick every past tournament this volunteer worked at.",
     )
     assigned_roles = forms.MultipleChoiceField(
         widget=forms.CheckboxSelectMultiple,
         required=False,
         help_text=(
             "The roles this volunteer actually got, regardless of what they asked for. "
-            "Built-in roles take effect: a staff role gives their login account access."
+            "Built-in roles take effect: a staff role gives their sign-in account its permissions."
         ),
     )
     link_account = forms.BooleanField(
         required=False,
-        label="Give this person a login account",
+        label="Give this person a sign-in account",
         help_text=(
             "Links (or creates) the account for the email above, so they can sign in "
             "to this tournament. Once linked, the account stays with this person even "
@@ -206,14 +212,14 @@ class VolunteerForm(_TournamentPinnedForm):
             "preferences": forms.Textarea(attrs={"rows": 3}),
         }
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournament, actor=None, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.leagues = list(tournament.leagues.all())
         # Evaluated once: assigned_role_groups pairs these with the field's subwidgets.
         self.options = role_options(tournament)
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.fields["assigned_roles"].choices = [(o.token, o.label) for o in self.options]
-        self.fields["league_type"].choices = [("", "— not set —"), *League.Type.choices]
+        self.fields["league_type"].choices = [("", "— not set —"), *League.Type.ordered_choices()]
         self._shown = set()
         self._unlink = False
 
@@ -230,6 +236,15 @@ class VolunteerForm(_TournamentPinnedForm):
             for name, value in initial.items():
                 self.fields[name].initial = value
         else:
+            # The tournament's default roles come pre-ticked (#413), with the login account
+            # they need; the host sees them and can untick any.
+            defaults = default_role_keys_for(tournament, actor)
+            if defaults:
+                self.fields["assigned_roles"].initial = defaults
+                self.fields["link_account"].initial = True
+                self.fields[
+                    "assigned_roles"
+                ].help_text += " Pre-ticked: this tournament's default roles (tournament settings)."
             # A suggestion, not a reservation: the host may overwrite or clear it, and the
             # unique constraint still has the last word if two hosts add at once.
             self.fields["external_id"].initial = next_external_id(tournament)
@@ -295,7 +310,7 @@ class VolunteerForm(_TournamentPinnedForm):
                 "link_account",
                 f"{', '.join(staff)} "
                 f"{'is a staff role' if len(staff) == 1 else 'are staff roles'}, given to a "
-                "login account: keep this ticked, or untick the staff roles.",
+                "sign-in account: keep this ticked, or untick the staff roles.",
             )
         if not cleaned.get("link_account"):
             return

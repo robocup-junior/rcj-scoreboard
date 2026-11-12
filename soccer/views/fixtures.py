@@ -25,14 +25,21 @@ from soccer.fixtures import (
     predict_single_elim_specs,
 )
 from soccer.fixtures.common import group_sort_key
-from soccer.fixtures.single_elim import round_bucket
+from soccer.fixtures.single_elim import bracket_round_count, team_count_problem
 from soccer.models import (
+    FINAL_THIRD_SIZE,
+    KNOCKOUT_BRACKET,
+    KNOCKOUT_FINAL_THIRD,
+    KNOCKOUT_PAGE_PLAYOFF,
+    PAGE_PLAYOFF_SIZES,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     SUPPORTED_RR_LEGS,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
+    knockout_choices,
+    knockout_label,
 )
 
 
@@ -101,12 +108,17 @@ def _plan_round_robin(stage, config, group_sizes, checks):
         label = f"Group {group}" if group is not None else "Ungrouped"
         if size == 0:
             checks.fail(
-                label, "No active entries in this group (all withdrawn).", **manage_teams_fix(stage)
+                label, "No active teams in this group (all withdrawn).", **manage_teams_fix(stage)
             )
         elif size == 1:
             checks.warn(label, "Only 1 entry; 0 matches will be generated for this group.")
         else:
             checks.ok(label, f"{size} entries")
+    if group_sizes and all(size < 2 for size in group_sizes.values()):
+        checks.fail(
+            "At least 2 active teams in a group",
+            "Round-robin needs 2+ active teams in a group; 0 matches would be generated.",
+        )
 
     if legs is None:
         return 0, None
@@ -133,7 +145,7 @@ def _plan_swiss(stage, config, group_sizes, checks):
     )
     if checks.check(
         active >= 2,
-        "At least 2 active entries",
+        "At least 2 active teams",
         f"{active} entries",
         "Swiss needs 2+ active teams.",
         **manage_teams_fix(stage),
@@ -147,47 +159,61 @@ def _plan_swiss(stage, config, group_sizes, checks):
     return 0, None
 
 
+def _size_options():
+    return ", ".join(label for _, label in knockout_choices())
+
+
 def _plan_single_elim(stage, config, group_sizes, checks):
     active = sum(group_sizes.values())
     size = config.se_bracket_size if config else None
     if size is None:
         checks.fail(
             "Bracket size",
-            "Set the bracket size on the stage — 2, 4, 8, 16, 32, 64, 128, or 256 teams.",
+            f"Set what the knockout starts with on the stage: {_size_options()}.",
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
-    if size not in SUPPORTED_SE_BRACKET_SIZES:
-        supported = ", ".join(str(n) for n in sorted(SUPPORTED_SE_BRACKET_SIZES))
+    knockout_format = config.knockout_format
+    supported = {
+        KNOCKOUT_BRACKET: SUPPORTED_SE_BRACKET_SIZES,
+        KNOCKOUT_PAGE_PLAYOFF: PAGE_PLAYOFF_SIZES,
+        KNOCKOUT_FINAL_THIRD: (FINAL_THIRD_SIZE,),
+    }.get(knockout_format, ())
+    if size not in supported:
         checks.fail(
             "Bracket size",
-            f"Bracket size {size} isn't supported. Pick one of {supported}.",
+            f"A {size}-team {knockout_format.replace('_', ' ')} isn't supported. "
+            f"Pick one of: {_size_options()}.",
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
-    checks.ok("Bracket size", f"{size}-team single-elimination bracket")
+    checks.ok("Bracket size", knockout_label(knockout_format, size))
 
     label = "Active entries within bracket"
     teams = manage_teams_fix(stage)
     if active == 0:
-        checks.fail(label, "No active entries; add teams first.", **teams)
+        checks.fail(label, "No active teams; add teams first.", **teams)
     elif active == 1:
         checks.fail(label, "Single-elim needs at least 2 teams.", **teams)
     elif active > size:
         checks.fail(
             label,
-            f"{active} teams exceed bracket size {size}; widen the bracket or withdraw teams.",
+            f"{active} teams exceed {knockout_label(knockout_format, size)}; widen the bracket "
+            "or withdraw teams.",
             **teams,
         )
+    elif too_few := team_count_problem(knockout_format, active):
+        checks.fail(label, too_few, **teams)
     else:
         checks.ok(label, f"{active} / {size}")
         # Rounds come from the emitted specs: undersized brackets collapse early rounds.
         specs = predict_single_elim_specs(
             t=active,
             bracket_size=size,
-            has_bronze=stage.league.tournament.has_third_place_match,
+            has_bronze=config.third_place_match,
+            knockout_format=knockout_format,
         )
-        return len(specs), len({round_bucket(spec.label) for spec in specs})
+        return len(specs), bracket_round_count(spec.label for spec in specs)
     return 0, None
 
 
@@ -199,7 +225,7 @@ _PLANNERS = {
 
 _EXISTING_MATCHES_DETAIL = {
     STAGE_TYPE_SWISS: "{n} match(es) exist; round-2+ generation uses a separate action. "
-    "Unfreeze to regenerate from round 1.",
+    "Unlock the team list to regenerate from round 1.",
 }
 
 
@@ -220,13 +246,13 @@ def build_plan(stage) -> FixturePlan:
     matches, rounds = planner(stage, getattr(stage, "soccer_config", None), group_sizes, checks)
     existing = Match.objects.filter(stage=stage).count()
     detail = _EXISTING_MATCHES_DETAIL.get(
-        stage.stage_type, "{n} match(es) already exist; unfreeze to regenerate."
+        stage.stage_type, "{n} match(es) already exist; unlock the team list to regenerate."
     )
     checks.check(
         existing == 0,
         "No existing matches",
         fail_detail=detail.format(n=existing),
-        **fix_link(stage, "tournament:stage_unfreeze", "Unfreeze stage"),
+        **fix_link(stage, "tournament:stage_unfreeze", "Unlock the team list"),
     )
     return FixturePlan(
         stage_type_display=stage_type_label(stage),
@@ -265,8 +291,10 @@ class StageGenerateFixturesView(StageActionView):
             result = generate_fixtures(self.stage, actor=request.user)
         except FixtureGenerationError as exc:
             return self.render_error(first_message_of(exc))
+        fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
         self.flash_autoplace_link(
             f"Generated {match_count(generated_match_count(result))}.",
-            "Auto-place the schedule.",
+            "Schedule automatically the schedule.",
+            fixtures_url=fixtures_url,
         )
-        return redirect(self.url("tournament:entry_list"))
+        return redirect(fixtures_url)

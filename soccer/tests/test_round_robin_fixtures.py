@@ -142,14 +142,33 @@ class TestRoundRobinGeneration:
         matches = generate_round_robin(stage)
         assert [m.group for m in matches] == [7, 7, 9, 9, 9] * 3 + [9, 9, 9] * 2
 
-    def test_single_entry_freezes_without_matches_and_warns(self):
+    def test_single_entry_refuses_without_freezing(self):
         stage, (entry,) = make_soccer_stage(entries=1)
+        with pytest.raises(FixtureGenerationError, match="at least 2 active teams"):
+            generate_round_robin(stage)
+        assert not Match.objects.filter(stage=stage).exists()
+        entry.refresh_from_db()
+        assert entry.frozen_at is None
+
+    def test_only_solo_groups_refuses_without_freezing(self):
+        stage, _ = make_soccer_stage()
+        StageEntryFactory(stage=stage, group=1)
+        StageEntryFactory(stage=stage, group=2)
+        with pytest.raises(FixtureGenerationError, match="at least 2 active teams"):
+            generate_round_robin(stage)
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
+    def test_solo_group_beside_a_playable_group_warns_and_freezes(self):
+        stage, _ = make_soccer_stage()
+        for group in (1, 1, 2):
+            StageEntryFactory(stage=stage, group=group)
         # Mock the logger so the check does not depend on log propagation.
         with mock.patch.object(rr.logger, "warning") as warning:
-            assert generate_round_robin(stage) == []
+            [match] = generate_round_robin(stage)
+        assert match.group == 1
         assert "only 1 active entry" in warning.call_args.args[0]
-        entry.refresh_from_db()
-        assert entry.frozen_at is not None
+        assert not stage.entries.filter(frozen_at__isnull=True).exists()
 
     def test_mid_save_failure_rolls_back_matches_and_freeze(self):
         stage, _ = make_soccer_stage(entries=4)

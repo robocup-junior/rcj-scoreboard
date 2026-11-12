@@ -1,0 +1,182 @@
+/* The event timetable and its editors use the existing RCJ theme. */
+.soccer-scheduling { container-type: inline-size; container-name: soccer-scheduling; --schedule-action: #c24814; --schedule-action-hover: #a53b0e; color: var(--ink); }
+.soccer-scheduling a:not(.btn), .soccer-scheduling .soccer-text-button { color: var(--schedule-action); }
+.soccer-scheduling .btn { min-height: 38px; justify-content: center; white-space: normal; }
+.soccer-scheduling .btn-primary { background: var(--schedule-action); border-color: var(--schedule-action); color: white; }
+.soccer-scheduling .btn-primary:hover, .soccer-scheduling .btn-primary:focus { background: var(--schedule-action-hover); border-color: var(--schedule-action-hover); }
+.soccer-scheduling :is(a, button, input, select, summary):focus-visible { outline: 3px solid var(--schedule-action); outline-offset: 3px; box-shadow: none; }
+.soccer-scheduling input[type="checkbox"] { accent-color: var(--schedule-action); width: 18px; height: 18px; flex: none; cursor: pointer; }
+.soccer-scheduling input:disabled { cursor: not-allowed; }
+.soccer-scheduling .form-text, .soccer-help, .soccer-footer-help { color: var(--ink-2); font-size: 12px; line-height: 1.6; }
+.soccer-context { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; margin: -5px 0 22px; }
+.soccer-context > div > strong { font-size: 15px; }
+.soccer-context p { margin: 5px 0 0; color: var(--ink-2); }
+.soccer-context .soccer-timezone { font-size: 12px; }
+.soccer-timezone strong { font-weight: 500; }
+.soccer-needs-time { display: inline-block; margin-left: 12px; color: var(--schedule-action); }
+.soccer-text-button { display: inline-flex; align-items: center; justify-content: center; padding: 6px 4px; border: 0; background: transparent; font: inherit; cursor: pointer; text-decoration: none; }
+.soccer-text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* The batch form is the schedule page's sticky bottom bar (.page-actions, #386). */
+.soccer-batch { --schedule-action: #c24814; --schedule-action-hover: #a53b0e; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding-top: 10px; }
+.soccer-batch .btn-primary { background: var(--schedule-action); border-color: var(--schedule-action); color: white; }
+.soccer-batch .btn-primary:hover, .soccer-batch .btn-primary:focus { background: var(--schedule-action-hover); border-color: var(--schedule-action-hover); }
+.soccer-batch a:not(.btn), .soccer-batch .soccer-text-button { color: var(--schedule-action); }
+.soccer-batch-selection, .soccer-batch-shift { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.soccer-select-all { display: inline-flex; align-items: center; gap: 9px; min-height: 36px; cursor: pointer; }
+.soccer-selection-count { font-weight: 600; white-space: nowrap; }
+.soccer-batch-shift { margin-left: auto; }
+.soccer-batch-shift label { font-weight: 500; }
+.soccer-batch-shift input { width: 78px; min-width: 0; min-height: 38px; text-align: center; font-variant-numeric: tabular-nums; }
+.soccer-batch-shift > span { color: var(--ink-2); }
+.soccer-batch-hint { flex: 0 0 100%; margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.soccer-batch[data-has-selection="true"] { border-color: var(--schedule-action); }
+.soccer-timetable { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: clip; }
+.soccer-timetable-head, .soccer-fixture-row { display: grid; grid-template-columns: 36px 82px 100px minmax(180px, 1fr) 128px 82px; align-items: center; gap: 14px; padding: 15px 20px; }
+.soccer-timetable-head { color: var(--ink-2); font-size: 12px; padding-top: 14px; padding-bottom: 14px; }
+.soccer-day { margin: 0; padding: 11px 20px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg); font-size: 13px; font-weight: 600; }
+.soccer-fixture + .soccer-fixture { border-top: 1px solid var(--line); }
+.soccer-fixture { scroll-margin-top: 210px; }
+.soccer-fixture.is-selected > .soccer-fixture-row { background: var(--accent-soft); box-shadow: inset 3px 0 var(--schedule-action); }
+.soccer-fixture.is-editing > .soccer-fixture-row { background: var(--bg); }
+.soccer-fixture-select { display: flex; justify-content: center; align-items: center; }
+.soccer-row-select { display: inline-flex; flex: none; width: 40px; height: 44px; align-items: center; justify-content: center; cursor: pointer; }
+.soccer-fixture-time time { display: block; font-size: 19px; font-weight: 600; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.soccer-fixture-time > span { display: block; color: var(--ink-2); font-size: 11px; margin-top: 2px; }
+.soccer-fixture-field { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.soccer-mobile-label { display: none; }
+.soccer-fixture-code { display: block; font-family: 'Geist Mono', monospace; font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
+.soccer-fixture-teams h3 { margin: 5px 0 4px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.soccer-fixture-teams p { margin: 0; color: var(--ink-2); font-size: 11.5px; overflow-wrap: anywhere; }
+.soccer-vs { display: inline-block; color: var(--ink-2); font-weight: 400; font-size: .86em; padding: 0 4px; }
+.soccer-status { display: inline-flex; align-items: center; width: fit-content; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: 4px; font-size: 11px; font-weight: 500; line-height: 1.4; background: var(--surface); }
+.soccer-status[data-status="completed"] { color: var(--ok); background: var(--ok-soft); border-color: #b3d6bd; }
+.soccer-status[data-status="cancelled"], .soccer-status[data-status="withdrawn_forfeit"] { color: var(--ink-2); }
+a.soccer-status[data-status="unscheduled"] { color: var(--schedule-action); text-decoration: underline; text-underline-offset: 2px; }
+a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2px; }
+.soccer-fixture-action .btn { width: 100%; font-size: 12px; gap: 6px; }
+.soccer-finished-mark { color: var(--ok); font-size: 17px; }
+.soccer-missing { font-size: 13px; font-weight: 500; color: var(--schedule-action); }
+.soccer-quick-editor { border-top: 1px solid var(--line); padding: 22px 24px 24px 70px; background: var(--bg); scroll-margin-top: 200px; }
+.soccer-editor-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.soccer-editor-heading h3 { margin: 0; font-size: 14px; }
+.soccer-editor-heading a { font-size: 12px; }
+.soccer-quick-editor form { max-width: 760px; }
+.soccer-slot-fields { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; }
+.soccer-slot-fields > div { min-width: 0; }
+.soccer-slot-fields :is(input, select) { display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 42px; font-size: 13px; }
+.soccer-slot-fields .form-label { font-weight: 600; margin-bottom: 7px; color: var(--ink); }
+.soccer-referees { min-width: 0; margin: 6px 0 20px; padding: 18px 0 0; border: 0; border-top: 1px solid var(--line); }
+.soccer-referees legend { float: none; width: auto; font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 12px; }
+.soccer-optional { color: var(--ink-2); font-size: 11px; font-weight: 400; margin-left: 5px; }
+.soccer-referee-choices > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.soccer-referee-choices > div > div { min-width: 0; }
+.soccer-referee-choices label { display: flex; align-items: center; gap: 10px; min-height: 42px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); cursor: pointer; overflow-wrap: anywhere; }
+.soccer-referee-choices label:has(input:checked) { border-color: var(--schedule-action); background: var(--accent-soft); }
+.soccer-referees .soccer-help { margin: 10px 0 0; }
+.soccer-preview { display: flex; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); margin: 0 0 20px; font-size: 12px; }
+.soccer-preview > div { min-width: 0; }
+.soccer-preview strong { display: block; font-weight: 600; font-size: 12px; }
+.soccer-preview p { margin: 4px 0 0; color: var(--ink-2); line-height: 1.5; }
+.soccer-preview ul { padding-left: 18px; margin: 7px 0 0; overflow-wrap: anywhere; }
+.soccer-preview .soccer-conflict-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.soccer-preview-mark { font-size: 16px; line-height: 1.1; flex: none; margin-top: 1px; }
+.soccer-preview[data-state="valid"] { background: var(--ok-soft); border-color: #b3d6bd; }
+.soccer-preview[data-state="valid"] .soccer-preview-mark { color: var(--ok); }
+.soccer-preview[data-state="invalid"] { background: var(--danger-soft); border-color: #d8b7be; }
+.soccer-preview[data-state="invalid"] .soccer-preview-mark { color: var(--danger); }
+.soccer-preview[data-state="unavailable"] { background: var(--warn-soft); border-color: #d8c794; }
+.soccer-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.soccer-footer-help { margin: 15px 0 0; max-width: 760px; }
+.soccer-error-summary { padding: 20px 22px; margin-bottom: 24px; background: var(--danger-soft); border: 1px solid #d8b7be; border-left: 3px solid var(--danger); border-radius: 6px; overflow-wrap: anywhere; scroll-margin-top: 65px; }
+.soccer-error-summary h2 { font-size: 15px; margin: 0 0 8px; }
+.soccer-error-summary p { margin: 0; max-width: 76ch; }
+.soccer-error-summary ul { margin: 10px 0; padding-left: 20px; }
+.soccer-error-summary > a { display: inline-flex; margin-top: 8px; }
+.soccer-field-error { color: var(--danger); font-size: 12px; }
+.soccer-match-identity { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; padding-bottom: 24px; border-bottom: 1px solid var(--line); margin-bottom: 28px; }
+.soccer-match-identity > div { min-width: 0; }
+.soccer-match-identity h2 { font-size: 26px; line-height: 1.35; margin: 12px 0 0; overflow-wrap: anywhere; }
+.soccer-match-identity .soccer-fixture-code > span { font-family: Inter, sans-serif; margin-left: 10px; }
+.soccer-edit-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(225px, 280px); gap: 32px; align-items: start; }
+.soccer-edit-main { min-width: 0; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.soccer-section-heading { margin-bottom: 22px; }
+.soccer-section-heading h2, .soccer-current h2, .soccer-auto-place h2 { font-size: 15px; margin: 0 0 8px; }
+.soccer-section-heading p, .soccer-auto-place p { color: var(--ink-2); font-size: 12px; line-height: 1.7; margin: 0; max-width: 60ch; }
+.soccer-current { padding: 0 0 24px; }
+.soccer-current h2 { margin-bottom: 18px; }
+.soccer-current dl { margin: 0; }
+.soccer-current dl > div { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.soccer-current dt { color: var(--ink-2); font-size: 12px; font-weight: 400; }
+.soccer-current dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.soccer-current dd > strong { display: block; font-size: 18px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.soccer-current dd > strong > span { font-weight: 400; font-size: 12px; color: var(--ink-2); }
+.soccer-current .soccer-help { margin: 12px 0 0; }
+.soccer-auto-place { padding-top: 24px; border-top: 1px solid var(--line-2); }
+.soccer-auto-place form { margin: 16px 0 0; }
+.soccer-empty { background: var(--surface); padding: 54px 24px; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+.soccer-empty svg { color: var(--ink-2); margin-bottom: 20px; }
+.soccer-empty h2 { font-size: 19px; margin: 0 0 10px; }
+.soccer-empty p { color: var(--ink-2); max-width: 48ch; margin: 0 auto 22px; }
+@media (max-width: 1200px) {
+  .soccer-timetable-head, .soccer-fixture-row { grid-template-columns: 32px 70px 74px minmax(130px, 1fr) 104px 78px; gap: 10px; padding-left: 16px; padding-right: 16px; }
+  .soccer-edit-layout { gap: 24px; grid-template-columns: minmax(0, 1fr) 225px; }
+  .soccer-slot-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .soccer-referee-choices > div { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .soccer-edit-layout { grid-template-columns: minmax(0, 1fr); }
+  .soccer-edit-aside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .soccer-auto-place { border-top: 0; padding-top: 0; }
+  .soccer-slot-fields { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; }
+}
+@container soccer-scheduling (max-width: 650px) {
+  .soccer-context { display: block; margin-bottom: 20px; }
+  .soccer-context .soccer-timezone { margin-top: 10px; }
+  .soccer-timetable-head { display: none; }
+  .soccer-day { padding: 12px; }
+  .soccer-fixture-row { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px 10px; padding: 16px 12px; }
+  .soccer-fixture-select { grid-column: 1; grid-row: 1 / 3; align-self: start; }
+  .soccer-fixture-time { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+  .soccer-fixture-time time { font-size: 21px; }
+  .soccer-fixture-time > span { display: inline; }
+  .soccer-fixture-field { grid-column: 2; grid-row: 2; font-size: 12px; }
+  .soccer-mobile-label { display: none; }
+  .soccer-fixture-status { grid-column: 3; grid-row: 1; }
+  .soccer-fixture-action { grid-column: 3; grid-row: 2; }
+  .soccer-fixture-action .btn { min-height: 36px; padding: 5px 10px; }
+  .soccer-fixture-teams { grid-column: 2 / 4; grid-row: 3; padding-top: 8px; }
+  .soccer-fixture-teams h3 { font-size: 14px; }
+  .soccer-quick-editor { padding: 20px 16px; }
+  .soccer-editor-heading { display: block; }
+  .soccer-editor-heading a { display: inline-flex; margin-top: 10px; }
+  .soccer-slot-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .soccer-scheduling .btn, .soccer-editor-actions .soccer-text-button { min-height: 44px; }
+  .soccer-editor-actions .btn-primary { flex: 1 0 100%; }
+  .soccer-match-identity { align-items: start; gap: 12px; margin-bottom: 20px; padding-bottom: 20px; }
+  .soccer-match-identity h2 { font-size: 22px; margin-top: 10px; }
+  .soccer-match-identity .soccer-fixture-code > span { display: block; margin: 7px 0 0; }
+  .soccer-edit-main { padding: 20px 16px; }
+  .soccer-edit-aside { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .soccer-current { padding: 0 0 20px; }
+  .soccer-auto-place { padding-top: 20px; border-top: 1px solid var(--line); }
+}
+/* The shared Django renderer places the checkbox beside its label. */
+.soccer-referee-choices .form-check { position: relative; display: flex; align-items: center; padding: 0; margin: 0; min-height: 44px; }
+.soccer-referee-choices .form-check-input { position: absolute; z-index: 1; left: 12px; top: 50%; transform: translateY(-50%); float: none; margin: 0; }
+.soccer-referee-choices .form-check-label { width: 100%; padding-left: 42px; min-height: 44px; }
+.soccer-referee-choices .form-check:has(input:checked) label { border-color: var(--schedule-action); background: var(--accent-soft); }
+.soccer-referee-choices .form-check-input:checked { background-color: var(--schedule-action); border-color: var(--schedule-action); }
+.soccer-referee-choices .form-check:focus-within label { outline: 3px solid var(--schedule-action); outline-offset: 2px; }
+
+.soccer-scheduling input[type="checkbox"] { border-color: var(--ink-2); }
+
+@media (max-width: 760px) {
+  .soccer-batch { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); gap: 8px; }
+  .soccer-batch-selection { gap: 12px; width: 100%; }
+  .soccer-batch-shift { margin: 0; gap: 8px; width: 100%; }
+  .soccer-batch-shift label { font-size: 12px; }
+  .soccer-batch-shift input { width: 62px; min-height: 42px; }
+  .soccer-batch-shift > span { font-size: 12px; }
+  .soccer-batch-shift .btn { flex: 1; }
+  .soccer-batch-hint { display: none; }
+}

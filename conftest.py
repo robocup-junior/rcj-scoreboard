@@ -3,6 +3,16 @@ logged-in client per permission seat. Factories are imported lazily (they touch 
 
 import pytest
 
+# Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
+pytest_plugins = ["tests.audit_guard"]
+
+
+def pytest_configure():
+    from django.conf import settings
+
+    # PBKDF2 costs ~0.28 s per make_password; the login views hash on every POST.
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
 
 @pytest.fixture
 def user(db):
@@ -31,6 +41,22 @@ def tournament(db):
     from core.tests.factories import TournamentFactory
 
     return TournamentFactory(is_public=False)
+
+
+@pytest.fixture
+def system_mail_templates(db):
+    """Ensure the system MailTemplate rows seeded by migration 0022 exist.
+
+    Data-migration rows are wiped by any ``transaction=True`` test's flush, so later
+    tests on the same worker would find none. This calls the migration's own seeding
+    function, which is a no-op when system templates already exist.
+    """
+    import importlib
+
+    from django.apps import apps
+
+    seed = importlib.import_module("core.migrations.0022_seed_system_mail_templates")
+    seed.seed_system_mail_templates(apps, None)
 
 
 @pytest.fixture
