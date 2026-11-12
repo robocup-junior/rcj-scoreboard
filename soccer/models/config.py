@@ -24,15 +24,21 @@ SUPPORTED_SE_BRACKET_SIZES = (2, 4, 8, 16, 32, 64, 128, 256)
 KNOCKOUT_BRACKET = "bracket"
 KNOCKOUT_PAGE_PLAYOFF = "page_playoff"
 KNOCKOUT_FINAL_THIRD = "final_third"
+# One round and nothing else: the semi-finals (4), the quarter-finals (8) or the round of 16.
+KNOCKOUT_SINGLE_ROUND = "single_round"
+SINGLE_ROUND_SIZES = (4, 8, 16)
 # The page playoff stores 3 teams, or 4 with a third-place match, in ``se_bracket_size``, so
 # capacity (auto-seed, the cut, advance) reads it like any bracket size.
 PAGE_PLAYOFF_SIZES = (3, 4)
 # Final and third place, no semi-finals: 1v2 for the title, 3v4 for third place.
 FINAL_THIRD_SIZE = 4
+# Stored only: a Final stage with the third-place tick is saved as this format (the 2 winners
+# and the 2 losers of the stage before). It is no longer an entry of ``knockout_choices``.
 KNOCKOUT_FORMAT_CHOICES = [
     (KNOCKOUT_BRACKET, "Bracket"),
     (KNOCKOUT_PAGE_PLAYOFF, "Page playoff"),
     (KNOCKOUT_FINAL_THIRD, "Final and third place"),
+    (KNOCKOUT_SINGLE_ROUND, "Single round"),
 ]
 # The Berger generator only knows single and mirrored double round-robin.
 SUPPORTED_RR_LEGS = (1, 2)
@@ -41,9 +47,18 @@ _ROUND_NAMES = {2: "Final", 4: "Semi-finals", 8: "Quarter-finals"}
 
 
 def bracket_size_label(n):
-    """Name a bracket by its first round: ``4`` is "Semi-finals (4 teams)"."""
+    """Name a bracket by its first round: ``2`` is "Final (2 teams)", ``4`` is "Bracket of 4
+    (plays through to the final)"."""
+    if n == 2:
+        return "Final (2 teams)"
+    return f"Bracket of {n} (plays through to the final)"
+
+
+def single_round_label(n):
+    """Name a single-round stage: ``4`` is "Semi-finals (4 teams, the semis only)"."""
     name = _ROUND_NAMES.get(n, f"Round of {n}")
-    return f"{name} ({n} teams)"
+    only = {4: "the semis only", 8: "the quarters only"}.get(n, "that round only")
+    return f"{name} ({n} teams, {only})"
 
 
 def knockout_label(knockout_format, size):
@@ -52,40 +67,70 @@ def knockout_label(knockout_format, size):
         return f"Page playoff ({size} teams)"
     if knockout_format == KNOCKOUT_FINAL_THIRD:
         return f"Final and third place ({size} teams)"
+    if knockout_format == KNOCKOUT_SINGLE_ROUND:
+        return single_round_label(size)
     return bracket_size_label(size)
+
+
+_ROUND_PREFIX = "round:"
 
 
 def knockout_choices():
     """``(value, label)`` for the stage form, from the shortest knockout to the longest.
 
-    A bracket's value is its size ("4"); the two fixed formats use their format name.
+    Every choice does exactly what its name says: the Final (``"2"``), one round only
+    (``"round:4"`` semi-finals, ``"round:8"``, ``"round:16"``), the page playoff (its format
+    name), or a bracket that plays through to the final (its size, ``"4"``, ``"8"`` ...).
+    "Final and third place" is not an entry: it is the Final with the third-place tick.
     """
     sizes = sorted(SUPPORTED_SE_BRACKET_SIZES)
-    choices = [(str(n), bracket_size_label(n)) for n in sizes]
-    final, *rest = choices
-    # Both fixed formats sit between the final and the semi-finals they replace.
     return [
-        final,
+        ("2", bracket_size_label(2)),
+        *((f"{_ROUND_PREFIX}{n}", single_round_label(n)) for n in SINGLE_ROUND_SIZES),
         (KNOCKOUT_PAGE_PLAYOFF, "Page playoff (1st waits in the final; 2nd plays 3rd)"),
-        (KNOCKOUT_FINAL_THIRD, "Final and third place (top 4, no semi-finals)"),
-        *rest,
+        *((str(n), bracket_size_label(n)) for n in sizes if n >= 4),
     ]
 
 
 def parse_knockout_choice(value, *, third_place_match):
-    """``(knockout_format, se_bracket_size)`` for a form value from ``knockout_choices``."""
+    """``(knockout_format, se_bracket_size)`` for a form value from ``knockout_choices``.
+
+    The Final ("2") with the third-place tick is a final and a small final: it takes four teams,
+    the 2 winners and the 2 losers of the semi-finals before it (places 1-4 of that stage),
+    seeds 1 v 2 for the title and 3 v 4 for third place."""
     if value == KNOCKOUT_PAGE_PLAYOFF:
         return KNOCKOUT_PAGE_PLAYOFF, 3 + bool(third_place_match)
-    if value == KNOCKOUT_FINAL_THIRD:
+    if str(value).startswith(_ROUND_PREFIX):
+        return KNOCKOUT_SINGLE_ROUND, int(value[len(_ROUND_PREFIX) :])
+    if value in (KNOCKOUT_FINAL_THIRD, "2") and (
+        third_place_match or value == KNOCKOUT_FINAL_THIRD
+    ):
         return KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
     return KNOCKOUT_BRACKET, int(value)
 
 
 def knockout_choice_for(config):
-    """The ``knockout_choices`` value that describes ``config``."""
+    """The ``knockout_choices`` value that describes ``config`` (a stored final and third place
+    is the Final, with the third-place tick)."""
     if config.knockout_format == KNOCKOUT_BRACKET:
         return str(config.se_bracket_size)
+    if config.knockout_format == KNOCKOUT_FINAL_THIRD:
+        return "2"
+    if config.knockout_format == KNOCKOUT_SINGLE_ROUND:
+        return f"{_ROUND_PREFIX}{config.se_bracket_size}"
     return config.knockout_format
+
+
+def plays_third_place(config) -> bool:
+    """Whether the stage's third-place tick is on: what the form shows and the series row holds.
+    A plain final (a bracket of 2) has no third place, whatever the stored flag says."""
+    if config.knockout_format == KNOCKOUT_FINAL_THIRD:
+        return True
+    if config.knockout_format == KNOCKOUT_SINGLE_ROUND:
+        return False  # one round, nothing else: never a third-place match
+    if config.knockout_format == KNOCKOUT_PAGE_PLAYOFF:
+        return config.se_bracket_size == 4
+    return bool(config.third_place_match) and (config.se_bracket_size or 0) >= 4
 
 
 def max_rounds_for(n):
@@ -169,6 +214,13 @@ class SoccerStageConfig(models.Model):
         validators=[MinValueValidator(1)],
         help_text="Last place it takes; empty takes every team from the first place on.",
     )
+    takes_left_out = models.BooleanField(
+        default=False,
+        help_text=(
+            "Takes the teams the stage before left out: the next places of the same source, "
+            "after the places an earlier stage takes from it (a consolation stage)."
+        ),
+    )
     auto_seeded_at = models.DateTimeField(null=True, blank=True)
     referees_per_match = models.PositiveSmallIntegerField(
         null=True,
@@ -234,6 +286,11 @@ class SoccerStageConfig(models.Model):
                     | (
                         models.Q(knockout_format=KNOCKOUT_FINAL_THIRD)
                         & models.Q(se_bracket_size=FINAL_THIRD_SIZE)
+                    )
+                    | (
+                        models.Q(knockout_format=KNOCKOUT_SINGLE_ROUND)
+                        & models.Q(se_bracket_size__in=SINGLE_ROUND_SIZES)
+                        & models.Q(third_place_match=False)
                     )
                 ),
                 name="soccer_stageconfig_se_bracket_size_valid",
@@ -317,6 +374,11 @@ class SoccerStageConfig(models.Model):
                 errors["se_bracket_size"] = "Final and third place takes exactly 4 teams."
             elif not self.third_place_match:
                 errors["third_place_match"] = "Final and third place always plays for third."
+        elif self.knockout_format == KNOCKOUT_SINGLE_ROUND:
+            if n not in SINGLE_ROUND_SIZES:
+                errors["se_bracket_size"] = "A single round takes 4, 8 or 16 teams."
+            elif self.third_place_match:
+                errors["third_place_match"] = "A single round never plays a third-place match."
         elif n < 2 or n & (n - 1):
             errors["se_bracket_size"] = (
                 "se_bracket_size must be a power of 2 greater than or equal to 2."

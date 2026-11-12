@@ -57,7 +57,6 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
-    FieldAvailability,
     Match,
     MatchCapabilityToken,
     MatchReferee,
@@ -74,7 +73,6 @@ from soccer.scheduling import autoplace_stage
 from soccer.services import AutoSeedError, auto_seed_from_source
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import (
-    FieldAvailabilityFactory,
     MatchFactory,
     MatchRefereeFactory,
     RefereeFactory,
@@ -190,34 +188,6 @@ def test_field_edit_refuses_an_archive_after_dispatch(host_client, league, monke
     _assert_locked_page(host_client.post(url, _field_data(league, name="Renamed", short_name="RN")))
     field.refresh_from_db()
     assert field.name == "Main Pitch"
-
-
-def _window_url(name, league, field, window=None):
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk}
-    if window is not None:
-        kwargs["aid"] = window.pk
-    return reverse(f"tournament:{name}", kwargs=kwargs)
-
-
-@pytest.mark.parametrize("action", ["create", "edit", "delete"])
-def test_availability_writes_refuse_an_archive_after_dispatch(
-    host_client, league, monkeypatch, action
-):
-    field = FieldFactory(tournament=league.tournament)
-    window = FieldAvailabilityFactory(field=field)
-    before = list(FieldAvailability.objects.values_list("pk", "date", "starts_at", "ends_at"))
-    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
-    _archive(league.tournament)
-    data = {"date": window.date.isoformat(), "starts_at": "07:00", "ends_at": "08:00"}
-    url = {
-        "create": _window_url("availability_create", league, field),
-        "edit": _window_url("availability_edit", league, field, window),
-        "delete": _window_url("availability_delete", league, field, window),
-    }[action]
-    _assert_locked_page(host_client.post(url, {} if action == "delete" else data))
-    assert list(FieldAvailability.objects.values_list("pk", "date", "starts_at", "ends_at")) == (
-        before
-    )
 
 
 def test_tournament_edit_does_not_unarchive_an_archive_after_dispatch(
@@ -493,17 +463,6 @@ def test_tournament_field_edit_and_delete_refuse_an_archive_after_dispatch(
     _assert_locked_page(host_client.post(_all_url(f"field_{action}_all", tournament, field), data))
     field.refresh_from_db()
     assert (field.name, field.table_type) == ("Main Pitch 1", "other")
-
-
-def test_tournament_window_create_refuses_an_archive_after_dispatch(
-    host_client, tournament, archive_after_dispatch
-):
-    field = FieldFactory(tournament=tournament)
-    data = {"date": tournament.start_date.isoformat(), "starts_at": "07:00", "ends_at": "08:00"}
-    _assert_locked_page(
-        host_client.post(_all_url("field_availability_create_all", tournament, field), data)
-    )
-    assert not FieldAvailability.objects.exists()
 
 
 # -- Remaining write paths (the sweep after #401) ----------------------------------------

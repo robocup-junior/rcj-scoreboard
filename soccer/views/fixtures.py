@@ -40,7 +40,9 @@ from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
     KNOCKOUT_PAGE_PLAYOFF,
+    KNOCKOUT_SINGLE_ROUND,
     PAGE_PLAYOFF_SIZES,
+    SINGLE_ROUND_SIZES,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -194,6 +196,7 @@ _SIZES_BY_FORMAT = {
     KNOCKOUT_BRACKET: SUPPORTED_SE_BRACKET_SIZES,
     KNOCKOUT_PAGE_PLAYOFF: PAGE_PLAYOFF_SIZES,
     KNOCKOUT_FINAL_THIRD: (FINAL_THIRD_SIZE,),
+    KNOCKOUT_SINGLE_ROUND: SINGLE_ROUND_SIZES,
 }
 
 
@@ -236,7 +239,7 @@ def _plan_single_elim(stage, config, group_sizes, checks):
             "or withdraw teams.",
             **teams,
         )
-    elif too_few := team_count_problem(knockout_format, active):
+    elif too_few := team_count_problem(knockout_format, active, size):
         checks.fail(label, too_few, **teams)
     else:
         checks.ok(label, f"{active} / {size}")

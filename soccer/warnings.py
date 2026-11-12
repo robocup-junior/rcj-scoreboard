@@ -36,6 +36,8 @@ OFF_GRID = "off_grid"
 # Calendar events (step 3): a team event or a soft block in the way of a placement.
 TEAM_EVENT_OVERLAP = "team_event_overlap"
 SOFT_BLOCK = "soft_block"
+# A test table (step 5): a host may place a match there on purpose, auto-place never does.
+TEST_TABLE = "test_table"
 # Only a stored problem: a match on a table an event holds (not a placement kind).
 FIELD_EVENT_OVERLAP = "field_event_overlap"
 # The referee plan is not a placement: applying it can move referees that are not pinned.
@@ -183,6 +185,14 @@ REGISTRY: dict[str, WarningKind] = {
             detail="{label}",
             collision="is on a field a calendar item holds",
             placement=False,
+        ),
+        WarningKind(
+            TEST_TABLE,
+            "Test field",
+            AMBER,
+            "This is a test field: {name} is not used for matches by automatic scheduling.",
+            detail="This is a test field",
+            collision="is on a test field",
         ),
         WarningKind(
             PLAYED_MATCH,

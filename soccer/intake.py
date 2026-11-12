@@ -1,9 +1,34 @@
 """What a receiving stage takes from its source's standings: "places X-Y" (#378).
 
-The numbers live on the receiving stage's ``SoccerStageConfig`` (``takes_from_place`` /
-``takes_to_place``), so several stages can draw from one source: Finals takes 1-4,
-Consolation 5-8. The source's own standings cut line is derived from them.
+The places are **derived** (BRK-1 a), never typed: a knockout takes the top ``se_bracket_size``
+of its source; a stage ticked "takes the teams the stage before left out"
+(``takes_left_out``) takes the next places after what an earlier stage of the same source
+takes (Finals 1-4, Consolation 5-8); any other receiver takes everyone. ``derive_places`` works
+the pair out and its writers store it in ``SoccerStageConfig.takes_from_place`` /
+``takes_to_place``, which every reader (auto-seed, the cut line) still reads. The source's own
+standings cut line follows from them.
 """
+
+
+def derive_places(*, size, left_out, earlier_to) -> tuple[int, int | None]:
+    """``(first, last)`` for a receiver: ``size`` is the knockout size (``None``: not a
+    knockout, takes everyone from ``first``); ``earlier_to`` is the last place an earlier stage
+    of the same source takes (``None``: none does, or it takes everyone)."""
+    first = earlier_to + 1 if left_out and earlier_to else 1
+    return first, (first - 1 + size if size else None)
+
+
+def earlier_cut(stage, source) -> int | None:
+    """The last place the nearest earlier stage of ``stage``'s league takes from ``source``."""
+    from soccer.models import SoccerStageConfig
+
+    earlier = SoccerStageConfig.objects.filter(
+        seed_source_stage=source, stage__league_id=stage.league_id, takes_to_place__isnull=False
+    )
+    if stage.pk is not None:  # a stage not saved yet is appended after every other
+        earlier = earlier.filter(stage__order__lt=stage.order)
+    config = earlier.order_by("-stage__order").first()
+    return config.takes_to_place if config else None
 
 
 def places(config) -> tuple[int, int | None]:
@@ -18,6 +43,25 @@ def places_label(config) -> str:
     if last is None:
         return "every team" if first == 1 else f"every team from place {first}"
     return f"place {first}" if first == last else f"places {first}-{last}"
+
+
+def capacity(stage_type, se_bracket_size, config, available) -> int:
+    """How many teams a stage takes from its source: places ``first``-``last`` of ``config``
+    (the receiving stage's own setting; anything with ``takes_from_place`` / ``takes_to_place``
+    attributes, or ``None``). Without a last place a knockout takes its size and any other stage
+    every one of the ``available`` candidates from the first place on; a knockout never takes
+    more than its size.
+
+    The one capacity rule: auto-seed, the advance preview, the stage form and the series builder
+    all read it.
+    """
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM
+
+    first, last = places(config)
+    wanted = last - first + 1 if last is not None else None
+    if stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return min(se_bracket_size, wanted) if wanted else se_bracket_size
+    return wanted or max(len(available) - (first - 1), 0)
 
 
 def take(config, rows, capacity):
@@ -43,3 +87,19 @@ def cut_for(source) -> int | None:
         .first()
     )
     return receiver.takes_to_place if receiver else None
+
+
+def second_cut_for(source) -> int | None:
+    """The second (dotted) line on ``source``'s standings: the last place taken by the stages
+    that take "the teams the stage before left out", when that lies below the first line
+    (Finals 1-4, Consolation 5-8: after 8). ``None`` when no such stage exists."""
+    from soccer.models import SoccerStageConfig
+
+    first = cut_for(source)
+    left_out = SoccerStageConfig.objects.filter(
+        seed_source_stage=source, takes_left_out=True, takes_to_place__isnull=False
+    ).order_by("-takes_to_place", "stage__order")
+    config = left_out.first()
+    if first is None or config is None or config.takes_to_place <= first:
+        return None
+    return config.takes_to_place

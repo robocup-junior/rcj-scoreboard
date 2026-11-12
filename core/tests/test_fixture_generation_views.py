@@ -138,9 +138,9 @@ class TestSingleElimPlan:
     def test_prediction_matches_generator(
         self, tournament, make_stage, bracket, n, bronze, matches, rounds
     ):
-        tournament.has_third_place_match = bronze
-        tournament.save()
-        stage = make_stage(STAGE_TYPE_SINGLE_ELIM, n=n, se_bracket_size=bracket)
+        stage = make_stage(
+            STAGE_TYPE_SINGLE_ELIM, n=n, se_bracket_size=bracket, third_place_match=bronze
+        )
         plan = build_plan(stage)
         assert plan.can_run
         assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)

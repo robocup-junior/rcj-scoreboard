@@ -88,7 +88,9 @@
           </div>
         {% else %}
           <div class="topbar-actions">
-            <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:login' %}">Sign in</a>
+            {# ``next`` only from tournament pages: other paths (e.g. /r/<token>/) may carry secrets. #}
+            <a class="btn btn-sm btn-outline-primary"
+               href="{% url 'accounts:login' %}{% if request.resolver_match.namespace == 'tournament' or request.resolver_match.namespace == 'soccer' %}?next={{ request.get_full_path|urlencode }}{% endif %}">Sign in</a>
           </div>
         {% endif %}
       </header>
@@ -149,6 +151,8 @@
     <script src="{% static 'vendor/sortablejs/Sortable.min.js' %}" defer></script>
     <script src="{% static 'js/reorder.js' %}" defer></script>
     <script src="{% static 'js/nav.js' %}" defer></script>
+    <script src="{% static 'js/datetime_open_month.js' %}" defer></script>
+    <script src="{% static 'js/confirm_forms.js' %}" defer></script>
     <script src="{% static 'js/kbar.js' %}" defer></script>
     <script src="{% static 'js/row-link.js' %}" defer></script>
     <script src="{% static 'js/deadline_local.js' %}" defer></script>

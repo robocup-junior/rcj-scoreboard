@@ -68,10 +68,14 @@ def test_winner_loser(status, goals, points, expected):
 
 def _bracket(size=4, *, bronze=True, abbrev=None, stage_order=None):
     """Generated SE bracket keyed by label (``SF1``, ``F``, ``3RD``, ...)."""
-    tournament = TournamentFactory(has_third_place_match=bronze)
+    tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament, **({"abbrev": abbrev} if abbrev else {}))
     stage, _ = make_soccer_stage(
-        STAGE_TYPE_SINGLE_ELIM, entries=size, se_bracket_size=size, league=league
+        STAGE_TYPE_SINGLE_ELIM,
+        entries=size,
+        se_bracket_size=size,
+        third_place_match=bronze,
+        league=league,
     )
     if stage_order is not None:
         with unlogged_writes("test data: the stage order"):

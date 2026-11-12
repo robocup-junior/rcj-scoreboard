@@ -1,7 +1,7 @@
 {% load static %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
-<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}" data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact or embed_stage %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
   <div class="cal2-bar" role="toolbar" aria-label="Calendar controls">
     <div class="cal2-seg" role="group" aria-label="View">
       <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
@@ -71,7 +71,7 @@
     </div>
     <label class="cal2-small"><input type="checkbox" data-hours-every> Every day</label>
     <label class="cal2-small"><input type="checkbox" data-hours-zoom> Zoom (5-minute steps, otherwise 15)</label>
-    <span class="cal2-muted cal2-hint">Drag over one or more field columns. Hours never prevent scheduling outside them; you can always override.</span>
+    <span class="cal2-muted cal2-hint">Drag over one or more field columns.{% if not breaks_lines %} Hours never prevent scheduling outside them; you can always override.{% endif %}</span>
   </div>
 
   <div class="cal2-legend" aria-label="Legend">

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load tz %}
+{% load tz wizard_extras %}
 
 {# Tournament frame: blocks tournament_heading, tournament_actions, tournament_content. #}
 
@@ -11,6 +11,8 @@
 {% endblock %}
 
 {% block content %}
+  {# The first day: date and time boxes open their picker there (datetime_open_month.js). #}
+  <span hidden data-tournament-start="{{ tournament.start_date|date:'Y-m-d' }}"></span>
   <div class="main-head">
     <div>
       <div class="eyebrow">
@@ -35,6 +37,7 @@
         {% endif %}
       </div>
     {% endif %}
+    {% wizard_bar %}
     {% block tournament_content %}{% endblock %}
   </div>
 {% endblock %}

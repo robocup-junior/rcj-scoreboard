@@ -164,6 +164,7 @@ _MATCH = {
 TAGS: dict[str, Tags] = {
     # Tournament setup; its archive and unarchive entries are access (``classify``).
     "core.Tournament": _none(SETUP, "the tournament itself, not one league of it"),
+    "core.FieldType": _none(SETUP, "field type definitions apply tournament-wide"),
     "core.League": Tags(SETUP, leagues=("pk",)),
     "core.Stage": Tags(SETUP, leagues=("league_id",)),
     "core.StageRound": Tags(GAMEPLAY, leagues=("stage__league_id",)),
@@ -198,6 +199,13 @@ TAGS: dict[str, Tags] = {
             "staff_referees": "referee_ids",
             "fields": "field_ids",
         },
+    ),
+    # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
+    "core.VolunteerRequest": Tags(
+        SETUP,
+        leagues=("leagues__id",),
+        on_update=frozenset({"leagues__id"}),
+        links={"leagues": "league_ids"},
     ),
     # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
@@ -234,6 +242,7 @@ TAGS: dict[str, Tags] = {
     "soccer.LeagueInspectionProfile": Tags(SETUP, leagues=("league_id",)),
     "soccer.SoccerStageConfig": Tags(SETUP, leagues=("stage__league_id",)),
     "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
+    "soccer.FieldHoursDay": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
     "soccer.Referee": Tags(SETUP, referees=("pk",)),
     "soccer.RefereeAvailability": Tags(SETUP, referees=("referee_id",)),
     "soccer.RefereePlanSettings": _none(SETUP, "planner weights are tournament-wide"),
@@ -279,6 +288,10 @@ TAGS: dict[str, Tags] = {
             "robot": ("soccer.Robot", {"team_ids": "team_id", "league_ids": "team__league_id"})
         },
     ),
+    "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
+    "soccer.InspectionChecklist": _none(SETUP, "a checklist is shared by the leagues that pick it"),
+    "soccer.InspectionChecklistItem": _none(SETUP, "an item of a shared checklist"),
+    "soccer.InspectionChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

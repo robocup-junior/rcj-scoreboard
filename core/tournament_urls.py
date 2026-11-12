@@ -12,23 +12,29 @@ from core.views import (
     calendar_api,
     catigoal_import,
     field,
+    field_types,
+    join,
     league,
     outgoing_mails,
     referee,
     referee_calendar,
     referee_import,
+    setup_breaks,
+    setup_inspection,
+    setup_reminders,
+    setup_wizard,
     staff,
     stage,
     stage_entry,
+    stage_series,
     team,
     team_event,
     team_event_people,
     team_import,
+    todo,
     tournament,
     volunteer,
-)
-from core.views import (
-    field_hours as field_hours_views,
+    volunteer_request,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -93,45 +99,16 @@ field_patterns = [
     path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
     path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
     path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),
-    path(
-        "<int:pk>/availability/new/",
-        field.AvailabilityCreateView.as_view(),
-        name="availability_create",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        field.AvailabilityUpdateView.as_view(),
-        name="availability_edit",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        field.AvailabilityDeleteView.as_view(),
-        name="availability_delete",
-    ),
 ]
 
 # Every field of the tournament, not one league's (the league's own pages are above).
 tournament_field_patterns = [
     path("", field.TournamentFieldListView.as_view(), name="field_list_all"),
     path("new/", field.TournamentFieldCreateView.as_view(), name="field_create_all"),
+    path("names/", field.TournamentFieldNamesView.as_view(), name="field_names_all"),
     path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
     path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
     path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
-    path(
-        "<int:pk>/availability/new/",
-        field.TournamentAvailabilityCreateView.as_view(),
-        name="field_availability_create_all",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        field.TournamentAvailabilityUpdateView.as_view(),
-        name="field_availability_edit_all",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        field.TournamentAvailabilityDeleteView.as_view(),
-        name="field_availability_delete_all",
-    ),
 ]
 
 league_patterns = [
@@ -140,6 +117,11 @@ league_patterns = [
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
     path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
+    path(
+        "stages/suggested/apply/",
+        stage.StageApplySuggestionView.as_view(),
+        name="stage_apply_suggestion",
+    ),
     path("stages/<int:pk>/", include(stage_patterns)),
     path("teams/", team.TeamListView.as_view(), name="team_list"),
     path("teams/<int:team_pk>/schedule/", team.TeamScheduleView.as_view(), name="team_schedule"),
@@ -151,7 +133,13 @@ league_patterns = [
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
+    path("teams/<int:pk>/reminders/", team.TeamRemindersView.as_view(), name="team_reminders"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
+    path(
+        "teams/import/example/",
+        team_import.TeamImportExampleView.as_view(),
+        name="team_import_example",
+    ),
     path(
         "teams/import/template.csv",
         team_import.TeamImportTemplateView.as_view(),
@@ -172,6 +160,12 @@ referee_patterns = [
         "planning-settings/",
         referee.RefereePlanSettingsView.as_view(),
         name="referee_plan_settings",
+    ),
+    path("join-code/", join.JoinCodeActionView.as_view(), name="referee_join_code"),
+    path(
+        "requests/<int:pk>/",
+        volunteer_request.VolunteerRequestDecideView.as_view(),
+        name="volunteer_request_decide",
     ),
     path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
     path(
@@ -269,6 +263,25 @@ urlpatterns = [
     path("", tournament.TournamentDashboardView.as_view(), name="dashboard"),
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
+    path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
+    path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
+    path(
+        "setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"
+    ),
+    path("setup/reminders/", setup_reminders.SetupRemindersView.as_view(), name="setup_reminders"),
+    path("setup/breaks/add/", setup_breaks.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
+    # The addresses of the old wizard's pages, now steps inside the normal pages.
+    path("setup/leagues/", setup_wizard.SetupLeaguesRedirect.as_view(), name="setup_leagues"),
+    path("setup/days/", setup_wizard.SetupDaysRedirect.as_view(), name="setup_days"),
+    path("setup/venue/", setup_wizard.SetupVenueRedirect.as_view(), name="setup_venue"),
+    path("setup/plans/", setup_wizard.SetupPlansRedirect.as_view(), name="setup_plans"),
+    path("setup/people/", setup_wizard.SetupPeopleRedirect.as_view(), name="setup_people"),
+    path("setup/review/", setup_wizard.SetupOverviewView.as_view(), name="setup_review"),
+    path(
+        "setup-checklist/",
+        tournament.SetupChecklistToggleView.as_view(),
+        name="setup_checklist_toggle",
+    ),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
     path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(
@@ -276,8 +289,12 @@ urlpatterns = [
         catigoal_import.CatigoalRefreshView.as_view(),
         name="catigoal_refresh",
     ),
+    path("todo/dismiss/", todo.TodoDismissView.as_view(), name="todo_dismiss"),
+    path("todo/restore/", todo.TodoRestoreView.as_view(), name="todo_restore"),
     path("leagues/", league.LeagueListView.as_view(), name="league_list"),
+    path("stage-series/", stage_series.StageSeriesView.as_view(), name="stage_series"),
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
+    path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
@@ -327,6 +344,12 @@ urlpatterns = [
         ical_views.ICalLinkRevokeView.as_view(),
         name="ical_link_revoke",
     ),
+    path("field-types/", field_types.FieldTypesView.as_view(), name="field_types"),
+    path(
+        "field-types/<int:pk>/delete/",
+        field_types.FieldTypeDeleteView.as_view(),
+        name="field_type_delete",
+    ),
     path(
         "event-categories/",
         team_event.EventCategoriesView.as_view(),
@@ -370,10 +393,10 @@ urlpatterns = [
         name="team_event_people",
     ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
-    path("fields/hours/", field_hours_views.FieldHoursView.as_view(), name="field_hours"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
+    path("staff/join-settings/", staff.JoinSettingsView.as_view(), name="join_settings"),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
@@ -425,6 +448,11 @@ urlpatterns = [
         name="notification_settings",
     ),
     path(
+        "notifications/reminders/",
+        notification_views.NotificationRemindersView.as_view(),
+        name="notification_reminders",
+    ),
+    path(
         "notifications/",
         outgoing_mails.OutgoingRedirectView.as_view(),
         name="notification_log",
@@ -474,4 +502,5 @@ urlpatterns = [
         mail_views.MailTemplateDeleteView.as_view(),
         name="mail_template_delete",
     ),
+    path("volunteer/", volunteer_request.VolunteerRequestView.as_view(), name="volunteer_request"),
 ]

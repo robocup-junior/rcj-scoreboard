@@ -59,6 +59,27 @@ class TestHomeView:
         body = client_for(role).get("/").content
         assert (reverse("core:tournament_create").encode() in body) is shown
 
+    def test_anonymous_gets_the_three_start_choices(self, client):
+        body = client.get("/").content.decode()
+        for title in ("Join a tournament", "Organize a tournament", "Official duties"):
+            assert title in body
+        assert "/accounts/login/?next=/tournaments/new/" in body
+
+    def test_anonymous_sees_public_tournaments_only(self, client):
+        TournamentFactory(is_public=True, name="Open Cup")
+        TournamentFactory(is_public=False, name="Secret Cup")
+        body = client.get("/").content
+        assert b"Public tournaments" in body
+        assert b"Open Cup" in body
+        assert b"Secret Cup" not in body
+
+    def test_non_admin_is_told_tournaments_need_a_request(self, client_for):
+        assert b"Send your region's admins a request" in client_for("viewer").get("/").content
+
+    def test_topbar_login_link_returns_to_the_current_page(self, client, public_tournament):
+        url = f"/t/{public_tournament.slug}/"
+        assert f'/accounts/login/?next={url}"'.encode() in client.get(url).content
+
 
 FINDER = b"Find your team's schedule"
 STAFF_KINDS = [
@@ -107,10 +128,11 @@ class TestScheduleFinder:
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
 
+        referee_client = client_for("referee")
         with CaptureQueriesContext(connection) as ctx:
-            client_for("referee").get(f"/t/{public_tournament.slug}/")
+            referee_client.get(f"/t/{public_tournament.slug}/")
         referee_queries = [
-            q for q in ctx if 'FROM "soccer_referee"' in q["sql"] and "LIMIT 1" in q["sql"]
+            q for q in ctx if q["sql"].lstrip().startswith('SELECT 1 AS "a" FROM "soccer_referee"')
         ]
         assert len(referee_queries) == 1
 
@@ -227,20 +249,68 @@ def _create_payload(home_region, **overrides):
 
 class TestTournamentCreateView:
     def test_access(self, client_for):
-        assert_access(client_for, CREATE_URL, anon="login", viewer=403, region_admin=200)
+        assert_access(client_for, CREATE_URL, anon="login", viewer=302, region_admin=200)
+        assert client_for("viewer").get(CREATE_URL)["Location"] == "/tournaments/request/"
 
     def test_region_admin_becomes_host_and_create_is_audited(
         self, client, region_admin, tournament
     ):
         client.force_login(region_admin)
         response = client.post(CREATE_URL, _create_payload(tournament.region))
-        assert response["Location"] == "/t/my-tournament/"
+        assert response["Location"] == "/t/my-tournament/leagues/select/"
         created = Tournament.objects.get(slug="my-tournament")
         assert created.region == tournament.region
         assert TournamentMembership.objects.filter(
             user=region_admin, tournament=created, role="host"
         ).exists()
         assert _audit_actors(created, LogEntry.Action.CREATE) == [region_admin]
+
+    def test_start_from_the_standard_template(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        form = client.get(CREATE_URL).context["form"]
+        assert form["start_from"].value() == "rcj-standard"
+        response = client.post(
+            CREATE_URL, _create_payload(tournament.region, start_from="rcj-standard")
+        )
+        assert response.status_code == 302
+        created = Tournament.objects.get(slug="my-tournament")
+        assert created.setup_template == "rcj-standard@1"
+        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(9), datetime.time(18))
+        schedule = created.schedule_template
+        assert (schedule.default_match_duration, schedule.referees_per_match) == (
+            datetime.timedelta(minutes=40),
+            1,
+        )
+        entries = LogEntry.objects.filter(
+            additional_data__tournament_id=created.pk, additional_data__template="rcj-standard@1"
+        )
+        assert entries.exists()
+
+    def test_hours_typed_on_the_form_beat_the_template(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        payload = _create_payload(
+            tournament.region, start_from="rcj-standard", day_starts_at="08:00", day_ends_at="12:00"
+        )
+        client.post(CREATE_URL, payload)
+        created = Tournament.objects.get(slug="my-tournament")
+        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(8), datetime.time(12))
+
+    @pytest.mark.parametrize("start_from", ["", None])
+    def test_no_template_keeps_todays_behaviour(self, client, region_admin, tournament, start_from):
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region)
+        if start_from is not None:
+            payload["start_from"] = start_from
+        client.post(CREATE_URL, payload)
+        created = Tournament.objects.get(slug="my-tournament")
+        assert created.setup_template == ""
+        assert created.day_starts_at is None
+
+    def test_an_unknown_template_is_a_form_error(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        response = client.post(CREATE_URL, _create_payload(tournament.region, start_from="nope"))
+        assert response.status_code == 400
+        assert "start_from" in response.context["form"].errors
 
     @pytest.mark.parametrize("keeps_region_admin", [True, False])
     def test_creator_can_add_fields_referees_and_autoplace(
@@ -386,8 +456,9 @@ def _update_payload(tournament, **overrides):
         "name",
         "slug",
         "timezone",
-        "has_third_place_match",
         "is_public",
+        "show_join_link_to_members",
+        "accept_volunteer_requests",
         "description",
     ]
     return {
@@ -418,6 +489,30 @@ class TestTournamentUpdateView:
         tournament.refresh_from_db()
         assert (tournament.name, tournament.is_public) == ("Post-rename", True)
         assert _audit_actors(tournament, LogEntry.Action.UPDATE) == [host]
+
+    def test_host_can_hide_the_join_link_from_members(self, host_client, tournament, url):
+        assert b"Show the referee join link to members" in host_client.get(url).content
+        payload = _update_payload(tournament)
+        del payload["show_join_link_to_members"]  # an unticked checkbox is not submitted
+        assert host_client.post(url, payload).status_code == 302
+        tournament.refresh_from_db()
+        assert tournament.show_join_link_to_members is False
+
+    def test_host_can_stop_volunteer_requests(self, host_client, tournament, url):
+        assert b"Show volunteer application on tournament page" in host_client.get(url).content
+        payload = _update_payload(tournament)
+        del payload["accept_volunteer_requests"]  # an unticked checkbox is not submitted
+        assert host_client.post(url, payload).status_code == 302
+        tournament.refresh_from_db()
+        assert tournament.accept_volunteer_requests is False
+
+    def test_crafted_join_code_is_ignored(self, host_client, tournament, url):
+        assert (
+            host_client.post(url, _update_payload(tournament, join_code="ABCD2345")).status_code
+            == 302
+        )
+        tournament.refresh_from_db()
+        assert tournament.join_code is None
 
     def test_crafted_region_is_ignored(self, host_client, tournament, url):
         original_region = tournament.region
@@ -479,6 +574,42 @@ class TestScheduleSettingsView:
             datetime.timedelta(minutes=6),
             False,
         )
+
+    def test_the_warning_numbers_are_grouped_without_a_separate_short_notice_setting(
+        self, host_client, url
+    ):
+        html = host_client.get(url).content.decode()
+        names = (
+            "Minimum rest before match (minutes)",
+            "Transition between a team&#x27;s other items",
+        )
+        warnings_at = html.index(">Warnings<")
+        positions = [html.index(f">{name}<") for name in names]
+        assert warnings_at < positions[0] < positions[1]
+        assert 'name="short_notice_minutes"' not in html
+        assert "Short-notice warning" not in html
+        assert (
+            warnings_at < html.index("you can always override")
+            and html.count("you can always override") == 1
+        )
+        assert positions[1] < html.index("you can always override")
+        form = host_client.get(url).context["form"]
+        after = html[warnings_at:]
+        assert [n for n in form.fields if f'name="{n}"' in after] == list(form.WARNING_LABELS)
+
+    def test_the_warning_numbers_save_and_short_notice_uses_the_same_rest_threshold(
+        self, host_client, tournament, url
+    ):
+        payload = _schedule_payload(
+            rest_threshold_minutes=25, transition_minutes=12, short_notice_minutes=90
+        )
+        assert host_client.post(url, payload).status_code == 302
+        template = ScheduleTemplate.objects.get(tournament=tournament)
+        assert (
+            template.rest_threshold_minutes,
+            template.transition_minutes,
+            template.short_notice_minutes,
+        ) == (25, 12, 25)
 
     def test_host_switches_the_conflict_rules_per_tournament(self, host_client, tournament, url):
         template = tournament.schedule_template
@@ -616,3 +747,73 @@ class TestTournamentDeleteView:
             StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
         assert host_client.delete(url).status_code == 405
         assert Tournament.objects.filter(pk=tournament.pk).exists()
+
+
+def test_dashboard_explains_overdue_for_a_past_event(host_client, tournament):
+    """W-19: a tournament whose dates have passed says why its to-dos are overdue."""
+    import datetime as dt
+
+    tournament.start_date = dt.date(2026, 3, 12)
+    tournament.end_date = dt.date(2026, 3, 14)
+    tournament.save()
+    LeagueFactory(tournament=tournament)
+    html = host_client.get(
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert "dates are in the past" in html
+
+
+def test_tournament_pages_carry_the_first_day_for_date_pickers(host_client, tournament):
+    """W-15: date and time boxes open their picker on the tournament's first day."""
+    html = host_client.get(
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert f'data-tournament-start="{tournament.start_date:%Y-%m-%d}"' in html
+    assert "js/datetime_open_month.js" in html
+
+
+# -- one set of settings for create and edit (P-S3) ---------------------------------------------
+
+_SHARED_SETTINGS = [
+    "name",
+    "slug",
+    "start_date",
+    "end_date",
+    "day_starts_at",
+    "day_ends_at",
+    "timezone",
+    "description",
+    "is_public",
+    "show_join_link_to_members",
+    "accept_volunteer_requests",
+    "volunteers_may_decide_requests",
+    "default_roles",
+    "default_roles_for_self_added",
+]
+
+
+def test_create_and_edit_show_the_same_settings_in_the_same_sections(
+    client_for, host_client, tournament
+):
+    create = client_for("region_admin").get(CREATE_URL)
+    edit = host_client.get(f"/t/{tournament.slug}/edit/")
+    assert create.status_code == edit.status_code == 200
+    create_form, edit_form = create.context["form"], edit.context["form"]
+    assert all(name in create_form.fields and name in edit_form.fields for name in _SHARED_SETTINGS)
+    assert [title for title, _ in create_form.sections] == ["Basics", "Start from", "Setup options"]
+    assert [title for title, _ in edit_form.sections] == ["Basics", "Setup options"]
+    # Only creation has the region and the "Start from" choices.
+    assert {"region", "start_from", "copy_from"} <= set(create_form.fields)
+    assert not {"region", "start_from", "copy_from"} & set(edit_form.fields)
+    html = create.content.decode()
+    for field_name in ("name", "slug", "timezone", "description", "copy_from", "is_public"):
+        assert f'name="{field_name}"' in html
+    assert 'data-date-range="start"' in html and 'data-date-range="end"' in edit.content.decode()
+
+
+def test_the_setup_options_show_their_defaults_on_create(client_for):
+    form = client_for("region_admin").get(CREATE_URL).context["form"]
+    model_defaults = Tournament._meta
+    for name in ("is_public", "show_join_link_to_members", "accept_volunteer_requests"):
+        assert form[name].initial == model_defaults.get_field(name).default
+    assert form.initial["default_roles"], "the default roles come pre-ticked"

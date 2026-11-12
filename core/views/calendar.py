@@ -13,6 +13,7 @@ import zoneinfo
 from functools import cached_property
 from urllib.parse import urlencode
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, JsonResponse
@@ -22,11 +23,14 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
+from core import breaks_setup, wizard
 from core.archive_views import TournamentLockedPostMixin
-from core.availability import diff, digest, paint
+from core.audit import created_changes, log_bulk
+from core.availability import diff, paint
 from core.calendar import CalendarContext, build_calendar
-from core.calendar_component import app_page_context
+from core.calendar_component import Slice, app_page_context
 from core.forms.calendar import RESTORE, CalendarPaintForm
+from core.hours import TournamentHours, tournament_days
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, Stage
 from core.nav import safe_next_url
@@ -211,13 +215,30 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             return self.app_context(**kwargs)
         return self.classic_context(**kwargs)
 
+    def table_slice(self):
+        """``?tables=3`` (the field page's link): Hours mode with only those tables shown, and the
+        "Full calendar" switch to get everything back. ``None`` for the plain page."""
+        raw = self.request.GET.get("tables", "")
+        ids = tuple(int(x) for x in raw.split(",") if x.strip().isdigit())
+        if not ids:
+            return None
+        return Slice(tables=ids, events_lane=False, paint=True, toggle=True)
+
     def app_context(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        in_wizard = wizard.on_step(self.request, self.tournament, "breaks")
         ctx.update(
             app_page_context(
-                self.tournament, self.staff, self.request.GET, self.request.get_full_path()
+                self.tournament,
+                self.staff,
+                self.request.GET,
+                self.request.get_full_path(),
+                compact=in_wizard,
+                slice=self.table_slice(),
             )
         )
+        if in_wizard and Cap.TOURNAMENT_SETTINGS in self.staff.caps(None):
+            ctx["breaks_lines"] = breaks_setup.lines(self.tournament)
         return ctx
 
     def classic_context(self, **kwargs):
@@ -345,7 +366,7 @@ class _PaintWriter(View):
         data = form.cleaned_data
         fields = list(
             Field.objects.filter(tournament=self.tournament, pk__in=data["fields"])
-            .prefetch_related("leagues", "availability")
+            .prefetch_related("leagues")
             .order_by("name")
         )
         if len(fields) != len(data["fields"]):
@@ -353,11 +374,8 @@ class _PaintWriter(View):
         for field in fields:
             if not may_write_field(self.staff, field, self.tournament):
                 raise PermissionDenied("You may not change this field's times.")
-        stale = [
-            f.name
-            for f in fields
-            if digest(list(f.availability.all())) != data["digests"].get(str(f.pk))
-        ]
+        hours = TournamentHours(self.tournament, fields)
+        stale = [f.name for f in fields if hours.digest(f) != data["digests"].get(str(f.pk))]
         if stale:
             return self._refuse(
                 request,
@@ -369,30 +387,31 @@ class _PaintWriter(View):
                 409,
                 wants_json,
             )
-        before = {f.pk: self._windows_by_day(f) for f in fields}
+        days = [] if data["mode"] == RESTORE else data["dates"]
+        before = {f.pk: {day: self._decided_windows(hours, f, day) for day in days} for f in fields}
         if data["mode"] == RESTORE:
             self._restore(fields, data["snapshot"])
             message = "Put the earlier hours back."
         else:
+            # A day that is not decided yet is marked and gets the default hours as rows first,
+            # so the painted change is applied to what the table showed (one audit batch).
+            self._seed(fields, data["dates"], hours, request.user)
             for field in fields:
                 self._paint(field, data)
             message = self._message(fields, data)
-        after_digests = {
-            f.pk: digest(list(Field.objects.get(pk=f.pk).availability.all())) for f in fields
-        }
+        after = TournamentHours(self.tournament, fields)
+        after_digests = {f.pk: after.digest(f) for f in fields}
         stranded = sum(self._stranded(f) for f in fields) if data["mode"] == "unavailable" else 0
         if wants_json:
             undo = None
             if data["mode"] != RESTORE:
                 # The hours as they were on every painted day (an empty list: no hours then).
-                days = sorted({d.isoformat() for d in data["dates"]})
                 snapshot = {
                     str(f.pk): {
-                        day: [
-                            [a.strftime("%H:%M:%S"), b.strftime("%H:%M:%S")]
-                            for a, b in before[f.pk].get(day, [])
-                        ]
-                        for day in days
+                        day.isoformat(): None
+                        if spans is None
+                        else [[a.strftime("%H:%M:%S"), b.strftime("%H:%M:%S")] for a, b in spans]
+                        for day, spans in before[f.pk].items()
                     }
                     for f in fields
                 }
@@ -421,11 +440,28 @@ class _PaintWriter(View):
         return redirect(back)
 
     @staticmethod
-    def _windows_by_day(field):
-        out = {}
-        for row in sorted(field.availability.all(), key=lambda r: (r.date, r.starts_at)):
-            out.setdefault(row.date.isoformat(), []).append((row.starts_at, row.ends_at))
-        return out
+    def _decided_windows(hours, field, day):
+        """The stored hours of a decided day, or ``None`` for a day that follows the default."""
+        return hours.windows(field, day) if hours.decided(field, day) else None
+
+    def _seed(self, fields, dates, hours, actor):
+        """Mark every day to be painted and give a not yet decided one the default hours as rows.
+        A day decided by its rows alone is marked too, so painting away its last hour leaves it
+        closed instead of falling back to the default."""
+        from soccer.models import FieldAvailability, FieldHoursDay
+
+        rows = []
+        for field in fields:
+            for day in dates:
+                FieldHoursDay.objects.get_or_create(field=field, date=day)
+                if hours.decided(field, day):
+                    continue
+                rows += [
+                    FieldAvailability(field=field, date=day, starts_at=start, ends_at=end)
+                    for start, end in hours.default(field, day)
+                ]
+        created = FieldAvailability.objects.bulk_create(rows)
+        log_bulk(created, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 
     def _paint(self, field, data):
         from soccer.models import FieldAvailability
@@ -442,12 +478,18 @@ class _PaintWriter(View):
             self._write_day(field, day, day_rows, new, FieldAvailability)
 
     def _restore(self, fields, snapshot):
-        from soccer.models import FieldAvailability
+        from soccer.models import FieldAvailability, FieldHoursDay
 
         for field in fields:
             rows = list(FieldAvailability.objects.filter(field=field))
             for day, spans in snapshot.get(str(field.pk), {}).items():
                 day_rows = [row for row in rows if row.date == day]
+                if spans is None:  # the day followed the default before: it does again
+                    self._write_day(field, day, day_rows, [], FieldAvailability)
+                    for mark in FieldHoursDay.objects.filter(field=field, date=day):
+                        mark.delete()
+                    continue
+                FieldHoursDay.objects.get_or_create(field=field, date=day)
                 self._write_day(field, day, day_rows, list(spans), FieldAvailability)
 
     @staticmethod
@@ -481,16 +523,16 @@ class _PaintWriter(View):
         import datetime as dt
         import zoneinfo
 
-        from soccer.models import FieldAvailability, Match
+        from soccer.models import Match
         from soccer.scheduling import effective_match_duration
 
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        hours = TournamentHours(self.tournament, [field])
+        days = {*tournament_days(self.tournament)} | hours.decided_days(field)
         windows = [
-            (
-                dt.datetime.combine(w.date, w.starts_at, tzinfo=tz),
-                dt.datetime.combine(w.date, w.ends_at, tzinfo=tz),
-            )
-            for w in FieldAvailability.objects.filter(field=field)
+            (dt.datetime.combine(day, a, tzinfo=tz), dt.datetime.combine(day, b, tzinfo=tz))
+            for day in days
+            for a, b in hours.windows(field, day)
         ]
         matches = Match.objects.filter(
             field=field, scheduled_start__isnull=False, status=Match.Status.SCHEDULED

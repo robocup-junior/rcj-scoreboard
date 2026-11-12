@@ -1,0 +1,18 @@
+{% load static %}
+{% comment %}
+  A team's own match reminders (S16, S26): one form, used on the team page now and by the
+  registration flow later. Context: team, reminder_own, reminder_rows, reminder_floor,
+  reminder_units; ``action`` is where it posts.
+{% endcomment %}
+<form method="post" action="{{ action }}" class="team-reminders">
+  {% csrf_token %}
+  <p class="text-muted mb-1" id="reminder-source">{{ reminder_source }}</p>
+  {% if reminder_floor %}<p class="text-muted mb-2" id="reminder-floor">The tournament always sends at least {{ reminder_floor|join:", " }} before; those cannot be taken off here.</p>{% endif %}
+  {% include "notifications/_reminder_rows.html" with name="own" rows=reminder_rows units=reminder_units label="Your match reminders" %}
+  <div class="mt-2">
+    <button type="submit" class="btn btn-sm btn-primary">Save reminders</button>
+    {% if reminder_own %}<button type="submit" class="btn btn-sm" name="action" value="default">Back to {{ reminder_back_label }}</button>
+    <span class="text-muted" id="reminder-back-text">Replaces this team's own list ({{ reminder_own_text }} before) with {{ reminder_back_label }}: {{ reminder_back_text }}.</span>{% endif %}
+  </div>
+</form>
+<script src="{% static 'js/reminder_rows.js' %}" defer></script>

@@ -21,7 +21,6 @@ from collections import defaultdict
 
 from django.urls import reverse
 
-from core.availability import digest as availability_digest
 from core.event_categories import categories_of
 from core.numbering import natural_name_key
 from core.roles import Cap
@@ -130,7 +129,6 @@ class CalendarData:
     # --- the parts ----------------------------------------------------------------------
 
     def leagues(self):
-        from soccer.models import FieldAvailability
         from soccer.scheduling import league_grid_anchor, league_slot
 
         all_leagues = list(
@@ -139,11 +137,8 @@ class CalendarData:
         self.all_leagues = all_leagues
         self.visible = [lg for lg in all_leagues if Cap.SCHEDULE_VIEW in self.staff.caps(lg)]
         self.visible_ids = {lg.pk for lg in self.visible}
-        starts = defaultdict(list)  # (field id, day) -> opening times
-        for field_id, day, opens in FieldAvailability.objects.filter(
-            field__tournament=self.tournament
-        ).values_list("field_id", "date", "starts_at"):
-            starts[(field_id, day)].append(opens)
+        hours = self._hours()
+        by_id = {f.pk: f for f in self._fields}
         out = []
         for index, league in enumerate(all_leagues):
             if league.pk not in self.visible_ids:
@@ -151,7 +146,12 @@ class CalendarData:
             usable = [f for f in self._fields_raw if not f["leagues"] or league.pk in f["leagues"]]
             anchors = {}
             for day in self.days:
-                opens = [t for f in usable for t in starts.get((f["id"], day), ())]
+                opens = [
+                    start
+                    for f in usable
+                    if not by_id[f["id"]].is_test
+                    for start, _end in hours.placement(by_id[f["id"]], league, day)
+                ]
                 anchor = league_grid_anchor(league, opens)
                 if anchor is not None:
                     anchors[day.isoformat()] = anchor.hour * 60 + anchor.minute
@@ -169,10 +169,18 @@ class CalendarData:
             )
         return out
 
+    def _hours(self):
+        """The hours of every table, read once (core.hours)."""
+        if getattr(self, "_hours_cache", None) is None:
+            from core.hours import TournamentHours
+
+            self._hours_cache = TournamentHours(
+                self.tournament, self._fields, leagues=getattr(self, "all_leagues", None)
+            )
+        return self._hours_cache
+
     def _load_fields(self):
-        fields = list(
-            self.tournament.fields.prefetch_related("leagues", "availability").order_by("name")
-        )
+        fields = list(self.tournament.fields.prefetch_related("leagues").order_by("name"))
         fields.sort(key=natural_name_key)
         self._fields = fields
         self._fields_raw = [
@@ -187,19 +195,21 @@ class CalendarData:
                 self.staff, field, self.tournament
             )
 
+        hours = self._hours()
         out = []
         for field in self._fields:
             served = [lg.pk for lg in field.leagues.all()]
             if served and not set(served) & self.visible_ids:
                 continue
             windows = defaultdict(list)
-            for window in field.availability.all():
-                windows[window.date.isoformat()].append(
-                    [
-                        window.starts_at.hour * 60 + window.starts_at.minute,
-                        window.ends_at.hour * 60 + window.ends_at.minute,
-                    ]
-                )
+            for day in self.days:
+                spans = hours.windows(field, day)
+                if spans or hours.decided(field, day):
+                    windows[day.isoformat()] = []
+                for start, end in spans:
+                    windows[day.isoformat()].append(
+                        [start.hour * 60 + start.minute, end.hour * 60 + end.minute]
+                    )
             out.append(
                 {
                     "id": field.pk,
@@ -211,7 +221,7 @@ class CalendarData:
                     "windows": dict(windows),
                     # Painting playing times (W-11): the page may offer it for this table.
                     "paintable": paintable(field),
-                    "digest": availability_digest(field.availability.all()),
+                    "digest": hours.digest(field),
                 }
             )
         return out

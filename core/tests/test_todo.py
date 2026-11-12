@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from core.models import League, TodoDismissal
+from core.models import TodoDismissal
 from core.scopes import StaffSnapshot
 from core.tests.factories import (
     FieldFactory,
@@ -17,10 +17,14 @@ from core.tests.factories import (
 )
 from core.todo import (
     NOW_WINDOW,
+    URGENCY_LABELS,
     State,
     TodoContext,
+    TodoItem,
     Urgency,
+    _due_text,
     all_done,
+    build_panel,
     group_by_urgency,
     league_todo,
     next_step,
@@ -65,7 +69,7 @@ def soccer(tournament):
 
 
 def _setup_done(league):
-    """Fields, referees and teams in place; nothing else."""
+    """Referees and teams in place; nothing else."""
     field = FieldFactory(tournament=league.tournament)
     FieldAvailabilityFactory(field=field)
     referee = RefereeFactory(tournament=league.tournament)
@@ -95,10 +99,10 @@ def _report_all(stage):
 # --- setup -------------------------------------------------------------------------------
 
 
-def test_nothing_set_up_starts_with_fields(soccer):
+def test_nothing_set_up_starts_with_referees(soccer):
     items = _items(soccer)
     step = next_step(items, HOST)
-    assert step.step == "fields"
+    assert step.step == "referees"
     assert step.required
     # Setup falls due at the tournament's start, in its own zone.
     assert step.due == datetime.datetime.combine(
@@ -108,12 +112,14 @@ def test_nothing_set_up_starts_with_fields(soccer):
 
 def test_each_setup_item_flips_to_done(soccer):
     items = _items(soccer)
-    assert not any(_by_step(items, s).done for s in ("fields", "referees", "teams", "plan"))
+    assert not any(_by_step(items, s).done for s in ("referees", "teams", "plan"))
     _setup_done(soccer)
     StageFactory(league=soccer, stage_type="round_robin")
     items = _items(soccer)
-    for step in ("fields", "referees", "teams", "plan"):
+    for step in ("referees", "teams", "plan"):
         assert _by_step(items, step).done, step
+    # The Hours of the tables are set on the calendar: no per-league "fields" item (P-C8).
+    assert not [i for i in items if i.step == "fields"]
 
 
 def test_referees_per_match_zero_needs_no_referees(soccer):
@@ -215,7 +221,29 @@ def test_swiss_then_finals_after_round_1_offers_round_2_not_advance(soccer):
     _finals_after(stage)
     items = _items(soccer)
     assert next_step(items, HOST).step == "swiss_round"
-    assert not _by_step(items, "advance").ready
+    # Not offered at all until Advance could run (#R50): no "Waiting" row.
+    assert not any(item.step == "advance" for item in items)
+
+
+def test_advance_is_not_offered_while_the_source_still_has_matches(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer, rounds=1)
+    _schedule(stage)
+    _finals_after(stage)
+    assert not any(item.step == "advance" for item in _items(soccer))
+
+
+def test_enter_results_is_a_during_the_event_item(soccer):
+    """#R45: results are entered while the event runs, not under "Before the event"."""
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    _schedule(stage)
+    now = datetime.datetime(2025, 1, 1, tzinfo=UTC)  # before the event starts
+    item = _by_step(_items(soccer, now=now), "enter_results", stage)
+    assert item.urgency(now) == Urgency.DURING_EVENT
+    assert URGENCY_LABELS[Urgency.DURING_EVENT] == "During the tournament"
+    # Set-up items still fall before the event.
+    assert _by_step(_items(soccer, now=now), "teams").urgency(now) == Urgency.BEFORE_EVENT
 
 
 def test_swiss_then_finals_after_round_3_offers_advance(soccer):
@@ -269,7 +297,7 @@ def test_finished_knockout_counts_final_ranking_as_done(soccer):
         _report_all(stage)
     items = _items(soccer)
     item = _by_step(items, "final_ranking")
-    assert (item.done, item.title) == (True, "Final ranking")
+    assert (item.done, item.title) == (True, "Check the final ranking")
     assert item.state == State.DONE
     # Nothing is left to do, and the list is complete.
     assert next_step(items, HOST) is None
@@ -547,7 +575,7 @@ def test_tournament_todo_queries_do_not_grow_with_the_leagues(
     assert counts[0] <= 25
 
 
-def _swiss_awaiting_finals(tournament, n):
+def _swiss_awaiting_finals(tournament, n, *, complete=True):
     league = LeagueFactory(tournament=tournament, abbrev=f"W{n}", league_type="soccer", order=n)
     _setup_done(league)
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
@@ -556,12 +584,15 @@ def _swiss_awaiting_finals(tournament, n):
         StageEntryFactory(stage=stage)
     generate_swiss_round(stage)
     _schedule(stage)
-    _report_all(stage)
+    if complete:
+        _report_all(stage)
     _finals_after(stage)
     return league
 
 
-def test_tournament_todo_queries_stay_constant_with_completed_swiss_awaiting_finals():
+def test_tournament_todo_queries_stay_constant_while_no_source_is_complete():
+    """The Advance check runs only for a complete source stage, so unfinished leagues cost
+    the same however many there are. (A complete one awaiting Advance pays for the check.)"""
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
@@ -569,14 +600,23 @@ def test_tournament_todo_queries_stay_constant_with_completed_swiss_awaiting_fin
     for leagues in (2, 6):
         tournament = TournamentFactory()
         for n in range(leagues):
-            _swiss_awaiting_finals(tournament, n)
+            _swiss_awaiting_finals(tournament, n, complete=False)
         with CaptureQueriesContext(connection) as ctx:
             grouped = tournament_todo(
                 tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC)
             )
-        assert all(_by_step(items, "advance").ready for league, items in grouped.items() if league)
+        assert not any(i.step == "advance" for items in grouped.values() for i in items)
         counts.append(len(ctx))
     assert counts[0] == counts[1], counts
+
+
+def test_a_complete_swiss_offers_advance_ready_with_the_shared_check(soccer):
+    _setup_done(soccer)
+    _swiss_awaiting_finals(soccer.tournament, 9, complete=True)
+    now = datetime.datetime(2098, 1, 1, tzinfo=UTC)
+    grouped = tournament_todo(soccer.tournament, staff=HOST, now=now)
+    advance = [i for items in grouped.values() for i in items if i.step == "advance"]
+    assert advance and all(i.ready and i.due == now for i in advance)
 
 
 def test_advance_is_not_ready_when_the_source_has_too_few_teams(soccer):
@@ -587,9 +627,11 @@ def test_advance_is_not_ready_when_the_source_has_too_few_teams(soccer):
     finals = _finals_after(stage)
     finals.soccer_config.se_bracket_size = 8
     finals.soccer_config.save()
+    # Fewer qualifiers than places never blocks Advance (the Advance page's own rule):
+    # the item is offered, with a hint about the replacements.
     step = _by_step(_items(soccer), "advance")
-    assert not step.ready
-    assert step.hint.startswith("Under-supply")
+    assert step.ready
+    assert step.hint.startswith("Fewer qualifiers")
 
 
 def test_league_todo_queries_are_constant_in_stages(soccer):
@@ -608,9 +650,105 @@ def test_league_todo_queries_are_constant_in_stages(soccer):
     assert counts[0] == counts[1], counts
 
 
-def test_rescue_and_soccer_leagues_mix(tournament, soccer, rescue):
-    grouped = tournament_todo(tournament, staff=HOST)
-    assert {league.league_type for league in grouped if league} == {
-        League.Type.SOCCER,
-        League.Type.RESCUE,
-    }
+def _item_due(due, tz="UTC"):
+    return TodoItem(
+        key="k", league=None, stage=None, phase=0, title="t", hint="", url=None, cap=None,
+        required=True, due=due, done=False, tz=ZoneInfo(tz),
+    )  # fmt: skip
+
+
+def test_due_text_says_overdue_since_when_the_date_has_passed():
+    now = datetime.datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
+    assert _due_text(_item_due(datetime.datetime(2026, 11, 3, 0, 0, tzinfo=UTC)), now) == (
+        "overdue since Tue 3 Nov"
+    )
+    assert _due_text(_item_due(datetime.datetime(2026, 11, 5, 9, 30, tzinfo=UTC)), now) == (
+        "overdue since today 09:30"
+    )
+    assert _due_text(_item_due(datetime.datetime(2026, 11, 5, 15, 0, tzinfo=UTC)), now) == (
+        "due today 15:00"
+    )
+    assert _due_text(_item_due(datetime.datetime(2026, 11, 7, 0, 0, tzinfo=UTC)), now) == (
+        "due Sat 7 Nov"
+    )
+
+
+# -- dependent to-dos are held back behind one quiet line (P-S15, MAIL-10 a) ---------------------
+
+
+def _panel(league, *, now=None):
+    items = _items(league)
+    return build_panel(items, staff=HOST, now=now or datetime.datetime.now(UTC))
+
+
+def test_to_dos_that_wait_are_not_listed_but_counted_in_one_line(soccer):
+    stage = StageFactory(league=soccer, name="Round robin", stage_type="round_robin")
+    SoccerStageConfigFactory(stage=stage, rr_legs=1)  # no teams, no fixtures yet
+    panel = _panel(soccer)
+    listed = {row.item.step for _, _, rows in panel.groups for row in rows}
+    held = {row.item.step for _, rows in panel.held_back for row in rows}
+    assert held == {"generate_fixtures", "autoplace", "enter_results", "final_ranking"}
+    assert not listed & held and "add_teams" in listed
+    assert panel.held_count == 4
+    assert panel.held_line.startswith("4 to-dos held back until ")
+    assert f"teams are added to {stage.name}" in panel.held_line
+    assert f"fixtures are generated for {stage.name}" in panel.held_line
+    assert f"{stage.name} is over" in panel.held_line
+
+
+def test_an_item_that_waits_for_a_stage_names_it_in_the_line(soccer):
+    stage = _swiss(soccer)
+    waiting = TodoItem(
+        key="x",
+        league=soccer,
+        stage=stage,
+        phase=1,
+        title="Check the final ranking",
+        hint="",
+        url=None,
+        cap=None,
+        required=True,
+        due=None,
+        done=False,
+        ready=False,
+        waits_for="Swiss is over",
+    )
+    panel = build_panel([waiting], staff=HOST, now=datetime.datetime.now(UTC))
+    assert panel.groups == [] and panel.held_line == "1 to-do held back until Swiss is over"
+    assert panel.open_count == 1  # still open, just not listed
+
+
+def test_a_panel_with_nothing_held_has_no_line(soccer):
+    panel = build_panel([], staff=HOST, now=datetime.datetime.now(UTC))
+    assert panel.held_back == [] and panel.held_count == 0
+
+
+def _semis(league, *, seeded):
+    stage = StageFactory(league=league, name="Semis", stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(
+        stage=stage,
+        se_bracket_size=4,
+        knockout_format="single_round",
+        third_place_match=False,
+    )
+    for seed in range(1, 5):
+        StageEntryFactory(stage=stage, seed=seed if seeded else None)
+    generate_single_elim(stage)
+    _report_all(stage)
+    return stage
+
+
+def test_a_single_round_stage_with_level_losers_asks_for_the_places_by_hand(soccer):
+    _setup_done(soccer)
+    with unlogged_writes("test data: entries without a seed"):
+        stage = _semis(soccer, seeded=False)
+    items = [i for i in _items(soccer) if i.step.startswith("shared_place_")]
+    assert sorted(i.step for i in items) == ["shared_place_1", "shared_place_3"]
+    assert all("share place" in i.title and "set the places by hand" in i.title for i in items)
+    assert all(i.stage == stage for i in items)
+
+
+def test_a_single_round_stage_with_distinct_places_asks_for_nothing(soccer):
+    _setup_done(soccer)
+    _semis(soccer, seeded=True)
+    assert not [i for i in _items(soccer) if i.step.startswith("shared_place_")]

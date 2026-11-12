@@ -8,6 +8,7 @@ from core.forms.tournament import clean_league_type_scoring, rescue_subleague_fi
 from core.models import (
     Field,
     League,
+    OrganizerRequest,
     RegionAdmin,
     Stage,
     StageEntry,
@@ -15,6 +16,7 @@ from core.models import (
     TeamContact,
     Tournament,
     TournamentMembership,
+    VolunteerRequest,
     _leagues_error,
 )
 
@@ -57,6 +59,16 @@ class RegionAdminModelAdmin(admin.ModelAdmin):
     readonly_fields = ("granted_at",)
 
 
+@admin.register(OrganizerRequest)
+class OrganizerRequestModelAdmin(admin.ModelAdmin):
+    list_display = ("name", "region", "requester", "status", "created_at")
+    list_filter = ("status", "region")
+    list_select_related = ("requester",)
+    search_fields = ("name", "slug", "requester__email")
+    autocomplete_fields = ("requester", "decided_by", "tournament")
+    readonly_fields = ("created_at",)
+
+
 @admin.register(Tournament)
 class TournamentModelAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "region", "start_date", "end_date", "is_public", "is_archived")
@@ -67,10 +79,6 @@ class TournamentModelAdmin(admin.ModelAdmin):
     fieldsets = (
         (None, {"fields": ("name", "slug", "region", "description")}),
         ("Schedule", {"fields": ("start_date", "end_date", "timezone")}),
-        (
-            "Soccer knockout defaults",
-            {"fields": ("has_third_place_match",)},
-        ),
         ("Visibility", {"fields": ("is_public", "is_archived", "archived_at")}),
         ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
@@ -111,6 +119,16 @@ class _LeagueAdminForm(forms.ModelForm):
             instance=self.instance,
             add_error=self.add_error,
         )
+
+
+@admin.register(VolunteerRequest)
+class VolunteerRequestModelAdmin(admin.ModelAdmin):
+    list_display = ("user", "tournament", "status", "created_at")
+    list_filter = ("status",)
+    list_select_related = ("user", "tournament")
+    search_fields = ("user__email", "first_name", "last_name", "tournament__name")
+    autocomplete_fields = ("tournament", "user", "decided_by", "leagues")
+    readonly_fields = ("created_at",)
 
 
 @admin.register(League)

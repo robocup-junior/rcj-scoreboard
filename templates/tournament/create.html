@@ -16,9 +16,7 @@
     {% csrf_token %}
     {% include "_error_summary.html" %}
 
-    {% for field in form %}
-      {% include "tournament/_form_field.html" with field=field %}
-    {% endfor %}
+    {% include "tournament/_settings_fields.html" %}
 
     <div class="d-flex gap-2">
       <button type="submit" class="btn btn-primary">Create tournament</button>
@@ -27,4 +25,5 @@
   </form>
 </div>
 <script src="{% static 'js/tournament_create.js' %}" defer></script>
+<script src="{% static 'js/date_range.js' %}" defer></script>
 {% endblock %}

@@ -1,0 +1,32 @@
+{% comment %}
+  The setup wizard's Breaks and ceremonies step (core.breaks_setup): tick what to add, set the
+  start time, add. Adding never deletes or duplicates. Context: breaks_lines.
+{% endcomment %}
+<section class="panel mb-3" aria-labelledby="breaks-title" data-breaks-panel>
+  <div class="panel-head"><div class="panel-title" id="breaks-title">Add the usual calendar items</div></div>
+  <form method="post" action="{% url 'tournament:setup_breaks_add' slug=tournament.slug %}" class="p-3">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ return_to }}">
+    {% include "_hours_note.html" %}
+    <p class="text-muted">Tick what the tournament has and check the start time and length. The calendar items land on the calendar, where you can move them, change their scope or draw more by dragging in the Calendar items lane. A line that is already on the calendar is marked and left alone.</p>
+    <ul class="list-unstyled mb-2">
+      {% for line in breaks_lines %}
+        <li class="mb-1">
+          <label><input type="checkbox" name="line" value="{{ line.key }}"{% if line.complete %} disabled{% else %} checked{% endif %}> {{ line.label }}</label>
+          <span class="text-muted">&middot; {{ line.days_label }}{% if line.complete %}, {{ line.minutes }} min{% endif %}</span>
+          {% if line.complete %}
+            <span class="pill ok">on the calendar</span>
+          {% else %}
+            <label class="ms-2">starts <input type="time" name="start__{{ line.key }}" value="{{ line.start|time:'H:i' }}" class="form-control form-control-sm d-inline-block" style="width: 9rem"></label>
+            <label class="ms-2">lasts <input type="number" name="minutes__{{ line.key }}" value="{{ line.minutes }}" min="1" max="480" step="5" class="form-control form-control-sm d-inline-block" style="width: 5.5rem"> min</label>
+            {% if line.present %}<span class="text-muted">({{ line.present|length }} day{{ line.present|length|pluralize }} already have it)</span>{% endif %}
+            <a class="ms-2 small" href="{% url 'tournament:team_event_create' slug=tournament.slug %}?kind={{ line.kind|urlencode }}&amp;name={{ line.name|urlencode }}{% if line.missing %}&amp;date={{ line.missing.0|date:'Y-m-d' }}{% endif %}&amp;start={{ line.start|time:'H:i' }}&amp;length={{ line.minutes }}&amp;next={{ return_to|urlencode }}">Open form</a>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    <button type="submit" class="btn btn-primary">Add the ticked calendar items</button>
+    <a class="btn" href="{% url 'tournament:team_event_create' slug=tournament.slug %}?next={{ return_to|urlencode }}">Add Custom Calendar Item</a>
+    <p class="text-muted small mt-2 mb-0">A calendar item warns on matches in its scope and below it: a whole-tournament calendar item warns on everything, a Soccer calendar item on every Soccer league, a Vision calendar item on Vision only. A Soccer calendar item never warns on OnStage.</p>
+  </form>
+</section>

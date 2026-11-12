@@ -1,8 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 {% comment %}
   Generic create / edit page. Context from core.crud.FormPageMixin:
   form, form_title, submit_label, cancel_url, breadcrumbs; optional next_url
-  (core.nav); optional replace_confirm ({replaces, by, confirm}): the page shows what the save
+  (core.nav); optional read_only (a viewer's rendering: no Save, the view disables the inputs); optional replace_confirm ({replaces, by, confirm}): the page shows what the save
   would replace, and its button then submits with confirm_replace=1. Override {% block form_fields %} to lay fields out by hand.
 {% endcomment %}
 
@@ -24,9 +25,14 @@
     <input type="hidden" name="confirm_replace" value="1">
   {% endif %}
   <div class="d-flex gap-2">
+    {% if read_only %}
+      <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Back</a>
+    {% else %}
     <button type="submit" class="btn {% if replace_confirm %}btn-danger{% else %}btn-primary{% endif %}">{% if replace_confirm %}{{ replace_confirm.confirm }}{% else %}{{ submit_label }}{% endif %}</button>
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+    {% endif %}
   </div>
 </form>
+{% if form.uses_date_range %}<script src="{% static 'js/date_range.js' %}" defer></script>{% endif %}
 {% block form_after %}{% endblock %}
 {% endblock %}

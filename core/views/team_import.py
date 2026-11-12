@@ -11,6 +11,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.utils.http import content_disposition_header
 from django.views import View
+from django.views.generic import TemplateView
 from django.views.generic.edit import FormView
 
 from core.archive import lock_tournament
@@ -79,6 +80,28 @@ _EXAMPLE_ROWS = [
 ]
 
 
+# The smallest useful file: a name, and optionally a school or club and a contact.
+MINIMAL_COLUMNS = ("name", "organizations", "contact_kind", "contact_name", "contact_email")
+MINIMAL_ROWS = [
+    {
+        "name": "Robo Wölfe",
+        "organizations": "Gymnasium Nord",
+        "contact_kind": "mentor",
+        "contact_name": "Jürgen Müller",
+        "contact_email": "juergen.mueller@example.org",
+    },
+    {"name": "Žilina Bots", "organizations": "Gymnázium Žilina"},
+]
+
+
+def example_csv(columns, rows) -> str:
+    out = io.StringIO()
+    writer = csv.DictWriter(out, columns, restval="", lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return out.getvalue()
+
+
 class TeamImportTemplateView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """The example file, with the parser's own header so it uploads unchanged."""
 
@@ -97,6 +120,20 @@ class TeamImportTemplateView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             as_attachment=True, filename=f"teams-{self.league.abbrev}-example.csv"
         )
         return response
+
+
+class TeamImportExampleView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+    """The example file as text on a page, with a copy button, for hosts who cannot or would
+    rather not download it (the setup wizard's Teams step links here)."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+    template_name = "team/import_example.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["example_csv"] = example_csv(MINIMAL_COLUMNS, MINIMAL_ROWS)
+        ctx["full_example_csv"] = example_csv(COLUMNS, _EXAMPLE_ROWS)
+        return ctx
 
 
 class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedMixin, FormView):
@@ -157,6 +194,7 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 "rows": parsed.rows,
                 "summary": parsed.summary,
                 "has_errors": has_errors,
+                "file_warnings": parsed.file_warnings,
                 "affiliation_conflicts": affiliation_conflicts,
                 "replace_confirm": describe_updates(parsed.rows, self.league),
             },

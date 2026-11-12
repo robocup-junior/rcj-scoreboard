@@ -9,6 +9,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core import wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
@@ -16,8 +17,13 @@ from soccer import ranking, standings
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
-from soccer.intake import cut_place, places, take
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.intake import capacity, cut_place, places, take
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    Match,
+    SoccerStageConfig,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +76,23 @@ def _sporting_key(row):
     return (row.points, row.goal_diff, row.h2h_points, row.h2h_goal_diff)
 
 
-def source_ranking(source: Stage):
+def _is_grouped(source: Stage) -> bool:
+    """A round-robin stage whose entries sit in groups (the wizard's group phase)."""
+    return (
+        source.stage_type == STAGE_TYPE_ROUND_ROBIN
+        and source.entries.filter(group__isnull=False).exists()
+    )
+
+
+def _group_first(target: Stage | None) -> bool:
+    """Explicit best-N uses overall standings; legacy/targetless callers keep group order."""
+    if target is None:
+        return True
+    info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
+    return info.get("intake") != "best_n"
+
+
+def source_ranking(source: Stage, target: Stage | None = None):
     """``(rows, key)``: the source's teams in the order they are seeded, and the function that
     tells which rows are level.
 
@@ -78,6 +100,8 @@ def source_ranking(source: Stage):
     winner never outranks the losing finalist); any other stage by its standings. Rows of a
     knockout are renumbered to that order, and rows are level when they share a place.
     """
+    if _is_grouped(source) and _group_first(target):
+        return _grouped_ranking(source)
     rows = standings.compute(source)
     if source.stage_type != STAGE_TYPE_SINGLE_ELIM:
         return rows, _sporting_key
@@ -102,6 +126,38 @@ def source_ranking(source: Stage):
     return ordered, lambda row: place_of[row.team.pk]
 
 
+def _grouped_ranking(source: Stage):
+    """``(rows, key)`` for a group phase: every group ranked on its own, then the groups'
+    firsts, seconds and so on one after the other, so "places 1..K x groups" are exactly the
+    top K of each group. Within one place, the better record goes first. Rows are level when
+    they share a place in their group and a record."""
+    groups = sorted(
+        set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
+    )
+    if any(g is not None for g in groups):
+        # A team added without a group has no place in any group's ranking; ``compute`` with
+        # ``group=None`` would rank every team again (V5-6).
+        groups = [g for g in groups if g is not None]
+    place_in_group: dict[int, int] = {}
+    rows = []
+    for group in groups:
+        for row in standings.compute(source, group=group):
+            place_in_group[row.team.pk] = row.rank
+            rows.append(row)
+    rows.sort(
+        key=lambda r: (
+            place_in_group[r.team.pk],
+            -r.points,
+            -r.goal_diff,
+            -r.goals_for,
+            r.team.pk,
+        )
+    )
+    for index, row in enumerate(rows, start=1):
+        row.rank = index
+    return rows, lambda row: (place_in_group[row.team.pk], *_sporting_key(row))
+
+
 def _detect_cut_tie(rows, *, n, sporting_key=_sporting_key):
     """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean."""
     if len(rows) <= n:
@@ -114,6 +170,33 @@ def _detect_cut_tie(rows, *, n, sporting_key=_sporting_key):
     if not any(r.resolved_by_fallback for r in run):
         return []
     return [r.team for r in run]
+
+
+def _detect_group_cut_ties(rows, group_of, *, cut):
+    """The tie at the cut *inside* a group phase: in some group, place K and place K+1 are
+    level on the sporting record and the fallback ordered them (``K = cut / groups``).
+
+    The merged ranking of a group phase lists the groups' firsts, then their seconds, so
+    ``_detect_cut_tie`` never sees two teams of one group side by side; this looks at each
+    group on its own. Returns the teams of every such run, or ``[]``.
+    """
+    by_group: dict = {}
+    for row in rows:
+        by_group.setdefault(group_of[row.team.pk], []).append(row)
+    if not by_group or cut <= 0 or cut % len(by_group):
+        return []
+    per_group = cut // len(by_group)
+    tied = []
+    for members in by_group.values():
+        if len(members) <= per_group:
+            continue
+        key = _sporting_key(members[per_group - 1])
+        if key != _sporting_key(members[per_group]):
+            continue
+        run = [r for r in members if _sporting_key(r) == key]
+        if any(r.resolved_by_fallback for r in run):
+            tied += [r.team for r in run]
+    return tied
 
 
 def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
@@ -131,15 +214,8 @@ def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
 
 
 def capacity_for(stage_type: str, se_bracket_size, config, candidates: list) -> int:
-    """How many teams a stage takes from its source: places ``first``-``last`` of ``config``
-    (the receiving stage's own setting). Without a last place a bracket takes its bracket
-    size and any other stage every candidate from the first place on; a bracket never takes
-    more than its size."""
-    first, last = places(config)
-    wanted = last - first + 1 if last is not None else None
-    if stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return min(se_bracket_size, wanted) if wanted else se_bracket_size
-    return wanted or max(len(candidates) - (first - 1), 0)
+    """How many teams a stage takes from its source (``soccer.intake.capacity``)."""
+    return capacity(stage_type, se_bracket_size, config, candidates)
 
 
 def seed_candidates(target: Stage, source: Stage, rows: list[standings.Row]):
@@ -225,7 +301,7 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         config = _target_config(target)
         source = config.seed_source_stage
     _assert_source_invariants(target, source)
-    rows, level_key = source_ranking(source)
+    rows, level_key = source_ranking(source, target)
     withdrawn = _withdrawn_ids(source)
     first, last = places(config)
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
@@ -250,6 +326,9 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced, see
     # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
     tied = _detect_cut_tie(rows, n=cut, sporting_key=level_key)
+    if not tied and cut and _is_grouped(source) and _group_first(target):
+        group_of = dict(source.entries.values_list("team_id", "group"))
+        tied = _detect_group_cut_ties(rows, group_of, cut=cut)
     snapshot = None
     if capacity and tied:
         snapshot = ConfirmedCutSnapshot(
@@ -283,7 +362,7 @@ def _resolve_selection(target, source, rows, selected_team_ids):
                 f"{len(ids)} teams are ticked but the knockout takes {config.se_bracket_size}: "
                 f"untick {len(ids) - config.se_bracket_size}."
             )
-        if problem := team_count_problem(config.knockout_format, len(ids)):
+        if problem := team_count_problem(config.knockout_format, len(ids), config.se_bracket_size):
             raise AutoSeedError(problem)
     by_team = {row.team.pk: row for row in rows}
     ranked = [
@@ -379,7 +458,7 @@ def _seed_selection(
     target, source, config, selected_team_ids, actor, tied_at_cut=(), keep_seed_order=None
 ):
     _assert_source_settled(source)
-    rows, _ = source_ranking(source)
+    rows, _ = source_ranking(source, target)
     # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
     if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
         raise AutoSeedError(
@@ -529,11 +608,19 @@ def _replace_target_entries(target, top_rows):
             f"Refusing to seed: source contains team(s) from a different "
             f"league than target ({names}). Inspect source StageEntry rows."
         )
+    from soccer.stage_series import snake_groups
+
+    info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
+    teams = [row.team for row in top_rows]
+    count = info.get("groups") if target.stage_type == STAGE_TYPE_ROUND_ROBIN else None
+    pairs = snake_groups(teams, count) if count else [(team, None) for team in teams]
     target.entries.all().delete()
     StageEntry.objects.bulk_create(
         [
-            StageEntry(stage=target, team=row.team, seed=i, status=StageEntry.Status.ACTIVE)
-            for i, row in enumerate(top_rows, start=1)
+            StageEntry(
+                stage=target, team=team, group=group, seed=i, status=StageEntry.Status.ACTIVE
+            )
+            for i, (team, group) in enumerate(pairs, start=1)
         ]
     )
     entries = list(target.entries.select_related("team").order_by("seed", "id"))

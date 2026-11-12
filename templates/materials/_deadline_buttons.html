@@ -3,6 +3,9 @@
 {% deadline_shortcuts tournament as shortcuts %}
 <div class="deadline-shortcuts mt-1" role="group" aria-label="Deadline shortcuts">
   {% for shortcut in shortcuts %}
-    <button type="button" class="btn btn-sm btn-outline-secondary" data-deadline-shortcut="{{ shortcut.key }}" data-value="{{ shortcut.value }}" data-zone="{{ shortcut.zone }}" onclick="var i=document.getElementById('{{ input_id|escapejs }}');var z=document.getElementById('id_deadline_zone');if(z){z.value=this.dataset.zone;z.dispatchEvent(new Event('change',{bubbles:true}));}i.value=this.dataset.value;i.dispatchEvent(new Event('change',{bubbles:true}));">{{ shortcut.label }}</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-deadline-shortcut="{{ shortcut.key }}" data-value="{{ shortcut.value }}" data-zone="{{ shortcut.zone }}" onclick="var i=document.getElementById('{{ input_id|escapejs }}');var z=document.getElementById('id_deadline_zone');if(z){z.value=this.dataset.zone;z.dispatchEvent(new Event('change',{bubbles:true}));}i.value=this.dataset.value;i.dispatchEvent(new Event('change',{bubbles:true}));">{{ shortcut.label }}{% if shortcut.past %} (already past){% endif %}</button>
   {% endfor %}
 </div>
+{% for shortcut in shortcuts %}{% if shortcut.past and forloop.first %}
+  <p class="form-text text-warning-emphasis mb-0" data-deadline-past>A shortcut marked &ldquo;already past&rdquo; fills in a date that has gone by, because the tournament starts on {{ tournament.start_date|date:"j M Y" }}. Teams would be late at once: pick a later date, or change the tournament's dates first.</p>
+{% endif %}{% endfor %}

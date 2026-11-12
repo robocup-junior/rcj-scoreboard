@@ -1,0 +1,106 @@
+{% extends "tournament/_base_tournament.html" %}
+{% comment %}
+  Catalog league picker (core.views.league.LeagueSelectView). ``rows`` are
+  _PickerRow objects; disabled rows are never posted, so they never change.
+  The hidden ``shown`` / ``removable`` inputs tell the POST which leagues this
+  page showed and which of them the host could untick.
+{% endcomment %}
+
+{% block tournament_content %}
+<nav aria-label="breadcrumb" class="mb-2">
+  <ol class="breadcrumb mb-0 small">
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page">Choose leagues</li>
+  </ol>
+</nav>
+
+<h2 class="h4 mb-2">Choose leagues</h2>
+<p class="small text-muted mb-2">
+  The list below is the catalog of standard RoboCupJunior leagues. Your tournament runs a league under
+  another name, or one that is not listed? Add it with <a href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+  and give it the name you use; it then appears under &ldquo;Your own leagues&rdquo;.
+</p>
+{% if wizard_mode %}
+<p class="text-muted">
+  Tick the leagues that take part in this tournament. {% if wizard_preticked %}The four Soccer leagues are ticked to begin with because the start template you chose{% if template_label %} (&ldquo;{{ template_label }}&rdquo;){% endif %} includes them: untick any that your tournament does not run, and tick the Rescue leagues if you run them. {% endif %}OnStage is coming soon. Continue opens the settings page of each ticked league in turn; saving a league's settings goes on to the next one. A league you add with + New league carries on to the next step once it is saved. The format (Swiss rounds, finals) is set later, in the Stages step.
+</p>
+{% else %}
+<p class="text-muted">
+  Tick the leagues played at this tournament. Unticking a league removes it,
+  as long as it has no teams, teams in a stage, matches or results yet. If it has setup (stages, referee settings, inspection items), you are asked first and shown what goes.
+</p>
+{% endif %}
+
+{% if errors %}
+  <div class="alert alert-danger" role="alert">
+    <ul class="mb-0">
+      {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+{% if removal_confirm %}
+  <div class="alert alert-warning" role="alert" id="removal-confirm">
+    <p class="fw-semibold mb-1">Removing these leagues also removes their setup.</p>
+    <ul class="mb-2">
+      {% for league, parts in removal_confirm %}
+        <li><strong>{{ league.abbrev }}</strong>: {{ parts|join:", " }}</li>
+      {% endfor %}
+    </ul>
+    <p class="mb-0">Nothing was changed yet. Press <em>Remove and save</em> below to go on, or tick the leagues again to keep them.</p>
+  </div>
+{% endif %}
+
+<form method="post"{% if wizard_preticked %} data-wizard-unsaved{% endif %}>
+  {% csrf_token %}
+  <ul class="list-group mb-3">
+    {% for row in rows %}
+      <li class="list-group-item">
+        {% if row.league %}
+          <input type="hidden" name="shown" value="{{ row.league.pk }}">
+          {% if not row.disabled %}<input type="hidden" name="removable" value="{{ row.league.pk }}">{% endif %}
+        {% endif %}
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="checkbox" name="leagues"
+                 value="{{ row.entry.abbrev }}" id="league-{{ row.entry.abbrev }}"
+                 {% if row.checked %}checked{% endif %}
+                 {% if row.disabled %}disabled{% endif %}
+                 {% if row.note %}aria-describedby="league-{{ row.entry.abbrev }}-note"{% endif %}>
+          <label class="form-check-label" for="league-{{ row.entry.abbrev }}">
+            <strong>{{ row.abbrev }}</strong> — {{ row.name }}
+          </label>
+          {% if row.also_called %}<span class="small text-muted">&middot; also called {{ row.also_called }}</span>{% endif %}
+          {% if not row.entry.selectable and not row.league %}<span class="pill mute">coming soon</span>{% endif %}
+          {% if row.note %}
+            <div class="form-text" id="league-{{ row.entry.abbrev }}-note">{{ row.note }}</div>
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+
+  {% if custom_leagues %}
+    <h3 class="h6">Your own leagues</h3>
+    <p class="text-muted small mb-2">Added with New league, so they are not the catalog leagues above even when the name looks alike. Edit or delete them from the league list.</p>
+    <ul class="list-group mb-3">
+      {% for league in custom_leagues %}
+        <li class="list-group-item"><strong>{{ league.abbrev }}</strong> — {{ league.name }} <span class="pill mute">custom</span></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  <div class="d-flex gap-2 flex-wrap">
+    {% if removal_confirm %}
+      <button type="submit" name="confirm_removal" value="1" class="btn btn-danger">Remove and save</button>
+    {% else %}
+      <button type="submit" class="btn btn-primary">Save leagues</button>
+    {% endif %}
+    <a class="btn btn-outline-secondary"
+       href="{% url 'tournament:league_list' slug=tournament.slug %}">Cancel</a>
+    <a class="btn btn-outline-secondary ms-auto"
+       href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+  </div>
+</form>
+{% endblock %}

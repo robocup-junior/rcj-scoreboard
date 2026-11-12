@@ -1,0 +1,35 @@
+{# One to-do row. Needs: row (TodoRow), next_url, tournament. #}
+{% with item=row.item %}
+<li class="todo-row todo-{{ item.state }}{% if not row.actionable %} todo-muted{% endif %}" data-todo-key="{{ item.key }}">
+  <div class="todo-main">
+    <span class="todo-labels">
+      <span class="pill {% if item.required %}danger{% else %}mute{% endif %}">{{ item.need_label }}</span>
+      <span class="pill {% if item.state == 'done' %}ok{% elif item.state == 'dismissed' %}warn{% else %}accent{% endif %}">{% if item.state == "done" %}✓ {% elif item.state == "dismissed" %}– {% endif %}{{ item.state_label }}</span>
+    </span>
+    <span class="todo-title">
+      {% if item.url and row.actionable and item.state != "done" %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
+    </span>
+    {% if not row.actionable %}<span class="todo-ask">Ask an organizer.</span>{% endif %}
+    {% if item.state == "open" and not item.ready %}<span class="todo-wait">Waiting</span>{% endif %}
+    {% if item.hint %}<span class="todo-hint">{{ item.hint }}</span>{% endif %}
+    {% if row.due_text and item.state == "open" %}<span class="todo-due">{{ row.due_text }}</span>{% endif %}
+  </div>
+  {% if row.can_dismiss %}
+    {% if item.state == "open" %}
+      <form method="post" action="{% url 'tournament:todo_dismiss' slug=tournament.slug %}" class="todo-act">
+        {% csrf_token %}
+        <input type="hidden" name="key" value="{{ item.key }}">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <button type="submit" class="btn btn-sm btn-link" title="Not needed in this tournament">Dismiss</button>
+      </form>
+    {% elif item.state == "dismissed" %}
+      <form method="post" action="{% url 'tournament:todo_restore' slug=tournament.slug %}" class="todo-act">
+        {% csrf_token %}
+        <input type="hidden" name="key" value="{{ item.key }}">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <button type="submit" class="btn btn-sm">Undo</button>
+      </form>
+    {% endif %}
+  {% endif %}
+</li>
+{% endwith %}

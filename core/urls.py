@@ -5,7 +5,7 @@ from django.urls import path
 from core import mail_views, shorturl
 from core.ical import views as ical_views
 from core.notifications import views as notification_views
-from core.views import catigoal_import, my_teams, sport, tournament
+from core.views import catigoal_import, join, my_teams, organizer_request, sport, tournament
 
 app_name = "core"
 
@@ -19,10 +19,27 @@ urlpatterns = [
         name="my_team_calendar",
     ),
     path("", tournament.HomeView.as_view(), name="home"),
+    path("join/", join.JoinCodeEntryView.as_view(), name="join"),
+    path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
     path(
         "tournaments/new/",
         tournament.TournamentCreateView.as_view(),
         name="tournament_create",
+    ),
+    path(
+        "tournaments/request/",
+        organizer_request.OrganizerRequestCreateView.as_view(),
+        name="organizer_request_create",
+    ),
+    path(
+        "tournaments/requests/",
+        organizer_request.OrganizerRequestListView.as_view(),
+        name="organizer_request_list",
+    ),
+    path(
+        "tournaments/requests/<int:pk>/",
+        organizer_request.OrganizerRequestReviewView.as_view(),
+        name="organizer_request_review",
     ),
     path(
         "tournaments/import-catigoal/",

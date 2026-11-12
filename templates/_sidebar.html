@@ -1,4 +1,5 @@
 {# Context comes from core.context_processors.nav; `tournament` from the scoped view. #}
+{% load wizard_extras %}
 {% with view_name=request.resolver_match.view_name %}
 <div class="side-section">Workspace</div>
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
@@ -16,6 +17,16 @@
   <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
     <span class="icon">◈</span><span>Dashboard</span>
   </a>
+  {% if "tournament.settings" in nav_caps and not tournament.is_archived %}
+    {% wizard_pending tournament as wizard_open %}
+    <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}" class="side-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="open">
+      <button type="submit" class="side-item" title="Go back to the Setup Wizard">
+        <span class="icon">✎</span><span>Setup wizard</span>{% if wizard_open %}<span class="side-badge" title="{{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (steps you skipped count)">{{ wizard_open }}</span>{% endif %}
+      </button>
+    </form>
+  {% endif %}
   {% if "schedule.view" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'calendar' %} active{% endif %}" href="{% url 'tournament:calendar' slug=tournament.slug %}">
       <span class="icon">▤</span><span>Calendar</span>
@@ -33,7 +44,7 @@
     <span class="icon">▦</span><span>Fields</span>
   </a>
 
-  {% if "tournament.volunteers.manage" in nav_caps %}
+  {% if nav_is_host %}
     <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
       <span class="icon">☺</span><span>Volunteers</span>
     </a>

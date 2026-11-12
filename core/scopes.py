@@ -7,12 +7,14 @@ from django.db.models import Q, QuerySet
 
 from core.models import (
     League,
+    OrganizerRequest,
     RegionAdmin,
     StaffGrant,
     Tournament,
     TournamentMembership,
     User,
 )
+from core.regions import RCJ_REGIONS
 from core.roles import (
     REVIEWER_CAPS,
     REVIEWER_ROLES,
@@ -66,6 +68,32 @@ def can_create_tournament_in_region(user_or_token, region: str) -> bool:
     """``region`` is a slug from ``core.regions``."""
     user = _resolve_principal(user_or_token)
     return user is not None and _is_admin_of(user, region)
+
+
+def can_create_tournaments(user_or_token) -> bool:
+    """Site admin, or admin of at least one region."""
+    user = _resolve_principal(user_or_token)
+    return user is not None and (
+        user.is_superuser or RegionAdmin.objects.filter(user=user).exists()
+    )
+
+
+def regions_administered_by(user_or_token) -> list[str]:
+    """Region slugs the caller may decide requests for (every region for a site admin)."""
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return []
+    if user.is_superuser:
+        return [r.slug for r in RCJ_REGIONS]
+    return list(_admin_regions(user).values_list("region", flat=True))
+
+
+def reviewable_requests(user_or_token) -> QuerySet[OrganizerRequest]:
+    """Pending organizer requests the caller may approve or decline."""
+    return OrganizerRequest.objects.filter(
+        status=OrganizerRequest.Status.PENDING,
+        region__in=regions_administered_by(user_or_token),
+    ).select_related("requester")
 
 
 # ---------------------------------------------------------------------------

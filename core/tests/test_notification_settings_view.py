@@ -88,6 +88,12 @@ def test_a_non_host_is_refused(client):
     assert client.get(url).status_code in (403, 404)
 
 
+def test_notifier_status_and_unset_plan_use_host_words(host_client):
+    html = host_client.get(host_client.url).content.decode()
+    assert "manage.py" not in html and "notifier runs" not in html
+    assert "data-reminder-step" in html and "you never send one by hand" in html
+
+
 def test_batching_window_defaults_to_three_minutes():
     assert NotificationSettings._meta.get_field("batch_minutes").default == 3
 

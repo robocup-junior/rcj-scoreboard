@@ -5,11 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
+from urllib.parse import urlencode
 
 from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
 
-from core.models import Field, League, Stage, StageEntry
+from core.models import League, Stage, StageEntry
 from core.roles import Cap
 from core.stage_summary import FixtureSummary, fixture_summaries
 from core.todo import (
@@ -21,23 +22,21 @@ from core.todo import (
     TodoSport,
 )
 from soccer.models import (
-    STAGE_TYPE_SINGLE_ELIM,
+    KNOCKOUT_SINGLE_ROUND,
     STAGE_TYPE_SWISS,
-    FieldAvailability,
     LeagueInspectionProfile,
     Referee,
     RefereeAvailability,
     ScheduleTemplate,
 )
 from soccer.schedule_problems import team_overlaps
+from soccer.services.advance import advance_state
 
 
 @dataclass
 class SoccerData:
     summaries: dict[int, FixtureSummary]
     entry_counts: dict[int, int]
-    #: ``{league_id: (usable fields, of which have availability)}``
-    field_counts: dict[int, tuple[int, int]]
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
@@ -182,26 +181,22 @@ def load(ctx: TodoContext) -> SoccerData:
         .annotate(n=Count("pk"))
         .order_by()
     )
-    fields = list(
-        Field.objects.filter(tournament=ctx.tournament)
-        .annotate(has_availability=Exists(FieldAvailability.objects.filter(field=OuterRef("pk"))))
-        .prefetch_related("leagues")
-    )
-    field_counts = {}
-    for league_id in league_ids:
-        usable = [
-            f for f in fields if not f.leagues.all() or league_id in {x.pk for x in f.leagues.all()}
-        ]
-        field_counts[league_id] = (len(usable), sum(f.has_availability for f in usable))
-    referee_flags = list(
-        Referee.objects.filter(tournament=ctx.tournament, active=True)
-        .annotate(
-            has_availability=Exists(RefereeAvailability.objects.filter(referee=OuterRef("pk")))
+    setup = ctx.setup
+    referee_flags = (
+        []
+        if not setup
+        else list(
+            Referee.objects.filter(tournament=ctx.tournament, active=True)
+            .annotate(
+                has_availability=Exists(RefereeAvailability.objects.filter(referee=OuterRef("pk")))
+            )
+            .values_list("has_availability", flat=True)
         )
-        .values_list("has_availability", flat=True)
     )
     per_match = (
-        ScheduleTemplate.objects.filter(tournament=ctx.tournament)
+        None
+        if not setup
+        else ScheduleTemplate.objects.filter(tournament=ctx.tournament)
         .values_list("referees_per_match", flat=True)
         .first()
     )
@@ -209,7 +204,6 @@ def load(ctx: TodoContext) -> SoccerData:
         double_booked=team_overlaps(ctx.tournament),
         summaries=fixture_summaries(stages),
         entry_counts=entry_counts,
-        field_counts=field_counts,
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
         hand_in_links=_hand_in_links(league_ids, item_rows),
@@ -219,39 +213,27 @@ def load(ctx: TodoContext) -> SoccerData:
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
             )
+            if setup
+            else ()
         ),
     )
 
 
 def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     data: SoccerData = ctx.data["soccer"]
-    tournament = ctx.tournament
-    slug = tournament.slug
-    league_kw = {"slug": slug, "abbrev": league.abbrev}
     stages = [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
+    out: list[TodoItem] = _setup_items(league, ctx, data, stages) if ctx.setup else []
+    return _with_stages(out, league, ctx, data, stages)
+
+
+def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
+    league_kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
+    slug = ctx.tournament.slug
     out: list[TodoItem] = []
 
     def add(**kwargs):
         out.append(ctx.item(league=kwargs.pop("league", league), **kwargs))
 
-    # --- Setup (#309) -------------------------------------------------------------------
-    usable, with_availability = data.field_counts.get(league.pk, (0, 0))
-    add(
-        key=f"league:{league.pk}:fields",
-        stage=None,
-        phase=PHASE_SETUP,
-        title="Fields with availability",
-        hint=(
-            f"{usable} field{'s' if usable != 1 else ''} for this league, "
-            f"{with_availability} with availability."
-        ),
-        url=reverse("tournament:field_list", kwargs=league_kw),
-        cap=Cap.TOURNAMENT_FIELDS_MANAGE,
-        required=True,
-        due=ctx.event_start,
-        done=with_availability > 0,
-        step="fields",
-    )
     referees_done = data.referees_per_match == 0 or data.referees_ready
     add(
         key="tournament:referees",
@@ -370,6 +352,10 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             step="item_rubric",
         )
 
+    return out
+
+
+def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     # --- Each stage ---------------------------------------------------------------------
     follower = dict(pairwise(stages))
     for index, stage in enumerate(stages):
@@ -460,11 +446,12 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             due=early_due,
             done=summary is not None,
             ready=bool(entries or summary),
+            waits_for=f"teams are added to {stage.name}",
         )
         add(
             "autoplace",
             3,
-            title=f"Schedule automatically {stage.name}",
+            title=f"Schedule {stage.name} on the calendar",
             hint=(
                 f"{summary.unscheduled_count} match(es) without a time."
                 if summary and summary.unscheduled_count
@@ -476,6 +463,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             due=early_due,
             done=summary is not None and not summary.unscheduled_count,
             ready=summary is not None,
+            waits_for=f"fixtures are generated for {stage.name}",
         )
         outstanding = summary.outstanding_count if summary else 0
         add(
@@ -487,12 +475,16 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                 if outstanding
                 else ("" if summary else "Generate fixtures first.")
             ),
-            url=reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug}),
+            url=reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug})
+            + "?"
+            + urlencode({"league": league.abbrev, "unscored": "1"}),
             cap=Cap.RESULTS_ENTER,
             required=True,
             due=summary.oldest_unscored_start if summary else None,
             done=summary is not None and not outstanding,
             ready=summary is not None,
+            waits_for=f"fixtures are generated for {stage.name}",
+            during_event=True,
         )
         if stage.stage_type == STAGE_TYPE_SWISS and summary and not summary.round_plan_unknown:
             config = getattr(stage, "soccer_config", None)
@@ -527,6 +519,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                     due=ctx.now if reported else None,
                     done=False,
                     ready=reported,
+                    waits_for=f"the results of round {summary.current_round} of {stage.name} are in",
                 )
             else:
                 add(
@@ -543,30 +536,49 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
 
     if following is not None and _seeded_from(following, stage):
         target_summary = data.summaries.get(following.pk)
-        complete = summary is not None and summary.is_complete
-        ready = complete and following.stage_type == STAGE_TYPE_SINGLE_ELIM
-        hint = "" if complete else f"Once {stage.name} is complete."
-        if ready and target_summary is None and Cap.SCHEDULE_EDIT in ctx.staff.caps(league):
-            # No standings here (they cost queries per league): "ready" is the batched,
-            # cheap part of eligibility. The preview page shows any other reason.
-            config = getattr(following, "soccer_config", None)
-            size = config.se_bracket_size if config else None
-            teams = data.entry_counts.get(stage.pk, 0)
-            if size is not None and teams < size:
-                ready = False
-                hint = f"Under-supply: {teams} teams available, bracket wants {size}."
-        add(
-            "advance",
-            6,
-            title=f"Advance to {following.name}",
-            hint=hint,
-            url=reverse("soccer:advance_preview", kwargs={**kw, "pk": following.pk}),
-            cap=Cap.SCHEDULE_EDIT,
-            required=True,
-            due=ctx.now if ready and target_summary is None else None,
-            done=target_summary is not None,
-            ready=ready,
-        )
+        done = target_summary is not None
+        # The shared readiness check (the Advance page's own), asked only when there is
+        # something to ask: the source is complete and the target has no fixtures yet.
+        state = None
+        if not done and summary is not None and summary.is_complete:
+            state = advance_state(following)
+        if done or (state is not None and state.is_eligible):
+            add(
+                "advance",
+                6,
+                title=f"Advance to {following.name}",
+                hint=(
+                    ""
+                    if done or not state.under_supply
+                    else "Fewer qualifiers than places: pick replacements on the Advance page."
+                ),
+                url=reverse("soccer:advance_preview", kwargs={**kw, "pk": following.pk}),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=None if done else ctx.now,
+                done=done,
+                ready=True,
+            )
+        # Otherwise there is no step yet: it is not offered until Advance could run.
+
+    if (
+        config is not None
+        and config.knockout_format == KNOCKOUT_SINGLE_ROUND
+        and summary is not None
+        and summary.is_complete
+    ):
+        for place, names in _shared_places(stage):
+            add(
+                f"shared_place_{place}",
+                8,
+                title=f"{_join_names(names)} share place {place}: set the places by hand",
+                hint=f"{stage.name} could not tell them apart: they were level in the stage before.",
+                url=reverse("soccer:stage_standings", kwargs=kw),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=None,
+                done=False,
+            )
 
     if stage is stages[-1]:
         complete = summary is not None and summary.is_complete
@@ -576,7 +588,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "final_ranking",
             7,
-            title="Final ranking",
+            title="Check the final ranking",
             hint=(
                 "The stage is complete and the final ranking is ready."
                 if ranked
@@ -593,8 +605,24 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             due=ctx.now if complete and not ranked else None,
             done=ranked,
             ready=complete,
+            waits_for=f"{stage.name} is over",
         )
     return out
+
+
+def _join_names(names) -> str:
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 2 else names)
+
+
+def _shared_places(stage) -> list[tuple[int, list[str]]]:
+    """``[(place, [team names])]`` for each place several teams of a finished ranking hold."""
+    from soccer.ranking import stage_ranking
+
+    by_place: dict[int, list[str]] = {}
+    for row in stage_ranking(stage):
+        if row.shared and row.place is not None:
+            by_place.setdefault(row.place, []).append(row.team.name)
+    return [(place, names) for place, names in sorted(by_place.items()) if len(names) > 1]
 
 
 def _seeded_from(target: Stage, source: Stage) -> bool:

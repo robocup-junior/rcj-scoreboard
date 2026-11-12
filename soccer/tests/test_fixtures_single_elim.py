@@ -198,13 +198,11 @@ class TestGenerateSingleElim:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(("stage_flag", "tournament_flag"), [(True, False), (False, True)])
-def test_stage_third_place_flag_beats_the_tournament_flag(stage_flag, tournament_flag):
+@pytest.mark.parametrize("stage_flag", [True, False])
+def test_stage_third_place_flag_decides_the_bronze_match(stage_flag):
     stage, _ = make_soccer_stage(
         STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4, third_place_match=stage_flag
     )
-    stage.league.tournament.has_third_place_match = tournament_flag
-    stage.league.tournament.save(update_fields=["has_third_place_match"])
     codes = [m.code for m in generate_single_elim(stage)]
     assert any(code.endswith(":3RD") for code in codes) is stage_flag
 
@@ -422,3 +420,54 @@ def test_the_generate_flash_lists_what_filling_the_planned_bracket_changed(host_
 
     texts = [str(m) for m in get_messages(response.wsgi_request)]
     assert any("Planned matches deleted: QF3" in t for t in texts), texts
+
+
+@pytest.mark.parametrize(
+    ("size", "labels", "pairs"),
+    [
+        (4, ["SF1", "SF2"], [(1, 4), (2, 3)]),
+        (8, ["QF1", "QF2", "QF3", "QF4"], [(1, 8), (2, 7), (3, 6), (4, 5)]),
+        (16, [f"R16:{i}" for i in range(1, 9)], [(i, 17 - i) for i in range(1, 9)]),
+    ],
+)
+def test_a_single_round_plays_that_round_and_never_a_final_or_third_place(size, labels, pairs):
+    for has_bronze in (True, False):
+        plan = plan_knockout("single_round", t=size, bracket_size=size, has_bronze=has_bronze)
+        assert _labels(plan) == labels
+        assert [(m.home_seed, m.away_seed) for m in plan] == pairs
+        assert not any(m.home_placeholder or m.away_placeholder for m in plan)
+
+
+def test_a_single_round_needs_every_team_and_a_supported_size():
+    with pytest.raises(ValueError):
+        plan_knockout("single_round", t=3, bracket_size=4, has_bronze=False)
+    with pytest.raises(ValueError):
+        plan_knockout("single_round", t=2, bracket_size=2, has_bronze=False)
+
+
+@pytest.mark.django_db
+def test_a_semi_finals_stage_generates_exactly_two_matches():
+    stage, _entries = make_soccer_stage(
+        STAGE_TYPE_SINGLE_ELIM,
+        entries=4,
+        se_bracket_size=4,
+        knockout_format="single_round",
+        third_place_match=False,
+    )
+    matches = generate_single_elim(stage)
+    assert [m.code.rsplit(":", 1)[1] for m in matches] == ["SF1", "SF2"]
+    seed = {e.team_id: e.seed for e in stage.entries.all()}
+    assert [(seed[m.home_team_id], seed[m.away_team_id]) for m in matches] == [(1, 4), (2, 3)]
+
+
+@pytest.mark.django_db
+def test_a_single_round_refuses_a_team_count_that_does_not_fill_it():
+    stage, _entries = make_soccer_stage(
+        STAGE_TYPE_SINGLE_ELIM,
+        entries=3,
+        se_bracket_size=4,
+        knockout_format="single_round",
+        third_place_match=False,
+    )
+    with pytest.raises(FixtureGenerationError, match="needs exactly 4 teams"):
+        generate_single_elim(stage)

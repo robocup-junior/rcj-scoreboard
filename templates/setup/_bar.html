@@ -1,0 +1,90 @@
+{# The setup wizard bar (core.templatetags.wizard_extras.wizard_bar): progress, the step, Back / Skip / Continue. #}
+{% load static %}
+<section class="wizard-bar" role="region" aria-label="Setup wizard" data-wizard-bar>
+  <div class="wizard-row">
+    <strong class="wizard-name">Setup wizard</strong>
+    <span class="wizard-title">
+      {% if on_step %}
+        Step {{ number }} of {{ total }}: {{ title_label }}
+      {% else %}
+        Setup is paused: this page is not part of the setup wizard. You were on step {{ number }}, &ldquo;{{ title_label }}&rdquo;.
+      {% endif %}
+    </span>
+    <div class="wizard-actions">
+      {% url 'tournament:setup_move' slug=tournament.slug as move_url %}
+      {% if on_step %}
+        {% if previous %}
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and go back">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="back">
+            <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
+            <button type="submit" class="btn btn-sm">&larr; Back</button>
+          </form>
+        {% endif %}
+        {% if not is_last %}
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-skip data-wizard-label="Save and continue">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="skip">
+            <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
+            <button type="submit" class="btn btn-sm">Skip for now</button>
+          </form>
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-continue data-wizard-label="Save and continue">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="continue">
+            <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
+            <button type="submit" class="btn btn-sm btn-primary">Continue{% if following_label %} to {{ following_label }}{% endif %} &rarr;</button>
+          </form>
+        {% else %}
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and finish setup">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="finish">
+            <button type="submit" class="btn btn-sm btn-primary">Finish setup</button>
+          </form>
+        {% endif %}
+      {% else %}
+        <form method="post" action="{{ move_url }}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="go">
+          <input type="hidden" name="key" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
+          <button type="submit" class="btn btn-sm btn-primary">&larr; Return to step {{ number }}</button>
+        </form>
+      {% endif %}
+      <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and close">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="close">
+        <input type="hidden" name="next" value="{{ path }}">
+        <button type="submit" class="btn btn-sm" title="Close the wizard bar; setup stays open as a dashboard banner">Close</button>
+      </form>
+    </div>
+  </div>
+  <ol class="wizard-pills" aria-label="Setup steps">
+    {% for pill in pills %}
+      <li>
+        <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and open this step">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="go">
+          <input type="hidden" name="key" value="{{ pill.step.key }}"><input type="hidden" name="league" value="{{ pill.league }}">
+          <button type="submit" class="wizard-pill{% if pill.current %} current{% endif %}{% if pill.status == 'done' %} done{% elif pill.status == 'skipped' %} skipped{% endif %}{% if pill.locked %} locked{% endif %}"{% if pill.current %} aria-current="step"{% endif %}>
+            {{ pill.number }} {{ pill.step.label }}{% if pill.status == 'done' %}<span class="visually-hidden"> (done)</span>{% elif pill.status == 'skipped' %}<span class="visually-hidden"> (skipped)</span>{% endif %}{% if pill.locked %}<span class="visually-hidden"> (needs an earlier step first)</span>{% endif %}
+          </button>
+        </form>
+      </li>
+    {% endfor %}
+  </ol>
+  <dialog class="wizard-dialog" data-wizard-dialog aria-labelledby="wizard-dialog-title">
+    <h2 class="h6" id="wizard-dialog-title">This page has changes you have not saved</h2>
+    <p>Save them first, or stay here and keep editing.</p>
+    <div class="wizard-dialog-actions">
+      <button type="button" class="btn btn-primary" data-wizard-save>Save and continue</button>
+      <button type="button" class="btn" data-wizard-stay>Stay here</button>
+    </div>
+  </dialog>
+</section>
+{% for warning in warnings %}
+  <div class="alert alert-warning wizard-warning" role="alert">
+    <strong>This step does not make sense without step &ldquo;{{ warning.step.label }}&rdquo;:</strong>
+    {{ warning.reason }}. <a href="{{ warning.url }}">Go to &ldquo;{{ warning.step.label }}&rdquo;</a>.
+    You can still use this page.
+  </div>
+{% endfor %}
+<script src="{% static 'js/wizard.js' %}" defer></script>

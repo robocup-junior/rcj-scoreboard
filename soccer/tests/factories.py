@@ -46,8 +46,8 @@ class SoccerStageConfigFactory(factory.django.DjangoModelFactory):
 
     @factory.lazy_attribute
     def third_place_match(self):
-        # Follows the tournament's default, as a stage created through the form does.
-        return self.stage.league.tournament.has_third_place_match
+        # As a stage created through the form starts: with the tick on.
+        return True
 
 
 class FieldAvailabilityFactory(factory.django.DjangoModelFactory):
@@ -82,6 +82,14 @@ class RefereeFactory(factory.django.DjangoModelFactory):
     tournament = factory.SubFactory(TournamentFactory)
     first_name = factory.Sequence(lambda n: f"Ref{n}")
     last_name = factory.Sequence(lambda n: f"Surname{n}")
+
+
+class FieldHoursDayFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.FieldHoursDay"
+
+    field = factory.SubFactory(FieldFactory)
+    date = factory.LazyAttribute(lambda o: o.field.tournament.start_date)
 
 
 class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
@@ -247,6 +255,15 @@ class ModuleFactory(factory.django.DjangoModelFactory):
     tournament = factory.SubFactory(TournamentFactory)
     mac_address = factory.Sequence(lambda n: f"A1:B2:C3:D4:E5:{n % 100:02X}")
     module_type = "comm"
+
+
+class InspectionCustomItemFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.InspectionCustomItem"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    label = factory.Sequence(lambda n: f"Host item {n}")
+    kind = "check"
 
 
 class InspectionFactory(factory.django.DjangoModelFactory):

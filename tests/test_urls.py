@@ -5,6 +5,7 @@ from django.urls import URLResolver, get_resolver, reverse
 from core import mixins
 from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
+from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from rescue.portal import TeamPortalMixin
 from rescue.review import _ReviewerOrHostRequiredMixin
 from soccer.apps import SoccerConfig
@@ -33,6 +34,7 @@ def test_apps_use_their_own_appconfig_classes():
 GATES = (
     MatchEditAccessMixin,
     _ReviewerOrHostRequiredMixin,
+    _VolunteerRequestDeciderMixin,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -63,6 +65,8 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {},
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
+        "tournament:todo_dismiss",
+        "tournament:todo_restore",
         "rescue:stage_create",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",
@@ -71,6 +75,9 @@ EXPECTED_GATES = {
         "rescue:stage_maps",
         "rescue:stage_maps_pdf",
         "soccer:inspection_profile",
+        "soccer:inspection_items",
+        "soccer:inspection_item_update",
+        "soccer:inspection_standard_item",
         "tournament:entry_activate",
         "tournament:entry_create",
         "tournament:entry_delete",
@@ -78,6 +85,7 @@ EXPECTED_GATES = {
         "tournament:entry_bulk_update",
         "tournament:entry_withdraw",
         "tournament:league_edit",
+        "tournament:stage_apply_suggestion",
         "tournament:stage_create",
         "tournament:stage_create_next",
         "tournament:stage_delete",
@@ -87,9 +95,11 @@ EXPECTED_GATES = {
         "tournament:team_create",
         "tournament:team_delete",
         "tournament:team_edit",
+        "tournament:team_reminders",
         "tournament:team_import",
         "tournament:team_import_confirm",
         "tournament:team_import_template",
+        "tournament:team_import_example",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
         "rescue:field_delete",
@@ -302,15 +312,11 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
         "tournament:calendar_paint",
-        "tournament:field_hours",
-        "tournament:availability_create",
-        "tournament:availability_delete",
-        "tournament:availability_edit",
-        "tournament:field_availability_create_all",
-        "tournament:field_availability_delete_all",
-        "tournament:field_availability_edit_all",
         "tournament:field_create",
         "tournament:field_create_all",
+        "tournament:field_types",
+        "tournament:field_type_delete",
+        "tournament:field_names_all",
         "tournament:field_delete",
         "tournament:field_delete_all",
         "tournament:field_edit",
@@ -327,6 +333,7 @@ EXPECTED_GATES = {
         "tournament:league_create",
         "tournament:league_delete",
         "tournament:league_reorder",
+        "tournament:league_select",
     },
     "CapabilityRequiredMixin(TOURNAMENT_MAPS_COPY)": {
         "rescue:stage_map_save_as",
@@ -342,14 +349,37 @@ EXPECTED_GATES = {
         "tournament:schedule_settings",
         "tournament:notification_settings",
         "tournament:team_event_people",
+        "tournament:referee_join_code",
+        "tournament:setup",
+        "tournament:setup_checklist_toggle",
+        "tournament:setup_days",
+        "tournament:setup_leagues",
+        "tournament:setup_people",
+        "tournament:setup_plans",
+        "tournament:setup_review",
+        "tournament:setup_venue",
+        "tournament:setup_move",
+        "tournament:stage_series",
+        "tournament:join_settings",
+        "tournament:setup_breaks_add",
+        "tournament:setup_inspection",
+        "tournament:notification_reminders",
+        "tournament:setup_reminders",
+    },
+    "_VolunteerRequestDeciderMixin": {
+        "tournament:volunteer_request_decide",
     },
     "LoginRequiredMixin": {
         "core:my_team_calendar",
         "core:my_teams",
+        "core:organizer_request_create",
+        "core:organizer_request_list",
+        "core:organizer_request_review",
         "core:sport_order",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
+        "tournament:volunteer_request",
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
         "tournament:my_notifications",
@@ -441,6 +471,8 @@ EXPECTED_GATES = {
         "apple_app_site_association",
         "core:ical_feed",  # the export token in the URL is the whole credential
         "core:home",
+        "core:join",
+        "core:join_code",
         "core:mail_click",
         "core:mail_open",
         "core:notify_manage",

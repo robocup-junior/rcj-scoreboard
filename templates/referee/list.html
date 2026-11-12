@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}{% load form_extras %}
+{% load nav_extras form_extras static tz %}
 {% block tournament_actions %}
   {% if "referees.manage" in caps %}
     <a class="btn btn-outline-secondary btn-sm"
@@ -18,8 +18,128 @@
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referees</h2>
+{% include "_hours_note.html" %}
 
 {% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" %}
+
+{% if volunteer_requests %}
+  <div class="panel mb-3" id="volunteer-requests" aria-labelledby="volunteer-requests-title">
+    <div class="panel-head">
+      <div class="panel-title" id="volunteer-requests-title">
+        Pending volunteer requests <span class="muted">· {{ volunteer_requests|length }}</span>
+      </div>
+    </div>
+    <div class="table-wrap">
+    <table class="table table-sm align-middle stack mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Email</th>
+          <th scope="col">Preferred leagues</th>
+          <th scope="col">Note</th>
+          <th scope="col">Sent</th>
+          <th scope="col" class="text-end">Decision</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in volunteer_requests %}
+          {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
+          <tr>
+            <td class="stack-title">
+              {{ req.full_name }}
+              {% if req.already_referee %}<span class="pill ok">already a referee</span>{% endif %}
+            </td>
+            <td data-label="Email">{{ req.user.email }}</td>
+            <td data-label="Preferred leagues">
+              {% for league in req.leagues.all %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
+            </td>
+            <td data-label="Note">{% if req.note %}{{ req.note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td data-label="Sent" class="mono">{% timezone tournament.timezone %}{{ req.created_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
+            <td class="text-end stack-actions" data-label="">
+              <span class="row-actions">
+                <form method="post" action="{{ decide_action }}" class="d-inline">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
+                </form>
+                <form method="post" action="{{ decide_action }}" class="d-inline"
+                      data-confirm="{% if req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Decline the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button>
+                </form>
+              </span>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="panel-body">
+      <p class="form-text mb-0">
+        Approving adds them as an active referee with these leagues and, if the
+        hours are set, availability for every tournament day.
+      </p>
+    </div>
+  </div>
+{% endif %}
+
+{% if host_join_panel %}
+  {% url 'tournament:referee_join_code' slug=tournament.slug as join_action %}
+  <div class="panel mb-3" aria-labelledby="join-title">
+    <div class="panel-head">
+      <div class="panel-title" id="join-title">
+        Join link
+        <span class="muted">· {% if join_link %}on{% else %}off{% endif %}</span>
+      </div>
+      <div class="d-flex gap-2">
+        {% if join_link %}
+          <form method="post" action="{{ join_action }}"
+                data-confirm="Create a new join link? The current link and any printed QR codes stop working.">
+            {% csrf_token %}
+            <button type="submit" name="action" value="rotate" class="btn btn-sm">New link</button>
+          </form>
+          <form method="post" action="{{ join_action }}"
+                data-confirm="Turn the join link off? The link and any printed QR codes stop working.">
+            {% csrf_token %}
+            <button type="submit" name="action" value="disable" class="btn btn-sm btn-outline-danger">Turn off</button>
+          </form>
+        {% else %}
+          <form method="post" action="{{ join_action }}">
+            {% csrf_token %}
+            <button type="submit" name="action" value="enable" class="btn btn-sm btn-primary">Turn on</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    <div class="panel-body">
+      {% if join_link %}
+        {% include "join/_join_link.html" %}
+        <p class="form-text mb-0 mt-2">
+          Volunteers who open the link sign in, enter their name and leagues,
+          and appear here as active referees. You can deactivate or delete them.
+          {% if tournament.is_archived %}<strong>Joining is closed while the tournament is archived.</strong>{% endif %}
+        </p>
+      {% else %}
+        <p class="mb-0">
+          Turn the join link on to get a link and QR code that volunteers can
+          use to add themselves as referees.
+        </p>
+      {% endif %}
+      <p class="form-text mb-0 mt-2">
+        {% if not tournament.show_join_link_to_members %}
+          Only organizers see the link, on this page.
+        {% elif join_link %}
+          Organizers, editors and referees of this tournament also see it on its main
+          page, even referees you deactivate or delete.
+        {% else %}
+          Once it is on, organizers, editors and referees of this tournament also see
+          it on its main page.
+        {% endif %}
+        <a href="{% url 'tournament:edit' slug=tournament.slug %}">Change who sees it</a>.
+      </p>
+    </div>
+  </div>
+  <script src="{% static 'js/join_link.js' %}" defer></script>
+{% endif %}
 
 {% if referees %}
   <div class="table-wrap">

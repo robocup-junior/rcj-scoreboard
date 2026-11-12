@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
+from core.hours import TournamentHours, tournament_days
 from core.models import Field, Stage, TeamEvent, User
 from core.numbering import natural_name_key
 from core.team_event_models import AVOID, TRY_TO_AVOID, VENUE_KINDS
@@ -38,6 +39,7 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     FieldAvailability,
+    FieldHoursDay,
     Match,
     MatchReferee,
     Referee,
@@ -193,6 +195,7 @@ class SchedulingState:
 
     template: ScheduleTemplate
     eligible_fields: list[tuple[Field, list[Interval]]]
+    hours: TournamentHours
     field_occupancy: dict[int, list[Interval]]
     team_occupancy: dict[int, list[Interval]]
     ref_occupancy: dict[int, list[Interval]]
@@ -356,10 +359,10 @@ def _grid_for(league, window_start, state, blocks=()) -> Grid | None:
     """The league's grid on the local day of ``window_start`` (None when it has no anchor)."""
     day = window_start.date()
     starts = [
-        ws.timetz().replace(tzinfo=None)
-        for _pitch, windows in state.eligible_fields
-        for ws, _we in windows
-        if ws.date() == day
+        start
+        for pitch, _windows in state.eligible_fields
+        if not pitch.is_test and league.pk in state.hours.league_ids(pitch)
+        for start, _end in state.hours.placement(pitch, league, day)
     ]
     anchor = league_grid_anchor(league, starts)
     if anchor is None:
@@ -494,26 +497,36 @@ def _load_blocks(tournament, tz, scheduling=AVOID) -> list[Block]:
     return blocks
 
 
+def _placement_windows(hours, pitch, league):
+    """Aware placement windows for this league, using the shared hours snapshot."""
+    tz = zoneinfo.ZoneInfo(hours.tournament.timezone)
+    return [
+        (
+            datetime.datetime.combine(day, start, tzinfo=tz),
+            datetime.datetime.combine(day, end, tzinfo=tz),
+        )
+        for day in tournament_days(hours.tournament)
+        for start, end in hours.placement(pitch, league, day)
+    ]
+
+
 def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     """Load every tournament-wide fact the fill loop needs in a handful of queries."""
     tournament = stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
     eligible_fields = []
-    pitches = (
-        Field.usable_by(stage.league).prefetch_related("availability")
+    pitches = list(
+        Field.usable_by(stage.league).prefetch_related("leagues")
         if not include_all_fields
-        else tournament.fields.prefetch_related("availability")
+        else tournament.fields.prefetch_related("leagues")
     )
+    # The hours of a table: its decided days' stored windows, else the leagues' live default
+    # (core.hours), and only inside this league's own hours on the day (the placement clip).
+    hours = TournamentHours(tournament, pitches)
     # Table 2 is tried before Table 10; the name order in the database is text order.
     for pitch in sorted(pitches, key=natural_name_key):
-        windows = [
-            (
-                datetime.datetime.combine(va.date, va.starts_at, tzinfo=tz),
-                datetime.datetime.combine(va.date, va.ends_at, tzinfo=tz),
-            )
-            for va in pitch.availability.all()
-        ]
+        windows = _placement_windows(hours, pitch, stage.league)
         eligible_fields.append((pitch, windows))
 
     dependency_matches = list(
@@ -555,6 +568,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     return SchedulingState(
         template=tournament.schedule_template,
         eligible_fields=eligible_fields,
+        hours=hours,
         field_occupancy=_grouped(
             (m.field_id, _span(m)) for m in scheduled if m.field_id is not None
         ),
@@ -650,6 +664,8 @@ def _earliest_slot(
         ]
     candidates = []
     for rank, (pitch, windows) in enumerate(state.eligible_fields):
+        if pitch.is_test:
+            continue  # a test table is only ever used by hand
         for ref in referees:
             windows = [
                 (
@@ -1314,6 +1330,7 @@ def _lock_tournament_rows(stage) -> None:
     for rows in (
         Match.objects.filter(stage__league__tournament=tournament),
         FieldAvailability.objects.filter(field__tournament=tournament),
+        FieldHoursDay.objects.filter(field__tournament=tournament),
         RefereeAvailability.objects.filter(referee__tournament=tournament),
     ):
         # Joined filters must not lock Stage/League ancestors: fixture writers

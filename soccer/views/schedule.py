@@ -14,7 +14,6 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.nav import safe_next_url
 from core.roles import Cap
 from soccer import warnings as registry
-from soccer.field_hours import field_hours
 from soccer.schedule_changes import (
     KEEP_SLOT,
     ScheduleChange,
@@ -26,6 +25,7 @@ from soccer.schedule_changes import (
 from soccer.schedule_forms import MatchScheduleForm
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import parse_version
+from soccer.table_hours import table_hours
 from soccer.views.match_edit import MatchMixin
 
 
@@ -145,7 +145,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 return_url=safe_next_url(self.request) or stage_schedule_url(match.stage),
                 next_url=safe_next_url(self.request),
                 calendar_pick_url=calendar_pick_url(match),
-                field_hours=field_hours(match.stage.league),
+                table_hours=table_hours(match.stage.league),
                 can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
             ),
             status=status,

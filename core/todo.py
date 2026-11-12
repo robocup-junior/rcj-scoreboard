@@ -38,14 +38,17 @@ class Urgency(IntEnum):
     OVERDUE = 0
     NOW = 1
     TODAY = 2
-    BEFORE_EVENT = 3
-    NO_DATE = 4
+    #: Work for the event's days (results, once matches run), before it starts or as it runs.
+    DURING_EVENT = 3
+    BEFORE_EVENT = 4
+    NO_DATE = 5
 
 
 URGENCY_LABELS = {
     Urgency.OVERDUE: "Overdue",
     Urgency.NOW: "Now",
     Urgency.TODAY: "Today",
+    Urgency.DURING_EVENT: "During the tournament",
     Urgency.BEFORE_EVENT: "Before the tournament",
     Urgency.NO_DATE: "No date",
 }
@@ -74,7 +77,11 @@ class TodoItem:
     step: str = ""
     #: False while something earlier blocks it; such an item is never the next step.
     ready: bool = True
+    #: What a not-ready item waits for, as the end of "held back until ...": "Swiss is over".
+    waits_for: str = ""
     dismissed: bool = False
+    #: Belongs to the event's running (results), not to the set-up before it.
+    during_event: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
 
@@ -101,6 +108,8 @@ class TodoItem:
             return Urgency.NOW
         if self.due.astimezone(self.tz).date() == now.astimezone(self.tz).date():
             return Urgency.TODAY
+        if self.during_event:
+            return Urgency.DURING_EVENT
         return Urgency.BEFORE_EVENT
 
     def actionable_by(self, staff) -> bool:
@@ -136,10 +145,20 @@ class TodoContext:
     team_counts: dict[int, int]
     dismissed: frozenset[str]
     tz: tzinfo
+    #: False: stage steps only (Progress's Next), so the setup rows are not even read.
+    setup: bool = True
     data: dict[str, object] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, tournament, *, staff, now=None, leagues: Iterable[League] | None = None):
+    def load(
+        cls,
+        tournament,
+        *,
+        staff,
+        now=None,
+        leagues: Iterable[League] | None = None,
+        setup: bool = True,
+    ):
         now = now or timezone.now()
         leagues = list(
             leagues if leagues is not None else tournament.leagues.order_by("order", "name")
@@ -152,11 +171,15 @@ class TodoContext:
             .order_by("league_id", "order")
         ):
             stages_by_league[stage.league_id].append(stage)
-        team_counts = dict(
-            Team.objects.filter(league_id__in=league_ids)
-            .values_list("league_id")
-            .annotate(n=Count("pk"))
-            .order_by()
+        team_counts = (
+            dict(
+                Team.objects.filter(league_id__in=league_ids)
+                .values_list("league_id")
+                .annotate(n=Count("pk"))
+                .order_by()
+            )
+            if setup
+            else {}
         )
         ctx = cls(
             tournament=tournament,
@@ -169,6 +192,7 @@ class TodoContext:
                 TodoDismissal.objects.filter(tournament=tournament).values_list("key", flat=True)
             ),
             tz=_zone(tournament),
+            setup=setup,
         )
         for league_type in {league.league_type for league in leagues}:
             sport = sport_for(league_type)
@@ -186,7 +210,10 @@ class TodoContext:
         done = kwargs.get("done", False)
         return TodoItem(
             tz=self.tz,
-            dismissed=kwargs["key"] in self.dismissed and not done,
+            # A setup step is never dismissed: the banner and the badge count it (V5-12).
+            dismissed=kwargs["key"] in self.dismissed
+            and not done
+            and not kwargs["key"].startswith("wizard:"),
             **kwargs,
         )
 
@@ -212,14 +239,24 @@ def tournament_todo(
     ctx = ctx or TodoContext.load(tournament, staff=staff, now=now)
     grouped: dict[League | None, list[TodoItem]] = {}
     shared: dict[str, TodoItem] = {}
+    from core import wizard
+
+    # The wizard's steps are host to-dos: for anyone else the league's own item stays (V5-26).
+    host = ctx.staff is None or Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
     for league in ctx.leagues:
         own = []
         for item in league_todo(league, ctx=ctx):
             if item.league is None:
                 shared.setdefault(item.key, item)
-            else:
+            elif not (host and wizard.covers_league_item(tournament, item.key)):
                 own.append(item)
         grouped[league] = own
+    if ctx.setup:
+        # The setup wizard's steps are to-dos too (S20); a skipped step's stays open.
+        from core import wizard
+
+        for item in wizard.todo_items(ctx):
+            shared.setdefault(item.key, item)
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
     return grouped
@@ -245,6 +282,20 @@ def next_step(items: Iterable[TodoItem], staff) -> TodoItem | None:
         if item.state == State.OPEN and item.required and item.ready and item.actionable_by(staff)
     ]
     return min(candidates, key=lambda item: item.phase, default=None)
+
+
+def tournament_next_step(
+    grouped: dict, staff, now: datetime, *, skip: Iterable[str] = ()
+) -> TodoItem | None:
+    """The most urgent next step across leagues (ties go to the earlier phase)."""
+    skip = set(skip)
+    candidates = [
+        item
+        for items in grouped.values()
+        for item in items
+        if item.step not in skip and next_step([item], staff) is not None
+    ]
+    return min(candidates, key=lambda item: (item.urgency(now), item.phase), default=None)
 
 
 def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | None:
@@ -289,3 +340,118 @@ def all_done(items: Iterable[TodoItem]) -> bool:
     dashboard (in its own section, so it can be undone)."""
     items = list(items)
     return bool(items) and all(item.state == State.DONE for item in items)
+
+
+# --- What the panels show ---------------------------------------------------------------
+
+
+def can_dismiss(staff, item: TodoItem) -> bool:
+    """Hosts dismiss anywhere; a committee member only in leagues of their own sport.
+
+    Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
+    the league's ``league.configure`` capability, which a committee holds per sport.
+    """
+    if item.key.startswith("wizard:"):
+        return False  # skip the step in the wizard instead; the banner counts it
+    if item.league is None:
+        return Cap.TOURNAMENT_SETTINGS in staff.caps()
+    return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)
+
+
+@dataclass(frozen=True)
+class TodoRow:
+    """One line of a panel: the item, whether this user can do it, and its due text."""
+
+    item: TodoItem
+    actionable: bool
+    due_text: str
+    can_dismiss: bool = False
+
+
+@dataclass
+class TodoPanel:
+    """An item list split by state: open ones grouped by urgency, then done, then dismissed."""
+
+    groups: list[tuple[Urgency, str, list[TodoRow]]]
+    done: list[TodoRow]
+    dismissed: list[TodoRow]
+    open_count: int
+    #: The event has begun: "Before the event" reads "Later".
+    started: bool = False
+    #: Open items that cannot be done yet, kept out of ``groups``: ``[(waits for, rows)]``.
+    held_back: list[tuple[str, list[TodoRow]]] = field(default_factory=list)
+
+    @property
+    def held_count(self) -> int:
+        return sum(len(rows) for _, rows in self.held_back)
+
+    @property
+    def held_line(self) -> str:
+        """ "3 to-dos held back until Swiss is over": one quiet line over the held-back items."""
+        n = self.held_count
+        what = [waits or "an earlier step is done" for waits, _ in self.held_back]
+        until = f" until {'; '.join(what)}"
+        return f"{n} to-do{'s' if n != 1 else ''} held back{until}"
+
+    @property
+    def all_done(self) -> bool:
+        return not self.open_count and not self.dismissed and bool(self.done)
+
+    @property
+    def empty(self) -> bool:
+        return not (self.open_count or self.done or self.dismissed)
+
+
+def _due_text(item: TodoItem, now: datetime) -> str:
+    if item.due is None:
+        return ""
+    local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
+    if local.date() < today:
+        return f"overdue since {local:%a %-d %b}"
+    if local.date() == today:
+        if local.time() != time.min and local < now.astimezone(item.tz):
+            return f"overdue since today {local:%H:%M}"
+        return f"due today {local:%H:%M}"
+    if local.time() == time.min:
+        return f"due {local:%a %-d %b}"
+    return f"due {local:%a %-d %b %H:%M}"
+
+
+def build_panel(
+    items: Iterable[TodoItem],
+    *,
+    staff,
+    now: datetime,
+    started: bool = False,
+    read_only: bool = False,
+) -> TodoPanel:
+    """The panel for what ``staff`` may see (:func:`visible_items`)."""
+    shown = visible_items(items, staff)
+
+    def row(item):
+        return TodoRow(
+            item,
+            item.actionable_by(staff),
+            _due_text(item, now),
+            can_dismiss=not read_only and can_dismiss(staff, item),
+        )
+
+    parts = split_by_state(shown)
+    # Items that depend on something not finished are not listed; one line expands them.
+    held: dict[str, list[TodoItem]] = defaultdict(list)
+    for item in parts[State.OPEN]:
+        if not item.ready:
+            held[item.waits_for].append(item)
+    listed = [item for item in parts[State.OPEN] if item.ready]
+    groups = [
+        (urgency, URGENCY_LABELS[urgency], [row(i) for i in rows])
+        for urgency, rows in group_by_urgency(listed, now)
+    ]
+    return TodoPanel(
+        groups=groups,
+        done=[row(i) for i in parts[State.DONE]],
+        dismissed=[row(i) for i in parts[State.DISMISSED]],
+        open_count=len(parts[State.OPEN]),
+        started=started,
+        held_back=[(waits, [row(i) for i in rows]) for waits, rows in held.items()],
+    )

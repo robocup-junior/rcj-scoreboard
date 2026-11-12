@@ -14,6 +14,7 @@ import zoneinfo
 from dataclasses import dataclass
 from itertools import combinations
 
+from core.hours import TournamentHours, tournament_days
 from core.team_event_models import AVOID, TRY_TO_AVOID
 from core.team_events import field_event_spans, labelled_events, team_event_spans
 from soccer import warnings as registry
@@ -150,25 +151,34 @@ def detect(tournament, stage=None) -> list[Problem]:
 
 
 def _outside_window(tournament, matches) -> list[Problem]:
-    """A match on a field that has availability windows but not one that holds the whole slot.
+    """A match on a table whose hours do not hold the whole slot.
 
-    A field with no windows at all is "unconfigured" and allowed (hand-scheduled), as in
-    ``placement_conflicts``.
+    The hours are the table's effective hours (``core.hours``) inside the match league's own
+    hours (the placement clip). A table with no hours at all (no windows, no league hours) is
+    "unconfigured" and allowed (hand-scheduled), as in ``placement_conflicts``.
     """
     tz = zoneinfo.ZoneInfo(tournament.timezone)
+    placed = [m for m in matches if m.field is not None]
+    if not placed:
+        return []
+    hours = TournamentHours(tournament, {m.field_id: m.field for m in placed}.values())
+    days = tournament_days(tournament)
     found = []
-    for match in matches:
-        if match.field is None:
+    for match in placed:
+        if not any(
+            hours.decided(match.field, day) or hours.windows(match.field, day) for day in days
+        ):
             continue
         windows = [
             (
-                datetime.datetime.combine(w.date, w.starts_at, tzinfo=tz),
-                datetime.datetime.combine(w.date, w.ends_at, tzinfo=tz),
+                datetime.datetime.combine(day, a, tzinfo=tz),
+                datetime.datetime.combine(day, b, tzinfo=tz),
             )
-            for w in match.field.availability.all()
+            for day in days
+            for a, b in hours.placement(match.field, match.stage.league, day)
         ]
         start, end = _span(match)
-        if windows and not any(ws <= start and end <= we for ws, we in windows):
+        if not any(ws <= start and end <= we for ws, we in windows):
             found.append(Problem(OUTSIDE_WINDOW, match, None, registry.detail(OUTSIDE_WINDOW)))
     return found
 

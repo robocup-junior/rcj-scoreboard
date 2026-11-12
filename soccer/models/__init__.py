@@ -9,7 +9,9 @@ from soccer.models.config import (
     KNOCKOUT_FINAL_THIRD,
     KNOCKOUT_FORMAT_CHOICES,
     KNOCKOUT_PAGE_PLAYOFF,
+    KNOCKOUT_SINGLE_ROUND,
     PAGE_PLAYOFF_SIZES,
+    SINGLE_ROUND_SIZES,
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -23,9 +25,14 @@ from soccer.models.config import (
     knockout_label,
     max_rounds_for,
     parse_knockout_choice,
+    plays_third_place,
 )
 from soccer.models.inspection import (
     Inspection,
+    InspectionChecklist,
+    InspectionChecklistItem,
+    InspectionChecklistVersion,
+    InspectionCustomItem,
     InspectionMeasurement,
     LeagueInspectionProfile,
     Module,
@@ -43,7 +50,12 @@ from soccer.models.referee import (
 )
 from soccer.models.referee_app import MatchCapabilityToken, ResultSubmission
 from soccer.models.refplan import RefereePlanDraft, RefereePlanSettings
-from soccer.models.schedule import FieldAvailability, LeagueScheduleOverrides, ScheduleTemplate
+from soccer.models.schedule import (
+    FieldAvailability,
+    FieldHoursDay,
+    LeagueScheduleOverrides,
+    ScheduleTemplate,
+)
 
 __all__ = [
     "FINAL_THIRD_SIZE",
@@ -51,7 +63,9 @@ __all__ = [
     "KNOCKOUT_FINAL_THIRD",
     "KNOCKOUT_FORMAT_CHOICES",
     "KNOCKOUT_PAGE_PLAYOFF",
+    "KNOCKOUT_SINGLE_ROUND",
     "PAGE_PLAYOFF_SIZES",
+    "SINGLE_ROUND_SIZES",
     "SOCCER_LEAGUE_APP",
     "STAGE_TYPE_ROUND_ROBIN",
     "STAGE_TYPE_SINGLE_ELIM",
@@ -61,7 +75,12 @@ __all__ = [
     "_SOCCER_TYPE_FIELD",
     "AwardScore",
     "FieldAvailability",
+    "FieldHoursDay",
     "Inspection",
+    "InspectionChecklist",
+    "InspectionChecklistItem",
+    "InspectionChecklistVersion",
+    "InspectionCustomItem",
     "InspectionMeasurement",
     "LeagueInspectionProfile",
     "LeagueScheduleOverrides",
@@ -86,6 +105,7 @@ __all__ = [
     "knockout_label",
     "max_rounds_for",
     "parse_knockout_choice",
+    "plays_third_place",
     "robot_photo_path",
 ]
 
@@ -107,6 +127,10 @@ for model, path in (
     (LeagueInspectionProfile, "league__tournament"),
     (Robot, "team__league__tournament"),
     (Module, "tournament"),
+    (InspectionCustomItem, "tournament"),
+    (InspectionChecklist, "tournament"),
+    (InspectionChecklistItem, "checklist__tournament"),
+    (InspectionChecklistVersion, "checklist__tournament"),
     (Inspection, "robot__team__league__tournament"),
     (InspectionMeasurement, "inspection__robot__team__league__tournament"),
     (RobotPhoto, "robot__team__league__tournament"),
@@ -118,6 +142,7 @@ for model, path in (
     (SoccerStageConfig, "stage__league__tournament"),
     (RefereePlanSettings, "tournament"),
     (FieldAvailability, "field__tournament"),
+    (FieldHoursDay, "field__tournament"),
     (AwardScore, "team__league__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))

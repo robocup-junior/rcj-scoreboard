@@ -98,6 +98,11 @@ Log in as `demo-host@example.org` through the magic link (it prints to the conso
 It refuses to run with `DEBUG` off unless you pass `--force`, and `--reset` only
 ever deletes a tournament that `seed_demo` itself created.
 
+For the separate onboarding walkthrough dataset (accounts, volunteer and organizer
+requests, and a tournament still being set up), run `uv run python manage.py
+seed_onboarding_demo`. It only runs with `DEBUG` on; the demo accounts use the
+documented password printed by the command.
+
 ### Docker-based development
 
 `compose.yml` runs the same app against Postgres 16 plus a

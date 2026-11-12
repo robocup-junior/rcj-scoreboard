@@ -1,8 +1,9 @@
 from django import forms
 
+from core import field_types
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Field, League, tournament_tz
-from soccer.models import FieldAvailability, Match
+from soccer.models import Match
 
 ANY_LEAGUE = "any"
 LISTED_LEAGUES = "listed"
@@ -72,8 +73,23 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
 
     class Meta:
         model = Field
-        fields = ["name", "short_name", "table_type", "feature_table"]
+        fields = ["name", "short_name", "table_type", "feature_table", "is_test"]
         widgets = {"table_type": forms.RadioSelect}
+        labels = {
+            "table_type": "Field type",
+            "feature_table": "Feature field",
+            "is_test": "Test field",
+        }
+        help_texts = {
+            "feature_table": (
+                "The feature field: when a Swiss round is paired, its top match is "
+                "scheduled here (if it has a slot), before the other matches."
+            ),
+            "is_test": (
+                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
+                "organizer can still put a match on it by hand, after a warning."
+            ),
+        }
         labels = {
             "table_type": "Field type",
             "feature_table": "Feature field",
@@ -156,12 +172,23 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         if tournament is None:
             tournament = league.tournament
         self.tournament = tournament
-        table_type = self.fields["table_type"]
-        # A POST without it keeps the stored type (a new field starts as Other).
-        table_type.required = False
-        table_type.help_text = (
-            "Choosing 1v1 or 2v2 on a new field ticks the leagues set to that type."
+        # The choices are the tournament's field types (LF-01), then Other. A POST without a
+        # type keeps the stored one (a new field starts as Other).
+        types = field_types.choices(tournament)
+        table_type = self.fields["table_type"] = forms.ChoiceField(
+            label=self.fields["table_type"].label,
+            initial=self.fields["table_type"].initial,
+            choices=types,
+            required=False,
+            widget=forms.RadioSelect,
         )
+        table_type.help_text = (
+            "Choosing a type on a new field ticks the leagues set to that type. "
+            "Types are edited under Field types."
+        )
+        # An old code with no row stays a choice, so an edit never drops it silently.
+        if self.instance.pk and self.instance.table_type not in dict(types):
+            table_type.choices = [*types, (self.instance.table_type, self.instance.table_type)]
         leagues = list(League.objects.filter(tournament_id=tournament.pk).order_by("order", "name"))
         if self.instance.pk is None:
             self.instance.tournament = tournament
@@ -301,39 +328,3 @@ def _match_label(match, tz) -> str:
     if match.scheduled_start is None:
         return f"{match.code} (no kickoff yet)"
     return f"{match.code} ({match.scheduled_start.astimezone(tz):%a %d %b %H:%M})"
-
-
-class FieldAvailabilityForm(forms.ModelForm):
-    """A date outside the tournament range is a non-blocking entry in ``warnings``."""
-
-    class Meta:
-        model = FieldAvailability
-        fields = ["date", "starts_at", "ends_at"]
-        widgets = {
-            "date": forms.DateInput(attrs={"type": "date"}),
-            "starts_at": forms.TimeInput(attrs={"type": "time"}),
-            "ends_at": forms.TimeInput(attrs={"type": "time"}),
-        }
-
-    def __init__(self, *args, field, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.warnings: list[str] = []
-        self.instance.field = field
-        self._tournament = field.tournament
-
-    def clean(self):
-        cleaned = super().clean()
-        self.warnings = []
-        starts_at = cleaned.get("starts_at")
-        ends_at = cleaned.get("ends_at")
-        if starts_at and ends_at and ends_at <= starts_at:
-            raise forms.ValidationError({"ends_at": "End time must be after start time."})
-        date = cleaned.get("date")
-        t = self._tournament
-        if date and not (t.start_date <= date <= t.end_date):
-            self.warnings.append(
-                f"Date {date.isoformat()} is outside the tournament window "
-                f"({t.start_date.isoformat()} - {t.end_date.isoformat()}). "
-                "The window will still be saved."
-            )
-        return cleaned

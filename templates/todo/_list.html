@@ -1,0 +1,43 @@
+{% load static %}
+{% comment %}The to-do list of one league (or the tournament-wide group). Needs: panel, tournament, next_url.
+Optional: others_open, how many tasks are open in the other groups of the dashboard; then an empty
+group says so instead of "Everything is done".{% endcomment %}
+<link rel="stylesheet" href="{% static 'css/todo.css' %}">
+{% if panel.open_count %}
+  {% for urgency, label, rows in panel.groups %}
+    <section class="todo-group" aria-label="{{ label }}">
+      <h3 class="todo-urgency todo-urgency-{{ urgency.name|lower }}">{% if urgency.name == "BEFORE_EVENT" and panel.started %}Later{% else %}{{ label }}{% endif %} <span class="muted">· {{ rows|length }}</span></h3>
+      <ul class="todo-list">
+        {% for row in rows %}{% include "todo/_row.html" %}{% endfor %}
+      </ul>
+    </section>
+  {% endfor %}
+{% elif panel.done and not panel.held_back %}
+  <p class="todo-clear">{% if others_open %}{% if is_tournament %}No tournament-wide tasks left{% else %}No tasks left here{% endif %}{% else %}Everything is done{% endif %}{% if panel.dismissed %}; the rest was dismissed{% endif %}.</p>
+{% endif %}
+{% if panel.held_back %}
+  <details class="todo-fold todo-fold-held" data-todo-fold="held">
+    <summary class="muted">{{ panel.held_line }}</summary>
+    {% for waits_for, rows in panel.held_back %}
+      <ul class="todo-list">
+        {% for row in rows %}{% include "todo/_row.html" %}{% endfor %}
+      </ul>
+    {% endfor %}
+  </details>
+{% endif %}
+{% if panel.done %}
+  <details class="todo-fold todo-fold-done" data-todo-fold="done">
+    <summary>Done ({{ panel.done|length }})</summary>
+    <ul class="todo-list">
+      {% for row in panel.done %}{% include "todo/_row.html" %}{% endfor %}
+    </ul>
+  </details>
+{% endif %}
+{% if panel.dismissed %}
+  <details class="todo-fold todo-fold-dismissed" data-todo-fold="dismissed">
+    <summary>Dismissed ({{ panel.dismissed|length }})</summary>
+    <ul class="todo-list">
+      {% for row in panel.dismissed %}{% include "todo/_row.html" %}{% endfor %}
+    </ul>
+  </details>
+{% endif %}

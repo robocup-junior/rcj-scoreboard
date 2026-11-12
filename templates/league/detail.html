@@ -45,7 +45,21 @@
   {% endif %}
 </div>
 
-<div class="panel">
+{% if todo_panel and not todo_panel.empty %}
+<div class="panel" id="todo-panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      To do <span class="muted">· {{ todo_panel.open_count }} open</span>
+    </div>
+    {% if todo_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
+  </div>
+  <div class="panel-body">
+    {% include "todo/_list.html" with panel=todo_panel next_url=request.path %}
+  </div>
+</div>
+{% endif %}
+
+<div class="panel" id="stages-panel">
   <div class="panel-head">
     <div class="panel-title">
       Stages <span class="muted">· {{ stages|length }}{% if "league.configure" in caps %} · drag the grips to reorder{% endif %}</span>
@@ -146,7 +160,12 @@
                      href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
                   {% if stage.next_step %}
                     <a class="stage-step" style="font-weight:500;white-space:nowrap" href="{{ stage.next_step.url }}">{{ stage.next_step.title }} →</a>
-                    {% if stage.next_step.hint %}<span class="muted" data-next-step-hint>{{ stage.next_step.hint }}</span>{% endif %}
+                    {% if stage.next_step.step == "advance" and stage.advance_state and stage.advance_state.plan and stage.advance_state.plan.note %}<span class="muted" data-next-step-hint>{{ stage.advance_state.plan.note }}</span>{% endif %}
+                  {% endif %}
+                  {% if "schedule.edit" in caps and stage.advance_state and stage.advance_state.is_eligible and stage.next_step.step != "advance" and stage.next_step.step != "swiss_round" %}
+                    {# Eligible, but the to-do engine holds Advance back (too few teams): the action stays in sight, not in More. #}
+                    <a class="btn btn-sm btn-primary" data-advance-visible
+                       href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">Advance to {{ stage.advance_target_name }}</a>
                   {% endif %}
                   {% if stage.advance_state and stage.advance_state.reason == "source_no_results" %}
                     <span class="muted" data-advance-reason="source_no_results">{{ stage.advance_state.reason_copy }}</span>
@@ -190,10 +209,6 @@
                             title="{{ state.reason_copy }}">
                         Advance unavailable
                       </span>
-                    {% elif stage.next_step.step != "advance" %}
-                      {# Eligible, but the to-do engine holds Advance back (too few teams): it stays available. #}
-                      <a class="btn btn-sm"
-                         href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">Advance to {{ stage.advance_target_name }}</a>
                     {% endif %}
                   {% endwith %}{% endif %}
                   {% if "league.configure" in caps and stage.league_app != "rescue" %}
@@ -220,7 +235,7 @@
       No stages yet.
       {% if "league.configure" in caps %}
         {% if league.league_type == "soccer" %}
-          <a href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
+          <a href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>{% if format_suggestions %}, or apply a suggested format below{% endif %}.
         {% elif league.league_type == "rescue" %}
           <a href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
         {% endif %}
@@ -228,6 +243,62 @@
     </div>
   {% endif %}
 </div>
+
+{% if format_suggestions %}
+  <div class="panel" id="format-suggestions">
+    <div class="panel-head">
+      <div class="panel-title">
+        Suggested formats
+        <span class="muted">· {{ format_inputs.n_teams }} teams · {{ format_slot }} per match
+          {% if format_capacity %}· {{ format_capacity }} of pitch time on {{ format_inputs.n_fields }} field{{ format_inputs.n_fields|pluralize }}{% else %}· add field Hours to check the fit{% endif %}</span>
+      </div>
+    </div>
+    <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Suggested formats">
+      <thead>
+        <tr>
+          <th>Format</th>
+          <th>Stages</th>
+          <th style="text-align:right">Matches</th>
+          <th style="text-align:right" title="Matches every team is guaranteed, before any knockout">Per team</th>
+          <th style="text-align:right">Pitch time</th>
+          <th>Fit</th>
+          <th style="text-align:right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for suggestion in format_suggestions %}
+          <tr>
+            <td class="stack-title" style="color:var(--ink);font-weight:500">{{ suggestion.label }}</td>
+            <td data-label="Stages">
+              {% for spec in suggestion.stages %}{{ spec.name }} <span class="muted">({{ spec.summary }})</span>{% if not forloop.last %} → {% endif %}{% endfor %}
+            </td>
+            <td class="mono" data-label="Matches" style="text-align:right">{{ suggestion.match_count }}</td>
+            <td class="mono" data-label="Per team" style="text-align:right">≥ {{ suggestion.matches_per_team }}</td>
+            <td class="mono" data-label="Pitch time" style="text-align:right;white-space:nowrap">{{ suggestion.pitch_time }}</td>
+            <td data-label="Fit">
+              {% if suggestion.fits %}
+                <span class="pill ok">fits</span>
+              {% elif suggestion.fits is None %}
+                <span class="pill mute" title="No Hours for this league yet">unknown</span>
+              {% else %}
+                <span class="pill warn" title="Needs more pitch time than the fields have">too long</span>
+              {% endif %}
+            </td>
+            <td class="stack-actions" data-label="" style="text-align:right">
+              <form method="post" action="{% url 'tournament:stage_apply_suggestion' slug=tournament.slug abbrev=league.abbrev %}">
+                {% csrf_token %}
+                <input type="hidden" name="key" value="{{ suggestion.key }}">
+                <button type="submit" class="btn btn-sm{% if forloop.first %} btn-primary{% endif %}">Apply</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+{% endif %}
 
 {% if upcoming_matches %}
   {% load tz %}
@@ -291,4 +362,12 @@
     {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None %}
   </div>
 {% endif %}
+{% endblock %}
+
+{% block page_actions %}
+  {% if todo_next %}
+    {% include "_page_actions.html" with status=todo_next.hint primary_label=todo_next.title primary_url=todo_next.url %}
+  {% elif todo_archived %}
+    <div class="page-actions" role="group" aria-label="Page actions"><span class="page-actions-status">Archived: read-only, no next step.</span></div>
+  {% endif %}
 {% endblock %}

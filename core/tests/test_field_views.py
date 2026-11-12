@@ -1,7 +1,6 @@
 import datetime
 
 import pytest
-from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import Field
@@ -43,10 +42,6 @@ def _pinned_field(league, **kwargs):
     return field
 
 
-def _window_data(date, **extra):
-    return {"date": date.isoformat(), "starts_at": "09:00", "ends_at": "12:00", **extra}
-
-
 @pytest.fixture
 def field(league):
     return _pinned_field(league, name="Main Pitch")
@@ -73,11 +68,7 @@ def test_read_views_public_to_anon(client, public_tournament, league, field):
     "name,with_field,with_window",
     [
         ("field_create", False, False),
-        ("field_edit", True, False),
         ("field_delete", True, False),
-        ("availability_create", True, False),
-        ("availability_edit", True, True),
-        ("availability_delete", True, True),
     ],
 )
 def test_mutating_views_are_host_only(client_for, league, window, name, with_field, with_window):
@@ -86,10 +77,8 @@ def test_mutating_views_are_host_only(client_for, league, window, name, with_fie
     assert_access(client_for, url, method="post", scorer=403)
 
 
-@pytest.mark.parametrize("name", ["field_delete", "availability_delete"])
-def test_http_delete_is_rejected(host_client, league, window, name):
-    wid = window if name == "availability_delete" else None
-    assert host_client.delete(_url(name, league, window.field, wid)).status_code == 405
+def test_http_delete_is_rejected(host_client, league, window):
+    assert host_client.delete(_url("field_delete", league, window.field)).status_code == 405
 
 
 def test_list_shows_this_leagues_and_shared_fields(host_client, tournament, league, field):
@@ -100,21 +89,18 @@ def test_list_shows_this_leagues_and_shared_fields(host_client, tournament, leag
     FieldFactory(tournament=TournamentFactory(), name="Foreign 1")
     for lg in (league, vis):
         response = host_client.get(_url("field_list", lg))
-        rows = {f.name: f.availability_count for f in response.context["fields"]}
-        assert rows.pop("Shared 1") == 2
-        assert set(rows) == ({"Main Pitch"} if lg == league else {"VIS Field 1"})
+        names = {f.name for f in response.context["fields"]}
+        assert names - {"Shared 1"} == ({"Main Pitch"} if lg == league else {"VIS Field 1"})
+        assert "Shared 1" in names
         assert response.content.decode().count(">Shared</span>") == 1
 
 
-@pytest.mark.parametrize(
-    "name", ["field_detail", "field_edit", "availability_create", "availability_edit"]
-)
+@pytest.mark.parametrize("name", ["field_detail"])
 def test_shared_field_resolves_under_every_league(host_client, tournament, league, name):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
     shared = FieldFactory(tournament=tournament, name="Shared 1")
-    window = FieldAvailabilityFactory(field=shared) if name == "availability_edit" else None
     for lg in (league, vis):
-        assert host_client.get(_url(name, lg, shared, window)).status_code == 200
+        assert host_client.get(_url(name, lg, shared)).status_code == 200
 
 
 def test_delete_confirmation_warns_shared_field_and_matches(host_client, tournament, league):
@@ -139,16 +125,6 @@ def test_delete_confirmation_for_league_field(host_client, league, field):
         Match.objects.update(field=None)
     warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
     assert "No matches are scheduled on this field." in warning
-
-
-def test_availability_delete_confirmation_warns_shared_field(host_client, tournament, league):
-    shared = FieldFactory(tournament=tournament, name="Shared 1")
-    url = _url("availability_delete", league, shared, FieldAvailabilityFactory(field=shared))
-    warning = host_client.get(url).context["confirm_warning"]
-    assert "shared by every league in this tournament" in warning
-    pinned = _pinned_field(league, name="Pinned 1")
-    url = _url("availability_delete", league, pinned, FieldAvailabilityFactory(field=pinned))
-    assert "shared" not in host_client.get(url).context["confirm_warning"]
 
 
 def test_editing_a_shared_field_keeps_it_shared(host_client, tournament, league):
@@ -231,31 +207,6 @@ def test_delete_of_a_row_that_vanished_under_the_lock_is_a_404(
     assert response.status_code == 404
 
 
-@pytest.mark.parametrize("offset_days,warns", [(0, False), (5, True)])
-def test_availability_create_warns_outside_range(
-    host_client, tournament, league, field, offset_days, warns
-):
-    date = tournament.start_date + datetime.timedelta(days=offset_days)
-    response = host_client.post(_url("availability_create", league, field), _window_data(date))
-    assert response.url == _url("field_detail", league, field)
-    assert field.availability.count() == 1
-    warnings = [m for m in get_messages(response.wsgi_request) if m.level_tag == "warning"]
-    assert len(warnings) == int(warns)
-    if warns:
-        assert "outside the tournament window" in str(warnings[0])
-
-
-def test_availability_update_and_delete(host_client, tournament, league, field, window):
-    data = {"date": tournament.start_date.isoformat(), "starts_at": "10:00", "ends_at": "11:30"}
-    response = host_client.post(_url("availability_edit", league, field, window), data)
-    assert response.url == _url("field_detail", league, field)
-    window.refresh_from_db()
-    assert (window.starts_at, window.ends_at) == (datetime.time(10, 0), datetime.time(11, 30))
-    response = host_client.post(_url("availability_delete", league, field, window))
-    assert response.url == _url("field_detail", league, field)
-    assert not FieldAvailability.objects.filter(pk=window.pk).exists()
-
-
 @pytest.fixture
 def stolen(league):
     """A foreign-tournament field wrongly linked to ``league`` (the signal guard bypassed)."""
@@ -272,9 +223,6 @@ def test_cross_tournament_field_is_invisible(host_client, tournament, league, st
     posts = {
         "field_edit": (None, {"name": "Hijacked 1", "short_name": "H1"}),
         "field_delete": (None, {}),
-        "availability_create": (None, _window_data(tournament.start_date)),
-        "availability_edit": (window, _window_data(tournament.start_date, starts_at="10:00")),
-        "availability_delete": (window, {}),
     }
     for name, (aid, data) in posts.items():
         assert host_client.post(_url(name, league, stolen, aid), data).status_code == 404, name
@@ -309,15 +257,6 @@ def test_field_update_carries_next_to_detail(host_client, league, field):
     assert BACK_ENCODED in response.url
 
 
-@pytest.mark.parametrize("next_value,expected", [(BACK, BACK), ("//evil.com/phish", None)])
-def test_availability_create_consumes_safe_next(
-    host_client, tournament, league, field, next_value, expected
-):
-    data = _window_data(tournament.start_date, next=next_value)
-    response = host_client.post(_url("availability_create", league, field), data)
-    assert response.url == (expected or _url("field_detail", league, field))
-
-
 def test_list_and_detail_links_carry_next(host_client, league, field):
     response = host_client.get(_url("field_list", league), {"next": BACK})
     assert response.context["next_url"] == BACK
@@ -326,23 +265,69 @@ def test_list_and_detail_links_carry_next(host_client, league, field):
     assert f"{_url('field_create', league)}?next={BACK}".encode() in response.content
     response = host_client.get(_url("field_detail", league, field), {"next": BACK})
     assert response.context["next_url"] == BACK
-    add_window = _url("availability_create", league, field)
-    assert f"{add_window}?next={BACK}".encode() in response.content
-
-
-@pytest.mark.parametrize(("role", "linked"), [("host", True), ("scorer", False)])
-def test_detail_empty_state_links_hosts_to_add_a_window(client_for, league, field, role, linked):
-    body = client_for(role).get(_url("field_detail", league, field), {"next": BACK}).content
-    assert b"No Hours yet." in body
-    add_window = f'<a href="{_url("availability_create", league, field)}?next={BACK}">'
-    assert (f"{add_window}Add at least one window</a>".encode() in body) is linked
 
 
 def test_form_pages_handle_next(host_client, league, field):
-    response = host_client.get(_url("availability_create", league, field))
+    response = host_client.get(_url("field_create", league))
     assert b'value="None"' not in response.content
     # Below the top bar, whose match-code jump always carries its own ``next``.
     assert b'name="next"' not in response.content.split(b"</header>", 1)[1]
     response = host_client.get(_url("field_create", league), {"next": BACK})
     assert append_next(_url("field_list", league), BACK).encode() in response.content
     assert f'name="next" value="{BACK}"'.encode() in response.content
+
+
+# --- fill availability from the time window ---------------------------------
+
+NINE, FIVE_PM = datetime.time(9), datetime.time(17)
+
+
+def test_the_field_page_has_one_hours_line_that_opens_the_calendar_on_that_table(
+    host_client, tournament, league, field
+):
+    FieldAvailabilityFactory(field=field)
+    body = host_client.get(_url("field_detail", league, field)).content.decode()
+    calendar = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+    assert "set on the calendar" in body
+    assert f'href="{calendar}?tables={field.pk}"' in body
+    assert f"Open {field.name} on the calendar" in body
+    # No window list, no add-window button, no Windows column on the list.
+    assert "Add window" not in body and "Starts" not in body
+    assert "Windows" not in host_client.get(_url("field_list", league)).content.decode()
+    assert "Fill Hours" not in host_client.get(_url("field_list", league)).content.decode()
+
+
+def test_the_old_edit_url_redirects_to_the_one_field_page(host_client, client_for, league, field):
+    url = _url("field_edit", league, field)
+    response = host_client.get(url, {"next": BACK})
+    assert response.status_code == 302
+    assert response.url == f"{_url('field_detail', league, field)}?{BACK_ENCODED}"
+    assert_access(client_for, url, anon=404, viewer=403, scorer=403)
+
+
+def test_the_field_page_is_the_form_for_a_writer_and_read_only_for_everyone_else(
+    host_client, client_for, league, field
+):
+    detail = _url("field_detail", league, field)
+    page = host_client.get(detail)
+    assert page.context["read_only"] is False and 'name="name"' in page.content.decode()
+    assert _url("field_delete", league, field) in page.content.decode()
+    body = client_for("scorer").get(detail)
+    html = body.content.decode()
+    assert body.context["read_only"] is True
+    assert 'name="name"' in html and html.count(" disabled") >= 3  # shown, not editable
+    assert "Save" not in html and _url("field_delete", league, field) not in html
+
+
+def test_saving_on_the_field_page_renames_and_a_reader_may_not(
+    host_client, client_for, league, field
+):
+    detail = _url("field_detail", league, field)
+    response = host_client.post(detail, _field_data(league, name="Renamed 3", short_name="R3"))
+    assert response.status_code == 302 and response.url == detail
+    field.refresh_from_db()
+    assert field.name == "Renamed 3"
+    forbidden = client_for("scorer").post(detail, _field_data(league, name="Hijack 4"))
+    assert forbidden.status_code == 403
+    field.refresh_from_db()
+    assert field.name == "Renamed 3"

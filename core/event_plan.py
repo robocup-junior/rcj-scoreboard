@@ -10,6 +10,7 @@ import zoneinfo
 from dataclasses import dataclass
 
 from core import event_planner
+from core import hours as hours_module
 from core.models import Field, Team
 from core.team_events import (
     RED_KINDS,
@@ -184,7 +185,10 @@ def place(tournament, params: Params) -> list[dict]:
     if len(tables) != len(set(params.tables)):
         raise PlanError("Choose fields of this tournament.")
     day = params.day if params.day in days else days[0]
-    first_open = datetime.datetime.combine(day, params.start or FIRST_OPEN_HOUR, tzinfo=tz)
+    # With no start given, an item starts when the chosen tables open that day (their hours),
+    # else at 09:00.
+    opens = params.start or hours_module.first_open(tournament, tables, day) or FIRST_OPEN_HOUR
+    first_open = datetime.datetime.combine(day, opens, tzinfo=tz)
     if params.mode == "once":
         slots = event_planner.place_once(
             first_open, length, drag_start=first_open if params.start else None
@@ -202,7 +206,7 @@ def place(tournament, params: Params) -> list[dict]:
         ]
     if params.mode == "multiple":
         slots = event_planner.place_instances(
-            days, params.instances, length, start_time=params.start or FIRST_OPEN_HOUR, tz=tz
+            days, params.instances, length, start_time=opens, tz=tz
         )
         total = len(slots)
         return [

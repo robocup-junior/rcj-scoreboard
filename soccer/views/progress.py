@@ -5,10 +5,10 @@ from django.views.generic import TemplateView
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import StageEntry
 from core.roles import Cap
+from core.todo import TodoContext, league_todo, next_step
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.views import autoplace
-from soccer.views.swiss import build_next_round_plan
 
 SCORE_SEPARATOR = "\N{EN DASH}"
 
@@ -117,6 +117,19 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
     template_name = "soccer/progress.html"
     required_caps = Cap.SCHEDULE_VIEW
 
+    def _todo_next(self):
+        if self.tournament.is_archived:
+            return None
+        todo_ctx = TodoContext.load(
+            self.tournament, staff=self.staff, leagues=[self.league], setup=False
+        )
+        items = [
+            item
+            for item in league_todo(self.league, ctx=todo_ctx)
+            if item.stage is not None and item.stage.pk == self.stage.pk
+        ]
+        return next_step(items, self.staff)
+
     def get_context_data(self, **kwargs):
         stage = self.stage
         state = run_state.get_stage_run_state(stage)
@@ -143,11 +156,7 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 if state.total == 0
                 else None
             ),
-            # Only offered when it would succeed; the confirm page explains a blocked round.
-            next_round_actionable=(
-                can_schedule
-                and stage.stage_type == STAGE_TYPE_SWISS
-                and build_next_round_plan(stage).can_run
-            ),
+            # The one primary action, from the to-do engine (#386).
+            todo_next=self._todo_next(),
             **kwargs,
         )

@@ -178,6 +178,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         # Tournament-wide caps for the shell (sidebar, topbar): ``"mail.send" in nav_caps``.
         "nav_caps": snapshot.caps(),
+        "nav_is_host": snapshot.everything,
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
         "nav_my_matches_url": (

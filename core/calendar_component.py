@@ -62,12 +62,13 @@ def first_day_of_stage(data: dict, stage_id: int) -> str:
 
 
 def app_page_context(
-    tournament, staff, get, return_to, *, stage=None, data=None, slice=None
+    tournament, staff, get, return_to, *, stage=None, data=None, compact=False, slice=None
 ) -> dict:
     """The template context of the calendar component.
 
     ``stage`` (a ``core.models.Stage``) makes it an embed: no chips, other stages' matches
-    faded, no state in the URL, and the first day shown is the stage's own.
+    faded, no state in the URL, and the first day shown is the stage's own. ``compact`` draws the
+    smaller grid without being an embed of a stage (the wizard's Breaks step).
     """
     data = data if data is not None else build_calendar_data(tournament, staff)
     if slice is None:
@@ -119,6 +120,7 @@ def app_page_context(
         "level": level,
         "day": day,
         "embed_stage": stage.pk if stage is not None else None,
+        "compact": compact or stage is not None,
         "slice": slice,
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
         "disciplines": [

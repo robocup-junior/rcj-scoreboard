@@ -157,3 +157,20 @@ def test_v4_15_a_review_by_a_later_conflicted_reviewer_still_counts_but_is_flagg
     assert "Reviews with a conflict of interest" in page
     assert "rev@example.org" in page and "Alpha" in page
     assert compute_material_scores(config)[team.pk]["score"] == Decimal("5.00")
+
+
+def test_n81_saving_a_material_in_the_hand_in_step_returns_to_the_materials_list(
+    client, host, league
+):
+    from core import wizard
+
+    config, _ = ensure_material(league, "poster")
+    data = _post_data(config)
+    url = _config_url(league, "poster")
+    # Outside the wizard a save stays on the page.
+    assert client.post(url, data).url == url
+    wizard.enable(league.tournament)
+    wizard.go(league.tournament, wizard.Position("handin"))
+    response = client.post(url, data)
+    assert response.status_code == 302
+    assert response.url == reverse("materials:hub", kwargs={"slug": league.tournament.slug})

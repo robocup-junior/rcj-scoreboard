@@ -1,0 +1,37 @@
+{
+  "key": "rcj-standard",
+  "version": 1,
+  "label": "RoboCupJunior standard",
+  "leagues": {
+    "preticked": [
+      "soccer_infrared",
+      "soccer_vision",
+      "soccer_entry_standard_kit",
+      "soccer_entry_infrared"
+    ]
+  },
+  "days": {
+    "hours": ["09:00", "18:00"],
+    "blocks": [
+      {"name": "Opening ceremony", "day": "first", "start": "+01:00", "end": "+01:45",
+       "kind": "blocked", "grid_after": "restart"},
+      {"name": "Lunch", "day": "each", "start": "12:00", "end": "13:00", "kind": "lunch"},
+      {"name": "Awards ceremony", "day": "last", "start": "15:30", "end": "16:30",
+       "kind": "blocked", "grid_after": "keep"}
+    ]
+  },
+  "soccer": {
+    "slot_minutes": 40,
+    "grid_anchor": null,
+    "referees_per_match": 1,
+    "tables": [
+      {"table_type": "2v2", "prefix": "Table"},
+      {"table_type": "1v1", "prefix": "Table"}
+    ],
+    "profile_name": "Soccer hours",
+    "stage_plan": [
+      {"name": "Swiss", "type": "swiss", "rounds": "auto"},
+      {"name": "Finals", "type": "single_elim", "format": "bracket", "qualifiers": 4}
+    ]
+  }
+}

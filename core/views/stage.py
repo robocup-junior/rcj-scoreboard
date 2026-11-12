@@ -5,12 +5,14 @@ from types import SimpleNamespace
 
 from auditlog.models import LogEntry
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk
 from core.crud import ConfirmDeleteView, FormPageMixin
@@ -20,17 +22,23 @@ from core.mixins import (
     LeagueScopedMixin,
     SoccerStageMixin,
     StageScopedMixin,
+    archived_response,
 )
 from core.models import League, Stage, StageEntry
 from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.stage_summary import fixture_summaries, next_stage_ready
+from core.views.league import format_suggestion_inputs
 from core.views.ordering import AppendOrderMixin, ReorderMixin
+from soccer import stage_series as series
 from soccer import standings
 from soccer.fixtures.swiss import discard_unpaired_rounds
+from soccer.format_suggestions import suggest_formats
+from soccer.intake import capacity as intake_capacity
 from soccer.intake import places_label
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, SoccerStageConfig
-from soccer.services import AutoSeedError, auto_seed_from_source, candidate_rows, capacity_for
+from soccer.services import AutoSeedError, auto_seed_from_source, candidate_rows
+from soccer.stage_plan import create_stage_plan
 
 
 class _StageOrderMixin:
@@ -55,6 +63,11 @@ class _SoccerLeagueMixin:
         if league.league_type != League.Type.SOCCER:
             raise Http404
         return league
+
+
+def _league_ends_with_a_final(league) -> bool:
+    last = league.stages.select_related("soccer_config").order_by("order").last()
+    return last is not None and series.config_plays_final(getattr(last, "soccer_config", None))
 
 
 class _StageFormMixin(FormPageMixin):
@@ -125,15 +138,12 @@ class _DefaultEntriesMixin:
             rows = standings.compute(previous)
             stage_type = form.cleaned_data["stage_type"]
             candidates = candidate_rows(stage_type, previous, rows)
-            first, last = (
-                form.cleaned_data.get("source_first_place"),
-                form.cleaned_data.get("source_top_n"),
-            )
-            wanted = SimpleNamespace(takes_from_place=first or 1, takes_to_place=last)
-            capacity = capacity_for(
+            first, last = form.derived_places() or (1, None)
+            wanted = SimpleNamespace(takes_from_place=first, takes_to_place=last)
+            capacity = intake_capacity(
                 stage_type, form.cleaned_data.get("se_bracket_size"), wanted, candidates
             )
-            enough = len(candidates) >= (first or 1) - 1 + capacity
+            enough = len(candidates) >= first - 1 + capacity
             if capacity and enough and not form.check_entry_count(capacity):
                 return self.form_invalid(form)
         response = super().form_valid(form)
@@ -211,10 +221,11 @@ class StageCreateView(
     submit_label = "Create"
 
     def get_initial(self):
-        return {
-            **super().get_initial(),
-            "third_place_match": self.tournament.has_third_place_match,
-        }
+        initial = {**super().get_initial(), "third_place_match": True}
+        if _league_ends_with_a_final(self.league):
+            # Nothing is suggested after a stage that plays the final (H-N56 a).
+            initial.update(stage_type="", name="")
+        return initial
 
     def get_form_title(self):
         return f"New stage in {self.league.abbrev}"
@@ -291,13 +302,22 @@ class StageCreateNextView(
     submit_label = "Create & advance"
 
     def get_initial(self):
+        if series.config_plays_final(getattr(self.stage, "soccer_config", None)):
+            # The source plays the final: nothing is suggested after it (H-N56 a).
+            return {
+                **super().get_initial(),
+                "name": "",
+                "stage_type": "",
+                "seed_source_stage": self.stage.pk,
+                "third_place_match": True,
+            }
         return {
             **super().get_initial(),
             "name": "Finals",
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
             "seed_source_stage": self.stage.pk,
             "se_bracket_size": 4,
-            "third_place_match": self.tournament.has_third_place_match,
+            "third_place_match": True,
         }
 
     def get_form_title(self):
@@ -423,3 +443,59 @@ class StageReorderView(
     CapabilityRequiredMixin, LeagueScopedMixin, _StageOrderMixin, ReorderMixin, View
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
+
+
+def create_suggested_stages(league, suggestion) -> list[Stage]:
+    """Stages ``1..N`` with their configs; each later stage is seeded from the one before."""
+    return create_stage_plan(league, suggestion.stages)
+
+
+class StageApplySuggestionView(
+    CapabilityRequiredMixin, _SoccerLeagueMixin, LeagueScopedMixin, View
+):
+    """POST ``key``: create that suggested format's stages, for a league with none yet.
+
+    Suggestions are recomputed here, so a key rendered before the teams or fields
+    changed no longer matches and is refused rather than applied stale.
+    """
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            # Serialises with stage create / reorder, which lock the league too.
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            League.objects.select_for_update().filter(pk=self.league.pk).get()
+            if self.league.stages.exists():
+                messages.error(
+                    request,
+                    "This league already has stages; suggested formats only apply to a "
+                    "league without any.",
+                )
+                return redirect(_league_url(self))
+            key = request.POST.get("key", "")
+            inputs = format_suggestion_inputs(self.league)
+            suggestion = next((s for s in suggest_formats(**inputs) if s.key == key), None)
+            if suggestion is None:
+                messages.error(
+                    request,
+                    "That format is no longer suggested for this league (its teams or "
+                    "fields changed). Pick one of the current suggestions.",
+                )
+                return redirect(_league_url(self))
+            stages = create_suggested_stages(self.league, suggestion)
+        messages.success(request, _applied_message(stages[0], suggestion))
+        return redirect(_league_url(self))
+
+
+def _applied_message(first, suggestion) -> str:
+    names = " → ".join(spec.name for spec in suggestion.stages)
+    next_step = f"Next: add the teams to {first.name}"
+    groups = suggestion.stages[0].group_sizes
+    if groups:
+        next_step += f" and give each one a group number from 1 to {len(groups)}"
+    return f"Created {names}. {next_step}, then generate its fixtures."

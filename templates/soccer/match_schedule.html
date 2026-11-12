@@ -19,7 +19,7 @@
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
         {% if resolved_placement %}{% include "soccer/_schedule_form.html" with schedule_needs_confirm=False %}{% else %}{% include "soccer/_schedule_form.html" %}{% endif %}
       </form>
-      {% include "soccer/_field_hours.html" %}
+      {% include "soccer/_table_hours.html" %}
     </section>
     <aside class="soccer-edit-aside" aria-label="Current schedule and automatic scheduling">
       <section class="soccer-current"><h2>Currently saved</h2><dl><div><dt>Time</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></section>

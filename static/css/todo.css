@@ -1,0 +1,25 @@
+/* To-do lists (#386). State is always a text label too; colour only adds to it. */
+.todo-urgency { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; margin: 14px 0 6px; color: var(--ink); }
+.todo-urgency-overdue { color: var(--danger, #b42318); }
+.todo-list { list-style: none; margin: 0; padding: 0; }
+.todo-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line, #e6e1d8); border-left: 3px solid transparent; }
+.todo-row.todo-open { border-left-color: var(--accent, #f05a1a); }
+.todo-row.todo-done { border-left-color: var(--ok, #2e7d32); }
+.todo-row.todo-dismissed { border-left-color: var(--warn, #b7791f); }
+.todo-row.todo-done .todo-title, .todo-row.todo-dismissed .todo-title { text-decoration: line-through; text-decoration-thickness: 1px; }
+.todo-row.todo-muted .todo-title { color: var(--mute, #6b6b6b); }
+.todo-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.todo-labels { display: inline-flex; gap: 4px; }
+.todo-title { font-weight: 500; overflow-wrap: anywhere; }
+.todo-hint, .todo-due, .todo-ask, .todo-wait { font-size: 12.5px; color: var(--mute, #6b6b6b); }
+.todo-act { margin: 0; flex: none; }
+.todo-fold { margin-top: 10px; }
+.todo-fold > summary { cursor: pointer; font-size: 13px; color: var(--mute, #6b6b6b); padding: 6px 12px; }
+.todo-clear { margin: 10px 12px; color: var(--mute, #6b6b6b); }
+.todo-league-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.todo-collapsed .todo-body { display: none; }
+@media (max-width: 760px) {
+  .todo-row { flex-direction: column; gap: 4px; }
+}
+.todo-league[hidden], .todo-filter[hidden] { display: none; }
+.todo-filter { margin-left: auto; font-size: 13px; }

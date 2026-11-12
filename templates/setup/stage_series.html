@@ -1,0 +1,167 @@
+{% extends "tournament/_base_tournament.html" %}
+{% comment %}
+  The wizard's Stages step (core.views.stage_series.StageSeriesView): each soccer league plays a
+  series of stages. Choose the first stage's type, then "Add stage" for more.
+{% endcomment %}
+{% block page_title %}Stages · {% endblock %}
+{% block tournament_heading %}Stages{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">Each league plays a series of stages. Pick the first stage's type, then add more. Usually the stages without a knockout come first and the knockouts after, but any order works. Saving builds the stages, and the fixtures of the first stage when the league has teams. Saving again edits; it never repeats a stage.</p>
+
+{% if placement %}
+<section class="panel mb-3" aria-labelledby="place-title">
+  <div class="panel-head"><div class="panel-title" id="place-title">Schedule the fixtures on the calendar</div></div>
+  <div class="p-3">
+    <p class="text-muted">Each stage's Fixtures page has the calendar with its generated fixtures: press Schedule automatically on the calendar or drag the matches onto fields and times. Matches of other stages are faded and ask before they move.</p>
+    <ul class="list-unstyled mb-3">
+      {% for block in placement %}
+        {% for item in block.stages %}
+          <li class="mb-1"><strong>{{ block.league.abbrev }}</strong> {{ item.stage.name }}: {{ item.fixtures }} fixture{{ item.fixtures|pluralize }}{% if item.fixtures %}, {% if item.unplaced %}{{ item.unplaced }} not on the calendar yet{% else %}all scheduled{% endif %}{% endif %}
+            &middot; <a href="{{ item.url }}">Open the fixtures and calendar</a></li>
+        {% endfor %}
+      {% endfor %}
+    </ul>
+    <p class="mb-0 text-muted small">Reserving calendar slots for every core block of a stage (with a counter of the slots still needed) is the next step, Schedule blocks, which is not built yet.</p>
+  </div>
+</section>
+{% endif %}
+<form method="post" data-stage-series{% if unsaved %} data-wizard-unsaved{% endif %}>
+  {% csrf_token %}
+  {# Enter in a text box presses the first submit button: that must be Save, not "Add stage". #}
+  <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>
+  {% for section in sections %}
+    <section class="panel mb-3" aria-labelledby="series-{{ section.league.abbrev }}" data-league="{{ section.league.abbrev }}">
+      <div class="panel-head"><div class="panel-title" id="series-{{ section.league.abbrev }}">{{ section.league.abbrev }} &middot; {{ section.league.name }} <span class="muted">&middot; {{ section.teams }} team{{ section.teams|pluralize }}</span></div></div>
+      <div class="p-3">
+        {% if section.error %}<div class="alert alert-danger" role="alert">{{ section.error }}</div>{% endif %}
+        {% if section.copy_sources %}
+          <div class="d-flex flex-wrap gap-2 align-items-center mb-2" data-copy-from>
+            <label class="form-label mb-0" for="copy-source-{{ section.league.abbrev }}">Copy from league</label>
+            <select class="form-select form-select-sm w-auto" id="copy-source-{{ section.league.abbrev }}" name="copy_source.{{ section.league.abbrev }}">
+              {% for other in section.copy_sources %}<option value="{{ other.abbrev }}"{% if section.copy_preview and copy_source == other.abbrev %} selected{% endif %}>{{ other.abbrev }} &middot; {{ other.name }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-sm" type="submit" name="copy_preview" value="{{ section.league.abbrev }}">Show what it replaces</button>
+          </div>
+        {% endif %}
+        {% with preview=section.copy_preview %}
+        {% if preview %}
+          <div class="alert {% if preview.fixtures %}alert-danger{% else %}alert-warning{% endif %}" role="alert" data-copy-preview>
+            <p class="mb-1"><strong>{{ preview.replaces_line }}</strong></p>
+            <p class="mb-1">With the stages of {{ preview.source.abbrev }}: {{ preview.copies|join:", " }}. Group counts come along. Anything typed on this page and not saved is dropped.</p>
+            {% if preview.fixtures %}<p class="mb-1"><strong>{{ preview.target.abbrev }} has {{ preview.fixtures }} fixture{{ preview.fixtures|pluralize }}, and they are deleted with their stages.</strong></p>{% endif %}
+            <button class="btn btn-sm btn-danger" type="submit" name="copy_confirm" value="{{ preview.target.abbrev }}">Replace {{ preview.target.abbrev }}'s stages with {{ preview.source.abbrev }}'s</button>
+          </div>
+        {% endif %}
+        {% endwith %}
+        {% for item in section.rows %}
+          {% with row=item.row prefix=item.prefix %}
+          <fieldset class="border rounded p-2 mb-2" data-stage-row data-kind="{{ row.kind }}">
+            <legend class="h6 px-1">{% if item.first %}First stage{% else %}Stage {{ item.index|add:1 }}{% endif %}{% if row.stage_id %} <span class="muted">&middot; saved</span>{% else %} <span class="badge text-bg-info">new: created on Save</span>{% endif %}</legend>
+            {% if row.stage_id %}<input type="hidden" name="{{ prefix }}id" value="{{ row.stage_id }}">{% endif %}
+            <div class="row g-2">
+              <div class="col-md-4">
+                <label class="form-label" for="{{ prefix }}name">Name</label>
+                <input class="form-control form-control-sm" id="{{ prefix }}name" name="{{ prefix }}name" value="{{ row.name }}" maxlength="100" placeholder="e.g. Swiss">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label" for="{{ prefix }}kind">Type</label>
+                <select class="form-select form-select-sm" id="{{ prefix }}kind" name="{{ prefix }}kind" data-kind-select{% if row.locked %} data-locked{% endif %}>
+                  {% if not row.kind %}<option value="" selected>Choose a type</option>{% endif %}
+                  {% for value, label in kinds %}<option value="{{ value }}"{% if row.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="col-md-2" data-for="swiss">
+                <label class="form-label" for="{{ prefix }}rounds">Swiss rounds</label>
+                <input class="form-control form-control-sm" id="{{ prefix }}rounds" name="{{ prefix }}rounds" type="number" min="1" value="{{ row.rounds|default_if_none:'' }}" placeholder="{{ section.rounds_hint }}">
+              </div>
+              <div class="col-md-2" data-for="round_robin group">
+                <label class="form-label" for="{{ prefix }}legs">Legs</label>
+                <select class="form-select form-select-sm" id="{{ prefix }}legs" name="{{ prefix }}legs"><option value="1"{% if row.legs == 1 %} selected{% endif %}>Single</option><option value="2"{% if row.legs == 2 %} selected{% endif %}>Double</option></select>
+              </div>
+              <div class="col-md-2" data-for="group">
+                <label class="form-label" for="{{ prefix }}groups">Groups</label>
+                <input class="form-control form-control-sm" id="{{ prefix }}groups" name="{{ prefix }}groups" type="number" min="2" max="8" value="{{ row.groups }}">
+              </div>
+              <div class="col-md-5" data-for="knockout">
+                <label class="form-label" for="{{ prefix }}size">Knockout starts with</label>
+                <select class="form-select form-select-sm" id="{{ prefix }}size" name="{{ prefix }}size">{% for value, label in knockout_sizes %}<option value="{{ value }}"{% if row.size == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+              </div>
+              {# Only a stage that plays a final has the tick (Final, Page playoff, Bracket), never a single round. #}
+              <div class="col-md-3" data-third-col{% if not item.plays_final %} hidden{% endif %}>
+                <span class="form-label d-block">&nbsp;</span>
+                <input type="hidden" name="{{ prefix }}third_seen" value="1"{% if not item.plays_final %} disabled{% endif %}>
+                <label class="form-check-label"><input class="form-check-input" type="checkbox" name="{{ prefix }}third" value="1"{% if item.third %} checked{% endif %}{% if not item.plays_final %} disabled{% endif %}{% if row.locked %} data-locked{% endif %}> Third place match</label>
+              </div>
+            </div>
+            {% if not item.first %}
+              <div class="row g-2 mt-1">
+                <div class="col-md-5">
+                  <label class="form-label" for="{{ prefix }}intake">Teams come from the stage before</label>
+                  <select class="form-select form-select-sm" id="{{ prefix }}intake" name="{{ prefix }}intake">{% for value, label in intakes %}<option value="{{ value }}"{% if row.intake == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+                </div>
+                <div class="col-md-3" data-n-col>
+                  <label class="form-label" for="{{ prefix }}n">How many teams advance</label>
+                  <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="all">
+                </div>
+                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group of a group phase just before this stage. A knockout takes as many teams as its size needs, so the number is not asked for it (it is for the top K of each group).</p>
+              </div>
+            {% endif %}
+            {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
+          </fieldset>
+          {% endwith %}
+        {% endfor %}
+        <button class="btn btn-sm btn-outline-primary" type="submit" name="add_stage" value="{{ section.league.abbrev }}">Add stage</button>
+        <a class="btn btn-sm btn-link" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=section.league.abbrev %}">Open {{ section.league.abbrev }}</a>
+      </div>
+    </section>
+  {% empty %}
+    <p class="text-muted">No Soccer league yet. Tick one in the Leagues step first.</p>
+  {% endfor %}
+  {% if other_leagues %}<p class="text-muted">Other leagues (for example Rescue) keep the stages they were created with.</p>{% endif %}
+  {% if sections %}
+    <button class="btn btn-primary" type="submit">Save</button>
+    <a class="btn btn-link" href="{% url 'tournament:stage_series' slug=tournament.slug %}">Cancel changes</a>
+  {% endif %}
+</form>
+
+<script>
+  (function () {
+    function sync(row) {
+      var kind = row.querySelector('[data-kind-select]').value;
+      row.setAttribute('data-kind', kind);
+      var intake = row.querySelector('[name$=".intake"]');
+      var nCol = row.querySelector('[data-n-col]');
+      // A knockout that takes "the best N" takes exactly its size: only one value is valid.
+      if (nCol) { nCol.hidden = kind === 'knockout' && (!intake || intake.value === 'best_n'); }
+      row.querySelectorAll('[data-for]').forEach(function (el) {
+        el.hidden = el.getAttribute('data-for').split(' ').indexOf(kind) < 0;
+      });
+    }
+    // The third place tick belongs to a stage that plays a final: not to one that plays a single round.
+    function syncThird(row) {
+      var col = row.querySelector('[data-third-col]');
+      if (!col) { return; }
+      var size = row.querySelector('[name$=".size"]');
+      var shown = row.querySelector('[data-kind-select]').value === 'knockout' && !(size && size.value.indexOf('round:') === 0);
+      var box = col.querySelector('[type=checkbox]');
+      if (shown && col.hidden && box && size) { box.checked = size.value !== '2'; }
+      col.hidden = !shown;
+      col.querySelectorAll('input').forEach(function (el) { el.disabled = !shown; });
+    }
+    document.querySelectorAll('[data-stage-row]').forEach(function (row) {
+      row.querySelector('[data-kind-select]').addEventListener('change', function () { sync(row); syncThird(row); });
+      var size = row.querySelector('[name$=".size"]');
+      if (size) { size.addEventListener('change', function () { syncThird(row); }); }
+      var intake = row.querySelector('[name$=".intake"]');
+      if (intake) { intake.addEventListener('change', function () { sync(row); }); }
+      sync(row);
+    });
+    document.querySelectorAll('[data-stage-row]').forEach(syncThird);
+    var focus = "{{ focus|escapejs }}";
+    var target = focus && document.getElementById(focus);
+    // After "Add stage" the page is shown again: land on the new row instead of the top.
+    if (target) { target.scrollIntoView({block: 'center'}); target.focus({preventScroll: true}); }
+  })();
+</script>
+{% endblock %}

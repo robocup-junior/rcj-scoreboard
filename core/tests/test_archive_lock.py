@@ -70,6 +70,13 @@ READ_ONLY = frozenset(
         "soccer:referee_plan_preview",
         "tournament:dashboard",
         "tournament:calendar",
+        "tournament:setup",
+        "tournament:setup_people",
+        "tournament:setup_review",
+        "tournament:setup_days",
+        "tournament:setup_leagues",
+        "tournament:setup_plans",
+        "tournament:setup_venue",
         "tournament:calendar_data",
         "tournament:audience_preview",
         "tournament:calendar_referees",
@@ -81,9 +88,7 @@ READ_ONLY = frozenset(
         "tournament:team_list",
         "tournament:team_list_all",
         "tournament:field_list",
-        "tournament:field_detail",
         "tournament:field_list_all",
-        "tournament:field_detail_all",
         "tournament:referee_list",
         "tournament:referee_detail",
         "tournament:referee_matches",
@@ -137,6 +142,7 @@ READ_ONLY = frozenset(
         "rescue:team_cabinet_file",
         "tournament:team_schedule",
         "tournament:team_import_template",
+        "tournament:team_import_example",
         "tournament:referee_import_template",
         "tournament:volunteer_list",
         "tournament:volunteer_detail",
@@ -154,6 +160,8 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:field_detail",
+        "tournament:field_detail_all",
         "tournament:edit",
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",
@@ -164,11 +172,25 @@ LOCKED = frozenset(
         "tournament:team_follow",
         "tournament:delete",
         "tournament:catigoal_refresh",
+        "tournament:setup_checklist_toggle",
+        "tournament:setup_move",
+        "tournament:stage_series",
+        "tournament:join_settings",
+        "tournament:setup_breaks_add",
+        "tournament:setup_inspection",
+        "tournament:notification_reminders",
+        "tournament:setup_reminders",
+        "tournament:referee_join_code",
+        "tournament:volunteer_request_decide",
         "tournament:league_create",
+        "tournament:league_select",
         "tournament:league_reorder",
+        "tournament:todo_dismiss",
+        "tournament:todo_restore",
         "tournament:league_edit",
         "tournament:league_delete",
         "tournament:stage_create",
+        "tournament:stage_apply_suggestion",
         "tournament:stage_reorder",
         "tournament:stage_edit",
         "tournament:stage_delete",
@@ -187,21 +209,19 @@ LOCKED = frozenset(
         "tournament:stage_autoplace_confirm",
         "tournament:team_create",
         "tournament:team_edit",
+        "tournament:team_reminders",
         "tournament:team_delete",
         "tournament:team_import",
         "tournament:team_import_confirm",
         "tournament:field_create",
         "tournament:field_edit",
         "tournament:field_delete",
-        "tournament:availability_create",
-        "tournament:availability_edit",
-        "tournament:availability_delete",
         "tournament:field_create_all",
+        "tournament:field_types",
+        "tournament:field_type_delete",
+        "tournament:field_names_all",
         "tournament:field_edit_all",
         "tournament:field_delete_all",
-        "tournament:field_availability_create_all",
-        "tournament:field_availability_edit_all",
-        "tournament:field_availability_delete_all",
         "tournament:referee_create",
         "tournament:referee_past_events",
         "tournament:referee_edit",
@@ -234,6 +254,9 @@ LOCKED = frozenset(
         "soccer:advance_seeding",
         "soccer:advance_generate",
         "soccer:inspection_profile",
+        "soccer:inspection_items",
+        "soccer:inspection_item_update",
+        "soccer:inspection_standard_item",
         "soccer:robot_inspection",
         "soccer:robot_module_register",
         "soccer:robot_module_attach",
@@ -320,7 +343,6 @@ LOCKED = frozenset(
         "tournament:volunteer_event_edit",
         "tournament:volunteer_event_delete",
         "tournament:calendar_paint",
-        "tournament:field_hours",
         "tournament:calendar_move",
         "tournament:calendar_swap",
         "tournament:calendar_shift",
@@ -350,6 +372,7 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: an organizer must be able to unarchive",
+    "tournament:volunteer_request": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
     "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
@@ -359,6 +382,9 @@ ALLOWED = {
 
 # What each root-mounted route does to an archived tournament's data.
 R_NONE = "touches no tournament data"
+R_JOIN = (
+    "a referee joins under the tournament row lock, which refuses an archived one (test_join_views)"
+)
 R_NEW = "creates a new tournament; there is no archived one to protect"
 R_API = "referee API: refuses with 423 in MatchResultAPIView (tests below)"
 R_IMPORT = "CatiGoal: commit_plan raises ImportConflict (tests below)"
@@ -404,6 +430,11 @@ ROOT = {
         "locks the team's tournament row and answers 423 when archived "
         "(core/tests/test_ical_team_referee.py)"
     ),
+    "core:join": R_NONE,  # the code entry form; writes nothing
+    "core:join_code": R_JOIN,
+    "core:organizer_request_create": R_NONE,  # a request, not a tournament row
+    "core:organizer_request_list": R_NONE,
+    "core:organizer_request_review": R_NEW,  # approving creates a new tournament
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
 
@@ -585,6 +616,9 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
     the page's 403/404 and only an authorised writer gets the 423.
     """
     method = method.upper()
+    if route.name == "tournament:volunteer_request" and caller.anonymous and public:
+        # Closed reads the same for everyone, so a visitor is told before signing in.
+        return Outcome.NOT_FOUND
     if method == "GET" or route.name in ALLOWED:
         return expected_outcome(route, caller, method, public=public, sport=sport, world=world)
     gate = _gate_outcome(route, caller, method, public=public, sport=sport, world=world)
@@ -1018,6 +1052,10 @@ def test_a_portal_write_is_locked_for_every_credential(name, credential, setting
 # answer (423, nothing written) is tested in test_notifications_follow.py.
 _OPEN_TO_VISITORS = {"tournament:team_follow"}
 
+# An empty POST to these answers with the form's own 400 instead of a redirect: the page is the
+# edit form of the field (DET-1).
+_EMPTY_POST_OK = {"tournament:field_detail": 400, "tournament:field_detail_all": 400}
+
 _PUBLIC_WRITES = sorted(
     r.name
     for r in TOURNAMENT_ROUTES
@@ -1044,4 +1082,6 @@ def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_
         snapshot = Snapshot(tmp_path)
         assert request(visitor, "post", url).status_code == 403
         assert snapshot.changes() == []
-        assert request(writer, "post", url).status_code == (423 if archived else 302)
+        assert request(writer, "post", url).status_code == (
+            423 if archived else _EMPTY_POST_OK.get(name, 302)
+        )

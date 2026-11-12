@@ -58,6 +58,9 @@ class LeagueInspectionProfile(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(MAX_ROBOTS_PER_TEAM)],
         help_text="Robots auto-created per team. Lowering never deletes.",
     )
+    # Standard (rulebook) checklist keys a host switched off for this league (#379). They stay
+    # listed as "switched off", so inspectors know they are not checked. Edit under a row lock.
+    switched_off_keys = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -102,6 +105,254 @@ class LeagueInspectionProfile(models.Model):
     @classmethod
     def default_robots_per_team_for_category(cls, category):
         return cls.ROBOTS_PER_TEAM_BY_CATEGORY.get(category)
+
+
+class InspectionCustomItem(models.Model):
+    """A host-added line on the inspection checklist: a pass/fail check or a notice (#379).
+
+    A *check* is one more yes/no criterion, recorded like the standard ones. A *notice* is
+    information the inspector gives the team; it is never recorded and never blocks a Pass.
+    ``league`` empty means every league of the tournament; ``category`` empty means every
+    checklist category. Items are deactivated, not deleted, so recorded answers keep their label.
+    """
+
+    class Kind(models.TextChoices):
+        CHECK = "check", "Check (pass/fail)"
+        NOTICE = "notice", "Notice for the team"
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="inspection_custom_items"
+    )
+    league = models.ForeignKey(
+        League,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="inspection_custom_items",
+        help_text="Empty: every league of the tournament.",
+    )
+    category = models.CharField(
+        max_length=16,
+        blank=True,
+        choices=LeagueInspectionProfile.Category.choices,
+        help_text="Empty: every checklist category.",
+    )
+    kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.CHECK)
+    label = models.CharField(max_length=200)
+    position = models.PositiveSmallIntegerField(default=0, help_text="Lower comes first.")
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["check", "notice"]),
+                name="soccer_inspectioncustomitem_kind_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.label
+
+    def clean(self):
+        if (
+            self.league_id
+            and self.tournament_id
+            and self.league.tournament_id != self.tournament_id
+        ):
+            raise ValidationError({"league": "The league belongs to another tournament."})
+
+    @property
+    def key(self):
+        """The ``criterion_key`` of its recorded answers (a check only)."""
+        return f"custom_{self.pk}"
+
+    @property
+    def is_check(self):
+        return self.kind == self.Kind.CHECK
+
+
+class InspectionChecklist(models.Model):
+    """An inspection checklist as data (INS-2): a named list of items a tournament inspects
+    robots against. Seeded from the rulebook templates (``soccer.inspection_criteria``), then
+    the host's own. Editing never touches recorded history: a recording reads the immutable
+    ``InspectionChecklistVersion`` that matched the content when it was saved."""
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="inspection_checklists"
+    )
+    name = models.CharField(max_length=100)
+    league_type = models.CharField(max_length=16, choices=League.Type.choices)
+    #: The rulebook template it was seeded from (a ``LeagueInspectionProfile.Category``), or "".
+    template_key = models.CharField(
+        max_length=16, blank=True, choices=LeagueInspectionProfile.Category.choices
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["league_type", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "name"], name="soccer_inspectionchecklist_name_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def active_items(self):
+        return [item for item in self.items.all() if item.active]
+
+    def content(self) -> list[dict]:
+        """The whole item list as it is now (what a version stores and the hash covers)."""
+        return [item.as_dict() for item in self.items.all()]
+
+    def content_hash(self) -> str:
+        import hashlib
+        import json
+
+        blob = json.dumps(self.content(), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(blob.encode()).hexdigest()
+
+    def current_version(self) -> InspectionChecklistVersion:
+        """The version that matches the content now: a new one only when the content changed
+        since the latest (created lazily, when an inspection is saved)."""
+        digest = self.content_hash()
+        latest = self.versions.order_by("-number").first()
+        if latest is not None and latest.content_hash == digest:
+            return latest
+        return InspectionChecklistVersion.objects.create(
+            checklist=self,
+            number=(latest.number + 1) if latest else 1,
+            items=self.content(),
+            content_hash=digest,
+        )
+
+
+class InspectionChecklistItem(models.Model):
+    """One line of a checklist. Seeded keys equal the ``criterion_key`` of today's recorded
+    measurements, so existing records still match."""
+
+    class Kind(models.TextChoices):
+        NUMBER = "number", "Number"
+        BOOL = "bool", "Yes / no"
+        CHOICE = "choice", "Choice"
+        BATTERY = "battery", "Battery voltage"
+        NOTICE = "notice", "Notice for the team"
+
+    checklist = models.ForeignKey(
+        InspectionChecklist, on_delete=models.CASCADE, related_name="items"
+    )
+    key = models.SlugField(max_length=64, allow_unicode=False)
+    label = models.CharField(max_length=200)
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    unit = models.CharField(max_length=16, blank=True)
+    limit = models.FloatField(null=True, blank=True)
+    expected = models.BooleanField(default=True)
+    rule = models.CharField(max_length=200, blank=True)
+    choices = models.JSONField(default=list, blank=True)
+    passing = models.JSONField(default=list, blank=True)
+    measured_allowance = models.CharField(max_length=16, default="full_charge")
+    position = models.PositiveSmallIntegerField(default=0)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["checklist", "key"], name="soccer_inspectionchecklistitem_key_uniq"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["number", "bool", "choice", "battery", "notice"]),
+                name="soccer_inspectionchecklistitem_kind_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.label
+
+    def as_dict(self) -> dict:
+        return {
+            "key": self.key,
+            "label": self.label,
+            "kind": self.kind,
+            "unit": self.unit,
+            "limit": self.limit,
+            "expected": self.expected,
+            "rule": self.rule,
+            "choices": self.choices,
+            "passing": self.passing,
+            "measured_allowance": self.measured_allowance,
+            "position": self.position,
+            "active": self.active,
+        }
+
+    def criterion(self):
+        """This item as the ``Criterion`` the recording form and the evaluation use; ``None``
+        for a notice (never recorded) and for a choice (no form field yet)."""
+        from soccer.inspection_criteria import Criterion
+
+        if self.kind not in (self.Kind.NUMBER, self.Kind.BOOL, self.Kind.BATTERY):
+            return None
+        return Criterion(
+            key=self.key,
+            label=self.label,
+            kind=self.kind,
+            unit=self.unit,
+            limit=self.limit,
+            expected=self.expected,
+            rule=self.rule,
+            measured_allowance=self.measured_allowance,
+        )
+
+
+class InspectionChecklistVersion(models.Model):
+    """The checklist's content as it was when an inspection was saved. Immutable: it is written
+    once, when the content differs from the latest version's, and never edited."""
+
+    checklist = models.ForeignKey(
+        InspectionChecklist, on_delete=models.CASCADE, related_name="versions"
+    )
+    number = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    items = models.JSONField()
+    content_hash = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["checklist", "number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["checklist", "number"], name="soccer_inspectionchecklistversion_number_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.checklist} v{self.number}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("A checklist version is immutable; write a new one instead.")
+        super().save(*args, **kwargs)
+
+    def criteria(self):
+        """The version's checks as ``Criterion`` objects, in order (notices and choices left out)."""
+        from soccer.inspection_criteria import Criterion
+
+        return [
+            Criterion(
+                key=row["key"],
+                label=row["label"],
+                kind=row["kind"],
+                unit=row["unit"],
+                limit=row["limit"],
+                expected=row["expected"],
+                rule=row["rule"],
+                measured_allowance=row["measured_allowance"],
+            )
+            for row in self.items
+            if row["active"] and row["kind"] in ("number", "bool", "battery")
+        ]
 
 
 class Robot(models.Model):

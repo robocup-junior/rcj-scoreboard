@@ -1,14 +1,11 @@
 """The tournament-level Fields page (#377 part A): every field, whichever league uses it."""
 
-import datetime
-
 import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import Field
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
-from soccer.models import FieldAvailability
 from soccer.tests.factories import FieldAvailabilityFactory, MatchFactory
 from tests.helpers import assert_access
 
@@ -53,7 +50,6 @@ def test_list_shows_every_field_of_the_tournament_in_number_order(
 
     fields = response.context["fields"]
     assert [f.name for f in fields] == ["Table 1", "Table 2", "Table 10"]
-    assert {f.name: f.availability_count for f in fields}["Table 2"] == 2
     html = response.content.decode()
     assert "Foreign 1" not in html
     assert '<span class="badge text-bg-secondary">2v2</span>' in html
@@ -79,11 +75,7 @@ def test_reads_of_a_private_tournament_need_login(client_for, tournament, league
     "name,with_field,with_window",
     [
         ("field_create_all", False, False),
-        ("field_edit_all", True, False),
         ("field_delete_all", True, False),
-        ("field_availability_create_all", True, False),
-        ("field_availability_edit_all", True, True),
-        ("field_availability_delete_all", True, True),
     ],
 )
 def test_writes_are_host_only(client_for, tournament, league, name, with_field, with_window):
@@ -168,50 +160,20 @@ def test_delete_removes_the_field(host_client, tournament):
 
 def test_another_tournaments_field_is_a_404(host_client, tournament):
     foreign = FieldFactory(tournament=TournamentFactory(), name="Foreign 1")
-    window = FieldAvailabilityFactory(field=foreign)
     for name, aid in [
         ("field_detail_all", None),
         ("field_edit_all", None),
         ("field_delete_all", None),
-        ("field_availability_create_all", None),
-        ("field_availability_edit_all", window),
-        ("field_availability_delete_all", window),
     ]:
         assert host_client.get(_url(name, tournament, foreign, aid)).status_code == 404, name
 
 
-def test_windows_are_added_edited_and_deleted_from_the_tournament_page(host_client, tournament):
-    table = FieldFactory(tournament=tournament)
-    day = tournament.start_date
-    data = {"date": day.isoformat(), "starts_at": "09:00", "ends_at": "12:00"}
-    response = host_client.post(
-        _url("field_availability_create_all", tournament, table), {**data, "next": BACK}
-    )
-    assert response.url == BACK
-    window = table.availability.get()
-    response = host_client.post(_url("field_availability_create_all", tournament, table), data)
-    assert response.url == _url("field_detail_all", tournament, table)
-    response = host_client.post(
-        _url("field_availability_edit_all", tournament, table, window),
-        {**data, "starts_at": "10:00"},
-    )
-    assert response.url == _url("field_detail_all", tournament, table)
-    window.refresh_from_db()
-    assert window.starts_at == datetime.time(10, 0)
-    response = host_client.post(_url("field_availability_delete_all", tournament, table, window))
-    assert response.url == _url("field_detail_all", tournament, table)
-    assert FieldAvailability.objects.filter(field=table).count() == 1
-
-
 def test_detail_links_stay_on_the_tournament_pages(host_client, tournament):
     table = FieldFactory(tournament=tournament)
-    window = FieldAvailabilityFactory(field=table)
     html = host_client.get(_url("field_detail_all", tournament, table), {"next": BACK}).content
     html = html.decode()
-    assert _url("field_edit_all", tournament, table) + "?next=" in html
     assert _url("field_delete_all", tournament, table) in html
-    assert _url("field_availability_create_all", tournament, table) + "?next=" in html
-    assert _url("field_availability_edit_all", tournament, table, window) in html
+    assert 'name="name"' in html  # the one page of the field is its edit form
 
 
 def test_a_league_page_links_to_the_tournament_page(host_client, tournament, league):
@@ -224,3 +186,15 @@ def test_a_league_page_links_to_the_tournament_page(host_client, tournament, lea
 def test_sidebar_and_dashboard_link_to_the_fields_page(host_client, tournament):
     html = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
     assert html.content.decode().count(f'href="{_url("field_list_all", tournament)}"') >= 2
+
+
+def test_a_reader_sees_the_field_page_read_only_and_cannot_save(client_for, tournament):
+    table = FieldFactory(tournament=tournament, name="Table 4")
+    url = _url("field_detail_all", tournament, table)
+    page = client_for("scorer").get(url)
+    assert page.status_code == 200 and page.context["read_only"]
+    assert (
+        client_for("scorer").post(url, _data(name="Hijack 4", short_name="H4")).status_code == 403
+    )
+    table.refresh_from_db()
+    assert table.name == "Table 4"

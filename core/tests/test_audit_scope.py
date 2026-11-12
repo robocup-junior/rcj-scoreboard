@@ -40,6 +40,7 @@ def test_site_scope_is_only_the_allowlist():
         == {
             "core.User",
             "core.RegionAdmin",
+            "core.OrganizerRequest",
         }
     )
 
@@ -148,6 +149,7 @@ STAMPED = [
     (soccer_factories.MatchRefereeFactory, lambda o: o.match.stage.league.tournament, None),
     (soccer_factories.SoccerStageConfigFactory, lambda o: o.stage.league.tournament, None),
     (soccer_factories.FieldAvailabilityFactory, lambda o: o.field.tournament, None),
+    (soccer_factories.FieldHoursDayFactory, lambda o: o.field.tournament, None),
     (rescue_factories.RescueRoundFactory, lambda o: o.tournament, "name"),
     (rescue_factories.RescueFieldFactory, lambda o: o.tournament, "name"),
     (rescue_factories.RescueMapFactory, lambda o: o.stage.league.tournament, "name"),
@@ -235,8 +237,12 @@ def test_site_entry_naming_a_tournament_is_refused(tournament):
 
 @pytest.mark.parametrize(
     ("factory", "rename"),
-    [(factories.UserFactory, "first_name"), (factories.RegionAdminFactory, None)],
-    ids=["User", "RegionAdmin"],
+    [
+        (factories.UserFactory, "first_name"),
+        (factories.RegionAdminFactory, None),
+        (factories.OrganizerRequestFactory, "message"),
+    ],
+    ids=["User", "RegionAdmin", "OrganizerRequest"],
 )
 def test_site_models_are_logged_without_a_tournament(factory, rename):
     obj = factory()

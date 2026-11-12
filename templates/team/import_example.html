@@ -1,0 +1,43 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block page_title %}Example Team File — {{ league.abbrev }} · {% endblock %}
+{% block tournament_heading %}Example team file — {{ league.abbrev }}{% endblock %}
+
+{% block tournament_content %}
+<p>
+  A team file is a plain CSV with a header row and one row per team. Only <strong>name</strong>
+  is needed. Every other column is optional, and columns this import does not know are ignored.
+  Copy the text below into a spreadsheet or text editor, replace the teams with yours and save it
+  as CSV (UTF-8).
+</p>
+
+<h2 class="h5">Smallest useful file</h2>
+<div class="d-flex align-items-start gap-2 mb-1">
+  <textarea id="example-csv" class="form-control mono" rows="{{ example_csv.splitlines|length|add:1 }}"
+            readonly aria-label="Example CSV text">{{ example_csv }}</textarea>
+  <button type="button" class="btn btn-sm" data-copy-target="example-csv" hidden>Copy</button>
+</div>
+<p class="small muted">
+  <strong>name</strong> is the team name.
+  <strong>organizations</strong> is the school or club (several: separate with <code>;</code>).
+  <strong>contact_kind</strong> (<code>mentor</code> or <code>member</code>),
+  <strong>contact_name</strong> and <strong>contact_email</strong> give a contact; put each
+  further contact on the next line with the team columns left empty. The league is the one you
+  import into ({{ league.abbrev }}), and a team without a country gets the country of the
+  tournament's region{% if tournament.region %} when it has just one{% endif %}.
+</p>
+
+<h2 class="h5 mt-4">Every column</h2>
+<div class="d-flex align-items-start gap-2 mb-1">
+  <textarea id="full-example-csv" class="form-control mono" rows="{{ full_example_csv.splitlines|length|add:1 }}"
+            readonly aria-label="Full example CSV text">{{ full_example_csv }}</textarea>
+  <button type="button" class="btn btn-sm" data-copy-target="full-example-csv" hidden>Copy</button>
+</div>
+<p class="small">
+  <a href="{% url 'tournament:team_import_template' slug=tournament.slug abbrev=league.abbrev %}" download>Download this as a file</a>
+  &middot;
+  <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Upload a team file</a>
+</p>
+<script src="{% static 'js/join_link.js' %}" defer></script>
+{% endblock %}

@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from core.archive import TournamentArchived
 from core.audit import created_changes, log_bulk, log_change
+from core.hours import tournament_days
 from core.models import Field
 from soccer import warnings as registry
 from soccer.fixtures.common import actor_context
@@ -30,6 +31,7 @@ from soccer.scheduling import (
     _grid_for,
     _lock_tournament_rows,
     _overlaps,
+    _placement_windows,
     _ref_eligible_for_slot,
     _stage_team_ends,
     _unscheduled_source_matches,
@@ -55,11 +57,14 @@ from soccer.warnings import (
     TEAM_EVENT_OVERLAP,
     TEAM_OVERLAP,
     TEAM_REST,
+    TEST_TABLE,
     WRONG_LEAGUE_TABLE,
 )
 
 # Amber kinds (one "... anyway" button) and red kinds (the stronger button) a host may confirm.
 CONFIRMABLE_KINDS = registry.CONFIRMABLE_KINDS
+# A test table: auto-place never uses one, a host may on purpose (R11).
+TEST_TABLE_WARNING = registry.get(TEST_TABLE).detail
 
 
 #: Red kinds a placement is asked about (never refused): the team clash and, since decision Q3
@@ -80,7 +85,7 @@ class ScheduleChangeError(Exception):
     """``needs_confirm``: only warnings stand in the way; a host may confirm them.
 
     ``confirm_kinds`` is the set of warning kinds (``TEAM_REST``, ``BLOCKED_PERIOD``,
-    ``OFF_GRID``, ``TEAM_OVERLAP``, ``TEAM_EVENT_OVERLAP``, ``SOFT_BLOCK``) the host has now been
+    ``OFF_GRID``, ``TEAM_OVERLAP``, ``TEAM_EVENT_OVERLAP``, ``SOFT_BLOCK``, ``TEST_TABLE``) the host has now been
     shown or already confirmed. Posting it back with the confirmation accepts exactly those
     kinds, so a kind the host never saw asks again. ``level`` is ``registry.RED`` when a red kind
     is among the open warnings (the host must use the stronger confirmation), else
@@ -166,6 +171,11 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
     if windows is None or pitch.tournament_id != tournament.pk:
         problems.append((None, "Choose a field in this tournament."))
     else:
+        windows = _placement_windows(state.hours, pitch, match.stage.league)
+        configured = any(
+            state.hours.decided(pitch, day) or state.hours.windows(pitch, day)
+            for day in tournament_days(tournament)
+        )
         if field_leagues and match.stage.league_id not in field_leagues:
             serves = ", ".join(sorted(league.abbrev for league in pitch.leagues.all()))
             problems.append(
@@ -179,7 +189,7 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
                     ),
                 )
             )
-        if not (allow_unconfigured_field and not windows) and not any(
+        if not (allow_unconfigured_field and not configured) and not any(
             ws <= start and end <= we for ws, we in windows
         ):
             problems.append(
@@ -595,7 +605,11 @@ def _apply_changes(
     grid_confirmed = {}
     event_confirmed = {}
     soft_confirmed = {}
+    test_confirmed = {}
     for placement in placements:
+        if placement.field.is_test and placement.field.pk != placement.match.field_id:
+            # Only when the match moves onto the table: a match already there is left alone.
+            test_confirmed[placement.match.pk] = placement.field.name
         # Like the rest question: not asked again for a save that leaves the match where it is
         # (re-staffing a match sitting on an event); a newly added referee is still checked.
         moves = _moves_or_refields(placement)
@@ -642,6 +656,7 @@ def _apply_changes(
         pk: what for pk, what in event_confirmed.items() if not _accepted(TEAM_EVENT_OVERLAP, pk)
     }
     open_soft = {pk: label for pk, label in soft_confirmed.items() if not _accepted(SOFT_BLOCK, pk)}
+    open_test = {pk: name for pk, name in test_confirmed.items() if not _accepted(TEST_TABLE, pk)}
     open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
     open_feeders = {
         pk: messages
@@ -663,6 +678,7 @@ def _apply_changes(
         or open_double
         or open_events
         or open_soft
+        or open_test
         or open_soon
         or open_played
         or open_feeders
@@ -685,6 +701,10 @@ def _apply_changes(
                 for pk, who in open_rest.items()
             ]
             + [
+                f"{by_pk[pk].code}: {registry.sentence(TEST_TABLE, name=name)}"
+                for pk, name in open_test.items()
+            ]
+            + [
                 f"{by_pk[pk].code}: "
                 f"{registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(by_pk[pk]))}"
                 for pk in sorted(open_soon)
@@ -705,6 +725,7 @@ def _apply_changes(
                 (registry.SHORT_NOTICE, open_soon),
                 (TEAM_EVENT_OVERLAP, open_events),
                 (SOFT_BLOCK, open_soft),
+                (TEST_TABLE, open_test),
                 (PLAYED_MATCH, played),
                 (BEFORE_FEEDERS, open_feeders),
             )
@@ -782,6 +803,8 @@ def _apply_changes(
                 slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             if match.pk in event_confirmed:
                 slot_change["confirmed_team_event"] = ["", event_confirmed[match.pk]]
+            if match.pk in test_confirmed:
+                slot_change["confirmed_test_table"] = ["", test_confirmed[match.pk]]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]

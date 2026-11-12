@@ -29,6 +29,7 @@ from core.actions import (
     stage_url,
 )
 from core.audit import log_change
+from core.hours import TournamentHours, tournament_days
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
 from core.nav import append_next, safe_next_url
@@ -340,12 +341,16 @@ def _field_window_summary(stage) -> tuple[int, float]:
     """(window count, total hours) over fields the stage's league may use."""
     count = 0
     seconds = 0.0
-    for pitch in Field.usable_by(stage.league).prefetch_related("availability"):
-        for window in pitch.availability.all():
-            count += 1
-            start = datetime.datetime.combine(window.date, window.starts_at)
-            end = datetime.datetime.combine(window.date, window.ends_at)
-            seconds += (end - start).total_seconds()
+    tournament = stage.league.tournament
+    fields = list(Field.usable_by(stage.league).filter(is_test=False))
+    hours = TournamentHours(tournament, fields)
+    for pitch in fields:
+        for day in tournament_days(tournament):
+            for starts_at, ends_at in hours.placement(pitch, stage.league, day):
+                count += 1
+                start = datetime.datetime.combine(day, starts_at)
+                end = datetime.datetime.combine(day, ends_at)
+                seconds += (end - start).total_seconds()
     return count, seconds / 3600.0
 
 

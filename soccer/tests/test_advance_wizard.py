@@ -189,7 +189,9 @@ class TestWalkThrough:
         other = LeagueFactory(tournament=tournament, abbrev="OT", name="Other")
         source = StageFactory(league=other, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
         target = StageFactory(league=other, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
-        SoccerStageConfigFactory(stage=target, seed_source_stage=source, se_bracket_size=4)
+        SoccerStageConfigFactory(
+            stage=target, seed_source_stage=source, se_bracket_size=4, third_place_match=False
+        )
         for i in range(1, 7):
             StageEntryFactory(
                 stage=source, team=TeamFactory(league=other, name=f"Team{i}", start_number=i)
@@ -595,7 +597,9 @@ class TestSourceWithoutResults:
         html = host_client.get(url).content.decode()
         assert 'data-advance-reason="source_no_results"' in html
         assert "has no results yet" in html
-        assert "advance/preview/" not in html
+        # The to-do list may name the step, marked as waiting; the stage row has no link.
+        for hit in re.finditer("advance/preview/", html):
+            assert "todo-wait" in html[hit.end() : hit.end() + 400]
 
     def test_the_wizard_refuses_at_every_step(self, host_client, advanceable):
         target = self._target(advanceable)

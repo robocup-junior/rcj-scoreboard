@@ -496,17 +496,12 @@ def test_first_swiss_stage_checks_rounds_against_the_league_teams(
         assert "at most 3 rounds" in response.content.decode()
 
 
-@pytest.mark.parametrize("default", [True, False])
-def test_new_knockout_stage_form_starts_from_the_tournament_default(host_client, league, default):
-    league.tournament.has_third_place_match = default
-    league.tournament.save(update_fields=["has_third_place_match"])
+def test_new_knockout_stage_form_starts_with_the_third_place_tick_on(host_client, league):
     response = host_client.get(_url("stage_create", league))
-    assert response.context["form"].initial["third_place_match"] is default
+    assert response.context["form"].initial["third_place_match"] is True
 
 
-def test_edit_form_shows_the_stage_choice_not_the_tournament_default(host_client, league):
-    league.tournament.has_third_place_match = True
-    league.tournament.save(update_fields=["has_third_place_match"])
+def test_edit_form_shows_the_stages_own_third_place_choice(host_client, league):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfigFactory(stage=stage, se_bracket_size=4, third_place_match=False)
     response = host_client.get(_url("stage_edit", league, stage))
@@ -517,7 +512,8 @@ def test_a_later_stage_takes_its_teams_from_an_earlier_one_and_sets_the_cut(host
     swiss = StageFactory(league=league, order=1, name="Swiss", stage_type=STAGE_TYPE_SWISS)
     SoccerStageConfig.objects.create(stage=swiss, swiss_rounds=3)
     page = host_client.get(_url("stage_create", league)).content.decode()
-    assert "Teams come from" in page and "Takes up to place" in page
+    assert "Teams come from" in page
+    assert "Takes the teams the stage before left out" in page
 
     response = host_client.post(
         _url("stage_create", league),
@@ -526,7 +522,6 @@ def test_a_later_stage_takes_its_teams_from_an_earlier_one_and_sets_the_cut(host
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
             "se_bracket_size": 4,
             "seed_source_stage": swiss.pk,
-            "source_top_n": 4,
         },
     )
 
@@ -544,7 +539,12 @@ def test_a_cut_without_a_source_is_refused(host_client, league):
     StageFactory(league=league, order=1, name="Swiss", stage_type=STAGE_TYPE_SWISS)
     response = host_client.post(
         _url("stage_create", league),
-        {"name": "Finals", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 2, "source_top_n": 4},
+        {
+            "name": "Finals",
+            "stage_type": STAGE_TYPE_SWISS,
+            "swiss_rounds": 2,
+            "takes_left_out": "on",
+        },
     )
     assert response.status_code == 400
     assert not league.stages.filter(name="Finals").exists()
@@ -590,22 +590,25 @@ def test_the_receiving_stage_form_edits_the_cut_and_the_source_form_only_shows_i
     swiss, finals = _feeding_pair(league, cut=4)
 
     page = host_client.get(_url("stage_edit", league, finals)).content.decode()
-    assert "Teams come from" in page and "Takes up to place" in page
+    assert "Teams come from" in page
+    assert "Takes the teams the stage before left out" in page
+    assert "Takes up to place" not in page and "Takes from place" not in page
 
     response = host_client.post(
         _url("stage_edit", league, finals),
-        _finals_post(finals, seed_source_stage=swiss.pk, source_top_n=2),
+        _finals_post(finals, seed_source_stage=swiss.pk),
     )
     assert response.status_code == 302
     finals.soccer_config.refresh_from_db()
-    assert finals.soccer_config.takes_to_place == 2  # stored on the receiving stage
+    # Derived from the knockout size (4), stored on the receiving stage.
+    assert (finals.soccer_config.takes_from_place, finals.soccer_config.takes_to_place) == (1, 4)
 
     source_page = host_client.get(_url("stage_edit", league, swiss))
     html_text = source_page.content.decode()
     assert "data-stage-cut-readonly" in html_text
     assert f'href="{_url("stage_edit", league, finals)}"' in html_text
-    assert "takes places 1-2" in html_text
-    assert "source_top_n" not in html_text and "seed_source_stage" not in html_text
+    assert "takes places 1-4" in html_text
+    assert "takes_left_out" not in html_text and "seed_source_stage" not in html_text
 
 
 def test_posting_a_cut_to_the_source_stage_form_changes_nothing(host_client, league):
@@ -617,7 +620,7 @@ def test_posting_a_cut_to_the_source_stage_form_changes_nothing(host_client, lea
             "name": "Swiss",
             "stage_type": STAGE_TYPE_SWISS,
             "swiss_rounds": 3,
-            "source_top_n": 8,
+            "takes_left_out": "on",
         },
     )
 
@@ -629,14 +632,12 @@ def test_posting_a_cut_to_the_source_stage_form_changes_nothing(host_client, lea
 def test_the_receiving_stage_keeps_its_source_when_the_field_is_not_posted(host_client, league):
     swiss, finals = _feeding_pair(league)
 
-    response = host_client.post(
-        _url("stage_edit", league, finals), _finals_post(finals, source_top_n=3)
-    )
+    response = host_client.post(_url("stage_edit", league, finals), _finals_post(finals))
 
     assert response.status_code == 302
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.seed_source_stage == swiss
-    assert finals.soccer_config.takes_to_place == 3
+    assert finals.soccer_config.takes_to_place == 4
 
 
 def test_choosing_no_source_clears_it(host_client, league):
@@ -658,10 +659,42 @@ def test_source_and_cut_are_locked_once_the_receiving_stage_has_matches(host_cli
 
     response = host_client.post(
         _url("stage_edit", league, finals),
-        _finals_post(finals, seed_source_stage=other.pk, source_top_n=2),
+        _finals_post(finals, seed_source_stage=other.pk, takes_left_out="on"),
     )
 
     assert response.status_code == 302
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.seed_source_stage == swiss
     assert finals.soccer_config.takes_to_place == 4
+
+
+# -- nothing is suggested after a stage that plays the final (H-N56 a) ----------------------------
+
+
+def _knockout(league, size, **config):
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=size, **config)
+    return stage
+
+
+def test_add_stage_after_a_final_starts_blank(host_client, league):
+    _knockout(league, 2)
+    form = host_client.get(_url("stage_create", league)).context["form"]
+    assert form.initial["stage_type"] == "" and form.initial["name"] == ""
+    assert form.fields["stage_type"].choices[0] == ("", "Choose a type")
+
+
+def test_add_stage_after_semi_finals_keeps_its_default(host_client, league):
+    _knockout(league, 4)
+    form = host_client.get(_url("stage_create", league)).context["form"]
+    assert form.initial.get("stage_type") != "" and form.initial["name"]
+
+
+def test_next_stage_after_a_final_suggests_nothing_but_keeps_the_source(host_client, league):
+    final = _knockout(league, 2)
+    report_match(MatchFactory(stage=final), 2, 0)
+    response = host_client.get(_url("stage_create_next", league, final))
+    assert response.status_code == 200, _errors(response)
+    form = response.context["form"]
+    assert form.initial["name"] == "" and form.initial["stage_type"] == ""
+    assert form.initial["seed_source_stage"] == final.pk

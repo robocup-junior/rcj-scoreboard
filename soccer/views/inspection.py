@@ -5,12 +5,17 @@ import re
 from functools import cached_property
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.http import FileResponse, Http404
+from django.db.models import Q
+from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
+from core import wizard
+from core.archive import lock_tournament
 from core.crud import FormPageMixin
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import Team, tournament_tz
@@ -27,7 +32,9 @@ from soccer.inspection import (
     tournament_today,
 )
 from soccer.inspection_criteria import BATTERY, describe_battery, template_for
+from soccer.inspection_custom import checklist_for, custom_items_for, switched_off_keys
 from soccer.inspection_forms import (
+    InspectionCustomItemForm,
     LeagueInspectionProfileForm,
     ModuleForm,
     RobotPhotoForm,
@@ -36,6 +43,7 @@ from soccer.inspection_forms import (
 from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES
 from soccer.models import (
     Inspection,
+    InspectionCustomItem,
     InspectionMeasurement,
     LeagueInspectionProfile,
     Module,
@@ -80,7 +88,149 @@ class LeagueInspectionProfileView(
         return super().form_valid(form)
 
     def get_success_url(self):
+        # Opened from the wizard's Inspection step: go back to it.
+        if wizard.on_step(self.request, self.tournament, "inspect"):
+            return reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
         return self.url("tournament:league_detail")
+
+
+class InspectionItemsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+    """The hosts' own checks and notices for this league's checklist: list, and add (POST)."""
+
+    template_name = "soccer/inspection/items.html"
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    @cached_property
+    def profile(self):
+        profile = getattr(self.league, "inspection_profile", None)
+        if profile is None:
+            raise Http404("League is not inspectable.")
+        return profile
+
+    @property
+    def can_scope_tournament(self):
+        return self.holds(Cap.TOURNAMENT_SETTINGS)
+
+    def _form(self, data=None):
+        return InspectionCustomItemForm(
+            data, profile=self.profile, can_scope_tournament=self.can_scope_tournament
+        )
+
+    def get_context_data(self, **kwargs):
+        kwargs.setdefault("form", self._form())
+        off = switched_off_keys(self.league)
+        return super().get_context_data(
+            profile=self.profile,
+            items=custom_items_for(self.league, self.profile.category, include_inactive=True),
+            standard_items=[
+                {"crit": crit, "off": crit.key in off}
+                for crit in template_for(self.profile.category)
+            ],
+            can_scope_tournament=self.can_scope_tournament,
+            **kwargs,
+        )
+
+    def post(self, request, *args, **kwargs):
+        form = self._form(request.POST)
+        if not form.is_valid():
+            return self.render_to_response(self.get_context_data(form=form), status=400)
+        data = form.cleaned_data
+        with transaction.atomic():
+            lock_tournament(self.tournament.pk)
+            last = (
+                InspectionCustomItem.objects.filter(tournament=self.tournament)
+                .order_by("-position")
+                .values_list("position", flat=True)
+                .first()
+            )
+            InspectionCustomItem.objects.create(
+                tournament=self.tournament,
+                league=None if data["scope"] == form.SCOPE_TOURNAMENT else self.league,
+                category=form.category,
+                kind=data["kind"],
+                label=data["label"],
+                position=0 if last is None else last + 1,
+            )
+        messages.success(request, "Checklist item added.")
+        return redirect(self.url("soccer:inspection_items"))
+
+
+class InspectionItemUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """POST: rename a host-added item, or switch it off and on. Items are never deleted."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            lock_tournament(self.tournament.pk)
+            item = get_object_or_404(
+                InspectionCustomItem.objects.select_for_update(),
+                Q(league__isnull=True) | Q(league=self.league),
+                pk=self.kwargs["pk"],
+                tournament=self.tournament,
+            )
+            if item.league_id is None and not self.holds(Cap.TOURNAMENT_SETTINGS):
+                raise PermissionDenied(
+                    "Only organizers change an item that applies to every league."
+                )
+            action = request.POST.get("action")
+            if action == "toggle":
+                item.active = not item.active
+                item.save(update_fields=["active"])
+            elif action == "rename":
+                label = " ".join(request.POST.get("label", "").split())[:200]
+                if not label:
+                    messages.error(request, "Enter the text of the item.")
+                    return redirect(self.url("soccer:inspection_items"))
+                item.label = label
+                item.save(update_fields=["label"])
+            else:
+                return HttpResponseBadRequest("Unknown action.")
+        messages.success(request, "Checklist item updated.")
+        return redirect(self.url("soccer:inspection_items"))
+
+
+class InspectionStandardItemView(InspectionItemsView):
+    """POST: switch a standard (rulebook) item off for this league, or back on.
+
+    Switching off asks first: the first POST renders a confirmation naming the item, and only
+    one carrying ``confirm`` switches it off. Both directions are audited saves.
+    """
+
+    template_name = "soccer/inspection/confirm_switch_off.html"
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        if not request.POST.get("key"):
+            return HttpResponseBadRequest("Missing item.")
+        crit = next(
+            (c for c in template_for(self.profile.category) if c.key == request.POST.get("key")),
+            None,
+        )
+        if crit is None:
+            raise Http404("No such standard item in this league's checklist.")
+        action = request.POST.get("action")
+        if action == "off" and not request.POST.get("confirm"):
+            return render(request, self.template_name, self.get_context_data(crit=crit))
+        if action not in ("off", "on"):
+            return HttpResponseBadRequest("Unknown action.")
+        with transaction.atomic():
+            lock_tournament(self.tournament.pk)
+            # Lock the profile row, then save the whole list so the audit log shows the change.
+            profile = LeagueInspectionProfile.objects.select_for_update().get(pk=self.profile.pk)
+            keys = [k for k in (profile.switched_off_keys or []) if k != crit.key]
+            if action == "off":
+                keys.append(crit.key)
+            profile.switched_off_keys = keys
+            profile.save(update_fields=["switched_off_keys"])
+        if action == "off":
+            messages.warning(
+                request,
+                f"'{crit.label}' is switched off for {self.league.name}: it is not checked.",
+            )
+        else:
+            messages.success(request, f"'{crit.label}' is checked again.")
+        return redirect(self.url("soccer:inspection_items"))
 
 
 class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
@@ -253,11 +403,11 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         view_date = _requested_date(request, today)
         if view_date != today:
             return self._render_readonly(view_date, today)
-        form_class = build_inspection_form_class(self.profile.category)
+        form_class = build_inspection_form_class(self.profile.category, self.league)
         return self._render(form_class(initial=self._initial_for(today)))
 
     def post(self, request, *args, **kwargs):
-        form = build_inspection_form_class(self.profile.category)(request.POST)
+        form = build_inspection_form_class(self.profile.category, self.league)(request.POST)
         if not form.is_valid():
             return self._render(form, status=400)
         today = tournament_today(self.tournament)
@@ -335,8 +485,18 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         measurements = (
             {m.criterion_key: m for m in inspection.measurements.all()} if inspection else {}
         )
+        criteria, notices, off = checklist_for(
+            self.league,
+            self.profile.category,
+            recorded_keys=set(measurements),
+            with_switched_off=True,
+        )
+        # An item switched off since still shows its recorded answer.
+        criteria = (*criteria, *(c for c in off if c.key in measurements))
         context = self.robot_context(
             inspection=inspection,
+            notices=notices,
+            switched_off=[c for c in off if c.key not in measurements],
             crit_rows=[
                 {
                     "crit": crit,
@@ -347,7 +507,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                     if crit.kind == BATTERY and crit.key in measurements
                     else "",
                 }
-                for crit in template_for(self.profile.category)
+                for crit in criteria
             ],
             **self.photo_context(view_date),
             view_date=view_date,

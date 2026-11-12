@@ -1,12 +1,16 @@
 """Home page plus tournament dashboard / create / edit / delete / archive views."""
 
+from datetime import datetime
+
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
-from django.views.generic import TemplateView
+from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
+from core import setup_checklist, setup_templates, wizard
+from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import (
     ConfirmDeleteView,
@@ -19,14 +23,30 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import Team, Tournament, TournamentMembership
+from core.mixins import (
+    CapabilityRequiredMixin,
+    PublicOrMemberMixin,
+    RegionAdminRequiredMixin,
+    archived_response,
+)
+from core.models import Team, Tournament, TournamentMembership, VolunteerRequest, tournament_tz
 from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import tournaments_visible_to
+from core.scopes import (
+    can_create_tournaments,
+    reviewable_requests,
+    tournaments_editable_by,
+    tournaments_visible_to,
+)
+from core.setup_apply import apply_template
+from core.setup_copy import copy_setup
 from core.team_contacts import linked_teams
+from core.todo import TodoContext, build_panel, tournament_todo
+from core.views.join import join_link
+from core.views.volunteer_request import volunteer_link
+from core.volunteer_requests import decidable_requests
 
 
 class HomeView(TemplateView):
@@ -38,6 +58,12 @@ class HomeView(TemplateView):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
         ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
+        ctx["can_create_tournament"] = can_create_tournaments(user)
+        if user.is_authenticated:
+            if ctx["can_create_tournament"]:
+                ctx["requests_to_review"] = reviewable_requests(user).count()
+            else:
+                ctx["has_organizer_requests"] = user.organizer_requests.exists()
         ctx["my_upcoming"] = []
         ctx["has_my_teams"] = linked_teams(user).exists()
         if user.is_authenticated:
@@ -83,11 +109,88 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         from core.team_events import public_events
 
         ctx["other_events"] = list(public_events(self.tournament))
+        ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
+        # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
+        ctx["dates_in_past"] = (
+            self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
+        )
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
+        if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
+            # A tournament with a setup wizard shows its banner and to-dos instead of the
+            # older getting-started checklist.
+            ctx["wizard_enabled"] = wizard.enabled(self.tournament)
+            ctx["wizard_open"] = wizard.open_count(self.tournament)
+            if not ctx["wizard_enabled"]:
+                steps = setup_checklist.checklist(self.tournament)
+                if not setup_checklist.is_complete(steps):
+                    ctx["setup_incomplete"] = True
+                    if not self.tournament.setup_checklist_hidden:
+                        ctx["setup_steps"] = steps
+                        ctx["setup_done"] = sum(step.done for step in steps)
+            ctx["pending_volunteer_requests"] = self.tournament.volunteer_requests.filter(
+                status=VolunteerRequest.Status.PENDING
+            ).count()
+        elif self.request.user.is_authenticated:
+            # Committees and other volunteers who may decide requests see them here.
+            ctx["decidable_requests"] = decidable_requests(
+                self.request.user, self.tournament, self.staff
+            )
+        ctx["join_link"] = self._member_join_link()
+        ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         ctx["notify"] = self.staff_notify_toggle()
         return ctx
+
+    def _member_join_link(self):
+        """Any staff member or referee may recruit referees, if the hosts allow it; never public."""
+        tournament, user = self.tournament, self.request.user
+        if (
+            not tournament.show_join_link_to_members
+            or tournament.is_archived
+            or not tournament.join_code
+            or not user.is_authenticated
+            or not self.has_staff_role
+        ):
+            return None
+        return join_link(self.request, tournament)
+
+    def _todo_groups(self):
+        """Per league: what is left, what is done and what was dismissed (#386).
+
+        Leaves the dashboard only when every item of every league is done.
+        """
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff)
+        started = todo_ctx.now >= todo_ctx.event_start
+        groups = []
+        for league, items in tournament_todo(
+            self.tournament, staff=self.staff, ctx=todo_ctx
+        ).items():
+            panel = build_panel(
+                items,
+                staff=self.staff,
+                now=todo_ctx.now,
+                started=started,
+                read_only=self.tournament.is_archived,
+            )
+            if not panel.empty:
+                label = league.name if league else "Whole tournament"
+                groups.append(
+                    {
+                        "key": league.abbrev if league else "tournament",
+                        "label": label,
+                        "abbrev": league.abbrev if league else "",
+                        "tournament_wide": league is None,
+                        "panel": panel,
+                    }
+                )
+        if all(group["panel"].all_done for group in groups):
+            return []
+        # A group with nothing open must not claim "Everything is done" while another has tasks.
+        total_open = sum(group["panel"].open_count for group in groups)
+        for group in groups:
+            group["others_open"] = total_open - group["panel"].open_count
+        return groups
 
     def staff_notify_toggle(self):
         """The own schedule-email switch for a staff or volunteer account that can run team
@@ -103,33 +206,86 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return own_toggle(user, self.tournament) if has_extra_role(user, self.tournament) else None
 
 
+class SetupChecklistToggleView(CapabilityRequiredMixin, View):
+    """POST ``hidden=1`` dismisses the dashboard checklist; anything else shows it again."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        # Under the row lock, so an archive that committed since dispatch refuses (#213).
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(self.tournament.pk)
+                tournament.setup_checklist_hidden = request.POST.get("hidden") == "1"
+                tournament.save(update_fields=["setup_checklist_hidden", "updated_at"])
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        return redirect("tournament:dashboard", slug=self.tournament.slug)
+
+
+SLUG_RACE_MESSAGE = "A tournament with this slug was just created. Try a different slug."
+
+
+def create_tournament(form: TournamentCreateForm, host) -> Tournament:
+    """Save ``form`` and make ``host`` (unless None) its Host, atomically.
+
+    Raises ``IntegrityError`` when a concurrent create took the slug:
+    validate_unique catches the usual duplicate, but two creates can both pass
+    it and race at the UNIQUE constraint.
+    """
+    with transaction.atomic():
+        tournament = form.save()
+        if host is not None:
+            TournamentMembership.objects.create(
+                user=host, tournament=tournament, role=TournamentMembership.Role.HOST
+            )
+        # The "Start from" template (#310): its tournament-level defaults, then the wizard.
+        source_slug = form.cleaned_data.get("copy_from", "")
+        template = setup_templates.load(form.cleaned_data.get("start_from", ""))
+        if source_slug:
+            # Copy the setup of an earlier tournament instead (#310 W7): never the people.
+            source = tournaments_editable_by(form._user).get(slug=source_slug)
+            form.copy_report = copy_setup(source, tournament)
+        elif template is not None:
+            apply_template(
+                tournament, template, keep_hours=bool(form.cleaned_data.get("day_starts_at"))
+            )
+        wizard.enable(tournament, steps={"basics": wizard.DONE})
+        wizard.go(tournament, wizard.Position("leagues"))
+    return tournament
+
+
 class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):
-    """The creating region admin becomes host; site admins get no redundant membership."""
+    """The creating region admin becomes host; site admins get no redundant membership.
+
+    Signed-in users who administer no region are sent to the organizer request form.
+    """
 
     template_name = "tournament/create.html"
     form_class = TournamentCreateForm
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not can_create_tournaments(request.user):
+            return redirect("core:organizer_request_create")
+        return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "user": self.request.user}
 
     def form_valid(self, form):
-        # validate_unique catches the usual duplicate slug; two concurrent
-        # creates can still both pass it and race at the UNIQUE constraint.
+        user = self.request.user
         try:
-            with transaction.atomic():
-                tournament = form.save()
-                if not self.request.user.is_superuser:
-                    TournamentMembership.objects.create(
-                        user=self.request.user,
-                        tournament=tournament,
-                        role=TournamentMembership.Role.HOST,
-                    )
+            tournament = create_tournament(form, None if user.is_superuser else user)
         except IntegrityError:
-            form.add_error(
-                "slug", "A tournament with this slug was just created. Try a different slug."
-            )
+            form.add_error("slug", SLUG_RACE_MESSAGE)
             return self.form_invalid(form)
-        return redirect("tournament:dashboard", slug=tournament.slug)
+        report = getattr(form, "copy_report", None)
+        if report is not None:
+            messages.info(self.request, report.summary())
+        # On to the setup wizard (#310): the create form was its Basics step, so it opens on
+        # the Leagues step.
+        return redirect(wizard.page_url(tournament, wizard.position(tournament)))
 
 
 # The form saves the tournament loaded at dispatch, is_archived included: under the
@@ -139,6 +295,7 @@ class TournamentUpdateView(
 ):
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
+    template_name = "tournament/edit.html"
     submit_label = "Save changes"
     integrity_error_field = "slug"
     integrity_error_message = "A tournament with this slug already exists. Try a different slug."
@@ -150,6 +307,9 @@ class TournamentUpdateView(
         return "Edit tournament"
 
     def get_success_url(self):
+        if wizard.on_step(self.request, self.tournament, "basics"):
+            # In the wizard the host stays on the step; Continue in the bar goes on.
+            return self.url("tournament:edit", slug=self.object.slug)
         return self.url("tournament:dashboard", slug=self.object.slug)
 
     def get_cancel_url(self):
@@ -161,6 +321,7 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = ScheduleTemplateForm
+    template_name = "tournament/schedule_settings.html"
     submit_label = "Save changes"
 
     def get_object(self, queryset=None):

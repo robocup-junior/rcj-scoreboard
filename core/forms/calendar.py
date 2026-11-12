@@ -29,7 +29,8 @@ class CalendarPaintForm(forms.Form):
     end = forms.TimeField(input_formats=_TIME, label="To", required=False)
     #: ``{table id: digest}``: what each table looked like when the page was loaded.
     digests = forms.CharField(max_length=4000)
-    #: Undo only: ``{table id: {date: [[start, end], ...]}}``, the hours to put back.
+    #: Undo only: ``{table id: {date: [[start, end], ...] | null}}``, the hours to put back
+    #: (``null``: the day was not decided and follows the default again).
     snapshot = forms.CharField(required=False, max_length=200000)
 
     def __init__(self, *args, tournament, **kwargs):
@@ -63,7 +64,9 @@ class CalendarPaintForm(forms.Form):
             value = json.loads(raw)
             return {
                 str(pk): {
-                    datetime.date.fromisoformat(day): [
+                    datetime.date.fromisoformat(day): None
+                    if spans is None
+                    else [
                         (
                             datetime.time.fromisoformat(a),
                             datetime.time.fromisoformat(b),

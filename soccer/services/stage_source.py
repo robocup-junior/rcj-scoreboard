@@ -114,7 +114,7 @@ def source_status(stage: Stage) -> SourceStatus | None:
         label = reset_label(source.name, None, filled=filled)
         return SourceStatus(source.name, notice, can_reset, False, label)
 
-    rows, _ = source_ranking(source)
+    rows, _ = source_ranking(source, stage)
     candidates = candidate_rows(stage.stage_type, source, rows)
     config = getattr(stage, "soccer_config", None)
     capacity = capacity_for(
@@ -196,7 +196,7 @@ def expected_team_ids(stage: Stage):
     source = default_source(stage)
     if source is None or not source_is_complete(source):
         return None
-    rows, _ = source_ranking(source)
+    rows, _ = source_ranking(source, stage)
     candidates = candidate_rows(stage.stage_type, source, rows)
     config = getattr(stage, "soccer_config", None)
     capacity = capacity_for(

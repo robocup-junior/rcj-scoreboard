@@ -6,17 +6,20 @@ from functools import cached_property
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.utils import timezone
-from django.views.generic import ListView, TemplateView
+from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 from django_countries import countries
 
+from core import reminders
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, Team
+from core.models import League, ReminderRule, Team
 from core.notifications.audience import follows_on
 from core.roles import Cap
 from core.saved_filters import (
@@ -229,6 +232,8 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["contact_formset"] = self.get_contacts()
+        if self.object is not None:
+            ctx.update(team_reminder_context(self.object))
         return ctx
 
     def form_valid(self, form):
@@ -248,6 +253,133 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
             )
             return self.form_invalid(form)
         return response
+
+
+def _team_match_target(team) -> reminders.Target:
+    return reminders.Target(
+        category=reminders.MATCH,
+        discipline=team.league.league_type,
+        league_id=team.league_id,
+        team_id=team.pk,
+    )
+
+
+#: ``core.reminders.specificity`` of a team's own match rule.
+_TEAM_RULE = (0, 1, 0, 0, 1)
+
+
+def _team_rule(rules, team):
+    return next(
+        (
+            r
+            for r in rules
+            if r.team_id == team.pk
+            and r.category == reminders.MATCH
+            and not r.item_key
+            and r.league_id is None
+            and not r.discipline
+        ),
+        None,
+    )
+
+
+def _level_label(rule, team) -> str:
+    """Where a rule comes from, in words: "this team's own", "the SE league's", ..."""
+    lvl = reminders.level(rule)
+    if lvl == "team":
+        return "this team's own"
+    if lvl == "league":
+        return f"the {team.league.name} league's"
+    if lvl == "discipline":
+        return f"{team.league.get_league_type_display()}'s"
+    if lvl == "item":
+        return "one match's own"
+    return "the tournament's"
+
+
+def _source_line(effective, team) -> str:
+    """ "These come from the tournament's reminders for any event category."""
+    if effective.rule is None:
+        return "No reminders apply to this team's matches."
+    where = _level_label(effective.rule, team)
+    for_what = "" if effective.rule.category else " for every calendar item category"
+    if reminders.level(effective.rule) == "team":
+        return "These are this team's own reminders."
+    return f"These come from {where} reminders{for_what}."
+
+
+def team_reminder_context(team) -> dict:
+    """What the team's match-reminder form shows: its own rule, else the reminders in force
+    for its matches, and the minimum from the levels above (S16, S26). The form
+    (``notifications/_team_reminders.html``) is shared with the registration flow to come."""
+    rules = reminders.load_rules(team.league.tournament)
+    target = _team_match_target(team)
+    own = _team_rule(rules, team)
+    floor = reminders.minimum_above(rules, target, below=_TEAM_RULE)
+    effective = reminders.effective_with_source(rules, target)
+    context = {
+        "reminder_own": own is not None,
+        "reminder_rows": reminders.rows(effective.befores),
+        "reminder_source": _source_line(effective, team),
+        "reminder_floor": [reminders.describe(m) for m in floor],
+        "reminder_units": [unit for unit, _ in reminders.UNITS],
+    }
+    if own is not None:
+        # What "Back to ..." puts in the place of the team's own list, and where it comes from.
+        inherited = reminders.effective_with_source([r for r in rules if r is not own], target)
+        context["reminder_back_label"] = (
+            _level_label(inherited.rule, team) if inherited.rule else "the tournament's"
+        )
+        context["reminder_back_text"] = (
+            ", ".join(reminders.describe(m) for m in inherited.befores) + " before"
+            if inherited.befores
+            else "no reminders"
+        )
+        context["reminder_own_text"] = ", ".join(
+            reminders.describe(m) for m in reminders.rows_minutes(own)
+        )
+    return context
+
+
+class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
+    """POST: the team's own match reminders, a team rule (``action=default`` deletes it and
+    the team goes back to the tournament's). The minimum from above always stays (S26)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        team = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
+        edit = reverse(
+            "tournament:team_edit",
+            kwargs={"slug": self.tournament.slug, "abbrev": self.league.abbrev, "pk": team.pk},
+        )
+        rules = reminders.load_rules(self.tournament)
+        own_rule = _team_rule(rules, team)
+        if request.POST.get("action") == "default":
+            if own_rule is not None:
+                own_rule.delete()
+            message = f"{team.name} uses the tournament's reminders."
+        else:
+            try:
+                own = reminders.parse_rows(request.POST, "own")
+                if not own:
+                    raise reminders.ReminderError("Add at least one reminder, or use the default.")
+                reminders.check_lower_level(rules, _team_match_target(team), own, _TEAM_RULE)
+            except reminders.ReminderError as exc:
+                messages.error(request, f"Nothing was saved. {exc}")
+                return redirect(edit)
+            ReminderRule.objects.update_or_create(
+                tournament=self.tournament,
+                category=reminders.MATCH,
+                discipline="",
+                league=None,
+                team=team,
+                item_key="",
+                defaults={"reminders": reminders.as_entries(own), "set_by": request.user},
+            )
+            message = f"Saved the match reminders of {team.name}."
+        messages.success(request, message)
+        return redirect(edit)
 
 
 class TeamCreateView(_TeamFormMixin, CreateView):

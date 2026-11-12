@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load team_tags %}{% load form_extras %}
+{% load team_tags %}{% load form_extras %}{% load wizard_extras %}
 
 {% block page_title %}Teams · {% endblock %}
 {% block tournament_heading %}
@@ -7,6 +7,23 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% wizard_on_page "teams" as in_teams_step %}
+{% if in_teams_step %}
+  <div class="alert alert-info" role="note" data-wizard-teams-note>
+    <strong>You do not need teams to finish setup.</strong>
+    Teams can be added now, by hand or by CSV import, or after setup. Registration with a landing
+    page, sign-up with an existing account and a limit to teams qualified in earlier tournaments
+    is planned. Until then, teams are added by import or by hand.
+    <div class="mt-2">
+      <strong>CSV import:</strong> one row per team. Only <code>name</code> is required; a school or
+      club (<code>organizations</code>) and contacts are optional, and other columns are ignored.
+      {% for league, teams, league_caps in teams_by_league %}{% if "league.configure" in league_caps %}
+        {% if forloop.first %}<a href="{% url 'tournament:team_import_example' slug=tournament.slug abbrev=league.abbrev %}">See an example to copy</a>. Import into:{% endif %}
+        <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+      {% endif %}{% endfor %}
+    </div>
+  </div>
+{% endif %}
 {% include "_saved_filter_bar.html" with controls="team/_filter_controls.html" %}
 {% if teams_by_league %}
   {% for league, teams, league_caps in teams_by_league %}

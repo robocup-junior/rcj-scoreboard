@@ -105,26 +105,34 @@ def blocks_for(kind: str, hand_in: str, label: str | None = None) -> list[dict]:
 
 
 def deadline_shortcuts(tournament) -> list[dict]:
-    """The deadline buttons of an item: ``[{"key", "label", "value", "zone"}]``. Both give 23:59
-    "Anywhere on Earth" (UTC-12) on the day: ``value`` is that wall time as a ``datetime-local``
-    string and ``zone`` is ``"aoe"``, so a hand-in made any time on the day is on time for
-    every team. "First day of the tournament" is its first day, "Two weeks before" the day 14
-    days earlier."""
-    from datetime import timedelta
+    """The deadline buttons of an item: ``[{"key", "label", "value", "zone", "past"}]``. Both give
+    23:59 "Anywhere on Earth" (UTC-12) on the day: ``value`` is that wall time as a
+    ``datetime-local`` string and ``zone`` is ``"aoe"``, so a hand-in made any time on the day is
+    on time for every team. "First day of the tournament" is its first day, "Two weeks before"
+    the day 14 days earlier. ``past``: that moment has already gone by."""
+    from datetime import UTC, datetime, time, timedelta, timezone
 
+    aoe = timezone(timedelta(hours=-12))
     first_day = tournament.start_date
     two_weeks_before = first_day - timedelta(days=14)
+    now = datetime.now(UTC)
+
+    def past(day):
+        return datetime.combine(day, time(23, 59), tzinfo=aoe) < now
+
     return [
         {
             "key": "first_day",
             "label": "First day of the tournament",
             "value": f"{first_day:%Y-%m-%d}T23:59",
             "zone": "aoe",
+            "past": past(first_day),
         },
         {
             "key": "two_weeks_before",
             "label": "Two weeks before",
             "value": f"{two_weeks_before:%Y-%m-%d}T23:59",
             "zone": "aoe",
+            "past": past(two_weeks_before),
         },
     ]
