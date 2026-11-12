@@ -7,8 +7,9 @@ on:
 jobs:
   # A PR merged with its branch up to date lands on main with exactly the tree its branch push
   # already tested (merge commit or squash alike), so rerunning the ~20 min suite there only
-  # delays the deploy. Look for a green push run of this workflow on a commit with the same
-  # tree; if there is one, main skips lint-and-test and deploys right away. Any other main
+  # delays the deploy. Look for a push run of this workflow on a commit with the same tree
+  # whose lint-and-test passed; if there is one, main skips lint-and-test and deploys right
+  # away. Any other main
   # commit (a stale branch, a direct push) still runs the full suite before deploying.
   tested-tree:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -24,22 +25,32 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const treeOf = async (ref) =>
-              (await github.rest.repos.getCommit({ owner, repo, ref })).data.commit.tree.sha;
-            const tree = await treeOf(context.sha);
+            const tree = context.payload.head_commit?.tree_id;
+            if (!tree) {
+              core.info('The push has no head commit tree; running the suite.');
+              core.setOutput('tested', 'false');
+              return;
+            }
+            // No status filter: what counts is the lint-and-test job, and sweeps and
+            // browser-smoke keep a branch run in progress for a while after it passes.
             const { data } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: 'ci.yml', event: 'push', status: 'success', per_page: 30,
+              owner, repo, workflow_id: 'ci.yml', event: 'push', per_page: 50,
             });
-            const shas = [...new Set(data.workflow_runs.map((r) => r.head_sha))]
-              .filter((sha) => sha !== context.sha);
-            for (const sha of shas) {
-              if ((await treeOf(sha)) === tree) {
-                core.notice(`Tree ${tree} already passed CI on ${sha}; skipping the suite.`);
+            const candidates = data.workflow_runs.filter(
+              (run) => run.head_sha !== context.sha && run.head_commit?.tree_id === tree,
+            );
+            for (const run of candidates) {
+              const { data: { jobs } } = await github.rest.actions.listJobsForWorkflowRun({
+                owner, repo, run_id: run.id, filter: 'latest',
+              });
+              const gate = jobs.find((job) => job.name === 'lint-and-test');
+              if (gate?.conclusion === 'success') {
+                core.notice(`Tree ${tree} already passed lint-and-test in ${run.html_url}; skipping the suite.`);
                 core.setOutput('tested', 'true');
                 return;
               }
             }
-            core.info(`No green push run has tree ${tree}; running the suite.`);
+            core.info(`No push run with tree ${tree} passed lint-and-test; running the suite.`);
             core.setOutput('tested', 'false');
 
   lint-and-test:
