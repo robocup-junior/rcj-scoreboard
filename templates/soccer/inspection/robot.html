@@ -86,14 +86,6 @@
       {% include "tournament/_form_field.html" with field=form.conditions %}
       {% include "tournament/_form_field.html" with field=form.notes %}
     </form>
-    {% if can_clear_conditions %}
-      <form method="post" class="panel-body"
-            action="{% url 'soccer:robot_inspection_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
-        {% csrf_token %}
-        <input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">
-        <button type="submit" class="btn btn-sm btn-outline-danger">Delete the {{ today|date:'Y-m-d' }} inspection</button>
-      </form>
-    {% endif %}
   </div>
 
   <div class="panel">

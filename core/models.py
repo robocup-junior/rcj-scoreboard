@@ -494,6 +494,7 @@ class JoinLink(models.Model):
         blank=True,
         help_text="The roles pre-ticked when the request is approved. Never includes host.",
     )
+    seed_discipline = models.CharField(max_length=16, blank=True, default="", editable=False)
     auto_approve = models.BooleanField(
         "Auto-approve",
         default=False,
@@ -532,17 +533,36 @@ class JoinLink(models.Model):
         return bool(self.auto_approve and self.role_keys)
 
     @property
+    def join_disciplines(self) -> list[str]:
+        """Disciplines represented by preset roles or a roleless default link."""
+        from core.join_links import discipline_label
+
+        sports = {ROLES[key].sport.value for key in self.role_keys if key in ROLES}
+        if not self.role_keys:
+            if self.seed_discipline:
+                sports = {self.seed_discipline}
+            else:
+                sports = {
+                    value
+                    for value, _ in League.Type.choices
+                    if self.label == discipline_label(value)
+                }
+        return [value for value, _ in League.Type.choices if value in sports]
+
+    @property
     def enlists_referee(self) -> bool:
         """Whether joining through this link makes a Referee row (VA-04). Referees are a Soccer
         model, so a link for another kind of league does not: one whose roles are all Rescue or
-        OnStage roles, or a role-less default "<Rescue/OnStage> volunteers" link. The link has
-        no kind of league of its own, so that is read from its roles and its default label."""
+        OnStage roles, or a roleless Rescue or OnStage default link. Roles take precedence;
+        otherwise use the saved default discipline, then the legacy label fallback."""
         from core.join_links import discipline_label
 
         if self.role_keys:
             return any(
                 ROLES[k].sport.value == League.Type.SOCCER for k in self.role_keys if k in ROLES
             )
+        if self.seed_discipline:
+            return self.seed_discipline == League.Type.SOCCER
         others = (v for v, _ in League.Type.choices if v != League.Type.SOCCER)
         return self.label not in {discipline_label(v) for v in others}
 

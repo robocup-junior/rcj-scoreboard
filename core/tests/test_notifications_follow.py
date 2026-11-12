@@ -1,18 +1,28 @@
 """Public follow by email: double opt-in, abuse limits, public data only (#184, PR 5)."""
 
 import datetime as dt
+from types import SimpleNamespace
 
 import pytest
 from django.core import mail
 from django.core.cache import cache
 from django.test import Client, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail, TeamFollow
+from core.notifications import optin as optins
 from core.notifications import outbox
 from core.notifications.audience import audience
 from core.notifications.planner import plan_tournament
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+)
+from core.tests.test_notifications_planner import set_rule
 from soccer.tests.factories import MatchFactory
 from tests.helpers import make_caller
 
@@ -212,16 +222,182 @@ def test_archiving_deletes_follows_and_item_state(world):
     assert not TeamFollow.objects.exists()
 
 
-def test_only_hosts_see_follower_addresses_in_the_log(client, world):
-    d = OutboundEmail.objects.create(
-        tournament=world.tournament, to_email="v@example.test", kind="follow_confirm", subject="c"
+@pytest.fixture
+def privacy_clock(monkeypatch):
+    clock = SimpleNamespace(now=dt.datetime(2030, 3, 14, 8, tzinfo=dt.UTC))
+    monkeypatch.setattr(timezone, "now", lambda: clock.now)
+    return clock
+
+
+def _request_real_follow(client, world, email, *, confirm=False):
+    assert follow(client, world, email).status_code == 302
+    subscription = TeamFollow.objects.get(team=world.team, email=email)
+    delivery = OutboundEmail.objects.get(kind="follow_confirm", to_email=email)
+    # These are the real public writer's scope fields, absent from the old privacy test.
+    assert delivery.team == world.team and delivery.sport == world.league.league_type
+    assert list(delivery.teams.all()) == [world.team]
+    assert outbox.drain().sent == 1
+    delivery.refresh_from_db()
+    # Confirmation links are wrapped in the real click redirect rather than printed raw.
+    assert any(subscription.token in target for target in delivery.click_map.values())
+    assert delivery.tracking_token in delivery.plain_body
+    if confirm:
+        assert (
+            client.post(reverse("core:notify_confirm", args=[subscription.token])).status_code
+            == 200
+        )
+    return subscription, delivery
+
+
+def _mail_surface(client, world, delivery, surface):
+    if surface == "detail":
+        return client.get(
+            reverse(
+                "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": delivery.pk}
+            )
+        )
+    return client.get(
+        reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
+        {"type": delivery.kind},
     )
-    d.teams.add(world.team)
-    log = reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug})
-    client.force_login(make_caller("soccer.committee", world.tournament))
-    assert b"v@example.test" not in client.get(log).content
-    client.force_login(make_caller("host", world.tournament))
-    assert b"v@example.test" in client.get(log).content
+
+
+@pytest.mark.parametrize("role", ["soccer.committee", "host"])
+@pytest.mark.parametrize("surface", ["outgoing", "detail"])
+@pytest.mark.parametrize("also_contact", [False, True])
+def test_real_public_follow_confirmation_is_private_in_rendered_mail_views(
+    client, world, privacy_clock, role, surface, also_contact
+):
+    if also_contact:
+        world.team.contacts.create(email="visitor@example.test", kind="mentor")
+        optins.record_optin(world.tournament, "visitor@example.test", source="self")
+    _subscription, delivery = _request_real_follow(client, world, "visitor@example.test")
+    client.force_login(make_caller(role, world.tournament))
+
+    response = _mail_surface(client, world, delivery, surface)
+
+    if role == "host":
+        assert response.status_code == 200 and b"visitor@example.test" in response.content
+        if surface == "detail":
+            assert delivery.tracking_token.encode() in response.content
+    elif surface == "detail":
+        assert response.status_code == 404
+        assert delivery.tracking_token.encode() not in response.content
+    else:
+        assert response.status_code == 200
+        assert b"visitor@example.test" not in response.content
+
+
+def _public_follow_match(world):
+    set_rule(world.tournament, "match", [15])
+    return MatchFactory(
+        stage=StageFactory(league=world.league, status="open"),
+        home_team=world.team,
+        away_team=TeamFactory(league=world.league),
+        scheduled_start=dt.datetime(2030, 3, 14, 14, tzinfo=dt.UTC),
+        field=FieldFactory(tournament=world.tournament),
+    )
+
+
+@pytest.mark.parametrize("role", ["soccer.committee", "host"])
+@pytest.mark.parametrize("surface", ["outgoing", "detail"])
+@pytest.mark.parametrize("kind", ["change", "reminder"])
+@pytest.mark.parametrize(
+    "contact_scope", ["none", "same_team", "same_sport", "former_contact", "other_sport"]
+)
+def test_real_follower_notifications_are_private_without_hiding_contact_mail(
+    client, world, privacy_clock, role, surface, kind, contact_scope
+):
+    email = "visitor@example.test" if contact_scope == "none" else "both@example.test"
+    subscription, _confirmation = _request_real_follow(client, world, email, confirm=True)
+    team_ids = {world.team.pk}
+    if contact_scope != "none":
+        if contact_scope in ("same_team", "former_contact"):
+            contact_team = world.team
+        elif contact_scope == "same_sport":
+            contact_team = TeamFactory(league=world.league)
+        else:
+            contact_team = TeamFactory(
+                league=LeagueFactory(tournament=world.tournament, league_type="rescue")
+            )
+        contact_team.contacts.create(email=email, kind="mentor")
+        optins.record_optin(world.tournament, email, source="self")
+        team_ids.add(contact_team.pk)
+    match = _public_follow_match(world)
+    plan_tournament(world.tournament, privacy_clock.now)
+    privacy_clock.now += dt.timedelta(hours=1)
+    match.scheduled_start += dt.timedelta(hours=1)
+    match.save(update_fields=["scheduled_start"])
+    plan_tournament(world.tournament, privacy_clock.now)
+    privacy_clock.now += dt.timedelta(minutes=30)
+    plan_tournament(world.tournament, privacy_clock.now)
+    assert outbox.drain().sent == 1  # the actual change notice
+    privacy_clock.now = dt.datetime(2030, 3, 14, 14, 45, tzinfo=dt.UTC)
+    plan_tournament(world.tournament, privacy_clock.now)
+    assert outbox.drain().sent == 1  # the actual reminder for the changed start
+    if contact_scope == "former_contact":
+        world.team.contacts.filter(
+            email=email
+        ).delete()  # sent ordinary mail retains its sport scope
+    delivery = OutboundEmail.objects.get(kind=kind, to_email=email)
+    assert delivery.sport == ("" if contact_scope == "other_sport" else world.league.league_type)
+    assert set(delivery.teams.values_list("pk", flat=True)) == team_ids
+    if contact_scope == "none":
+        assert delivery.payload["manage_path"].startswith("/notify/follow/")
+        assert subscription.token in delivery.plain_body
+    else:
+        assert delivery.payload["manage_path"].startswith("/notify/")
+        assert not delivery.payload["manage_path"].startswith("/notify/follow/")
+        assert subscription.token not in delivery.plain_body
+    client.force_login(make_caller(role, world.tournament))
+
+    response = _mail_surface(client, world, delivery, surface)
+
+    if role == "host" or contact_scope in ("same_team", "same_sport", "former_contact"):
+        assert response.status_code == 200 and email.encode() in response.content
+    elif surface == "detail":
+        assert response.status_code == 404
+        assert subscription.token.encode() not in response.content
+    else:
+        assert response.status_code == 200
+        assert email.encode() not in response.content
+
+
+@pytest.mark.parametrize("role", ["soccer.committee", "host"])
+@pytest.mark.parametrize("private_contact_elsewhere", [False, True])
+def test_future_reminder_rows_hide_private_followers_and_keep_a_contact_at_the_same_address(
+    client, world, privacy_clock, role, private_contact_elsewhere
+):
+    private, _delivery = _request_real_follow(client, world, "visitor@example.test", confirm=True)
+    if private_contact_elsewhere:
+        other_team = TeamFactory(
+            league=LeagueFactory(tournament=world.tournament, league_type="rescue")
+        )
+        other_team.contacts.create(email=private.email, kind="mentor")
+        optins.record_optin(world.tournament, private.email, source="self")
+    contact, _delivery = _request_real_follow(client, world, "both@example.test", confirm=True)
+    world.team.contacts.create(email=contact.email, kind="mentor")
+    optins.record_optin(world.tournament, contact.email, source="self")
+    _public_follow_match(world)
+    plan_tournament(world.tournament, privacy_clock.now)
+    before = OutboundEmail.objects.count()
+    assert not OutboundEmail.objects.filter(kind="reminder").exists()
+    client.force_login(make_caller(role, world.tournament))
+
+    response = client.get(
+        reverse("tournament:mail_outgoing", kwargs={"slug": world.tournament.slug}),
+        {"type": "reminder"},
+    )
+
+    assert response.status_code == 200
+    [reminder] = [r for r in response.context["future"] if r.source == "reminder"]
+    assert reminder.pk is None and not reminder.can_open  # dry run, no invented detail route
+    assert contact.email.encode() in response.content and contact.email in reminder.to
+    if role == "host":
+        assert private.email.encode() in response.content and private.email in reminder.to
+    else:
+        assert private.email.encode() not in response.content and private.email not in reminder.to
+    assert OutboundEmail.objects.count() == before
 
 
 def _confirmed_then_unsubscribed(client, world):

@@ -35,8 +35,8 @@ def default_role_keys_for(
 
     Only roles ``actor`` may grant: a committee member never hands out the other
     sport's roles or a committee role. Without an actor the whole default set applies,
-    committee roles included: the automatic grants (a referee's login linking) follow a
-    host's entry, and the tournament's default-roles setting is the control.
+    committee roles included. Referee links supply the creator or saving actor and
+    exclude committee roles when no explicit referee role choice was posted.
     ``added_by=SELF_ADDED`` yields nothing when the tournament switched that off.
     ``limit_to`` (a set of role keys) narrows the result: a peer approver grants at most the
     roles they hold themselves.
@@ -137,12 +137,12 @@ def chosen_role_keys(posted, tournament, actor) -> list[str]:
 
 
 def stored_login_roles(actor, tournament, *, posted, previous, email_changed) -> list[str] | None:
-    """The roles to store on a referee for the later, actorless grant at first login.
+    """The roles to store on a referee for the later grant at first login.
 
     ``posted`` is the ticked keys, or None when the post carried no tick list; ``previous`` is
-    what is stored now. The stored list is later granted without any actor, so it is clamped
-    to what ``actor`` may give here: None is stored only when ``actor`` may give everything
-    (the whole default set is then theirs to give). Roles another host set that ``actor``
+    what is stored now. Clamp explicit choices to what the saving ``actor`` may give.
+    None keeps the legacy default path, which checks the known creator's current authority.
+    It is stored only when ``actor`` may give everything. Roles another host set that ``actor``
     cannot give stay only while the login email is unchanged: they belonged to that person.
     """
     if actor is None:
@@ -168,17 +168,20 @@ def grant_default_roles(
     reason="",
     keys=None,
     limit_to=None,
+    skip_committee=False,
 ) -> list[str]:
     """Give ``person`` the default roles and mail them once; returns the keys newly granted.
 
-    For grants with no role form: a referee's login being linked, at login (no ``actor``:
-    the full default set) or on the referee form (``actor`` is who saved it: only what
-    they may grant). ``granted_by`` is recorded on each grant. An inactive account or an
-    archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
+    For grants with no role form: referee links pass their creator at login or the saving
+    actor on the referee form, and use ``skip_committee=True`` to grant only non-committee
+    defaults that actor may grant. ``granted_by`` is recorded on each grant. An inactive
+    account or an archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
     the audit entries (``additional_data["reason"]``): grants with no signed-in actor need
-    it to explain themselves in the Activity log. ``keys`` is a tick list the caller chose
-    (U007): exactly those roles are granted (unknown keys dropped, and with an ``actor`` only
-    what they may give) instead of the tournament default.
+    it to explain themselves in the Activity log. ``keys`` is an explicit tick list instead
+    of the default set: unknown keys are dropped and ``actor`` limits what may be given.
+    ``skip_committee`` leaves committee roles out when no explicit role choice was posted.
+    Without ``granted_by`` the mail says the roles came automatically; ``actor`` only limits
+    which roles may be granted.
     """
     if not person.is_active or tournament.is_archived:
         return []
@@ -188,6 +191,8 @@ def grant_default_roles(
         keys = chosen_role_keys(keys, tournament, actor)
     else:
         keys = [key for key in ROLES if key in set(keys)]
+    if skip_committee:
+        keys = [key for key in keys if not ROLES[key].committee]
     with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
         newly = [key for key in keys if add_grant(tournament, person, key, granted_by)[1]]
     if newly and request is not None:
@@ -196,6 +201,6 @@ def grant_default_roles(
             person,
             tournament,
             [ROLES[key].label for key in newly],
-            automatic=actor is None,
+            automatic=granted_by is None,
         )
     return newly

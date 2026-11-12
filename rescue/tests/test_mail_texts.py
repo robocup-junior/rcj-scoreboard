@@ -110,7 +110,7 @@ def test_a_send_by_purpose_records_one_typed_row_per_team_and_the_hub_derives_se
     assert f"teams={gamma.pk}" in html
     again = client.get(url, {"purpose": "handin_link", "league": league.pk, "teams": [gamma.pk]})
     sections = json.loads(again.context["rule_json"])["audience"]["sections"]
-    assert sections[0]["teams"] == [gamma.pk] and sections[0]["leagues"] == [league.pk]
+    assert sections[0]["teams"] == [gamma.pk] and sections[0]["leagues"] == []
 
 
 def test_the_template_list_marks_saved_texts(client, tournament, league, host):

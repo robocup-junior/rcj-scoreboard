@@ -8,7 +8,13 @@ from django.utils.timezone import now
 
 from core.models import Team, TeamContact, normalize_discord, normalize_phone
 
-_EMAIL_RE = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}")
+# Never validate a substring cut from a longer address (including Unicode);
+# a sentence-ending period after the address is fine.
+_EMAIL_RE = re.compile(
+    r"(?<![\w.!#$%&'*+/=?^`{|}~@-])"
+    r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}"
+    r"(?![\w!#$%&'*+/=?^`{|}~@-]|\.[\w.!#$%&'*+/=?^`{|}~@-])"
+)
 
 
 def legacy_contacts(mentor_email, mentor_name="", members=""):
@@ -240,9 +246,12 @@ def apply_decisions(contacts: list[dict], carried: dict, decisions: list[dict], 
     olds = dict(carried)
     keep: set[str] = set()
     for decision, choice in zip(decisions, chosen, strict=True):
-        if choice not in decision["choices"] or decision["stored_email"] not in carried:
+        if choice not in decision["choices"]:
             continue
         stored_email = decision["stored_email"]
+        current = carried.get(stored_email)
+        if current is None or current["name"] != decision["stored_name"]:
+            raise ValidationError("A contact changed after preview; please re-upload your CSV.")
         incoming_email = decision.get("incoming_email")
         if choice == SKIP:
             keep.add(stored_email)

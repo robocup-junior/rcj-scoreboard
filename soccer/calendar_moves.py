@@ -297,8 +297,12 @@ def _mark(match, start, pitch, assignments, state, occupants, duration, tz, mova
 def swap_changes(a, b) -> list[ScheduleChange]:
     """The two changes ``swap_match_slots`` makes: each match takes the other's slot."""
     return [
-        ScheduleChange(a, a.version, b.scheduled_start, b.field, duration=b.duration),
-        ScheduleChange(b, b.version, a.scheduled_start, a.field, duration=a.duration),
+        ScheduleChange(
+            a, a.version, b.scheduled_start, b.field, duration=effective_match_duration(b)
+        ),
+        ScheduleChange(
+            b, b.version, a.scheduled_start, a.field, duration=effective_match_duration(a)
+        ),
     ]
 
 

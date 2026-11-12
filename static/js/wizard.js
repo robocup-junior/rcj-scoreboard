@@ -45,9 +45,14 @@
   function dirty() {
     // A form that starts from defaults nothing has saved yet (the leagues ticked for you) counts
     // as changed.
-    return watched.filter(function (w) {
+    var changed = watched.filter(function (w) {
       return w.form.hasAttribute('data-wizard-unsaved') || serialize(w.form) !== w.before;
     });
+    document.querySelectorAll('[data-wizard-editor]').forEach(function (root) {
+      // Save API edits before a form can replace the document with a confirmation page.
+      if (root.wizardEditor && root.wizardEditor.dirty()) changed.unshift({ editor: root.wizardEditor });
+    });
+    return changed;
   }
 
   // A page written in after a refused save runs this script when 'load' has already fired:
@@ -66,6 +71,10 @@
   }
 
   function saveThen(entry, move, next) {
+    if (entry.editor) {
+      entry.editor.save().then(function (saved) { if (saved) next(); }).catch(function () {});
+      return;
+    }
     var form = entry.form;
     fetch(form.getAttribute('action') || window.location.href, {
       method: 'POST',
@@ -77,6 +86,11 @@
       // or refused with the page to open to see why (an error, a login after a timeout).
       var saved = response.headers.get('X-Wizard-Saved');
       if (saved === '1') {
+        var moveUrl = response.headers.get('X-Wizard-Move');
+        if (moveUrl) move.action = moveUrl;
+        var destination = response.headers.get('X-Wizard-Location');
+        var returnTo = move.querySelector('input[name="next"]');
+        if (destination && returnTo) returnTo.value = destination;
         next();
         return null;
       }

@@ -20,7 +20,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 
 from core.models import PendingToast, StaffGrant, TournamentMembership
-from core.roles import ROLES, Cap
+from core.roles import ROLES, Cap, Sport
 from soccer.assignments import CONFLICT_OVERRIDE_EVENT, conflicted_assignments
 from soccer.models import Match, MatchReferee
 from soccer.models.referee import conflict_of_interest_label
@@ -81,10 +81,14 @@ def referee_notices(referee) -> list[str]:
 
 
 def referee_managers(tournament):
-    """Active users who can change referee assignments: hosts and roles with that capability."""
+    """Active hosts and users with the Soccer referee-management capability."""
     from core.models import User
 
-    roles = [key for key, role in ROLES.items() if Cap.REFEREES_MANAGE in role.caps]
+    roles = [
+        key
+        for key, role in ROLES.items()
+        if role.sport == Sport.SOCCER and Cap.REFEREES_MANAGE in role.caps
+    ]
     host_ids = TournamentMembership.objects.filter(
         tournament=tournament, role=TournamentMembership.Role.HOST
     ).values_list("user_id", flat=True)

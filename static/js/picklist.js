@@ -232,7 +232,6 @@
 
   function setupPop(pop) {
     if (pop.dataset.plPopReady) return;
-    pop.dataset.plPopReady = "1";
     var btn = pop.querySelector("[data-pl-pop-btn]");
     var panel = pop.querySelector("[data-pl-pop-panel]");
     var list = pop.querySelector("[data-picklist]");
@@ -268,6 +267,9 @@
       if (e.key === "Escape" && !panel.hidden) { close(true); btn.focus(); }
     });
     list.addEventListener("picklist:change", refreshLabel);
+    panel.hidden = true;
+    btn.hidden = false;
+    pop.dataset.plPopReady = "1";
     refreshLabel();
   }
 

@@ -1,9 +1,8 @@
 """Volunteer requests: a signed-in visitor asks to volunteer at a public tournament.
 
 The request page doubles as its status page; a host approves or denies on the
-Referees page. Refereeing is the only volunteer role so far (#189 tracks
-others), so the form asks what the join link's does and approval enlists the
-requester exactly like joining with the link.
+Referees page. Approval adds a volunteer and, when requested, enlists them as a
+referee exactly like joining with the link.
 """
 
 import logging
@@ -52,10 +51,11 @@ def volunteer_link(request, tournament) -> dict | None:
     return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer request link")}
 
 
-def _decision_toast_text(tournament, status) -> str:
+def _decision_toast_text(tournament, status, *, referee=True) -> str:
     """The requester's toast for a decision; the status page matches on it to consume it."""
     if status == VolunteerRequest.Status.APPROVED:
-        return f"You are now a referee at {tournament.name}."
+        role = "referee" if referee else "volunteer"
+        return f"You are now a {role} at {tournament.name}."
     return f"Your request to volunteer at {tournament.name} was declined."
 
 
@@ -127,6 +127,13 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
                 return self._render(volunteer_request=latest)
             messages.info(self.request, f"You are already a referee in {tournament.name}.")
             return redirect("tournament:my_matches", slug=tournament.slug)
+        if (
+            latest is not None
+            and latest.status == VolunteerRequest.Status.APPROVED
+            and not latest.referee
+            and tournament.volunteers.filter(user=self.request.user).exists()
+        ):
+            return self._render(volunteer_request=latest)
         if latest is not None and latest.status == VolunteerRequest.Status.PENDING:
             return self._render(volunteer_request=latest)
         if not tournament.accepts_volunteer_requests:
@@ -191,7 +198,9 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         PendingToast.objects.filter(
             recipient=self.request.user,
             delivered_at__isnull=True,
-            text=_decision_toast_text(self.tournament, volunteer_request.status),
+            text=_decision_toast_text(
+                self.tournament, volunteer_request.status, referee=volunteer_request.referee
+            ),
         ).update(delivered_at=timezone.now())
 
     def form_valid(self, form):
@@ -226,7 +235,9 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         return redirect("tournament:volunteer_request", slug=tournament.slug)
 
 
-def ensure_volunteer(tournament, user, *, first_name, last_name, leagues, note="") -> Volunteer:
+def ensure_volunteer(
+    tournament, user, *, first_name, last_name, leagues, note="", disciplines=()
+) -> Volunteer:
     """The volunteer-manager row for ``user``: one linked to the account, or one with the same
     email (now linked), else a new one."""
     volunteer = tournament.volunteers.filter(user=user).first()
@@ -236,7 +247,7 @@ def ensure_volunteer(tournament, user, *, first_name, last_name, leagues, note="
             volunteer.user = user
             volunteer.save(update_fields=["user"])
     if volunteer is None:
-        sports = {lg.league_type for lg in leagues}
+        sports = {lg.league_type for lg in leagues} | set(disciplines)
         volunteer = Volunteer.objects.create(
             tournament=tournament,
             first_name=first_name,
@@ -246,6 +257,10 @@ def ensure_volunteer(tournament, user, *, first_name, last_name, leagues, note="
             league_type=sports.pop() if len(sports) == 1 else "",
             preferences=note,
         )
+    combined = list(dict.fromkeys([*volunteer.discipline_list, *disciplines]))
+    if combined != volunteer.discipline_list:
+        volunteer.set_disciplines(combined)
+        volunteer.save(update_fields=["league_type", "disciplines"])
     return volunteer
 
 
@@ -269,7 +284,12 @@ def approve_without_decider(
     volunteer_request.leagues.set(wanted)
     volunteer_request.can_leagues.set([league for league in can if league not in wanted])
     ensure_volunteer(
-        tournament, user, first_name=first_name, last_name=last_name, leagues=list(can)
+        tournament,
+        user,
+        first_name=first_name,
+        last_name=last_name,
+        leagues=list(can),
+        disciplines=link.join_disciplines,
     )
     grant_default_roles(
         request,
@@ -370,7 +390,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
                 f"Accepted {req.full_name}: now a volunteer"
                 + (" and a referee." if req.referee else "."),
             )
-        elif self.tournament.referees.filter(user=req.user).exists():
+        elif req.referee and self.tournament.referees.filter(user=req.user).exists():
             # They joined another way while it waited; "declined" would tell a referee otherwise.
             messages.info(
                 request,
@@ -426,6 +446,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
             last_name=req.last_name,
             leagues=list(req.leagues.all()) + list(req.can_leagues.all()),
             note=req.note,
+            disciplines=req.join_link.join_disciplines if req.join_link_id else (),
         )
         actor = self.request.user
         post = self.request.POST
@@ -456,25 +477,34 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
 
     def _notify_approved(self, req):
         tournament = self.tournament
-        my_matches_url = self.request.build_absolute_uri(
-            reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+        role = "referee" if req.referee else "volunteer"
+        page = "tournament:my_matches" if req.referee else "tournament:volunteer_request"
+        destination = self.request.build_absolute_uri(
+            reverse(page, kwargs={"slug": tournament.slug})
+        )
+        detail = (
+            "now on its referee list. Your matches will show up here:"
+            if req.referee
+            else "now a volunteer. View your request here:"
         )
         _notify_requester(
             req,
             level=PendingToast.Level.SUCCESS,
-            text=_decision_toast_text(tournament, VolunteerRequest.Status.APPROVED),
-            subject=f"You are a referee at {tournament.name}",
+            text=_decision_toast_text(
+                tournament, VolunteerRequest.Status.APPROVED, referee=req.referee
+            ),
+            subject=f"You are a {role} at {tournament.name}",
             body=(
                 f"Your request to volunteer at {tournament.name} was approved, and you are "
-                "now on its referee list. Your matches will show up here:\n"
-                f"{my_matches_url}\n"
+                f"{detail}\n{destination}\n"
             ),
         )
 
     def _notify_denied(self, req):
         tournament = self.tournament
         body = f"Your request to volunteer at {tournament.name} was declined.\n"
-        if tournament.accepts_volunteer_requests:
+        already_referee = not req.referee and tournament.referees.filter(user=req.user).exists()
+        if tournament.accepts_volunteer_requests and not already_referee:
             # The same offer the volunteer page makes after a decline.
             volunteer_url = self.request.build_absolute_uri(
                 reverse("tournament:volunteer_request", kwargs={"slug": tournament.slug})

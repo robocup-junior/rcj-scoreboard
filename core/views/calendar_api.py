@@ -147,7 +147,17 @@ class CalendarDataView(_Api):
     required_caps = Cap.SCHEDULE_VIEW
 
     def get(self, request, *args, **kwargs):
-        return _json(build_calendar_data(self.tournament, self.staff))
+        from core.calendar_component import app_page_context, list_html
+
+        data = build_calendar_data(self.tournament, self.staff)
+        context = app_page_context(
+            self.tournament,
+            self.staff,
+            request.GET,
+            self.url("tournament:calendar"),
+            data=data,
+        )
+        return _json({**data, "list_html": list_html(context, request)})
 
 
 class CalendarMarksView(_Api):
@@ -634,17 +644,34 @@ class CalendarShiftView(_Api):
             return _json({"ok": True, "levels": _levels_by_match(result)})
         raw = body.get("confirm")
         raw = raw if isinstance(raw, dict) else {}
-        # INT-3 a: the tick for published matches only confirms. Nothing is published or mailed
-        # by the move; the matches become "published, changed since" and teams hear at Publish.
+        # A move of published matches requires an explicit acknowledgement as well as
+        # the signed preview token that records the warnings the user accepted.
         published = sum(1 for m in matches if m.is_published)
         if (
             not raw.get("shift")
+            or not isinstance(raw.get("token"), str)
+            or not raw["token"]
             or (result.level == registry.RED and not raw.get("strong"))
             or (published and not raw.get("published"))
         ):
             return _ask_shift(result, matches, minutes, self.tournament.timezone, published)
         try:
-            data = ripple.load_token(result.token)
+            data = ripple.load_token(raw["token"])
+            current = ripple.load_token(result.token)
+            if data["t"] != self.tournament.pk or data["moves"] != current["moves"]:
+                raise ScheduleChangeError(
+                    ["The selected shift changed. Preview it again."], stale=True
+                )
+            accepted = {tuple(pair) for pair in data["accepted"]}
+            if (
+                "warnings" not in data
+                or {tuple(row) for row in current["warnings"]}
+                - {tuple(row) for row in data["warnings"]}
+                or {tuple(pair) for pair in current["accepted"]} - accepted
+                or set(dict(current["watched"])) - set(dict(data["watched"]))
+                or (current.get("confirm_grid") and not data.get("confirm_grid"))
+            ):
+                return _ask_shift(result, matches, minutes, self.tournament.timezone, published)
             changes = [
                 ScheduleChange(m, selection[m.pk], datetime.datetime.fromisoformat(start), m.field)
                 for m in matches
@@ -702,6 +729,7 @@ def _ask_shift(result, matches, minutes, tz_name, published=0):
             "head": head,
             "warnings": warnings,
             "published": published,
+            "token": result.token,
         },
         409,
     )
@@ -723,7 +751,12 @@ class CalendarRemindersView(_Api):
 
     def get(self, request, *args, **kwargs):
         keys = self.keys(request.GET.get("items", ""))
-        return _json(reminders_describe.panel(self.tournament, keys))
+        from core.team_events import can_see_drafts
+
+        published_only = not can_see_drafts(
+            self.staff, editable=editable_leagues(self.staff, self.tournament)
+        )
+        return _json(reminders_describe.panel(self.tournament, keys, published_only=published_only))
 
     def level(self, raw) -> dict:
         raw = raw if isinstance(raw, dict) else {}

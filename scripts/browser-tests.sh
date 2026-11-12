@@ -40,7 +40,7 @@ RUN_CONTAINER="rcj-browser-tests-$SUFFIX"
 
 cleanup() {
   "$RT" rm -f "$RUN_CONTAINER" >/dev/null 2>&1 || true
-  if [ -n "$PG_CONTAINER" ]; then "$RT" rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true; fi
+  if [ -n "$PG_CONTAINER" ]; then "$RT" rm -f -v "$PG_CONTAINER" >/dev/null 2>&1 || true; fi
   if [ -n "$OWN_NETWORK" ]; then "$RT" network rm "$OWN_NETWORK" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT

@@ -165,7 +165,9 @@ def _outside_window(tournament, matches) -> list[Problem]:
     days = tournament_days(tournament)
     found = []
     for match in placed:
-        if not any(hours.windows(match.field, day) for day in days):
+        if not any(
+            hours.decided(match.field, day) or hours.windows(match.field, day) for day in days
+        ):
             continue
         windows = [
             (

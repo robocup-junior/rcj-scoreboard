@@ -599,7 +599,7 @@ class TestAutoApproveLink:
         req = VolunteerRequest.objects.get(user=joiner)
         assert req.status == VolunteerRequest.Status.APPROVED and req.join_link == link
 
-    def test_the_default_is_off_and_the_form_says_so_when_on(self, client, joiner, tournament):
+    def test_form_reflects_effective_auto_approval(self, client, joiner, tournament):
         assert JoinLink.create_for(tournament).auto_approve is False
         roleless_link = JoinLink.create_for(tournament, auto_approve=True)
         roleless_html = client.get(_join_url(roleless_link.code)).content.decode()

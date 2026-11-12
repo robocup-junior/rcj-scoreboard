@@ -36,7 +36,7 @@
 
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Teams <span class="muted">&middot; <span id="team-filter-count">{{ rows|length }}</span></span></div>
+    <div class="panel-title">Teams <span class="muted">&middot; <span id="team-filter-count">{{ visible_count }}</span></span></div>
   </div>
   {% if rows %}
     <div class="table-wrap">
@@ -55,7 +55,7 @@
         </thead>
         <tbody>
           {% for row in rows %}
-            <tr data-team-row data-league="{{ row.league.abbrev }}" data-search="{{ row.team.name|lower }}">
+            <tr data-team-row data-league="{{ row.league.abbrev }}" data-search="{{ row.team.name|lower }}"{% if not row.visible %} hidden{% endif %}>
               <td class="stack-title">{{ row.team.name }}</td>
               <td>{{ row.league.abbrev }}</td>
               <td>{{ row.form.enabled }}</td>
@@ -82,7 +82,7 @@
               </tr>
             {% endif %}
           {% endfor %}
-          <tr id="team-filter-empty" hidden>
+          <tr id="team-filter-empty"{% if visible_count %} hidden{% endif %}>
             <td colspan="8" class="text-center muted">No teams match this filter.</td>
           </tr>
         </tbody>

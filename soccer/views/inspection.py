@@ -640,13 +640,23 @@ class RobotInspectionClearView(TournamentLockedPostMixin, _RobotScopedMixin, Vie
 
     def locked_post(self, request, *args, **kwargs):
         note = (request.POST.get("clear_note") or "").strip()[:500]
-        block = self.open_conditional()
-        if block is None:
+        raw = (request.POST.get("inspection") or "").strip()
+        if raw:
+            if not re.fullmatch("[0-9]+", raw):
+                raise Http404("Inspection not found.")
+            inspection = get_object_or_404(self.robot.inspections, pk=int(raw))
+        else:
+            # Untargeted callers still ask to clear the robot's current conditions.
+            block = self.open_conditional()
+            inspection = block.inspection if block is not None else None
+        if inspection is None:
             messages.info(request, f"Robot {self.robot.number} has no open conditions.")
+        elif not inspection.is_open_conditional:
+            messages.info(request, "This inspection has no open conditions.")
         elif not note:
             messages.error(request, "Write a note saying why the conditions are cleared.")
         else:
-            clear_open_conditional(block.inspection, user=request.user, note=note)
+            clear_open_conditional(inspection, user=request.user, note=note)
             messages.success(request, f"Cleared the open conditions of robot {self.robot.number}.")
         next_url = safe_next_url(request)
         return redirect(next_url) if next_url else self.redirect_to_robot()

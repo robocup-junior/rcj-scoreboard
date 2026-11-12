@@ -146,9 +146,10 @@ def _hand_in_links(league_ids, rows) -> dict[int, HandInLinks]:
         )
         sent = dict(
             OutboundEmail.objects.filter(
-                kind=OutboundEmail.Kind.HANDIN_LINK, team__league_id__in=out
+                kind=OutboundEmail.Kind.HANDIN_LINK,
+                team__league_id__in=out,
+                status__in=OutboundEmail.DELIVERED_STATUSES,
             )
-            .exclude(status=OutboundEmail.Status.ERROR)
             .values_list("team__league_id")
             .annotate(n=Count("team", distinct=True))
             .order_by()

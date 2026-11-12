@@ -184,7 +184,7 @@ class JoinView(FormView):
             if self._is_limited(increment=True):  # this miss went over the limit
                 return self._limited()
             return render(request, "join/invalid.html", status=404)
-        if self.existing_referee is not None:
+        if self.link.enlists_referee and self.existing_referee is not None:
             messages.info(request, f"You are already a referee in {self.tournament.name}.")
             return self._my_matches()
         pending = self.pending_request
@@ -289,7 +289,7 @@ class JoinView(FormView):
             # A double submit: the first POST already linked this account or left a request.
             # Any other clash rolled the join back, so my-matches would 404 on a private
             # tournament.
-            if tournament.referees.filter(user=user).exists():
+            if link.enlists_referee and tournament.referees.filter(user=user).exists():
                 return self._my_matches()
             if (
                 self.pending_request is not None
@@ -324,7 +324,7 @@ class JoinView(FormView):
         return volunteer_request
 
     def _join_at_once(self, data, can, wanted) -> Referee | None:
-        """Auto-approve: referee, volunteer and the link's preset roles, with no approver."""
+        """Auto-approve: volunteer, optional referee and preset roles, with no approver."""
         # Imported here: volunteer_request imports this module.
         from core.views.volunteer_request import approve_without_decider
 

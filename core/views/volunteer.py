@@ -393,8 +393,8 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
                     f"Unknown choice of Soccer, Rescue or OnStage for {volunteer.full_name}.",
                     ok=False,
                 )
-            if not self.is_host and types[volunteer.pk] != self.sport:
-                # A committee assigns within its own sport; moving a volunteer out is the host's call.
+            if not self.is_host and types[volunteer.pk] != volunteer.league_type:
+                # A committee changes roles, preserving even a secondary helper's primary type.
                 return self.respond(
                     request,
                     f"Only organizers can move {volunteer.full_name} out of {self.sport}.",
@@ -774,8 +774,13 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 confirm_error="This preview is out of date because a newer file was "
                 "uploaded. Check the latest preview below and confirm that one.",
             )
+        # Keep the role selection separate from the staff-confirmation checkbox.
+        self.default_keys = default_role_keys_for(self.tournament, request.user)
+        if request.POST.get("default_roles_shown"):
+            selected = set(request.POST.getlist("default_roles"))
+            self.default_keys = [key for key in self.default_keys if key in selected]
         if stash and not ticked and needs_staff_confirmation(stash["summary"]):
-            return self.ask_to_confirm(stash, stash["summary"])
+            return self.ask_to_confirm(stash, stash["summary"], default_keys=self.default_keys)
         # Popped up front: every other outcome (success or failure) consumes the stash.
         request.session.pop(key, None)
         if not stash:
@@ -786,11 +791,6 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         self.granted = []
         self.grantable = grantable_keys(request.user, self.tournament)
         users = get_user_model().objects
-        # The preview showed the default roles as ticked boxes; what is still ticked wins.
-        self.default_keys = default_role_keys_for(self.tournament, request.user)
-        if request.POST.get("default_roles_shown"):
-            ticked = set(request.POST.getlist("default_roles"))
-            self.default_keys = [key for key in self.default_keys if key in ticked]
         try:
             with import_context("volunteer_csv"), transaction.atomic():
                 # The archive is re-checked on the locked tournament row (#213), before
@@ -808,7 +808,11 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                     )
         except _Unconfirmed as unconfirmed:
             request.session[key] = stash
-            return self.ask_to_confirm(stash, {**stash["summary"], **unconfirmed.effects})
+            return self.ask_to_confirm(
+                stash,
+                {**stash["summary"], **unconfirmed.effects},
+                default_keys=self.default_keys,
+            )
         except Volunteer.DoesNotExist:
             return self.fail(f"Import failed{_where(row)}: volunteer was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:
@@ -839,7 +843,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         )
         return redirect(self.url("tournament:volunteer_list"))
 
-    def ask_to_confirm(self, stash, summary, confirm_error=None):
+    def ask_to_confirm(self, stash, summary, confirm_error=None, *, default_keys=None):
         """The preview again, with the staff box; the stash stays so a ticked retry works."""
         return render(
             self.request,
@@ -849,6 +853,8 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 stash["rows"],
                 summary,
                 preview_id=stash.get("preview_id"),
+                default_roles_shown=default_keys is not None,
+                selected_default_roles=default_keys or [],
                 confirm_error=confirm_error
                 or "Tick the box to confirm the staff roles, accounts and emails before importing.",
             ),

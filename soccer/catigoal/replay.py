@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 
 from auditlog.models import LogEntry
+from django.core.validators import MaxValueValidator
 from django.db import transaction
 from django.db.models import Q
 
@@ -69,7 +70,11 @@ from soccer.services.match_writes import (
 )
 
 REPLAY_MARKER = "replay_catigoal"
-MAX_REFEREES_PER_MATCH = 3  # SoccerStageConfig / ScheduleTemplate limit
+MAX_REFEREES_PER_MATCH = min(
+    validator.limit_value
+    for validator in SoccerStageConfig._meta.get_field("referees_per_match").validators
+    if isinstance(validator, MaxValueValidator)
+)
 
 
 class ReplayError(ValueError):
@@ -253,7 +258,7 @@ class Replay:
                 points_loss=0,
                 bye_home_goals=_bye_goals(spec),
                 # CatiGoal ran leagues with different tiebreaks (#432); a spec may carry its own.
-                tiebreak_order=spec.get("tiebreak_order") or default_tiebreak_order(),
+                tiebreak_order=spec.get("tiebreak_order", default_tiebreak_order()),
             )
             lg = _League(spec, league)
             self.leagues[spec["abbrev"]] = lg

@@ -33,6 +33,7 @@
             <form method="post" class="photo-upload-row mb-3"
                   action="{% url 'soccer:robot_inspection_clear' slug=tournament.slug abbrev=match.stage.league.abbrev team_pk=block.team.pk number=robot.number %}">
               {% csrf_token %}
+              <input type="hidden" name="inspection" value="{{ robot.inspection.pk }}">
               <input type="hidden" name="next" value="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}">
               <input type="text" name="clear_note" class="form-control" required maxlength="500"
                      placeholder="Committee: why clear robot {{ robot.number }}?" aria-label="Why clear robot {{ robot.number }}?">

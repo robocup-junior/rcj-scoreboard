@@ -6,7 +6,7 @@
   rows, save. Each level saves on its own; static/js/reminder_step.js talks to setup_reminders.
   Context: reminder_categories, reminder_tree, reminders_unset, reminder_reset, reminder_units.
 {% endcomment %}
-<section class="panel mb-3" aria-labelledby="reminders-title" id="reminders" data-reminder-step data-api="{% url 'tournament:setup_reminders' slug=tournament.slug %}"{% if reminders_unset %} data-wizard-unsaved{% endif %}>
+<section class="panel mb-3" aria-labelledby="reminders-title" id="reminders" data-reminder-step data-wizard-editor data-api="{% url 'tournament:setup_reminders' slug=tournament.slug %}"{% if reminders_unset %} data-wizard-unsaved{% endif %}>
   <div class="panel-head"><div class="panel-title" id="reminders-title">Reminders</div></div>
   <div class="p-3">
     {% if reminders_unset %}

@@ -11,10 +11,10 @@ from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import NotificationOptIn, NotificationSettings, NotifierStatus, OutboundEmail
+from core.models import NotificationOptIn, NotificationSettings, NotifierStatus, OutboundEmail, Team
 from core.notifications import outbox
 from core.notifications.passes import PLANNERS, run_pass
-from core.tests.factories import TournamentFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -46,17 +46,26 @@ def queue(tournament, email="a@example.test", consent=True, **kwargs):
         NotificationOptIn.objects.get_or_create(
             tournament=tournament, email=email, defaults={"source": "self"}
         )
+        if merged["kind"] in OutboundEmail.NOTIFICATION_KINDS:
+            team = Team.objects.filter(league__tournament=tournament).first()
+            if team is None:
+                team = TeamFactory(league=LeagueFactory(tournament=tournament))
+            team.contacts.get_or_create(email=email, defaults={"kind": "mentor"})
     return OutboundEmail.objects.create(tournament=tournament, to_email=email, **merged)
 
 
 def test_a_due_row_is_sent_logged_and_tracked(tourney):
+    optin = NotificationOptIn.objects.create(
+        tournament=tourney, email="a@example.test", source="self"
+    )
+    manage_path = reverse("core:notify_manage", args=[optin.manage_token])
     delivery = queue(
         tourney,
         payload={
             "heading": "Match at 10:00",
             "lines": ["Table 3"],
             "link_path": "/t/x/teams/1/",
-            "manage_path": "/notify/tok/",
+            "manage_path": manage_path,
         },
     )
     result = outbox.drain()
@@ -67,7 +76,7 @@ def test_a_due_row_is_sent_logged_and_tracked(tourney):
     assert sent.kind == OutboundEmail.Kind.REMINDER and sent.status == "sent"
     message = mail.outbox[0]
     assert message.to == ["a@example.test"]
-    assert message.extra_headers["List-Unsubscribe"] == f"<{BASE}/notify/tok/>"
+    assert message.extra_headers["List-Unsubscribe"] == f"<{BASE}{manage_path}>"
     assert message.extra_headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     # Tracked (decided 2026-10-29) and disclosed in the body.
     assert reverse("core:mail_open", args=[sent.tracking_token]) in message.alternatives[0][0]
@@ -373,7 +382,12 @@ def test_mail_to_a_confirmed_follower_without_an_opt_in_is_still_sent(tourney):
     follow = TeamFollow.objects.create(
         tournament=tourney, team=team, email="f@example.test", confirmed_at=timezone.now()
     )
-    delivery = queue(tourney, email="f@example.test", consent=False)
+    delivery = queue(
+        tourney,
+        email="f@example.test",
+        consent=False,
+        payload={"heading": "Reminder", "lines": ["Table 3"], "scopes": [["team", team.pk]]},
+    )
     outbox.drain()
     delivery.refresh_from_db()
     assert delivery.status == "sent"

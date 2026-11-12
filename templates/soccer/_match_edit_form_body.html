@@ -39,7 +39,7 @@
     <strong>This needs your confirmation</strong>
     {% for w in pending_warnings %}
       <div class="form-check mt-2">
-        <input class="form-check-input" type="checkbox" name="confirm" value="{{ w.code }}" id="confirm-{{ w.code }}">
+        <input class="form-check-input" type="checkbox" name="confirm" value="{{ w.code }}" id="confirm-{{ w.code }}"{% if w.code in confirmed_warnings %} checked{% endif %}>
         <label class="form-check-label" for="confirm-{{ w.code }}">{{ w.message }}</label>
       </div>
     {% endfor %}

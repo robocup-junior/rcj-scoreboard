@@ -25,7 +25,7 @@
     the link <strong>{{ link.label }}</strong>{% endif %}.
     {% if not link.enlists_referee %}
       {% if link.approves_at_once %}You join with the roles on this link.{% else %}This sends a request for approval.{% endif %}
-    {% elif link.auto_approve %}
+    {% elif link.approves_at_once %}
       You are added to the referee list at once and can be assigned to matches.
     {% else %}
       This sends a request. Once someone approves it you are on the referee list and can be

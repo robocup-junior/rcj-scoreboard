@@ -99,6 +99,9 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
             if value is None or not value.is_finite() or value <= 0:
                 messages.error(request, "The score maxima must be numbers above 0.")
                 return self._back()
+            if value > MAX_POINTS:
+                messages.error(request, f"Points cannot be above {MAX_POINTS}.")
+                return self._back()
             maxima[criterion] = float(value)
         self.tournament.award_scoring = {
             "top_points": [float(p) for p in top] or [float(p) for p in current["top_points"]],

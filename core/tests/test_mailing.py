@@ -158,6 +158,12 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
     mailing.html_body = '<p><a href="${portal_url}">Hand in</a> for ${team_name}</p>'
     mailing.plain_body = "Hand in at ${portal_url}"
     mailing.save()
+    from core.models import TeamContact
+
+    for recipient in mailing.fixed_recipients:
+        TeamContact.objects.create(
+            team_id=recipient["team_id"], email=recipient["email"], kind="mentor"
+        )
     assert outbox.expand_due_mailings(now + HOUR) == 2
     row = OutboundEmail.objects.filter(mailing=mailing).order_by("to_email").first()
     assert "${portal_url}" not in row.html_body

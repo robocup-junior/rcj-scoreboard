@@ -15,7 +15,8 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Case, Q, When
+from django.db.models.functions import Coalesce
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -28,6 +29,7 @@ from core.mail_models import Mailing, OutboundEmail
 from core.mail_views import _MailScopeMixin
 from core.models import League, NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
+from core.notifications.audience import audience
 from core.notifications.outbox import _expand
 from core.notifications.planner import plan_tournament
 from core.picklists import league_options, team_groups
@@ -48,11 +50,12 @@ class _OutgoingScope(_MailScopeMixin):
     def scoped_emails(self):
         return self.detail_emails()
 
-    def may_see_row(self, row: upcoming.MailRow) -> bool:
+    def may_see_recipient(self, plan) -> bool:
         if self.staff.everything:
             return True
-        mine = set(self.mail_teams().values_list("pk", flat=True))
-        return bool(row.team_ids & mine) or (row.for_referee and self.sees_referees())
+        return bool(plan.recipient_sports & set(self.mail_sports())) or (
+            plan.for_referee and self.sees_referees()
+        )
 
     def scoped_mailings(self, mailings):
         if self.staff.everything:
@@ -114,6 +117,24 @@ class Filters:
             qs = qs.filter(status__in=self.status)
         if self.q:
             qs = qs.filter(Q(to_email__icontains=self.q) | Q(subject__icontains=self.q))
+        if self.days:
+            qs = qs.alias(
+                outgoing_when=Case(
+                    When(
+                        status__in=[Status.QUEUED, Status.SENDING],
+                        then=Coalesce("send_after", "created_at"),
+                    ),
+                    default=Coalesce("sent_at", "created_at"),
+                )
+            )
+            spans = []
+            for day in sorted(self.days):
+                start = datetime.datetime.combine(day, datetime.time.min, tzinfo=self.tz)
+                end = datetime.datetime.combine(
+                    day + datetime.timedelta(days=1), datetime.time.min, tzinfo=self.tz
+                )
+                spans.append(Q(outgoing_when__gte=start, outgoing_when__lt=end))
+            qs = qs.filter(reduce(or_, spans))
         return qs.distinct()
 
     def keeps(self, row: upcoming.MailRow) -> bool:
@@ -190,8 +211,14 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
         for row in upcoming.mailing_rows(mailings, tz):
             if f.keeps(row):
                 rows.append(row)
-        for row in upcoming.planned_rows(self.tournament, now, tz, horizon_all=f.show_all):
-            if self.may_see_row(row) and f.keeps(row):
+        for row in upcoming.planned_rows(
+            self.tournament,
+            now,
+            tz,
+            horizon_all=f.show_all,
+            may_see_recipient=self.may_see_recipient,
+        ):
+            if f.keeps(row):
                 rows.append(row)
         rows = [r for r in rows if f.keeps_day(r)]
         # Stored rows were limited and scoped in SQL; the rest above in Python.
@@ -265,13 +292,14 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             return ("mailing", mailing) if mailing else None
         if key.startswith("held-"):
             email = key[5:].strip().lower()
-            if (
-                not self.staff.everything
-                and not Team.objects.filter(
-                    pk__in=self.mail_teams(), contacts__email__iexact=email
-                ).exists()
-            ):
-                return None
+            if not self.staff.everything:
+                recipient = audience(self.tournament).get(email)
+                if recipient is None:
+                    return None
+                contact = self.mail_teams().filter(pk__in=recipient.team_ids).exists()
+                referee = bool(recipient.referee_ids) and self.sees_referees()
+                if not contact and not referee:
+                    return None
             states = NotifiedItemState.objects.filter(
                 tournament=self.tournament,
                 email=email,
@@ -432,10 +460,27 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
             NotifiedItemState.objects.filter(pk__in=[s.pk for s in states]).update(
                 pending_since=now - window
             )
-            plan_tournament(self.tournament, now, only_email=email)
+            plans = plan_tournament(self.tournament, now, only_email=email)
+            for plan in plans:
+                for notice in plan.deliveries:
+                    if notice.pk is not None and OutboundEmail.Kind.CHANGE in notice.types:
+                        self._mail(request, notice, "send_now")
             return "Queued to go out on the next pass (within a minute)."
         # Don't send: the record is a dropped row, so it shows in the list and the audit trail.
         count = len(states)
+        recipient = audience(self.tournament, conf=conf).get(email)
+        teams = list(
+            Team.objects.filter(pk__in=recipient.all_team_ids if recipient else ()).select_related(
+                "league"
+            )
+        )
+        for_referee = bool(recipient and recipient.referee_ids)
+        sport, team_name = OutboundEmail.sport_and_name(teams, for_referee=for_referee)
+        recipient_sports = {
+            team.league.league_type: True
+            for team in teams
+            if recipient and team.pk in recipient.team_ids
+        }
         with transaction.atomic():
             row = OutboundEmail.objects.create(
                 tournament=self.tournament,
@@ -445,8 +490,17 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 f"{'s' if count > 1 else ''})",
                 status=Status.DROPPED,
                 reason=f"Dropped by {request.user.email}.",
-                payload={"lines": [s.title for s in states]},
+                team=teams[0] if len(teams) == 1 else None,
+                sport=sport,
+                team_name=team_name,
+                for_referee=for_referee,
+                payload={
+                    "lines": [s.title for s in states],
+                    "recipient_sports": recipient_sports,
+                    "follow_origin": bool(recipient and recipient.follow_team_ids),
+                },
             )
+            row.teams.set(teams)
             for state in states:
                 if state.current_fp is None:
                     state.delete()

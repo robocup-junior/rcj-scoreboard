@@ -846,10 +846,14 @@ def test_a_selection_drag_asks_with_the_head_line_then_moves_every_match(host_cl
     assert "→" in j["head"]
     w.o.refresh_from_db()
     assert w.o.scheduled_start == at(w.t, 9)  # nothing written yet
-    # The factory's matches are published: the move asks for the "these are published" tick.
-    r = post(host_client, url, {**body, "confirm": {"shift": True}})
+    # Published matches require acknowledgement along with the preview token.
+    r = post(host_client, url, {**body, "confirm": {"shift": True, "token": j["token"]}})
     assert r.status_code == 409 and r.json()["published"] == 2
-    r = post(host_client, url, {**body, "confirm": {"shift": True, "published": True}})
+    r = post(
+        host_client,
+        url,
+        {**body, "confirm": {"shift": True, "published": True, "token": r.json()["token"]}},
+    )
     assert r.status_code == 200, r.content
     w.o.refresh_from_db()
     w.x.refresh_from_db()
@@ -869,7 +873,7 @@ def test_a_red_selection_drag_needs_the_stronger_confirmation(host_client, w):
     body = shift_body(w, [w.m], 50)
     asked = post(host_client, url, {**body, "confirm": {"shift": True, "published": True}})
     assert asked.status_code == 409 and asked.json()["strong"]
-    confirm = {"shift": True, "strong": True, "published": True}
+    confirm = {"shift": True, "strong": True, "published": True, "token": asked.json()["token"]}
     ok = post(host_client, url, {**body, "confirm": confirm})
     assert ok.status_code == 200
     w.m.refresh_from_db()
@@ -906,7 +910,11 @@ def test_moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(
     assert asked.status_code == 409 and asked.json()["published"] == 2
     w.o.refresh_from_db()
     assert w.o.scheduled_start == at(w.t, 9)  # nothing written without the tick
-    r = post(host_client, url, {**body, "confirm": {"shift": True, "published": True}})
+    r = post(
+        host_client,
+        url,
+        {**body, "confirm": {"shift": True, "published": True, "token": asked.json()["token"]}},
+    )
     assert r.status_code == 200, r.content
     w.o.refresh_from_db()
     assert w.o.scheduled_start == at(w.t, 9, 25) and w.o.publish_state == CHANGED
@@ -919,7 +927,16 @@ def test_moving_unpublished_matches_needs_no_tick(host_client, w):
         m.save()
     url = api("calendar_shift", w.t)
     asked = post(host_client, url, {**shift_body(w, [w.o, w.x], 25), "confirm": {"shift": True}})
-    assert asked.status_code == 200
+    assert asked.status_code == 409 and asked.json()["published"] == 0
+    confirmed = post(
+        host_client,
+        url,
+        {
+            **shift_body(w, [w.o, w.x], 25),
+            "confirm": {"shift": True, "token": asked.json()["token"]},
+        },
+    )
+    assert confirmed.status_code == 200
 
 
 # --- an old token is refused by every calendar command and nothing is written (RA-S4) -----------

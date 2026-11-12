@@ -342,10 +342,10 @@ def test_a_committee_changing_the_login_email_does_not_pass_on_a_hosts_roles(
     assert not {"soccer.committee", "rescue.committee"} & set(referee.login_roles or ())
 
 
-def test_referee_form_without_ticks_keeps_the_default(host_client, tournament):
+def test_referee_form_without_ticks_keeps_non_committee_defaults(host_client, tournament):
     user = UserFactory(email="ada@example.test")
     _referee_post(host_client, tournament, email="ada@example.test")
-    assert _held(tournament, user) == ALL
+    assert _held(tournament, user) == {key for key in ALL if not ROLES[key].committee}
 
 
 # -- referee CSV import ------------------------------------------------------------------
@@ -416,3 +416,30 @@ def test_a_join_link_without_roles_grants_no_roles(tournament):
     code = JoinLink.create_for(tournament, auto_approve=True).code
     _client(user).post(reverse("core:join_code", args=[code]))
     assert _held(tournament, user) == set()
+
+
+def test_rescue_join_request_is_decidable_by_rescue_committee_only(client, tournament):
+    from core.join_links import discipline_role_keys
+    from core.tests.factories import LeagueFactory
+
+    LeagueFactory(tournament=tournament, league_type="rescue")
+    link = JoinLink.create_for(
+        tournament, label="Rescue volunteers", role_keys=discipline_role_keys("rescue")
+    )
+    joiner = UserFactory()
+    client.force_login(joiner)
+    response = client.post(
+        reverse("core:join_code", args=[link.code]),
+        {"first_name": "Ava", "last_name": "Helper"},
+    )
+    assert response.status_code == 302
+    request = tournament.volunteer_requests.get(user=joiner)
+    assert not request.leagues.exists() and not request.can_leagues.exists()
+    soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
+    rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
+    assert _approve(_client(soccer_chair), request).status_code == 403
+    request.refresh_from_db()
+    assert request.status == "pending"
+    assert _approve(_client(rescue_chair), request).status_code == 302
+    request.refresh_from_db()
+    assert request.status == "approved"

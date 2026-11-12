@@ -270,12 +270,23 @@ class _MailScopeMixin(CapabilityRequiredMixin):
         ]
 
     def mail_emails(self):
-        """Mail a committee sees is chosen by the sport stored on the mail, so it stays
-        visible after its team is deleted. Hosts and admins see all of it."""
+        """Keep ordinary recipient grants on sent history; follows grant hosts access only."""
         emails = OutboundEmail.objects.filter(tournament=self.tournament)
         if self.staff.everything:
             return emails
-        return emails.filter(sport__in=self.mail_sports())
+        sports = self.mail_sports()
+        recipient = Q(pk__in=[])
+        for sport in sports:
+            recipient |= Q(**{f"payload__recipient_sports__{sport}": True})
+        if self.sees_referees():
+            recipient |= Q(for_referee=True)
+        notification = (
+            Q(kind__in=OutboundEmail.NOTIFICATION_KINDS)
+            & ~Q(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
+            & recipient
+        )
+        ordinary = ~Q(kind__in=OutboundEmail.NOTIFICATION_KINDS) & Q(sport__in=sports)
+        return emails.filter(ordinary | notification)
 
     def sees_referees(self) -> bool:
         """Referee notifications are read by those who manage soccer referees."""
@@ -284,23 +295,8 @@ class _MailScopeMixin(CapabilityRequiredMixin):
         return self.staff.everything or Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
 
     def detail_emails(self):
-        """What the email detail may open: ``mail_emails`` plus the notifications the
-        notification log lists (through their teams, or as referee mail)."""
-        qs = self.mail_emails()
-        if self.staff.everything:
-            return qs
-        # A notification about teams of several sports has no single sport; the notification
-        # log lists it through its teams, so the detail opens the same way.
-        linked = Q(teams__in=self.mail_teams())
-        if self.sees_referees():
-            linked |= Q(for_referee=True)
-        extra = OutboundEmail.objects.filter(
-            tournament=self.tournament, kind__in=OutboundEmail.NOTIFICATION_KINDS
-        ).exclude(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
-        extra = extra.filter(linked)
-        return OutboundEmail.objects.filter(
-            Q(pk__in=qs.values("pk")) | Q(pk__in=extra.values("pk"))
-        )
+        """Use the same recipient boundary for the table, details and row actions."""
+        return self.mail_emails()
 
 
 # ---------------------------------------------------------------------------
@@ -389,11 +385,12 @@ class MailComposeView(_MailScopeMixin, View):
         discipline, so the shared tree can tick them."""
         from core.models import Team
 
+        team_ids = list(team_ids)
         by_discipline: dict[str, dict] = {}
-        if league is not None:
+        if league is not None and not team_ids:
             by_discipline[league.league_type] = {"leagues": [league.pk], "teams": []}
         for team in Team.objects.filter(
-            pk__in=list(team_ids), league__tournament=self.tournament
+            pk__in=team_ids, league__tournament=self.tournament
         ).select_related("league"):
             section = by_discipline.setdefault(
                 team.league.league_type, {"leagues": [], "teams": []}
@@ -432,14 +429,16 @@ class MailComposeView(_MailScopeMixin, View):
         draft = self._draft(request)
         if draft is not None:  # Drafts -> Open: the editor, filled in from the saved row
             rule = dict(draft.recipient_rule or {})
+            team_ids = sorted({r["team_id"] for r in draft.fixed_recipients if r.get("team_id")})
             if rule.get("audience") is None:
-                team_ids = sorted(
-                    {r["team_id"] for r in draft.fixed_recipients if r.get("team_id")}
-                )
                 rule = {"audience": self._team_audience(team_ids), "handin": "any", "items": []}
             return {
                 "subject": draft.subject,
                 "html_body": draft.html_body,
+                "plain_body": draft.plain_body,
+                "teams": list(
+                    self.mail_teams().filter(pk__in=team_ids).values_list("pk", flat=True)
+                ),
                 "purpose": draft.purpose,
                 "audience": rule.get("audience") or {},
                 "handin": rule.get("handin") or "any",
@@ -458,7 +457,11 @@ class MailComposeView(_MailScopeMixin, View):
         template = _template_pool(self.tournament).filter(pk=template_id).first()
         if template is None:
             return {}
-        return {"subject": template.subject, "html_body": template.html_body}
+        return {
+            "subject": template.subject,
+            "html_body": template.html_body,
+            "purpose": template.purpose,
+        }
 
     def _context(self, form, *, initial=None, draft=None):
         import json
@@ -514,7 +517,7 @@ class MailComposeView(_MailScopeMixin, View):
             initial={
                 k: v
                 for k, v in initial.items()
-                if k in ("subject", "html_body", "purpose", "audience")
+                if k in ("subject", "html_body", "plain_body", "teams", "purpose", "audience")
             },
         )
         return render(

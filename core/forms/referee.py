@@ -68,7 +68,9 @@ class ConflictTeamsField(forms.TypedMultipleChoiceField):
     """Team checkboxes; ``also_valid`` ids (existing conflicts) pass without being offered."""
 
     def __init__(self, **kwargs):
-        super().__init__(coerce=int, widget=PickList, **kwargs)
+        super().__init__(
+            coerce=int, widget=PickList(search_label="Find a team or school"), **kwargs
+        )
         self.also_valid: frozenset[str] = frozenset()
 
     def valid_value(self, value):
@@ -315,7 +317,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         return role_ticks(self._tournament, self.recorded_by, ticked=ticked)
 
     def _stored_login_roles(self, email):
-        """What to store for the later, actorless grant at the person's first login."""
+        """Store explicit login choices or keep the legacy default path."""
         return stored_login_roles(
             self.recorded_by,
             self._tournament,

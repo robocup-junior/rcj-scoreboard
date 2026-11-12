@@ -102,8 +102,9 @@
                 <fieldset class="level-picker" aria-label="{{ row.question.title }}">
                   {% for level in row.question.levels %}
                     <label class="level-option">
-                      <input type="radio" name="{{ row.question.id }}" value="{{ level.points }}"{% if row.value|stringformat:"s" == level.points|stringformat:"s" %} checked{% endif %}>
+                      <input type="radio" name="{{ row.question.id }}" value="{{ level.points|floatformat:'0u' }}"{% if row.value == level.points %} checked{% endif %}>
                       {{ level.label }} <span class="text-muted">({{ level.points }})</span>
+                      {% if level.description %}<span class="d-block small text-muted">{{ level.description|linebreaksbr }}</span>{% endif %}
                     </label>
                   {% endfor %}
                   {% if not row.question.required %}

@@ -11,9 +11,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from django.template.loader import render_to_string
+
 from core.calendar_filters import event_state, match_state, parse
 from core.calendar_page import build_calendar_data, list_days
 from core.widgets import league_group
+
+
+def list_html(context, request=None) -> str:
+    """Render the same list rows for the initial page and a data refresh."""
+    if request is not None:
+        from core.nav import safe_next_url
+
+        context = {**context, "return_to": safe_next_url(request) or context.get("return_to", "")}
+    return render_to_string("calendar/_app_list.html", context, request=request)
 
 
 @dataclass(frozen=True)

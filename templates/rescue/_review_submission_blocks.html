@@ -8,7 +8,9 @@
               <div class="muted">{{ question.title }}</div>
               {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
                 {% if question.file %}
+                  {% if question.file.pk %}
                   <a href="{% review_url 'file' league team_pk=team.pk file_pk=question.file.pk %}{% if version %}?version={{ version.pk }}{% endif %}">{{ question.file.original_name }}</a>
+                  {% else %}{{ question.file.original_name }}{% endif %}
                 {% else %}
                   <span class="muted">No file uploaded.</span>
                 {% endif %}
@@ -21,6 +23,8 @@
                 <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No answer.</span>{% endfor %}</div>
               {% elif question.type == "input" %}
                 <div class="ql-editor p-0">{{ question.answer|default:"—"|safe }}</div>
+              {% elif question.type == "saved" %}
+                <pre class="mb-0 text-wrap">{{ question.answer }}</pre>
               {% else %}
                 <div>{{ question.answer|default:"—" }}</div>
               {% endif %}

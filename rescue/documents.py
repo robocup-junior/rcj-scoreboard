@@ -1093,17 +1093,9 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
     Promoted from a per-league screen to one tournament-wide table
     (feature request: "team access [should be] a general config that
     shows a screen with all teams at once, including all leagues").
-    Filterable by league and searchable by team name entirely
-    client-side (``static/js/rescue_team_access_filter.js``, live on
-    every keystroke/select change, no server round-trip -- feature
-    request: "I dont want to click the filter button every time"): the
-    view always renders every team, and ``?league=<abbrev>``/``?q=...``
-    only seed the filter controls' *initial* value (for a deep link,
-    e.g. from the per-league Document config page, and as the no-JS
-    fallback -- with JS disabled the ``<form method="get">`` still
-    round-trips and the empty-state text still reads correctly, since
-    every team is always in the response regardless; only the pre-
-    filled control values differ from a bare visit)."""
+    League and name filters update live with JavaScript. Without it, the GET form
+    marks matching rows visible on the server. Every row remains in the response
+    so the live filter can widen the selection after JavaScript loads."""
 
     required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.RESCUE
@@ -1184,7 +1176,8 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
                 profile__team__league__in=leagues, config__kind=DocumentConfig.Kind.DOCUMENT
             ).select_related("profile")
         }
-        # Archived: link only existing portals; minting a profile here would write.
+        # Keep all rows for the live JavaScript filter. Selected filters mark
+        # matching rows visible server-side without removing the others.
         archived = self.tournament.is_archived
         rows = []
         for team in teams:
@@ -1199,6 +1192,10 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
                     "league": team.league,
                     "document": document,
                     "form": form,
+                    "visible": (
+                        (not selected_leagues or team.league.abbrev in selected_leagues)
+                        and (not q or q.lower() in team.name.lower())
+                    ),
                     "portal_url": (
                         None
                         if archived and not hasattr(team, "rescue_profile")
@@ -1215,6 +1212,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
             "league_pick": [(lg.abbrev, league_label(lg)) for lg in leagues],
             "q": q,
             "rows": rows,
+            "visible_count": sum(row["visible"] for row in rows),
         }
 
 
@@ -1261,7 +1259,17 @@ def render_version_blocks(config, document, version):
     points at the live row of its question (that is what the review download URL takes);
     ``DocumentFileServeView`` swaps in the version's storage object for ``?version=<pk>``."""
     live = {f.question_id: f for f in document.files.all()}
+
+    def kept_file(qid, entry):
+        if entry is None:
+            return None
+        return {
+            "pk": live[qid].pk if qid in live else None,
+            "original_name": entry["original_name"],
+        }
+
     blocks = []
+    shown_answers, shown_files = set(), set()
     for block in config.blocks:
         questions = []
         for question in block.get("questions", []):
@@ -1270,17 +1278,51 @@ def render_version_blocks(config, document, version):
             rendered = {
                 **question,
                 "answer": version.answers.get(qid, ""),
-                "file": (
-                    {"pk": live[qid].pk, "original_name": entry["original_name"]}
-                    if entry and qid in live
-                    else None
-                ),
+                "file": kept_file(qid, entry),
                 "errors": [],
             }
             if question.get("type") == "choice":
                 rendered["picked_labels"] = choice_labels(question, rendered["answer"])
+            elif (
+                question.get("type") == "select"
+                and rendered["answer"]
+                and not any(
+                    option.get("key") == rendered["answer"]
+                    for option in question.get("options", ())
+                )
+            ):
+                # The saved option label is unknown; retain its actual key safely.
+                rendered["type"], rendered["title"] = "saved", qid
+                rendered["answer"] = json.dumps(rendered["answer"], ensure_ascii=False)
+            if question.get("type") in DOCUMENT_FILE_QUESTION_TYPES:
+                shown_files.add(qid)
+            elif question.get("type") != "explanationOnly":
+                shown_answers.add(qid)
             questions.append(rendered)
         blocks.append({**block, "questions": questions})
+    # Versions predate form snapshots: retain the stored IDs and values, without
+    # presenting a current or invented label as the removed question's old wording.
+    remaining = [
+        {
+            "question_id": qid,
+            "title": qid,
+            "type": "saved",
+            "answer": json.dumps(version.answers[qid], ensure_ascii=False, indent=2),
+        }
+        for qid in sorted(set(version.answers) - shown_answers)
+    ]
+    remaining += [
+        {
+            "question_id": entry["question_id"],
+            "title": entry["question_id"],
+            "type": "file",
+            "file": kept_file(entry["question_id"], entry),
+        }
+        for entry in version.files
+        if entry["question_id"] not in shown_files
+    ]
+    if remaining:
+        blocks.append({"title": "Saved content outside the current form", "questions": remaining})
     return blocks
 
 
@@ -1629,9 +1671,12 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
             staff = self.staff_can(Cap.DOCS_CONFIGURE)
-            if document.submitted_at and not document.versions.exists():
-                # A hand-in saved before versions were kept: keep it as the first version.
-                document.record_version(late=document.late, at=document.submitted_at)
+            if (
+                document.submitted_at or document.answers or document.files.exists()
+            ) and not document.versions.exists():
+                # Migrated Rescue content can lack a submission timestamp. Preserve it
+                # before replacement, using this save time when its original time is unknown.
+                document.record_version(late=document.late, at=document.submitted_at or now)
             # A hand-in after the deadline is accepted (``accept_late``) and marked late,
             # with the host's penalty if any. Staff edits are never marked late.
             if not staff and document.is_late(config, at=now):

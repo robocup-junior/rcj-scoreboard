@@ -4,11 +4,12 @@ from io import StringIO
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
 
 from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from soccer.models import LeagueInspectionProfile
+from soccer.models import InspectionPoint, LeagueInspectionProfile
 from soccer.tests.factories import InspectionFactory, LeagueInspectionProfileFactory, RobotFactory
 
 pytestmark = pytest.mark.django_db
@@ -34,18 +35,28 @@ def test_dry_run_changes_nothing():
 
 def test_apply_renames_sets_the_key_switches_the_category_and_keeps_the_code():
     league = LeagueFactory(name="Soccer Entry Lightweight", abbrev="E1LW")
-    LeagueInspectionProfileFactory(league=league, category="infrared", robots_per_team=1)
+    profile = LeagueInspectionProfileFactory(
+        pk=9001, league=league, category="infrared", robots_per_team=1
+    )
+    point = league.inspection_points.get(active=True)
+    assert profile.pk != point.pk
     run("--apply")
     league.refresh_from_db()
     assert league.name == "Soccer Entry Infrared"
     assert league.catalog_key == "soccer_entry_infrared"
     assert league.abbrev == "E1LW"
     assert league.inspection_profile.category == "entry_ir"
-    entries = LogEntry.objects.filter(object_pk=str(league.pk), action=LogEntry.Action.UPDATE)
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(League),
+        object_pk=str(league.pk),
+        action=LogEntry.Action.UPDATE,
+    )
     assert entries.exists()
     assert all(e.additional_data["tournament_id"] == league.tournament_id for e in entries)
     assert LogEntry.objects.filter(
-        object_pk=str(league.inspection_profile.pk), action=LogEntry.Action.UPDATE
+        content_type=ContentType.objects.get_for_model(InspectionPoint),
+        object_pk=str(point.pk),
+        action=LogEntry.Action.UPDATE,
     ).exists()
 
 

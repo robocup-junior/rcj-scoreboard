@@ -18,6 +18,7 @@
         <form method="post" class="photo-upload-row"
               action="{% url 'soccer:robot_inspection_clear' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
           {% csrf_token %}
+          <input type="hidden" name="inspection" value="{{ open_block.inspection.pk }}">
           <input type="text" name="clear_note" class="form-control" required maxlength="500"
                  placeholder="Why are the conditions cleared?" aria-label="Why are the conditions cleared?">
           <button type="submit" class="btn btn-outline-primary">Clear conditions</button>
