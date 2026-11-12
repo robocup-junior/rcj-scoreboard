@@ -129,12 +129,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         for sport in SPORTS_ORDERED:
             roles = [r for r in self.grantable.values() if r.sport == sport]
             if roles:
-                option_groups.append(
-                    (sport.value.title(), [(r.key, r.display_label) for r in roles])
-                )
+                option_groups.append((sport.label, [(r.key, r.display_label) for r in roles]))
 
         role_groups = [
-            {"sport": sport.value.title(), "roles": [r for r in ROLES.values() if r.sport == sport]}
+            {"sport": sport.label, "roles": [r for r in ROLES.values() if r.sport == sport]}
             for sport in SPORTS_ORDERED
         ]
         # One table: a row per person, a column per role (the old list is this table).
@@ -199,7 +197,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 "volunteer_requests": self._waiting_requests(),
                 "people_rows": people_rows,
                 "invite_cells": invite_cells,
-                "sport_pick": [(sport.value, sport.value.title()) for sport in SPORTS_ORDERED],
+                "sport_pick": [(sport.value, sport.label) for sport in SPORTS_ORDERED],
                 "role_pick": [
                     (PickGroup(group["sport"]), [(r.key, r.label) for r in group["roles"]])
                     for group in role_groups

@@ -162,10 +162,10 @@ class TournamentSettingsForm(forms.ModelForm):
         # Every role starts ticked ("default: all ticked, Host never"); ``data-opt-default`` lets
         # js/setup_options.js mark each role "default" or "changed".
         widget=PickList(noun="roles selected", option_attrs={"data-opt-default": "1"}),
-        # Rescue, OnStage, Soccer (VA-05; OnStage has no roles yet).
+        # Rescue, OnStage, Soccer (VA-05).
         choices=[
             (
-                sport.value.title(),
+                sport.label,
                 [(key, role.display_label) for key, role in ROLES.items() if role.sport == sport],
             )
             for sport in SPORTS_ORDERED

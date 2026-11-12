@@ -213,6 +213,7 @@ class VolunteerForm(_TournamentPinnedForm):
             "age",
             "country",
             "english_proficiency",
+            "review_time",
             "notes",
             "preferences",
         ]
