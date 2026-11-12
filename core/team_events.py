@@ -742,7 +742,7 @@ def overlap_warnings(
                 probe.starts_at, probe.ends_at, other.starts_at, other.ends_at
             ):
                 continue
-            label = f"another proposed event at {_span_label(other.starts_at, other.ends_at, tz)}"
+            label = f"another proposed calendar item at {_span_label(other.starts_at, other.ends_at, tz)}"
             for team_id in sorted(probe.team_ids & other.team_ids, key=names.get):
                 out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
             for shared in sorted(probe.field_ids & other.field_ids, key=field_names.get):

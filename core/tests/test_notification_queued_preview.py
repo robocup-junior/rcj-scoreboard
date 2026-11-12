@@ -139,7 +139,10 @@ def test_settings_confirm_other_queued_notifications_released_by_the_switch(
     if kind == "welcome":
         team.contacts.create(email="contact@example.test", kind="mentor")
         consent, _ = optin.record_optin(tournament, "contact@example.test", source="host")
+        # Welcome mail is queued only after the tournament first publishes something.
+        MatchFactory(stage=StageFactory(league=league))
         queued = optin.queue_welcome(consent)
+        assert queued is not None
         conf.enabled = False
     else:
         follow_url = reverse(
