@@ -91,21 +91,7 @@ WRITERS: dict[str, str] = {
     "soccer.FieldAvailability": "tournament:calendar_paint",
     "soccer.FieldHoursDay": "tournament:calendar_paint",
     "soccer.LeagueScheduleOverrides": "tournament:league_edit",
-    "rescue.RescueTeamProfile": "rescue:team_document",  # the document POST creates its profile via TeamPortalMixin
     "rescue.RescueLeagueConfig": "tournament:league_create",  # provisioning of a Rescue league
-    "rescue.CabinetFile": "rescue:cabinet_league",
-    "rescue.MaterialsSeeded": "materials:hub",  # marks that the standard items were created once
-    "rescue.TeamDocumentVersion": "rescue:team_document",  # a copy of each hand-in save
-    "rescue.DocumentFile": "rescue:team_document",
-    "rescue.DocumentAnswerImage": "rescue:team_document_upload_image",
-    "rescue.DocumentReviewer": "tournament:staff_roles",  # mirrors the reviewer grant
-    "rescue.DocumentReview": "rescue:document_review_team",
-    "rescue.ReviewBlock": "rescue:document_review_config",
-    "rescue.ReviewQuestion": "rescue:document_review_config",
-    "rescue.ReviewAssignment": "rescue:document_review_assignments",
-    "rescue.SurveyAnswer": "rescue:team_survey",
-    "rescue.SurveyFileAnswer": "rescue:team_survey",
-    "rescue.RescueReservationBooking": "rescue:team_reservation",
     "rescue.RescueTechnicalChallengeScore": "rescue:stage_technical_challenge",
 }
 

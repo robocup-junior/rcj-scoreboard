@@ -171,18 +171,12 @@ def test_bench_and_bring_in_lists_opt_in():
 
 
 def test_rescue_team_lists_are_pick_lists(tour):
-    from rescue.reservations import RescueReservationBuilderForm
-
-    from rescue.forms import RescueScheduleGeneratorForm, RescueSurveyBuilderForm
+    from rescue.forms import RescueScheduleGeneratorForm
 
     league = LeagueFactory(tournament=tour, league_type="rescue", name="Rescue Line", abbrev="RL")
     TeamFactory(league=league, name="Rescuers")
     stage = StageFactory(league=league)
-    for form in (
-        RescueSurveyBuilderForm(tournament=tour),
-        RescueReservationBuilderForm(tournament=tour),
-        RescueScheduleGeneratorForm(stage=stage),
-    ):
+    for form in (RescueScheduleGeneratorForm(stage=stage),):
         assert isinstance(form.fields["teams"].widget, PickList)
         html = str(form["teams"])
         assert "data-picklist" in html and "Rescuers" in html
