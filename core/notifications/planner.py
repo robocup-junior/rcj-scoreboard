@@ -190,6 +190,8 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
     parts = []
     if new.get("start") != old.get("start"):
         parts.append(f"moved from {fmt_when(old.get('start'), tz)} to {when}")
+    if "end" in old and new.get("end") != old.get("end") and new.get("end"):
+        parts.append(f"ends at {fmt_when(new['end'], tz)}")
     if new.get("field") != old.get("field"):
         parts.append(
             f"{word} changed from {old.get('field') or 'none yet'} to "
@@ -279,6 +281,16 @@ def plan_recipient(
         existed = key in states
         st = state_for(item)
         fingerprint = {**item.fp, "_scope": list(item.scope)}
+        # Existing Soccer fingerprints predate end times. Seed their baseline silently
+        # on first observation so deployment does not announce every existing match.
+        if (
+            existed
+            and key.startswith(("soccer.match:", "soccer.assign:"))
+            and st.notified_fp is not None
+            and "end" not in st.notified_fp
+            and "end" in fingerprint
+        ):
+            st.notified_fp = {**st.notified_fp, "end": fingerprint["end"]}
         st.title, st.current_fp = item.title[:TITLE_MAX], fingerprint
         if is_new:
             st.notified_fp, st.pending_since = fingerprint, None

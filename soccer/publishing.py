@@ -143,6 +143,8 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
                 todo.append(match)
         if todo:
             publishing = action != UNPUBLISH
+            if publishing:
+                _seed_legacy_notice_ends(tournament, todo)
             fields = {
                 "visibility": Visibility.PUBLISHED if publishing else Visibility.INTERNAL,
                 "published_at": now if publishing else None,
@@ -162,6 +164,61 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
             if publishing:
                 _after_publish(tournament)
     return result
+
+
+def _seed_legacy_notice_ends(tournament, matches) -> None:
+    """Preserve recoverable pre-upgrade recipient baselines before replacing snapshots."""
+    import datetime as dt
+
+    from django.db.models import Q
+    from django.utils.dateparse import parse_datetime
+
+    from core.notification_models import NotifiedItemState
+
+    durations = {}
+    for match in matches:
+        snap = match.published_snapshot
+        if not match.is_published or snap is None:
+            continue
+        seconds = snap.get("effective_duration", snap.get("duration"))
+        if seconds is not None:
+            durations[match.pk] = dt.timedelta(seconds=seconds)
+    if not durations:
+        return
+    changed = []
+    ids = list(durations)
+    # Keep each portable OR query comfortably below SQLite's expression-depth limit.
+    for offset in range(0, len(ids), 200):
+        scope = Q()
+        for pk in ids[offset : offset + 200]:
+            scope |= Q(item_key__startswith=f"soccer.match:{pk}:") | Q(
+                item_key__startswith=f"soccer.assign:{pk}:"
+            )
+        states = (
+            NotifiedItemState.objects.select_for_update()
+            .filter(scope, tournament=tournament, notified_fp__isnull=False)
+            .exclude(notified_fp__has_key="end")
+        )
+        for state in states:
+            parts = state.item_key.split(":", 2)
+            if len(parts) != 3 or not parts[1].isdigit() or int(parts[1]) not in durations:
+                continue
+            if state.notified_fp is None or "end" in state.notified_fp:
+                continue
+            duration = durations[int(parts[1])]
+            for name in ("notified_fp", "current_fp"):
+                fingerprint = getattr(state, name)
+                if fingerprint is None or "end" in fingerprint:
+                    continue
+                start = parse_datetime(fingerprint.get("start") or "")
+                setattr(
+                    state,
+                    name,
+                    {**fingerprint, "end": (start + duration).isoformat() if start else None},
+                )
+            changed.append(state)
+    if changed:
+        NotifiedItemState.objects.bulk_update(changed, ["notified_fp", "current_fp"])
 
 
 def changed_matches(tournament, *, stage=None, match_ids=None) -> list[Match]:

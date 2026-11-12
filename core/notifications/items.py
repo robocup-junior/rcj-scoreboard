@@ -91,6 +91,15 @@ def display_opponent(name: str, known: bool) -> str:
     return humanize_placeholder(name)
 
 
+def _soccer_match_end(match):
+    """The published end time, including the league or tournament default."""
+    if match.scheduled_start is None:
+        return None
+    from soccer.scheduling import effective_match_duration
+
+    return _iso(match.scheduled_start + effective_match_duration(match))
+
+
 @provider
 def soccer_team_items(tournament) -> list[Item]:
     from soccer.models import Match
@@ -103,7 +112,13 @@ def soccer_team_items(tournament) -> list[Item]:
     matches = published_view(
         Match.objects.published()
         .filter(stage__league__tournament=tournament, is_bye=False)
-        .select_related("field", "home_team", "away_team", "stage")
+        .select_related(
+            "field",
+            "home_team",
+            "away_team",
+            "stage__league__schedule_overrides",
+            "stage__league__tournament__schedule_template",
+        )
     )
     items = []
     for match in matches:
@@ -119,6 +134,7 @@ def soccer_team_items(tournament) -> list[Item]:
                     start=match.scheduled_start,
                     fp={
                         "start": _iso(match.scheduled_start),
+                        "end": _soccer_match_end(match),
                         "field": match.field.name if match.field else "",
                         "opponent": name,
                         "opponent_known": known,
@@ -148,7 +164,13 @@ def soccer_referee_items(tournament) -> list[Item]:
     matches = list(
         Match.objects.published()
         .filter(stage__league__tournament=tournament)
-        .select_related("field", "home_team", "away_team", "stage")
+        .select_related(
+            "field",
+            "home_team",
+            "away_team",
+            "stage__league__schedule_overrides",
+            "stage__league__tournament__schedule_template",
+        )
         .prefetch_related("match_referees")
     )
     assigned = {}
@@ -177,6 +199,7 @@ def soccer_referee_items(tournament) -> list[Item]:
                     start=match.scheduled_start,
                     fp={
                         "start": _iso(match.scheduled_start),
+                        "end": _soccer_match_end(match),
                         "field": match.field.name if match.field else "",
                         "home": home,
                         "away": away,
