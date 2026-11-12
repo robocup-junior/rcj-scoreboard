@@ -83,7 +83,7 @@ def _host(world):
 
 def _reviewer(world):
     """A rescue-wide reviewer grant, mirrored into per-league reviewer rows."""
-    from rescue.documents import sync_reviewer_rows
+    from documents.models import sync_reviewer_rows
 
     user = UserFactory()
     StaffGrant.objects.create(user=user, tournament=world["tournament"], role="rescue.reviewer")

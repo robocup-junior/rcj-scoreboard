@@ -60,8 +60,8 @@ Two allowlist tiers, matching the two current call sites' trust levels:
   reviewers -- a stored-XSS path if unsanitized. Includes ``img``, but the
   team posts the raw HTML, so ``src`` is whatever the client sent: it is
   kept only when it is a relative path resolving to the
-  ``rescue:document_answer_image`` capability route (what
-  ``rescue.documents.RescueDocumentAnswerImageUploadView`` returns), so a
+  ``documents:answer_image`` capability route (what the
+  portal's image upload view returns), so a
   submitted answer can never hotlink an external host (tracking pixels,
   content swapped after review, mixed content). External links forced to
   ``rel="noopener noreferrer nofollow" target="_blank"`` so a submitted
@@ -169,7 +169,7 @@ _HOST_ALLOWED_ATTRS = {
 #: The one URL name an answer ``<img src>`` may point at -- see the module
 #: docstring. Resolved, not prefix-matched, so ``..``/encoded tricks that
 #: land anywhere else are rejected.
-ANSWER_IMAGE_URL_NAME = "rescue:document_answer_image"
+ANSWER_IMAGE_URL_NAME = "documents:answer_image"
 
 
 def _is_answer_image_src(value: str) -> bool:

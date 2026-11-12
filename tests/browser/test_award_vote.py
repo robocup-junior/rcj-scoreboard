@@ -5,11 +5,11 @@ import os
 import re
 
 from playwright.sync_api import expect
-
-from core.tests.factories import LeagueFactory, TeamFactory
 from rescue.documents import DocumentConfig
 from rescue.materials import seed_wide_item
 from rescue.portal import get_or_create_team_profile
+
+from core.tests.factories import LeagueFactory, TeamFactory
 from tests.browser.conftest import assert_no_console_errors
 
 

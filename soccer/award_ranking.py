@@ -12,8 +12,8 @@ from decimal import Decimal, InvalidOperation
 
 from core.models import League, Stage, Team
 from core.stage_summary import fixture_summaries
-from rescue.documents import DocumentConfig
-from rescue.review import compute_material_scores
+from documents.models import Document
+from documents.scoring import compute_document_scores
 from soccer.models import SOCCER_LEAGUE_APP, AwardScore
 from soccer.ranking import stage_ranking
 
@@ -142,16 +142,11 @@ def award_ranking(league: League) -> AwardRanking:
     """The league's ranking: a fixed number of queries per league and material."""
     scoring = scoring_for(league.tournament)
     places = gameplay_places(league)
-    configs = list(
-        DocumentConfig.objects.filter(league=league, enabled=True)
-        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
-        .order_by("order", "id")
-    )
+    configs = list(Document.objects.on().filter(league=league).order_by("order", "id"))
     unscored = [c for c in configs if c.is_unscored]
     counted = [c for c in configs if c.counts_toward_ranking and not c.is_unscored]
     review_only = [c for c in configs if not c.counts_toward_ranking and not c.is_unscored]
-    scores = {c.pk: compute_material_scores(c) for c in configs}
+    scores = {c.pk: compute_document_scores(c) for c in configs}
     criteria = [c.value for c in AwardScore.Criterion]
     hand = {}
     for team_id, criterion, points in AwardScore.objects.filter(team__league=league).values_list(

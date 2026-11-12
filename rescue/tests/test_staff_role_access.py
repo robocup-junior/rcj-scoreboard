@@ -4,7 +4,6 @@ import pytest
 from django.urls import reverse
 
 from core.models import League, StaffGrant
-from core.roles import REVIEWER_ROLE
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -12,7 +11,6 @@ from core.tests.factories import (
     UserFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from rescue.documents import DocumentReviewer, sync_reviewer_rows
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 
 pytestmark = pytest.mark.django_db
@@ -56,33 +54,6 @@ def test_committee_opens_maps_and_runs(client, stage):
 def test_soccer_committee_cannot_open_rescue_maps(client, stage):
     _login(client, stage, "soccer.committee")
     assert client.get(reverse("rescue:stage_maps", kwargs=_kwargs(stage))).status_code == 403
-
-
-def test_reviewer_rows_mirror_grants_and_revoke_only_mirrored(stage):
-    tournament = stage.league.tournament
-    mirrored, manual = UserFactory(), UserFactory()
-    other = LeagueFactory(tournament=tournament, abbrev="RM", league_type=League.Type.RESCUE)
-    DocumentReviewer.objects.create(user=manual, league=stage.league)
-
-    sync_reviewer_rows(tournament)  # no grants: nothing happens
-    assert not DocumentReviewer.objects.filter(user=mirrored).exists()
-
-    for user in (mirrored, manual):
-        StaffGrant.objects.create(user=user, tournament=tournament, role=REVIEWER_ROLE)
-    sync_reviewer_rows(tournament)
-    sync_reviewer_rows(tournament)  # idempotent
-    assert DocumentReviewer.objects.filter(user=mirrored, via_grant=True).count() == 2
-    assert DocumentReviewer.objects.get(user=manual, league=stage.league).via_grant is False
-    assert DocumentReviewer.objects.get(user=manual, league=other).via_grant is True
-
-    for user in (mirrored, manual):
-        grant = StaffGrant.objects.get(user=user, tournament=tournament, role=REVIEWER_ROLE)
-        grant.delete()
-        sync_reviewer_rows(tournament, revoked=grant)
-    assert not DocumentReviewer.objects.filter(user=mirrored).exists()
-    assert list(DocumentReviewer.objects.filter(user=manual)) == [
-        DocumentReviewer.objects.get(user=manual, league=stage.league)
-    ]
 
 
 def test_judge_has_no_rescue_pages(client, stage):

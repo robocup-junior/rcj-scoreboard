@@ -6,9 +6,9 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import TournamentFactory, UserFactory
+from documents.tests.factories import ReviewerFactory
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import (
-    RescueDocumentReviewerFactory,
     RescueMapFactory,
     RescueRunFactory,
 )
@@ -56,7 +56,7 @@ def _user(actor, tournament, stage):
     if actor == "no_role":
         return UserFactory()
     if actor == "reviewer":
-        return RescueDocumentReviewerFactory(league=stage.league).user
+        return ReviewerFactory(league=stage.league).user
     raise ValueError(f"Unknown actor: {actor}")
 
 

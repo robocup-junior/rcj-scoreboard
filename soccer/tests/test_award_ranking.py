@@ -4,14 +4,9 @@ from decimal import Decimal
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from rescue.documents import DocumentReviewer, TeamDocument
-from rescue.materials import ensure_soccer_materials
-from rescue.portal import get_or_create_team_profile
-from rescue.review import DocumentReview, compute_material_scores
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
 
@@ -20,98 +15,13 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def league():
-    league = LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
-    ensure_soccer_materials(league)
-    return league
-
-
-def _pk(league, key):
-    from rescue.tests.factories import item_pk
-
-    return item_pk(league, key)
-
-
-def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
-    """A review of ``team``'s ``kind`` giving each question the level in ``levels`` (by order)."""
-    from rescue.documents import DocumentConfig
-
-    config = DocumentConfig.objects.get(league=league, template_key=kind)
-    reviewer = reviewer or UserFactory()
-    DocumentReviewer.objects.get_or_create(user=reviewer, league=league)
-    document, _ = TeamDocument.objects.get_or_create(
-        profile=get_or_create_team_profile(team), config=config
-    )
-    questions = [q for b in config.review_blocks.all() for q in b.questions.all()]
-    scores = {str(q.id): levels[i] for i, q in enumerate(questions)}
-    return DocumentReview.objects.create(
-        document=document,
-        reviewer=reviewer,
-        scores=scores,
-        submitted_at=timezone.now() if submitted else None,
-    )
-
-
-def _score(league, team, kind):
-    from rescue.documents import DocumentConfig
-
-    config = DocumentConfig.objects.get(league=league, template_key=kind)
-    return compute_material_scores(config)[team.pk]["score"]
+    return LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
 
 
 def test_table_1_points():
     scoring = ar.scoring_for(TournamentFactory())
     points = [ar.gameplay_points(p, scoring) for p in (1, 2, 3, 4, 19, 28, 40, None)]
     assert points == [30, 27, 25, 24, 9, 0, 0, 0]
-
-
-def test_absolute_scores_follow_the_published_maxima(league):
-    team = TeamFactory(league=league)
-    # TDP: four items at the top level (5) and both bonus items (1 each): 5 + 2 = 7.
-    _review(league, team, "tdp", [5, 5, 5, 5, 1, 1])
-    assert _score(league, team, "tdp") == Decimal("7.00")
-    # Half marks: items at level 3 of 5 give 3/5 of the 5 core points; one bonus gives 1.
-    other = TeamFactory(league=league)
-    _review(league, other, "tdp", [3, 3, 3, 3, 1, 0])
-    assert _score(league, other, "tdp") == Decimal("4.00")
-    # Poster: six items at the top level give 5; video: one yes gives 1.
-    _review(league, team, "poster", [5] * 6)
-    _review(league, team, "video", [1])
-    assert _score(league, team, "poster") == Decimal("5.00")
-    assert _score(league, team, "video") == Decimal("1.00")
-
-
-def test_drafts_and_strangers_do_not_count_and_scores_average(league):
-    team = TeamFactory(league=league)
-    _review(league, team, "poster", [5] * 6, submitted=False)
-    assert _score(league, team, "poster") == 0
-    _review(league, team, "poster", [5] * 6)
-    _review(league, team, "poster", [1] * 6)
-    assert _score(league, team, "poster") == Decimal("3.00")  # the average level is 3 of 5
-    document = TeamDocument.objects.get(profile__team=team, config__template_key="poster")
-    document.penalty_percent = 20
-    document.save()
-    assert _score(league, team, "poster") == Decimal("2.40")
-
-
-def test_the_total_is_a_plain_sum_and_review_only_is_not_added(league, monkeypatch):
-    team = TeamFactory(league=league, name="A")
-    rival = TeamFactory(league=league, name="B")
-    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 19, rival.pk: 1})
-    _review(league, team, "tdp", [5, 5, 5, 5, 1, 1])  # 7
-    _review(league, team, "poster", [5] * 6)  # 5
-    _review(league, team, "video", [1])  # 1
-    _review(league, team, "journal", [5, 5, 5])  # review only: not added
-    for criterion, points in (("interview", 3), ("sportsmanship", 2), ("community", 5)):
-        AwardScore.objects.create(team=team, criterion=criterion, points=points)
-    ranking = ar.award_ranking(league)
-    by_name = {row.team.name: row for row in ranking.rows}
-    # 9 (place 19) + 7 + 1 + 5 + 3 + 2 + 5, the example row of the rubric.
-    assert by_name["A"].total == 32
-    assert by_name["A"].unscored == {_pk(league, "journal"): True}  # reviewed, no number (V4-16)
-    assert _pk(league, "journal") not in by_name["A"].materials and not by_name["A"].review_only
-    assert by_name["B"].total == 30  # the winner of the gameplay only
-    assert [row.team.name for row in ranking.rows] == ["A", "B"]
-    assert [row.rank for row in ranking.rows] == [1, 2]
 
 
 def test_a_tie_goes_to_the_better_gameplay_place(league, monkeypatch):
@@ -283,3 +193,50 @@ def test_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
     report_match(final.matches.get(), 1, 0)
     places = ar.gameplay_places(league)
     assert sorted((p, seeds[t]) for t, p in places.items()) == [(1, 1), (2, 2), (3, 3), (4, 4)]
+
+
+def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, monkeypatch):
+    from django.utils import timezone
+
+    from documents.tests.factories import (
+        DocumentFactory,
+        ReviewBlockFactory,
+        ReviewerFactory,
+        ReviewFactory,
+        ReviewQuestionFactory,
+        SubmissionFactory,
+    )
+
+    team = TeamFactory(league=league, name="A")
+    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 28})  # no gameplay points
+    reviewer = ReviewerFactory(league=league).user
+    scored = {}
+    for name, counts, unscored in (
+        ("TDP", True, False),
+        ("Journal", False, False),
+        ("Vote", False, True),
+    ):
+        document = DocumentFactory(
+            league=league,
+            name=name,
+            requirement="required",
+            counts_toward_ranking=counts,
+            score_mode="absolute",
+            scoring={"unscored": unscored},
+        )
+        block = ReviewBlockFactory(league=league, document=document)
+        question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=7)
+        ReviewFactory(
+            submission=SubmissionFactory(team=team, document=document),
+            reviewer=reviewer,
+            scores={str(question.id): 7},
+            submitted_at=timezone.now(),
+        )
+        scored[name] = document
+
+    ranking = ar.award_ranking(league)
+    [row] = ranking.rows
+    assert row.materials == {scored["TDP"].pk: Decimal("7.00")}
+    assert row.review_only == {scored["Journal"].pk: Decimal("7.00")}
+    assert row.unscored == {scored["Vote"].pk: True}
+    assert row.total == 7

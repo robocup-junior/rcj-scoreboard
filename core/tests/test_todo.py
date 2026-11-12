@@ -359,23 +359,6 @@ def rescue(tournament):
     return league
 
 
-def test_rescue_document_deadline_drives_urgency(rescue):
-    from rescue.documents import DocumentConfig
-
-    item = _by_step(_items(rescue), "documents")
-    assert item.required
-    assert item.due is None
-    assert item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
-    deadline = datetime.datetime(2099, 3, 1, 12, tzinfo=UTC)
-    rescue_factories.RescueDocumentConfigFactory(league=rescue, default_deadline=deadline)
-    item = _by_step(_items(rescue), "documents")
-    assert item.due == deadline
-    assert not item.done
-    late = _by_step(_items(rescue, now=deadline + datetime.timedelta(days=1)), "documents")
-    assert late.done
-    assert DocumentConfig.objects.filter(league=rescue).count() == 1
-
-
 def test_rescue_setup_items_and_main_stage_map(rescue):
     items = _items(rescue)
     stage = rescue.stages.get(name="Main competition")

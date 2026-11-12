@@ -9,8 +9,8 @@ below is gated by a ``Cap`` (``mail.send`` / ``mail.templates.manage``), scoped 
 
 Click/open tracking (``MailClickTrackingView`` / ``MailOpenTrackingView``)
 is the one pair of views here that is deliberately public/unauthenticated
-— ``tracking_token`` is the entire security boundary, same shape as
-``rescue.portal``'s team self-service token. Neither view ever raises or
+— ``tracking_token`` is the entire security boundary, a bearer
+capability. Neither view ever raises or
 differentiates its response on an unknown token (visibility-safe, same
 pattern as ``core.auth_views``'s enumeration-safe login flow).
 
@@ -154,7 +154,7 @@ def _open_connection(connection) -> None:
 def _build_variables(team, tournament) -> dict:
     """Standard variable bag available to every template, independent of
     whether a click-tracked link is used."""
-    from rescue.materials import team_deadline_text
+    from documents.deadlines import team_deadline_text
 
     return {
         "team_name": team.name,
@@ -173,9 +173,9 @@ def _prepare_portal_link(request, team, tracking_token, *texts) -> tuple[str, di
     """
     if not any("${portal_url}" in (text or "") for text in texts):
         return "", {}
-    from rescue.portal import team_portal_url
+    from documents.portal import portal_url
 
-    raw_url = team_portal_url(request, team)
+    raw_url = request.build_absolute_uri(portal_url(team))
     link_key = secrets.token_urlsafe(8)
     click_url = request.build_absolute_uri(
         reverse("core:mail_click", kwargs={"token": tracking_token, "link_key": link_key})

@@ -31,7 +31,7 @@ from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 logger = logging.getLogger(__name__)
 
 # URL namespaces mounted under /t/<slug>/ whose `slug` kwarg names a tournament.
-_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer", "rescue", "materials"})
+_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer", "rescue", "documents"})
 
 _EMPTY_NAV = {
     "nav_tournaments": [],
@@ -54,8 +54,6 @@ _EMPTY_NAV = {
     "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
     "nav_filtered_lists": frozenset(),
-    "nav_my_reviews_url": None,
-    "nav_my_materials_reviews_url": None,
     # Which sidebar section the current page belongs to (core.nav_sections).
     "nav_section_key": None,
     # The topbar trail after the tournament (core.crumbs.Crumb).
@@ -104,8 +102,6 @@ def draft_count(user, slug, snapshot) -> int:
 def _tournament_context(user, slug, is_region_admin, match, section_key):
     """Signed-in tournament context, plus the page's league and the per-league caps lookup
     (both reused by the breadcrumb trail)."""
-    from rescue.models import DocumentReviewer
-
     membership_role = (
         TournamentMembership.objects.filter(user=user, tournament__slug=slug)
         .values_list("role", flat=True)
@@ -156,18 +152,6 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         if value
     }
     is_referee = is_linked_referee(user, slug)
-    if snapshot.everything:
-        # A host's snapshot skips grants, but a host may still hold a reviewer grant.
-        reviewed_sports = set(
-            DocumentReviewer.objects.filter(
-                user=user, league__in=rescue_league_ids + soccer_league_ids
-            ).values_list("league__league_type", flat=True)
-        )
-    else:
-        reviewed_sports = set(snapshot.reviewed_sports)
-    is_reviewer = League.Type.RESCUE in reviewed_sports
-    is_materials_reviewer = League.Type.SOCCER in reviewed_sports
-
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_sports": sport_tree(
@@ -200,14 +184,6 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         ),
         "nav_filtered_lists": filtered_lists,
         "nav_draft_count": draft_count(user, slug, snapshot),
-        "nav_my_reviews_url": (
-            reverse("rescue:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
-        ),
-        "nav_my_materials_reviews_url": (
-            reverse("materials:my_reviews", kwargs={"slug": slug})
-            if is_materials_reviewer
-            else None
-        ),
     }
     ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:

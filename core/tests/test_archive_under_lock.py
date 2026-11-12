@@ -37,13 +37,9 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
 )
 from rescue.models import RescueField, RescueRound, RescueRun
-from rescue.portal import get_or_create_team_profile
-from rescue.reservations import RescueReservationBooking, ReservationError, book_slot
 from rescue.run_writes import run_version
 from rescue.tests.factories import (
     RescueMapFactory,
-    RescueReservationFactory,
-    RescueReservationSlotFactory,
     RescueRunFactory,
 )
 from soccer.assignments import (
@@ -956,41 +952,3 @@ def test_rescue_schedule_save_refuses_an_archive_after_dispatch(
     response = host_client.post(_rescue_url("stage_schedule", stage), {"action": "execute"})
     _assert_locked_page(response)
     assert not RescueRun.objects.filter(stage=stage).exists()
-
-
-@both
-def test_rescue_portal_link_regenerate_rechecks_the_archive_under_the_lock(
-    host_client, tournament, dispatch_sees_live, archived
-):
-    team = TeamFactory(league=_rescue_stage(tournament).league)
-    profile = get_or_create_team_profile(team)
-    before = profile.access_token
-    url = reverse(
-        "rescue:team_portal_regenerate", kwargs={"slug": tournament.slug, "team_pk": team.pk}
-    )
-    _settle(tournament, archived)
-    response = host_client.post(url)
-    profile.refresh_from_db()
-    if archived:
-        _assert_locked_page(response)
-        assert profile.access_token == before
-    else:
-        assert response.status_code == 302
-        assert profile.access_token != before
-
-
-@both
-def test_rescue_slot_booking_rechecks_the_archive_under_the_lock(archived):
-    reservation = RescueReservationFactory()
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=2)
-    team = TeamFactory(
-        league=LeagueFactory(tournament=reservation.tournament, league_type=League.Type.RESCUE)
-    )
-    _settle(reservation.tournament, archived)
-    if archived:
-        # ReservationError is the refusal the portal's booking page already shows.
-        with pytest.raises(ReservationError, match="archived"):
-            book_slot(slot, team)
-        assert not RescueReservationBooking.objects.exists()
-    else:
-        assert book_slot(slot, team).slot_id == slot.pk

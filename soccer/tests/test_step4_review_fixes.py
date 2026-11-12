@@ -5,16 +5,13 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from rescue.materials import ensure_soccer_materials
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def league():
-    league = LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
-    ensure_soccer_materials(league)
-    return league
+    return LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
 
 
 @pytest.fixture

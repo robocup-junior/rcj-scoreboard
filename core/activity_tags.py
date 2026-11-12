@@ -311,27 +311,24 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "soccer.AwardScore": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    "rescue.DocumentConfig": Tags(SETUP, leagues=("league_id",)),
-    "rescue.TeamDocument": Tags(
-        SETUP, leagues=("profile__team__league_id",), teams=("profile__team_id",)
+    "documents.Document": Tags(SETUP, leagues=("league_id",)),
+    "documents.Submission": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
+    "documents.SubmissionFile": Tags(
+        SETUP, leagues=("submission__team__league_id",), teams=("submission__team_id",)
     ),
-    "rescue.DocumentFile": Tags(
-        SETUP,
-        leagues=("document__profile__team__league_id",),
-        teams=("document__profile__team_id",),
+    "documents.Reviewer": Tags(ACCESS, leagues=("league_id",)),
+    "documents.Review": Tags(
+        SETUP, leagues=("submission__team__league_id",), teams=("submission__team_id",)
     ),
-    "rescue.DocumentReviewer": Tags(ACCESS, leagues=("league_id",)),
-    "rescue.DocumentReview": Tags(
-        SETUP,
-        leagues=("document__profile__team__league_id",),
-        teams=("document__profile__team_id",),
-    ),
-    "rescue.ReviewBlock": Tags(SETUP, leagues=("league_id",)),
-    "rescue.ReviewQuestion": Tags(SETUP, leagues=("review_block__league_id",)),
-    "rescue.ReviewAssignment": Tags(
+    "documents.ReviewBlock": Tags(SETUP, leagues=("league_id",)),
+    "documents.ReviewQuestion": Tags(SETUP, leagues=("review_block__league_id",)),
+    "documents.ReviewAssignment": Tags(
         ACCESS, leagues=("review_block__league_id",), teams=("team_id",)
     ),
-    "rescue.RescueTeamProfile": Tags(ACCESS, leagues=("team__league_id",), teams=("team_id",)),
+    "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
+    "documents.Survey": Tags(SETUP, leagues=("leagues__id",), teams=("teams__id",)),
+    "documents.SurveyAnswer": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
+    "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),
 }
 
 
@@ -504,19 +501,10 @@ def _token_event(action: int, changes: Mapping, state: Mapping) -> str | None:
     return None
 
 
-def _portal_link_event(action: int, changes: Mapping, state: Mapping) -> str | None:
-    """A team portal link is issued with the team (not an event of its own) and re-issued when
-    a host regenerates its token."""
-    if action == UPDATE and "portal_token" in changes:
-        return "link_issued"
-    return None
-
-
 _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.Match": _match_event,
     "soccer.MatchReferee": _on_create_delete("referee_assigned", "referee_removed"),
     "soccer.MatchCapabilityToken": _token_event,
-    "core.Team": _portal_link_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
     "core.StaffGrant": _on_create_delete("role_granted", "role_revoked"),

@@ -5,11 +5,11 @@ import re
 
 from django.core import mail
 from playwright.sync_api import expect
+from rescue.documents import DocumentConfig
+from rescue.materials import use_standard_items
 
 from core.models import TeamContact
 from core.tests.factories import TeamFactory
-from rescue.documents import DocumentConfig
-from rescue.materials import use_standard_items
 from tests.browser.conftest import assert_no_console_errors
 
 

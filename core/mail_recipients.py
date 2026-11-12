@@ -139,39 +139,34 @@ def _person(name, email):
     return {"name": name, "email": (email or "").strip()}
 
 
-def _rescue_missing_items(tournament, names=None) -> dict[int, list[str]]:
-    """Mail state for Rescue's document and the wider items its portal already exposes.
-    Keep submission content from before timestamps existed complete too."""
-    from rescue.documents import DocumentConfig, TeamDocument
+def _missing_items(tournament, names=None) -> dict[int, list[str]]:
+    """``{team pk: [document names]}`` of the documents each team still has to hand in, for the
+    documents that are on. ``names`` narrows it to those names (blank: every document). A team
+    that has handed in everything is a key with an empty list, so the caller can tell
+    "complete" from "has no documents". A hand-in counts once it has a time, an answer or a
+    file."""
+    from documents.models import Document, Submission
 
-    configs = DocumentConfig.objects.filter(
-        Q(league__league_type=League.Type.RESCUE)
-        | (
-            Q(league__isnull=True, sport__in=["", League.Type.RESCUE])
-            & ~Q(kind=DocumentConfig.Kind.DOCUMENT)
-        ),
-        tournament=tournament,
-        enabled=True,
-    ).exclude(requirement=DocumentConfig.Requirement.OFF)
+    documents = Document.objects.on().filter(tournament=tournament)
     if names:
-        configs = configs.filter(name__in=names)
-    configs = list(configs)
-    if not configs:
-        return {}
-    submitted = set(
-        TeamDocument.objects.filter(config__in=configs)
+        documents = documents.filter(name__in=names)
+    by_league: dict[int, list] = {}
+    for document in documents.order_by("order", "id"):
+        by_league.setdefault(document.league_id, []).append(document)
+    handed_in = set(
+        Submission.objects.filter(document__in=documents)
         .filter(Q(submitted_at__isnull=False) | ~Q(answers={}) | Q(files__isnull=False))
-        .values_list("profile__team_id", "config_id")
+        .values_list("team_id", "document_id")
     )
     return {
         team_id: [
-            config.name
-            for config in configs
-            if config.league_id in (None, league_id) and (team_id, config.pk) not in submitted
+            document.name
+            for document in by_league.get(league_id, [])
+            if (team_id, document.pk) not in handed_in
         ]
-        for team_id, league_id in Team.objects.filter(
-            league__tournament=tournament, league__league_type=League.Type.RESCUE
-        ).values_list("pk", "league_id")
+        for team_id, league_id in Team.objects.filter(league__tournament=tournament).values_list(
+            "pk", "league_id"
+        )
     }
 
 
@@ -186,11 +181,8 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
     handin = rule.get("handin") or HANDIN_ANY
     excluded = {int(i) for i in rule.get("excluded") or []}
 
-    from rescue.materials import missing_items_by_team
-
     names = rule.get("items") if handin != HANDIN_ANY else None
-    missing = missing_items_by_team(tournament, names)
-    missing.update(_rescue_missing_items(tournament, names))
+    missing = _missing_items(tournament, names)
     teams = (
         Team.objects.filter(pk__in=resolved["teams"])
         .select_related("league")
@@ -281,23 +273,12 @@ def rule_from_post(post, tournament=None) -> dict:
 
 
 def handin_item_names(tournament) -> list[str]:
-    """The mail filter's enabled Soccer/Rescue items, including Rescue league documents."""
-    from rescue.documents import DocumentConfig
+    """The mail filter's documents that are on, by name, once each."""
+    from documents.models import Document
 
     names = (
-        DocumentConfig.objects.filter(
-            Q(league__league_type=League.Type.RESCUE)
-            | (
-                ~Q(kind=DocumentConfig.Kind.DOCUMENT)
-                & (
-                    Q(league__league_type=League.Type.SOCCER)
-                    | Q(league__isnull=True, sport__in=["", League.Type.SOCCER, League.Type.RESCUE])
-                )
-            ),
-            tournament=tournament,
-            enabled=True,
-        )
-        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        Document.objects.on()
+        .filter(tournament=tournament)
         .order_by("order", "id")
         .values_list("name", flat=True)
     )

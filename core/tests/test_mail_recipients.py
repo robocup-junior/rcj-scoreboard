@@ -17,8 +17,7 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRoleFactory,
 )
-from rescue.materials import seed_item
-from rescue.tests.factories import RescueTeamDocumentFactory, RescueTeamProfileFactory
+from documents.tests.factories import DocumentFactory, SubmissionFactory
 from soccer.models import RefereeLeagueEligibility
 from soccer.tests.factories import RefereeFactory
 
@@ -31,8 +30,8 @@ def world():
     se = LeagueFactory(tournament=t, abbrev="SE", league_type="soccer")
     sl = LeagueFactory(tournament=t, abbrev="SL", league_type="soccer")
     rl = LeagueFactory(tournament=t, abbrev="RL", league_type="rescue")
-    poster, _ = seed_item(se, "poster")
-    seed_item(se, "video")
+    poster = DocumentFactory(league=se, name="Poster", requirement="required")
+    DocumentFactory(league=se, name="Short-form video")
     done = TeamFactory(league=se, name="Done")
     gap = TeamFactory(league=se, name="Gap")
     other = TeamFactory(league=sl, name="Lightweight")
@@ -40,9 +39,7 @@ def world():
     for team, kind in ((done, "mentor"), (gap, "mentor"), (gap, "member"), (other, "mentor")):
         TeamContact.objects.create(team=team, email=f"{kind}.{team.pk}@x.test", kind=kind)
     TeamContact.objects.create(team=rescue_team, email="r@x.test", kind="mentor")
-    RescueTeamDocumentFactory(
-        profile=RescueTeamProfileFactory(team=done), config=poster, submitted_at=timezone.now()
-    )
+    SubmissionFactory(team=done, document=poster, submitted_at=timezone.now())
     # "video" is optional: handed in by nobody, so both SE teams "still have" it
     ref = RefereeFactory(tournament=t, login_email="ref@x.test")
     RefereeLeagueEligibility.objects.create(referee=ref, league=se)
