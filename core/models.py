@@ -228,11 +228,6 @@ class Tournament(models.Model):
     # membership, never a role, so it is never a default. Unknown keys are ignored.
     default_roles_excluded = models.JSONField(default=list, blank=True)
     default_roles_for_self_added = models.BooleanField(default=True)
-    # Reviewer conflict-of-interest rules switched OFF for the team materials (#402), by key
-    # (``rescue.conflicts.RULES``); stored as exclusions so a new rule is on by default.
-    materials_conflicts_off = models.JSONField(
-        default=list, blank=True, verbose_name="document review conflict rules switched off"
-    )
     # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
     # places), ``base`` (a later place scores ``base - place``) and ``disclosed``. Empty means
     # the published RCJ defaults and not disclosed (``soccer.award_ranking.scoring_for``).
@@ -956,7 +951,7 @@ class Stage(models.Model):
 
 
 def new_portal_token() -> str:
-    """A fresh private-link token for a team's portal (the bearer secret of that link)."""
+    """Kept for migration 0064, which names it; teams no longer have a portal token."""
     return secrets.token_urlsafe(32)
 
 
@@ -989,12 +984,6 @@ class Team(models.Model):
             "The team's RCJ regions, home region first (several allowed). Staff only, never "
             "shown publicly."
         ),
-    )
-    #: The team's private portal link exists as soon as the team does (TM-01). Minted here, by
-    #: the default, in the POST or import that creates the team and never on a GET; regenerated
-    #: by a host. A bearer secret: the audit log masks it.
-    portal_token = models.CharField(
-        max_length=43, unique=True, default=new_portal_token, editable=False
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1525,9 +1514,7 @@ for _model, _path in (
     (TodoDismissal, "tournament"),
 ):
     audit_register(_model, tournament=_path)
-# A team's portal token is a bearer secret: the log says it was regenerated (by hand, in
-# ``rescue.portal``), never what it was, and a new team's creation does not list it.
-audit_register(Team, tournament="league__tournament", exclude_fields=["portal_token"])
+audit_register(Team, tournament="league__tournament")
 audit_register(ContactKind, tournament="tournament")
 # A contact's Discord handle and phone are masked: the trail says they were set, changed or
 # cleared, never what they were (#384). The email stays readable, for tracing.
