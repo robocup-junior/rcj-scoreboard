@@ -2,5 +2,5 @@
 {% load static %}
 {% block content %}
 <link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
-<div class="team-ui team-workspace team-public-schedule"><header class="team-page-heading"><p class="team-event-name">{{ tournament.name }}</p><h1>{{ team.name }}</h1><p>{{ team.league.name }}</p></header>{% include "team/_schedule.html" %}</div>
+<div class="team-ui team-workspace team-public-schedule"><header class="team-page-heading"><p class="team-event-name">{{ tournament.name }}</p><h1>{{ team.name }}</h1><p>{{ team.league.name }}</p></header>{% include "team/_schedule.html" %}{% if follow_enabled %}<section class="team-follow" aria-labelledby="follow-title"><h2 id="follow-title">Follow this team by email</h2><p>Get a reminder before each match and a note when it moves. We send one confirmation link first, and every message has a stop link. We record when these emails are sent and opened.</p><form method="post" action="{% url 'tournament:team_follow' slug=tournament.slug abbrev=team.league.abbrev team_pk=team.pk %}">{% csrf_token %}<label for="follow-email">Your email address</label> <input id="follow-email" type="email" name="email" required autocomplete="email"> <button class="btn btn-outline-primary" type="submit">Send confirmation</button></form></section>{% endif %}</div>
 {% endblock %}

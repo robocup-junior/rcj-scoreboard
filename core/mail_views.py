@@ -45,12 +45,14 @@ from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.html import escape, strip_tags
+from django.utils.html import escape
 from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
+from core.html_text import html_to_text
+from core.mail_models import TEST_MODE_REASON
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
-from core.models import League, MailTemplate, OutboundEmail, Team
+from core.models import League, Mailing, MailTemplate, OutboundEmail, Team
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 
@@ -89,7 +91,9 @@ def render_template(text: str, variables: dict, *, html: bool = False) -> str:
 _SEND_ERRORS = (ValueError, smtplib.SMTPException, OSError)
 
 
-def send_outbound_email(outbound_email: OutboundEmail, connection=None) -> None:
+def send_outbound_email(
+    outbound_email: OutboundEmail, connection=None, *, headers: dict | None = None
+) -> None:
     """Synchronous send via ``EmailMultiAlternatives`` (HTML + plain-text
     alternative — an improvement on ``core.auth_views``'s ``send_mail``,
     which is plain-text only; fine for a one-line magic link, not for a
@@ -103,13 +107,23 @@ def send_outbound_email(outbound_email: OutboundEmail, connection=None) -> None:
     event ("sent" or "error") and advances status to match.
 
     ``connection`` lets a bulk send reuse one open backend connection; on a
-    send error it is reset so the next message starts on a fresh one.
+    send error it is reset so the next message starts on a fresh one. ``headers`` adds
+    extra message headers (notification mail sets ``List-Unsubscribe``).
     """
+    if settings.MAIL_TEST_MODE:
+        # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
+        outbound_email.reason = TEST_MODE_REASON
+        outbound_email.save(update_fields=["reason"])
+        outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+        return
+    # Every outgoing HTML mail carries a text part: derive one when the row has none.
+    plain_body = outbound_email.plain_body or html_to_text(outbound_email.html_body)
     message = EmailMultiAlternatives(
         subject=outbound_email.subject,
-        body=outbound_email.plain_body,
+        body=plain_body,
         to=[outbound_email.to_email],
         connection=connection,
+        headers=headers,
     )
     message.attach_alternative(outbound_email.html_body, "text/html")
     try:
@@ -217,11 +231,40 @@ class _MailScopeMixin(CapabilityRequiredMixin):
     def mail_teams(self):
         return Team.objects.filter(league__in=self.mail_leagues())
 
+    def mail_sports(self) -> list[str]:
+        """Sports (``League.Type`` values) in which the caller holds ``mail.send``."""
+        return [
+            sport for sport in League.Type.values if Cap.MAIL_SEND in self.staff.caps(sport=sport)
+        ]
+
     def mail_emails(self):
+        """Keep ordinary recipient grants on sent history; follows grant hosts access only."""
         emails = OutboundEmail.objects.filter(tournament=self.tournament)
         if self.staff.everything:
             return emails
-        return emails.filter(team__league__in=self.mail_leagues())
+        sports = self.mail_sports()
+        recipient = Q(pk__in=[])
+        for sport in sports:
+            recipient |= Q(**{f"payload__recipient_sports__{sport}": True})
+        if self.sees_referees():
+            recipient |= Q(for_referee=True)
+        notification = (
+            Q(kind__in=OutboundEmail.NOTIFICATION_KINDS)
+            & ~Q(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
+            & recipient
+        )
+        ordinary = ~Q(kind__in=OutboundEmail.NOTIFICATION_KINDS) & Q(sport__in=sports)
+        return emails.filter(ordinary | notification)
+
+    def sees_referees(self) -> bool:
+        """Referee notifications are read by those who manage soccer referees."""
+        from core.roles import Sport
+
+        return self.staff.everything or Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
+
+    def detail_emails(self):
+        """Use the same recipient boundary for the table, details and row actions."""
+        return self.mail_emails()
 
 
 # ---------------------------------------------------------------------------
@@ -286,7 +329,29 @@ class MailComposeView(_MailScopeMixin, View):
             "hidden_fields": [(key, value) for key, values in resent for value in values],
         }
 
+    def _draft(self, request):
+        draft_id = request.GET.get("draft")
+        if not (draft_id or "").isdigit():
+            return None
+        drafts = Mailing.objects.filter(
+            pk=int(draft_id), tournament=self.tournament, status=Mailing.Status.DRAFT
+        )
+        if not self.staff.everything:
+            drafts = drafts.filter(created_by=request.user)
+        return drafts.first()
+
     def _initial(self, request):
+        draft = self._draft(request)
+        if draft is not None:  # Drafts -> Open: the editor, filled in from the saved row
+            team_ids = {r["team_id"] for r in draft.fixed_recipients if r.get("team_id")}
+            return {
+                "subject": draft.subject,
+                "html_body": draft.html_body,
+                "plain_body": draft.plain_body,
+                "teams": list(
+                    self.mail_teams().filter(pk__in=team_ids).values_list("pk", flat=True)
+                ),
+            }
         template_id = request.GET.get("template")
         if not template_id:
             return {}
@@ -314,7 +379,7 @@ class MailComposeView(_MailScopeMixin, View):
         teams = form.cleaned_data["teams"]
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
-        plain_raw = form.cleaned_data["plain_body"] or strip_tags(html_raw)
+        plain_raw = form.cleaned_data["plain_body"] or html_to_text(html_raw)
         sent = errors = unsent = 0
 
         recipients, skipped = _recipients(teams, mentors_only=form.cleaned_data["mentors_only"])
@@ -328,6 +393,20 @@ class MailComposeView(_MailScopeMixin, View):
                 self._confirm_context(form, teams, recipients, skipped),
             )
 
+        # One Mailing per send groups its rows (Outgoing mails, Drafts); the list is fixed.
+        mailing = Mailing.objects.create(
+            tournament=self.tournament,
+            subject=subject_raw,
+            html_body=html_raw,
+            plain_body=plain_raw,
+            purpose=form.cleaned_data.get("purpose") or "",
+            fixed=True,
+            fixed_recipients=[
+                {"email": email, "team_id": team_pk} for (team_pk, email) in recipients
+            ],
+            status=Mailing.Status.SENDING,
+            created_by=request.user if request.user.is_authenticated else None,
+        )
         deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
         connection = get_connection()
         _open_connection(connection)
@@ -351,7 +430,10 @@ class MailComposeView(_MailScopeMixin, View):
 
                 outbound = OutboundEmail.objects.create(
                     tournament=self.tournament,
+                    mailing=mailing,
                     team=team,
+                    sport=team.league.league_type,
+                    team_name=team.name,
                     tracking_token=tracking_token,
                     to_email=email,
                     subject=subject,
@@ -369,41 +451,11 @@ class MailComposeView(_MailScopeMixin, View):
                     sent += 1
         finally:
             connection.close()
+        mailing.status = Mailing.Status.SENT
+        mailing.save(update_fields=["status", "updated_at"])
 
         _report_compose_result(request, sent=sent, errors=errors, skipped=skipped, unsent=unsent)
-        return redirect("tournament:mail_sent_log", slug=self.tournament.slug)
-
-
-# ---------------------------------------------------------------------------
-# Host: sent log
-# ---------------------------------------------------------------------------
-
-
-class MailSentLogView(_MailScopeMixin, TemplateView):
-    """Status-colored table of every ``OutboundEmail`` sent for this
-    tournament, filterable by team (``?team=<pk>``) and subject
-    (``?q=...``)."""
-
-    template_name = "mail/sent_log.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        qs = self.mail_emails().select_related("team")
-        team_id = self.request.GET.get("team") or ""
-        q = (self.request.GET.get("q") or "").strip()
-        if team_id:
-            qs = qs.filter(team_id=team_id)
-        if q:
-            qs = qs.filter(subject__icontains=q)
-        ctx.update(
-            {
-                "emails": qs[:500],
-                "teams": self.mail_teams().order_by("name"),
-                "selected_team": team_id,
-                "q": q,
-            }
-        )
-        return ctx
+        return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
 
 
 class MailDetailView(_MailScopeMixin, DetailView):
@@ -414,7 +466,7 @@ class MailDetailView(_MailScopeMixin, DetailView):
     context_object_name = "email"
 
     def get_queryset(self):
-        return self.mail_emails().select_related("team")
+        return self.detail_emails().select_related("team")
 
 
 # ---------------------------------------------------------------------------

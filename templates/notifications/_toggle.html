@@ -1,0 +1,14 @@
+{# Own schedule-email switch. Expects ``notify`` (from core.notifications.optin.own_toggle) and ``request``. #}
+{% if notify %}
+<form method="post" action="{{ notify.post_url }}" class="notify-toggle d-flex flex-wrap align-items-center gap-2 mt-2">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  {% if notify.active %}
+    <span class="pill ok">Schedule emails on</span>
+    <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="off">Switch off</button>
+  {% else %}
+    <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="on">Email me reminders and change notices</button>
+    <span class="form-text">Reminders come shortly before each match. We record when emails are sent and opened.</span>
+  {% endif %}
+</form>
+{% endif %}

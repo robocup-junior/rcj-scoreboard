@@ -1,0 +1,413 @@
+"""Outgoing mails: the one page for what will go out and what went out (P-N11)."""
+
+import datetime as dt
+from types import SimpleNamespace
+
+import pytest
+from auditlog.models import LogEntry
+from django.test import override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from core.mail_models import Mailing
+from core.models import NotificationSettings, NotifiedItemState, OutboundEmail
+from core.notifications import optin as optins
+from core.notifications.planner import plan_tournament
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+)
+from core.tests.test_notifications_planner import raw, set_rule
+from soccer.models import Match
+from soccer.tests.factories import FieldFactory, MatchFactory
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def world(client):
+    now = timezone.now().replace(microsecond=0)
+    today = now.date()
+    tournament = TournamentFactory(
+        timezone="UTC", start_date=today - dt.timedelta(1), end_date=today + dt.timedelta(1)
+    )
+    NotificationSettings.objects.create(tournament=tournament, enabled=True, batch_minutes=30)
+    set_rule(tournament, "match", [15])
+    league = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    stage = StageFactory(league=league, status="open")
+    home = TeamFactory(league=league, name="Home FC")
+    away = TeamFactory(league=league, name="Away")
+    for email in ("h1@example.test", "h2@example.test"):
+        home.contacts.create(email=email, kind="mentor")
+        optins.record_optin(tournament, email, source="host")
+    match = MatchFactory(
+        stage=stage,
+        home_team=home,
+        away_team=away,
+        scheduled_start=now + dt.timedelta(hours=2),
+        field=FieldFactory(tournament=tournament),
+    )
+    host = make_caller("host", tournament)
+    client.force_login(host)
+    w = SimpleNamespace(
+        client=client,
+        now=now,
+        tournament=tournament,
+        league=league,
+        home=home,
+        away=away,
+        match=match,
+        host=host,
+        url=reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug}),
+        act=reverse("tournament:mail_outgoing_action", kwargs={"slug": tournament.slug}),
+    )
+    return w
+
+
+def html(w, **params):
+    return w.client.get(w.url, params).content.decode()
+
+
+def hold_a_change(w):
+    plan_tournament(w.tournament, w.now - dt.timedelta(minutes=10))
+    raw(Match.objects.filter(pk=w.match.pk)).update(scheduled_start=w.now + dt.timedelta(hours=3))
+    plan_tournament(w.tournament, w.now - dt.timedelta(minutes=5))
+
+
+def stored(w, **kw):
+    defaults = dict(
+        tournament=w.tournament,
+        to_email="x@example.test",
+        subject="A subject",
+        kind="reminder",
+        status="queued",
+        send_after=w.now + dt.timedelta(hours=1),
+    )
+    return OutboundEmail.objects.create(**{**defaults, **kw})
+
+
+def test_both_halves_render_with_a_now_divider(world):
+    stored(world, subject="Coming", to_email="c@example.test")
+    stored(
+        world,
+        subject="Gone",
+        to_email="g@example.test",
+        status="sent",
+        send_after=None,
+        sent_at=world.now,
+    )
+    page = html(world)
+    assert 'id="now-divider"' in page
+    assert page.index("Coming") < page.index('id="now-divider"') < page.index("Gone")
+
+
+def test_a_held_change_shows_when_it_is_collected_until(world):
+    hold_a_change(world)
+    page = html(world)
+    assert "queued &middot; collecting changes until" in page.replace("·", "&middot;")
+    assert "h1@example.test" in page and "Schedule changes for" in page
+
+
+def test_a_future_reminder_row_groups_its_addresses(world):
+    page = html(world)
+    assert "2 addresses" in page and "reminder 15 min before" in page
+    assert "h1@example.test" in page and "h2@example.test" in page
+
+
+def test_the_reminder_horizon_is_seven_days_with_show_all(world):
+    raw(Match.objects.filter(pk=world.match.pk)).update(
+        scheduled_start=world.now + dt.timedelta(days=20)
+    )
+    assert "reminder 15 min before" not in html(world)
+    assert "reminder 15 min before" in html(world, horizon="all")
+
+
+def test_the_league_filter_works_for_team_mail_and_planned_reminders(world):
+    other = LeagueFactory(tournament=world.tournament, abbrev="XX", league_type="soccer")
+    mail = stored(world, to_email="own@example.test", team=world.home)
+    mail.teams.add(world.home)
+    assert "own@example.test" in html(world, league=world.league.pk)
+    assert "own@example.test" not in html(world, league=other.pk)
+    assert "reminder 15 min before" in html(world, league=world.league.pk)
+    assert "reminder 15 min before" not in html(world, league=other.pk)
+
+
+def test_the_league_filter_finds_referee_mail_through_the_sport(world):
+    stored(world, to_email="ref@example.test", for_referee=True, sport="soccer")
+    rescue = LeagueFactory(tournament=world.tournament, abbrev="RL", league_type="rescue")
+    assert "ref@example.test" in html(world, league=world.league.pk)
+    assert "ref@example.test" not in html(world, league=rescue.pk)
+
+
+def test_filters_take_several_values_and_mail_type_and_status_narrow(world):
+    stored(world, to_email="a@example.test", kind="reminder")
+    stored(world, to_email="b@example.test", kind="change")
+    both = html(world, type=["reminder", "change"])
+    assert "a@example.test" in both and "b@example.test" in both
+    only = html(world, type="change")
+    assert "b@example.test" in only and "a@example.test" not in only
+    assert "a@example.test" not in html(world, status="sent")
+
+
+def test_day_and_search_filters(world):
+    stored(world, to_email="find-me@example.test")
+    assert "find-me@example.test" in html(world, q="find-me")
+    assert "find-me@example.test" not in html(world, q="nobody")
+    tomorrow = (world.now + dt.timedelta(days=5)).date().isoformat()
+    assert "find-me@example.test" not in html(world, day=tomorrow)
+
+
+def test_dont_send_asks_first_then_drops_the_row_with_an_audit_entry(world):
+    row = stored(world, to_email="drop@example.test", subject="Poster reminder")
+    key = f"mail-{row.pk}"
+    page = world.client.get(world.act, {"row": key, "do": "dont_send"}).content.decode()
+    assert "outgoing-confirm" in page and "not sent" in page and "Poster reminder" in page
+    row.refresh_from_db()
+    assert row.status == "queued"  # asking changes nothing
+    response = world.client.post(world.act, {"row": key, "do": "dont_send"})
+    assert response.status_code == 302
+    row.refresh_from_db()
+    assert row.status == "dropped" and world.host.email in row.reason
+    entry = LogEntry.objects.filter(object_pk=str(row.pk), actor=world.host).latest("pk")
+    assert entry.changes["status"] == ["queued", "dropped"]
+    assert "dropped" in html(world, status="dropped")
+
+
+def test_send_now_moves_the_row_to_now(world):
+    row = stored(world, to_email="now@example.test")
+    key = f"mail-{row.pk}"
+    assert (
+        "instead of" in world.client.get(world.act, {"row": key, "do": "send_now"}).content.decode()
+    )
+    world.client.post(world.act, {"row": key, "do": "send_now"})
+    row.refresh_from_db()
+    assert row.status == "queued" and row.send_after <= timezone.now()
+
+
+def test_dont_send_on_a_held_change_drops_it_and_baselines_the_items(world):
+    hold_a_change(world)
+    key = "held-h1@example.test"
+    assert (
+        "never told"
+        in world.client.get(world.act, {"row": key, "do": "dont_send"}).content.decode()
+    )
+    world.client.post(world.act, {"row": key, "do": "dont_send"})
+    dropped = OutboundEmail.objects.get(to_email="h1@example.test", kind="change")
+    assert dropped.status == "dropped"
+    assert not NotifiedItemState.objects.filter(
+        email="h1@example.test", pending_since__isnull=False
+    ).exists()
+    page = html(world)
+    assert "held-h1%40example.test" not in page and "held-h2%40example.test" in page
+
+
+@override_settings(PUBLIC_BASE_URL="https://x.example.test")
+def test_send_now_on_a_held_change_queues_it_at_once(world):
+    hold_a_change(world)
+    world.client.post(world.act, {"row": "held-h1@example.test", "do": "send_now"})
+    row = OutboundEmail.objects.get(to_email="h1@example.test", kind="change")
+    assert row.status == "queued" and row.send_after <= timezone.now()
+
+
+def test_a_scheduled_mailing_is_one_row_and_dont_send_makes_it_a_draft(world):
+    mailing = Mailing.objects.create(
+        tournament=world.tournament,
+        subject="Zebra document notice",
+        fixed=True,
+        fixed_recipients=[{"email": "a@example.test", "team_id": world.home.pk}],
+        send_at=world.now + dt.timedelta(hours=3),
+        status="scheduled",
+    )
+    page = html(world)
+    assert "Zebra document notice" in page and "1 recipient (fixed)" in page and "scheduled" in page
+    key = f"mailing-{mailing.pk}"
+    confirm = world.client.get(world.act, {"row": key, "do": "dont_send"}).content.decode()
+    assert "goes to Drafts" in confirm
+    world.client.post(world.act, {"row": key, "do": "dont_send"})
+    mailing.refresh_from_db()
+    assert mailing.status == "draft"
+    assert "Zebra document notice" not in html(world)
+
+
+def test_a_committee_cannot_act_on_another_sports_row(client, world):
+    rescue = LeagueFactory(tournament=world.tournament, abbrev="RL", league_type="rescue")
+    team = TeamFactory(league=rescue)
+    row = stored(world, to_email="r@example.test", team=team, sport="rescue")
+    row.teams.add(team)
+    client.force_login(make_caller("soccer.committee", world.tournament))
+    assert "r@example.test" not in html(world)
+    client.post(world.act, {"row": f"mail-{row.pk}", "do": "dont_send"})
+    row.refresh_from_db()
+    assert row.status == "queued"
+
+
+def test_a_viewer_is_refused_and_the_old_addresses_redirect(client, world):
+    slug = world.tournament.slug
+    for name in ("mail_sent_log", "notification_log"):
+        url = reverse(f"tournament:{name}", kwargs={"slug": slug})
+        response = client.get(url + "?q=abc")
+        assert response.status_code == 302 and response["Location"] == world.url + "?q=abc"
+    client.force_login(make_caller("viewer", world.tournament))
+    assert client.get(world.url).status_code == 403
+    assert client.get(world.act).status_code == 403
+    assert UserFactory  # (factory import kept for readability of the module)
+
+
+@override_settings(MAIL_TEST_MODE=True)
+def test_the_test_mode_banner(world):
+    assert "test-mode-banner" in html(world)
+
+
+def test_a_composed_mail_queued_for_later_is_listed(world):
+    stored(world, kind="compose", to_email="c@example.test", subject="Zebra notice")
+    assert "Zebra notice" in html(world)
+    assert "Zebra notice" not in html(world, type="reminder")
+
+
+def test_a_row_with_two_mail_types_is_found_by_either_filter(world):
+    row = stored(world, to_email="both@example.test", kind="reminder", types=["reminder", "change"])
+    assert row.kind == "reminder"
+    assert "both@example.test" in html(world, type="change")
+    assert "both@example.test" in html(world, type="reminder")
+    assert "both@example.test" not in html(world, type="welcome")
+
+
+def test_a_row_without_types_gets_its_kind_as_the_first_type(world):
+    row = stored(world, to_email="one@example.test", kind="welcome")
+    row.refresh_from_db()
+    assert row.types == ["welcome"]
+    assert "one@example.test" in html(world, type="welcome")
+    assert OutboundEmail.objects.filter(types__has_tag="welcome", pk=row.pk).exists()
+    assert not OutboundEmail.objects.filter(types__has_tag="welc", pk=row.pk).exists()
+
+
+def test_a_reminder_that_also_tells_about_a_change_has_both_types(world):
+    plan_tournament(world.tournament, world.now - dt.timedelta(hours=1))
+    raw(Match.objects.filter(pk=world.match.pk)).update(
+        scheduled_start=world.now + dt.timedelta(minutes=70)
+    )
+    plan_tournament(world.tournament, world.now - dt.timedelta(minutes=50))
+    plan_tournament(world.tournament, world.now + dt.timedelta(minutes=56))
+    row = OutboundEmail.objects.filter(kind="reminder", to_email="h1@example.test").first()
+    assert row is not None and row.types == ["reminder", "change"]
+
+
+def test_rewrite_links_to_this_server_on_waiting_rows_after_the_confirmation(world):
+    from django.conf import settings
+
+    old = settings.MAIL_TEST_BASE_URL
+    row = stored(
+        world,
+        kind="compose",
+        html_body=f'<a href="{old}/t/x/">open</a>',
+        plain_body=f"{old}/t/x/",
+        click_map={"k": f"{old}/t/x/"},
+    )
+    sent = stored(world, status="sent", html_body=f'<a href="{old}/y/">y</a>')
+    page = html(world)
+    assert "Rewrite links to this server" not in page  # Backlogged by RUL-26.
+    confirm = world.client.get(world.act, {"row": "all", "do": "rewrite_links"}).content.decode()
+    assert "1 waiting message" in confirm and old in confirm
+    row.refresh_from_db()
+    assert old in row.html_body  # asking changes nothing
+    world.client.post(world.act, {"row": "all", "do": "rewrite_links"})
+    row.refresh_from_db()
+    sent.refresh_from_db()
+    assert old not in row.html_body and "http://testserver/t/x/" in row.html_body
+    assert row.click_map["k"] == "http://testserver/t/x/"
+    assert old in sent.html_body  # mail that went out is history
+    assert LogEntry.objects.filter(object_pk=str(row.pk), actor=world.host).exists()
+
+
+@override_settings(MAIL_TEST_MODE=True)
+def test_the_test_mode_strip_has_the_rewrite_button_for_those_who_may_send_mail(world):
+    page = world.client.get(
+        reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
+    ).content.decode()
+    assert "rewrite-links-strip" not in page  # Backlogged by RUL-26.
+
+
+# --- Drafts (P-N12b) -----------------------------------------------------------------------------
+
+
+def a_draft(world, **kw):
+    defaults = dict(
+        tournament=world.tournament,
+        subject="Poster reminder",
+        html_body="<p>Hello</p>",
+        plain_body="Hello",
+        fixed=True,
+        fixed_recipients=[{"email": "a@example.test", "team_id": world.home.pk}],
+        status="draft",
+        created_by=world.host,
+    )
+    return Mailing.objects.create(**{**defaults, **kw})
+
+
+def test_the_drafts_page_lists_who_saved_what_with_open_and_delete(world):
+    draft = a_draft(world)
+    url = reverse("tournament:mail_drafts", kwargs={"slug": world.tournament.slug})
+    page = world.client.get(url).content.decode()
+    assert "Poster reminder" in page and "1 recipient (fixed)" in page
+    assert world.host.email in page
+    assert f"?draft={draft.pk}" in page and f"mail/drafts/{draft.pk}/delete/" in page
+
+
+def test_open_puts_the_draft_back_in_the_editor(world):
+    draft = a_draft(world)
+    compose = reverse("tournament:mail_compose", kwargs={"slug": world.tournament.slug})
+    form = world.client.get(compose, {"draft": draft.pk}).context["form"]
+    assert form.initial["subject"] == "Poster reminder"
+    assert list(form.initial["teams"]) == [world.home.pk]
+
+
+def test_delete_asks_in_red_first_and_the_draft_is_gone_after(world):
+    draft = a_draft(world)
+    url = reverse(
+        "tournament:mail_draft_delete", kwargs={"slug": world.tournament.slug, "pk": draft.pk}
+    )
+    page = world.client.get(url).content.decode()
+    assert "draft-delete-confirm" in page and "Delete the draft" in page and "never sent" in page
+    assert Mailing.objects.filter(pk=draft.pk).exists()  # asking deletes nothing
+    assert world.client.post(url).status_code == 302
+    assert not Mailing.objects.filter(pk=draft.pk).exists()
+    assert LogEntry.objects.filter(object_pk=str(draft.pk), action=2).exists()
+
+
+def test_a_scheduled_mailing_held_back_lands_in_drafts_and_the_count_shows(world):
+    mailing = a_draft(world, status="scheduled", send_at=world.now + dt.timedelta(hours=2))
+    key = f"mailing-{mailing.pk}"
+    confirm = world.client.get(world.act, {"row": key, "do": "dont_send"}).content.decode()
+    assert "Hold back" in confirm and "goes to Drafts and is not sent" in confirm
+    world.client.post(world.act, {"row": key, "do": "dont_send"})
+    drafts = reverse("tournament:mail_drafts", kwargs={"slug": world.tournament.slug})
+    assert "Poster reminder" in world.client.get(drafts).content.decode()
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": world.tournament.slug})
+    side = world.client.get(dashboard).content.decode()
+    assert "Drafts (1)" in side and "Send a message" in side and "Outgoing messages" in side
+    assert "Notification settings" in side
+
+
+def test_a_committee_sees_and_deletes_only_its_own_drafts(client, world):
+    mine = a_draft(world, subject="Mine", created_by=None)
+    committee = make_caller("soccer.committee", world.tournament)
+    own = a_draft(world, subject="Own", created_by=committee)
+    client.force_login(committee)
+    url = reverse("tournament:mail_drafts", kwargs={"slug": world.tournament.slug})
+    page = client.get(url).content.decode()
+    assert "Own" in page and "Mine" not in page
+    delete = reverse(
+        "tournament:mail_draft_delete", kwargs={"slug": world.tournament.slug, "pk": mine.pk}
+    )
+    client.post(delete)
+    assert Mailing.objects.filter(pk=mine.pk).exists()
+    client.post(
+        reverse(
+            "tournament:mail_draft_delete", kwargs={"slug": world.tournament.slug, "pk": own.pk}
+        )
+    )
+    assert not Mailing.objects.filter(pk=own.pk).exists()

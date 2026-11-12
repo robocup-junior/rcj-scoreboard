@@ -14,6 +14,7 @@ from decimal import Decimal
 from typing import IO
 
 from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 
 from core.affiliation import (
     name_key,
@@ -59,6 +60,8 @@ COLUMNS = (
     "eligible_leagues",
     "available_windows",
     "cannot_host",
+    "login_email",
+    "notify_consent",
 )
 #: Columns old files still carry: accepted so they import, ignored, and warned about.
 LEGACY_COLUMNS = ("position",)
@@ -354,6 +357,7 @@ class _Lookups:
     """Tournament-wide league / team tables, each loaded with a single query."""
 
     def __init__(self, tournament):
+        self.tournament = tournament
         self.leagues = dict(
             League.objects.filter(tournament=tournament).values_list("abbrev", "pk")
         )
@@ -533,6 +537,23 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
             warnings["available_windows"] = warning
     if "cannot_host" in present:
         _parse_teams(cell("cannot_host"), lookups, errors, data)
+    if "login_email" in present:
+        email = cell("login_email").strip().lower()
+        try:
+            if email:
+                validate_email(email)
+        except ValidationError:
+            errors["login_email"] = f"Not an email address: {cell('login_email')!r}"
+        else:
+            data["login_email"] = email
+    if "notify_consent" in present:
+        consent = cell("notify_consent").casefold()
+        if not consent or consent in _FALSE:
+            data["notify_consent"] = False
+        elif consent in _TRUE:
+            data["notify_consent"] = True
+        else:
+            errors["notify_consent"] = f"Not a yes/no value: {cell('notify_consent')!r}"
 
     return ParsedRow(
         row_number=row_number,
@@ -557,7 +578,7 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
     named = [r for r in rows if not ({"first_name", "last_name"} & r.errors.keys())]
     existing_by_name: dict[str, list[Referee]] = defaultdict(list)
     if named:
-        for referee in Referee.objects.filter(tournament=tournament):
+        for referee in Referee.objects.filter(tournament=tournament).select_related("user"):
             existing_by_name[normalize_name(f"{referee.first_name} {referee.last_name}")].append(
                 referee
             )
@@ -578,12 +599,14 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
 
     _flag_duplicate_names(named)
 
+    _check_login_emails(rows, existing, tournament)
     updates = [r for r in rows if r.action == "update"]
     state = _ExistingState([r.existing_pk for r in updates], tz)
     for row in rows:
         if row.action == "create":
             for key, default in _DEFAULTS.items():
                 row.data.setdefault(key, list(default) if isinstance(default, list) else default)
+            _check_notify_consent(row, tournament)
         elif row.action == "update":
             _fill_from_existing(row, existing[row.existing_pk], state, lookups, tz)
             if not row.diff:
@@ -674,6 +697,10 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     data.setdefault("past_events", referee.past_events)
     data.setdefault("organizations", list(referee.organizations))
     data.setdefault("regions", list(referee.regions))
+    current_email = referee_email(referee)
+    data.setdefault("login_email", current_email)
+    if data["login_email"] != current_email:
+        row.diff["login_email"] = f"{current_email or 'none'} → {data['login_email'] or 'none'}"
 
     old_name = f"{referee.first_name} {referee.last_name}".strip()
     if (data["first_name"], data["last_name"]) != (referee.first_name, referee.last_name):
@@ -729,6 +756,85 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     for key, (before, after) in changes.items():
         if before != after:
             row.diff[key] = f"{_show(before, tz)} → {_show(after, tz)}"
+    _check_notify_consent(row, lookups.tournament)
+
+
+def _check_login_emails(rows, existing: dict, tournament) -> None:
+    """A login email must be unique in the file and in the tournament (the form's rules)."""
+    from django.contrib.auth import get_user_model
+
+    given = [r for r in rows if r.action != "error" and r.data.get("login_email")]
+    if not given:
+        return
+    in_file: dict[str, list[ParsedRow]] = defaultdict(list)
+    for row in given:
+        in_file[row.data["login_email"]].append(row)
+    holders = {
+        email.lower(): pk
+        for pk, email in Referee.objects.filter(tournament=tournament)
+        .exclude(login_email="")
+        .values_list("pk", "login_email")
+    }
+    accounts = {
+        email.lower(): user_pk
+        for user_pk, email in get_user_model()
+        .objects.filter(email__in=list(in_file))
+        .values_list("pk", "email")
+    }
+    seated = dict(
+        Referee.objects.filter(tournament=tournament, user__in=accounts.values()).values_list(
+            "user_id", "pk"
+        )
+    )
+    for email, group in in_file.items():
+        for row in group:
+            others = [r for r in group if r is not row]
+            if others:
+                names = ", ".join(str(r.row_number) for r in others)
+                row.errors["login_email"] = (
+                    f"Also the sign-in email of row(s) {names} in this file."
+                )
+            elif (holder := holders.get(email)) is not None and holder != row.existing_pk:
+                row.errors["login_email"] = "Already the sign-in email of another referee here."
+            elif (seat := seated.get(accounts.get(email))) is not None and seat != row.existing_pk:
+                row.errors["login_email"] = "That account is already linked to another referee."
+            if "login_email" in row.errors:
+                row.action = "error"
+
+
+def referee_email(referee: Referee) -> str:
+    """The address schedule emails go to: the linked account's, else the login email."""
+    return (referee.user.email if referee.user_id else referee.login_email or "").strip().lower()
+
+
+def _check_notify_consent(row: ParsedRow, tournament) -> None:
+    """A "yes" in the consent column records the referee's agreement to schedule emails.
+
+    It works on the row's login email (the file's column, else the stored one); without one the
+    consent cannot be recorded and the row says so. A "no" or blank cell changes nothing
+    (the referee, or a host on the form, switches emails off).
+    """
+    if not row.data.get("notify_consent"):
+        return
+    email = row.data.get("login_email") or ""
+    if not email:
+        row.warnings["notify_consent"] = (
+            "Schedule emails not switched on: this referee has no sign-in email yet."
+        )
+        row.data["notify_consent"] = False
+        return
+    from core.notifications.optin import has_active_optin, has_opted_out
+
+    if has_opted_out(tournament, email):
+        # Only the host can switch emails back on, on the person's page (never by a re-import).
+        row.warnings["notify_consent"] = (
+            "Schedule emails not switched on: this address opted out. Only organizers can switch "
+            "them on again, on the referee's page."
+        )
+        row.data["notify_consent"] = False
+        return
+    if not has_active_optin(tournament, email):
+        row.diff["notify_consent"] = "no → yes (schedule emails)"
 
 
 def _level_text(level) -> str | None:

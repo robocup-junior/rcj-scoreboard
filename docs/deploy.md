@@ -161,6 +161,28 @@ House style matches `rcj-slot-manager`.
   (`MEDIA_ROOT`). They are private tournament content served through
   authorization-checked Django views — the proxy must NOT serve `/media/`
   directly.
+- **Notifications** (#184: reminders and change notices) are queued in the database and sent
+  by `python manage.py send_due_notifications`. One call is one idempotent pass (plan what
+  is due, send what is queued, record a heartbeat), and it is safe to run from several
+  places at once, so whatever scheduler the team picks can call it. **That choice is open**
+  (a `notifier` container looping every minute, a host cron line such as
+  `* * * * * docker exec <web> python manage.py send_due_notifications`, or a task queue;
+  discussed on #184) and no worker is deployed yet: until something calls the command,
+  messages stay queued and the Notifications settings page shows "Not running".
+  **Test mode:** unless `RCJ_PRODUCTION=1` is set, no mail is delivered: outgoing mail is
+  marked sent with the reason "would have been sent (test mode)", links fall back to
+  `http://localhost:8000` and every signed-in user sees a "Test mode" strip. Production
+  **must** set `RCJ_PRODUCTION=1` (the variable name is to be confirmed with mrshu).
+  `PUBLIC_BASE_URL` should be set (links in mails cannot come from a request; without it
+  mail waits in the outbox, marked "PUBLIC_BASE_URL is not set"); the
+  `NOTIFY_*` and `FOLLOW_EMAILS_PER_HOUR` limits are in `.env.portainer.example`.
+  `send_due_notifications --check` exits 1 when no pass ran in the last
+  `NOTIFIER_STALE_SECONDS` (180), for use as a healthcheck; `--dry-run` writes and sends
+  nothing. Its forecast includes newly due notifications and the existing queue under current
+  send limits. Due scheduled mailings are not expanded, and the command warns when they are
+  omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
+  can resend one message. Notification mail is tracked (sent, opened, link clicked) like
+  composed mail, and the mail says so; see `docs/data-protection.md`.
 - **Database** lives in the `postgres_data` volume. Backups (nightly
   `pg_dump` + tournament-window hourly) are tracked separately in
   issue #39 and are not part of this stack yet.

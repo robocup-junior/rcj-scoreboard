@@ -34,6 +34,10 @@
         </nav>
 
         <div class="topbar-spacer"></div>
+        {% if mail_test_mode %}
+          <span class="pill danger" id="test-mode-strip" role="status"
+                title="This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1.">Sending notifications &amp; e-mails disabled</span>
+        {% endif %}
 
         {% block topbar_extra %}
           {% if nav_show_results_desk %}

@@ -1,0 +1,38 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz %}
+
+{% block page_title %}Drafts · {% endblock %}
+{% block tournament_heading %}Drafts{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
+  <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Send a message</a>
+{% endblock %}
+
+{% block tournament_content %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Drafts <span class="muted">&middot; {{ drafts|length }} &middot; times in {{ tz_name }}</span></div></div>
+  {% if drafts %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Drafts">
+      <thead><tr><th>Subject</th><th>Who</th><th>Saved</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+      {% for d in drafts %}
+        <tr>
+          <td class="stack-title">{{ d.subject }}</td>
+          <td>{{ d.who }}</td>
+          <td>{% timezone tz_name %}{{ d.updated_at|date:"D d M H:i" }}{% endtimezone %} by {% firstof d.created_by.get_full_name d.created_by.email "someone" %}</td>
+          <td style="text-align:right">
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?draft={{ d.pk }}">Open</a>
+            <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:mail_draft_delete' slug=tournament.slug pk=d.pk %}">Delete</a>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="panel-empty">No drafts. A message you hold back with &ldquo;Don't send&rdquo; on Outgoing messages, or save as a draft, waits here.</div>
+  {% endif %}
+</div>
+{% endblock %}

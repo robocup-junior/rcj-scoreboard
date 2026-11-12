@@ -8,6 +8,7 @@ from core.affiliation import (
 )
 from core.csv_import import MAX_ROWS
 from core.models import Team, TeamContact
+from core.notifications import optin
 
 
 class PinnedParentUniqueMixin:
@@ -77,9 +78,71 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
 
 
 class TeamContactForm(forms.ModelForm):
+    """The contact row. "Schedule emails" records the contact's consent to notifications
+    (#184); ticking it needs the second box, which says who agreed (a guardian, for a minor)."""
+
+    notify = forms.BooleanField(required=False, label="Schedule emails")
+    notify_consent = forms.BooleanField(
+        required=False,
+        label="The contact (or their guardian, for a minor) agreed to receive schedule emails",
+    )
+
     class Meta:
         model = TeamContact
         fields = ["kind", "name", "email"]
+
+    def __init__(self, *args, recorded_by=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.recorded_by = recorded_by
+        self._had_optin = False
+        if self.instance.pk:
+            self._had_optin = optin.has_active_optin(
+                self.instance.team.league.tournament_id, self.instance.email
+            )
+            self.initial["notify"] = self._had_optin
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.instance.pk and cleaned.get("email"):
+            # Consent belongs to the address being saved, not to the one it replaces.
+            self._had_optin = optin.has_active_optin(
+                self.instance.team.league.tournament_id, cleaned["email"]
+            )
+        if cleaned.get("notify") and not self._had_optin and not cleaned.get("notify_consent"):
+            self.add_error(
+                "notify_consent",
+                "Tick that the contact agreed before switching schedule emails on.",
+            )
+        return cleaned
+
+    def save(self, commit=True):
+        contact = super().save(commit=commit)
+        if commit:
+            self.record_notification_choice(contact)
+        else:
+            # Formsets save with commit=False, then the row, then ``save_m2m``.
+            save_m2m = self.save_m2m
+
+            def after_row_saved():
+                save_m2m()
+                self.record_notification_choice(contact)
+
+            self.save_m2m = after_row_saved
+        return contact
+
+    def record_notification_choice(self, contact):
+        """Called after the contact row exists; hosts only reach this through the team form."""
+        if "notify" not in self.changed_data and not (
+            self.cleaned_data.get("notify") and not self._had_optin
+        ):
+            return
+        optin.apply_host_choice(
+            contact.team.league.tournament,
+            contact.email,
+            notify=bool(self.cleaned_data.get("notify")),
+            recorded_by=self.recorded_by,
+            note="Agreed to receive schedule emails (ticked on the team form)",
+        )
 
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()

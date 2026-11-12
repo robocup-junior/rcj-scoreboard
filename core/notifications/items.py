@@ -1,0 +1,201 @@
+"""Schedule items that notifications track, one list per audience member.
+
+A provider reads one tournament and returns ``Item`` rows. ``scope`` is ``("team", id)`` or
+``("referee", id)``; the planner gives a person the items of every team and referee seat
+their address holds. ``fp`` is the fingerprint: the facts a person is told about, as plain
+JSON. A change is "the fingerprint differs from what they last knew".
+
+Never put other contacts, phone numbers, Discord handles, referee names (in team messages),
+portal tokens or results in ``fp`` or ``title``: they end up in mail bodies.
+
+Providers register with ``@provider``. Interviews (#179) and other non-game slots plug in
+the same way later.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from core import reminders
+from core.models import Stage
+
+PROVIDERS: list[Callable] = []
+
+
+def provider(fn: Callable) -> Callable:
+    PROVIDERS.append(fn)
+    return fn
+
+
+@dataclass
+class Item:
+    key: str
+    scope: tuple[str, int]
+    title: str
+    start: datetime | None
+    fp: dict
+    finished: bool = False
+    #: A reminder is pointless once the item is cancelled.
+    cancelled: bool = False
+    extra: dict = field(default_factory=dict)
+    #: What a reminder rule matches on (``core.reminders.Target``): the event category
+    #: (``match``, ``shift``, ``briefing`` ...), the discipline, the league and, for a team's
+    #: item, the team. ``rule_key`` is the key an item-level rule is stored under; it is
+    #: shared by everyone the item concerns (``shift:12`` is every referee of match 12).
+    category: str = ""
+    discipline: str = ""
+    league_id: int | None = None
+    team_id: int | None = None
+    rule_key: str = ""
+
+    @property
+    def target(self) -> reminders.Target:
+        return reminders.Target(
+            self.category, self.discipline, self.league_id, self.team_id, self.rule_key
+        )
+
+
+def _iso(dt) -> str | None:
+    return dt.isoformat() if dt else None
+
+
+def opponent_of(match, team_id) -> tuple[str, bool]:
+    """``(name or placeholder text, known)`` for the other side of ``match``.
+
+    The single place that decides whether an opponent is filled in yet. #378's
+    pairing-pending matches will count as unknown here; today a bracket slot with no team
+    carries its placeholder text, and the day it resolves the fingerprint changes to
+    "opponent known", which the planner reports as "Your opponent is X".
+    """
+    home = match.home_team_id == team_id
+    other = match.away_team if home else match.home_team
+    placeholder = match.away_placeholder if home else match.home_placeholder
+    if other is not None:
+        return other.name, True
+    return placeholder or "to be decided", False
+
+
+@provider
+def soccer_team_items(tournament) -> list[Item]:
+    from soccer.models import Match
+
+    matches = (
+        Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
+        .exclude(stage__status=Stage.Status.DRAFT)
+        .select_related("field", "home_team", "away_team", "stage")
+    )
+    items = []
+    for match in matches:
+        for team in (match.home_team_id, match.away_team_id):
+            if team is None:
+                continue
+            name, known = opponent_of(match, team)
+            items.append(
+                Item(
+                    key=f"soccer.match:{match.pk}:{team}",
+                    scope=("team", team),
+                    title=f"Soccer match against {name}",
+                    start=match.scheduled_start,
+                    fp={
+                        "start": _iso(match.scheduled_start),
+                        "field": match.field.name if match.field else "",
+                        "opponent": name,
+                        "opponent_known": known,
+                        "status": match.status,
+                    },
+                    finished=match.status in match.REPORTED_STATUSES,
+                    cancelled=match.status == match.Status.CANCELLED,
+                    category=reminders.MATCH,
+                    discipline="soccer",
+                    league_id=match.stage.league_id,
+                    team_id=team,
+                    rule_key=f"soccer.match:{match.pk}",
+                )
+            )
+    return items
+
+
+@provider
+def soccer_referee_items(tournament) -> list[Item]:
+    from soccer.models import MatchReferee
+
+    rows = (
+        MatchReferee.objects.filter(
+            match__stage__league__tournament=tournament,
+            referee__active=True,
+        )
+        .exclude(referee__user__isnull=True, referee__login_email="")
+        .exclude(match__stage__status=Stage.Status.DRAFT)
+        .select_related("match__field", "match__home_team", "match__away_team", "match__stage")
+    )
+    items = []
+    for row in rows:
+        match = row.match
+        home = match.home_team.name if match.home_team else match.home_placeholder or "TBD"
+        away = match.away_team.name if match.away_team else match.away_placeholder or "TBD"
+        items.append(
+            Item(
+                key=f"soccer.assign:{match.pk}:{row.referee_id}",
+                scope=("referee", row.referee_id),
+                title=f"Refereeing {home} vs {away}",
+                start=match.scheduled_start,
+                fp={
+                    "start": _iso(match.scheduled_start),
+                    "field": match.field.name if match.field else "",
+                    "home": home,
+                    "away": away,
+                    "role": row.role,
+                    "status": match.status,
+                },
+                finished=match.status in match.REPORTED_STATUSES,
+                cancelled=match.status == match.Status.CANCELLED,
+                category=reminders.SHIFT,
+                discipline="soccer",
+                league_id=match.stage.league_id,
+                rule_key=f"shift:{match.pk}",
+            )
+        )
+    return items
+
+
+@provider
+def rescue_run_items(tournament) -> list[Item]:
+    from rescue.models import RescueRun
+
+    runs = (
+        RescueRun.objects.filter(stage__league__tournament=tournament, team__isnull=False)
+        .exclude(stage__status=Stage.Status.DRAFT)
+        .select_related("field", "round", "stage")
+    )
+    done = (RescueRun.Status.SCORED, RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
+    items = []
+    for run in runs:
+        items.append(
+            Item(
+                key=f"rescue.run:{run.pk}",
+                scope=("team", run.team_id),
+                title="Rescue run" + (f", {run.round.name}" if run.round else ""),
+                start=run.start_time,
+                fp={
+                    "start": _iso(run.start_time),
+                    "field": run.field.name,
+                    "round": run.round.name if run.round else "",
+                    "status": run.status,
+                },
+                finished=run.status in done and run.status != RescueRun.Status.CANCELLED,
+                cancelled=run.status == RescueRun.Status.CANCELLED,
+                category=reminders.MATCH,
+                discipline="rescue",
+                league_id=run.stage.league_id,
+                team_id=run.team_id,
+                rule_key=f"rescue.run:{run.pk}",
+            )
+        )
+    return items
+
+
+def all_items(tournament) -> list[Item]:
+    items: list[Item] = []
+    for fn in PROVIDERS:
+        items.extend(fn(tournament))
+    return items

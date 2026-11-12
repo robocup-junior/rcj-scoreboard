@@ -37,7 +37,7 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import EventBlock, League
+from core.models import EventBlock, League, Mailing
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -208,6 +208,9 @@ class CapabilityRule:
 CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:notification_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:notification_log": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     # A block's own league decides who may change it (a block for every league: hosts only,
@@ -282,6 +285,10 @@ CAPABILITIES = {
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_sent_log": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_outgoing": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_drafts": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_draft_delete": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_outgoing_action": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_detail": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:mail_template_list": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_create": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
@@ -397,6 +404,7 @@ PUBLIC = frozenset(
         "tournament:team_list",
         "tournament:team_list_all",
         "tournament:team_schedule",
+        "tournament:team_follow",
         "tournament:field_list",
         "tournament:field_detail",
         "tournament:field_list_all",
@@ -509,6 +517,12 @@ EXCEPTIONS: dict[str, Rule] = {
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),
+    "tournament:my_notifications": Rule(
+        # Contacts of a team here pass too; the matrix has no such caller, so only the linked
+        # referees show up as allowed. The view's own tests cover contacts.
+        lambda c, w: c.referee_linked,
+        "the caller is a contact of a team here or a linked referee (403 for everyone else)",
+    ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
         "the caller has a document reviewer row (404 for everyone else, organizers too)",
@@ -531,6 +545,9 @@ GLOBAL = {
     "core:home": G_PUBLIC,
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL
     "core:mail_open": G_PUBLIC,  # tracking pixel, token in the URL
+    "core:notify_manage": G_PUBLIC,  # notification manage link, token in the URL
+    "core:notify_confirm": G_PUBLIC,  # follow confirmation page, token in the URL
+    "core:notify_follow": G_PUBLIC,  # stop-following page, token in the URL
     "core:shortlink_redirect": G_PUBLIC,
     "referee_app_link": G_PUBLIC,  # app-store fallback page
     "android_assetlinks": G_PUBLIC,
@@ -648,6 +665,7 @@ class World:
     module: object
     photo: object
     email: object
+    draft: object
     template: object
     rescue_field: object
     rescue_round: object
@@ -748,6 +766,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         module=ModuleFactory(tournament=tournament, robot=robot),
         photo=RobotPhotoFactory(robot=robot),
         email=OutboundEmailFactory(tournament=tournament, team=so_team),
+        draft=Mailing.objects.create(tournament=tournament, subject="Draft", status="draft"),
         template=MailTemplateFactory(tournament=tournament),
         rescue_field=RescueFieldFactory(tournament=tournament),
         rescue_round=RescueRoundFactory(tournament=tournament),
@@ -787,6 +806,7 @@ _PK_KINDS = [
     ("/referees/<int:pk>/", "referee"),
     ("/rounds/<int:pk>/", "rescue_round"),
     ("/mail/sent/<int:pk>/", "email"),
+    ("/mail/drafts/<int:pk>/", "draft"),
     ("/mail/templates/<int:pk>/", "template"),
     ("/modules/<int:pk>/", "module"),
     ("/surveys/<int:pk>/", "survey"),
@@ -816,6 +836,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "referee": world.referee,
             "rescue_round": world.rescue_round,
             "email": world.email,
+            "draft": world.draft,
             "template": world.template,
             "module": world.module,
             "survey": world.survey,

@@ -9,7 +9,7 @@
 {% block tournament_heading %}Message templates{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Outgoing messages</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
   <a class="btn btn-primary" href="{% url 'tournament:mail_template_create' slug=tournament.slug %}">New template</a>
 {% endblock %}
 

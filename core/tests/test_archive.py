@@ -481,6 +481,10 @@ COMMANDS = {
     "strip_robot_photo_metadata": (
         "allowed: sanitises stored originals losslessly, no DB rows change (test below)"
     ),
+    "send_due_notifications": (
+        "allowed: reads archive state itself: it plans nothing for an archived tournament and "
+        "drops its queued mail (core/tests/test_notifications_outbox.py)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"

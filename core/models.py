@@ -16,7 +16,7 @@ from django.utils.timezone import now
 from django_countries.fields import CountryField
 
 from core.affiliation import home_region, validate_organizations, validate_regions
-from core.audit import audit_register, audit_register_site
+from core.audit import audit_register, audit_register_site, audit_scope
 from core.regions import region_choices
 from core.roles import ROLES
 
@@ -925,15 +925,32 @@ audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_o
 audit_register_site(RegionAdmin)
 
 # Bare imports so migration autodetection sees models living in feature modules.
-from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.mail_models import Mailing, MailTemplate, OutboundEmail  # noqa: E402, F401
 from core.models_volunteer import (  # noqa: E402
     Volunteer,
     VolunteerAssignment,
     VolunteerEvent,
     VolunteerRole,
 )
+from core.notification_models import (  # noqa: E402, F401
+    NotificationOptIn,
+    NotificationRecipientState,
+    NotificationSettings,
+    NotifiedItemState,
+    NotifierStatus,
+    ReminderRule,
+    TeamFollow,
+)
 from core.shorturl import ShortLink  # noqa: E402, F401
 
+audit_register(NotificationSettings, tournament="tournament")
+audit_register(Mailing, tournament="tournament")
+# The send log is its own record: no automatic entries for every status change, but the
+# host's "Send now" / "Don't send" on Outgoing mails writes an entry by hand (``log_change``).
+audit_scope(OutboundEmail, tournament="tournament")
+audit_register(ReminderRule, tournament="tournament")
+# Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
+audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")

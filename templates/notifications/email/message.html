@@ -1,0 +1,17 @@
+<div style="font-family: system-ui, sans-serif; max-width: 36rem; line-height: 1.45;">
+  <h2 style="margin: 0 0 .25rem;">{{ heading }}</h2>
+  <p style="margin: 0 0 1rem; color: #555;">{{ tournament.name }}</p>
+  {% for line in lines %}<p style="margin: 0 0 .5rem;">{{ line }}</p>
+  {% endfor %}
+  {% if link_url %}<p style="margin: 1rem 0;"><a href="{{ link_url }}">{{ link_label }}</a></p>{% endif %}
+  <hr style="border: 0; border-top: 1px solid #ddd; margin: 1.5rem 0 .75rem;">
+  <p style="font-size: .85rem; color: #666; margin: 0 0 .25rem;">
+    You get this because {{ why }} ({{ tournament.name }}).
+    {% if follow_stops %}{% for stop in follow_stops %}<a href="{{ stop.url }}">Stop following {{ stop.team }}.</a> {% endfor %}
+    {% elif manage_url %}<a href="{{ manage_url }}">Change what you get, or stop these emails.</a>{% endif %}
+  </p>
+  <p style="font-size: .85rem; color: #666; margin: 0;">
+    We record when this message is sent and whether it was opened, so the organizers can tell that you were informed. Opens are approximate.
+  </p>
+</div>
+<img src="{{ pixel_url }}" width="1" height="1" alt="" style="display:none">

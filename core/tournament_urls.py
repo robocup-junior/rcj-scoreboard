@@ -3,12 +3,14 @@
 from django.urls import include, path
 
 from core import mail_views
+from core.notifications import views as notification_views
 from core.views import (
     activity,
     catigoal_import,
     event_block,
     field,
     league,
+    outgoing_mails,
     referee,
     referee_import,
     staff,
@@ -127,6 +129,11 @@ league_patterns = [
     path("stages/<int:pk>/", include(stage_patterns)),
     path("teams/", team.TeamListView.as_view(), name="team_list"),
     path("teams/<int:team_pk>/schedule/", team.TeamScheduleView.as_view(), name="team_schedule"),
+    path(
+        "teams/<int:team_pk>/follow/",
+        notification_views.TeamFollowView.as_view(),
+        name="team_follow",
+    ),
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
@@ -298,14 +305,55 @@ urlpatterns = [
         name="mail_compose",
     ),
     path(
+        "mail/outgoing/",
+        outgoing_mails.OutgoingMailsView.as_view(),
+        name="mail_outgoing",
+    ),
+    path(
+        "mail/outgoing/act/",
+        outgoing_mails.OutgoingMailActionView.as_view(),
+        name="mail_outgoing_action",
+    ),
+    path(
+        "mail/drafts/",
+        outgoing_mails.MailDraftsView.as_view(),
+        name="mail_drafts",
+    ),
+    path(
+        "mail/drafts/<int:pk>/delete/",
+        outgoing_mails.MailDraftDeleteView.as_view(),
+        name="mail_draft_delete",
+    ),
+    # The two old log pages are gone; their addresses open Outgoing mails.
+    path(
         "mail/sent/",
-        mail_views.MailSentLogView.as_view(),
+        outgoing_mails.OutgoingRedirectView.as_view(),
         name="mail_sent_log",
     ),
     path(
         "mail/sent/<int:pk>/",
         mail_views.MailDetailView.as_view(),
         name="mail_detail",
+    ),
+    path(
+        "notifications/settings/",
+        notification_views.NotificationSettingsView.as_view(),
+        name="notification_settings",
+    ),
+    path(
+        "notifications/",
+        outgoing_mails.OutgoingRedirectView.as_view(),
+        name="notification_log",
+    ),
+    path(
+        "notifications/lookup/",
+        notification_views.NotificationLookupView.as_view(),
+        name="notification_lookup",
+    ),
+    path(
+        "notifications/me/",
+        notification_views.MyNotificationsView.as_view(),
+        name="my_notifications",
     ),
     path(
         "mail/templates/",

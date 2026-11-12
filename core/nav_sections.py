@@ -25,7 +25,7 @@ _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
 _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
-_MAIL = Section("mail", "Messages", "tournament:mail_sent_log")
+_MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields", "tournament:field_list_all")
 _INSPECTION = Section("inspection", "Inspection", None)
@@ -60,6 +60,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:referee_", _REFEREES),
     ("tournament:volunteer_", _VOLUNTEERS),
     ("tournament:mail_", _MAIL),
+    ("tournament:notification_", _MAIL),
     ("tournament:event_block_", _EVENT_BLOCKS),
     ("rescue:", _RESCUE),
     # Field time windows, not referee ones (those are ``referee_availability_*``).

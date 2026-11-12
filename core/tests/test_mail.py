@@ -58,7 +58,7 @@ def _post_confirmed(client, url, data, **kwargs):
 
 
 def _sent_log_url(tournament):
-    return reverse("tournament:mail_sent_log", kwargs={"slug": tournament.slug})
+    return reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
 
 
 def _detail_url(tournament, email):
@@ -148,6 +148,14 @@ def test_compose_host_get_ok(host_client, tournament):
     assert b"Alpha Team" in resp.content
 
 
+def test_compose_get_ticks_every_team_by_default(host_client, tournament):
+    league = LeagueFactory(tournament=tournament)
+    teams = [TeamFactory(league=league, name=f"Team {i}") for i in range(3)]
+    resp = host_client.get(_compose_url(tournament))
+    assert set(resp.context["form"].initial["teams"]) == {t.pk for t in teams}
+    assert resp.content.count(b"checked") >= 3
+
+
 def test_compose_get_prefills_from_template_query_param(host_client, tournament):
     template = MailTemplateFactory(
         tournament=tournament, subject="A Unique Subject Line", html_body="Unique body text"
@@ -196,6 +204,12 @@ def test_compose_post_sends_to_each_selected_team_with_email(host_client, tourna
     for row in OutboundEmail.objects.filter(tournament=tournament):
         assert row.status == OutboundEmail.Status.SENT
         assert row.events[-1]["event"] == "sent"
+    # One Mailing groups the rows of the send.
+    from core.mail_models import Mailing
+
+    mailing = Mailing.objects.get(tournament=tournament)
+    assert mailing.status == "sent" and mailing.fixed and len(mailing.fixed_recipients) == 2
+    assert mailing.emails.count() == 2
 
 
 def test_compose_post_skips_team_with_no_email_and_reports_count(host_client, tournament):
@@ -421,7 +435,7 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 
 
 # ---------------------------------------------------------------------------
-# MailSentLogView / MailDetailView
+# Outgoing mails (the old sent log) / MailDetailView
 # ---------------------------------------------------------------------------
 
 
@@ -439,19 +453,19 @@ def test_sent_log_lists_rows_and_filters_by_team_and_subject(host_client, tourna
     OutboundEmailFactory(
         tournament=tournament, team=t1, subject="Welcome pack", to_email="a@x.test"
     )
-    OutboundEmailFactory(tournament=tournament, team=t2, subject="Reminder", to_email="b@x.test")
+    OutboundEmailFactory(tournament=tournament, team=t2, subject="Nudge", to_email="b@x.test")
 
     resp = host_client.get(_sent_log_url(tournament))
     assert resp.status_code == 200
     assert b"Welcome pack" in resp.content
-    assert b"Reminder" in resp.content
+    assert b"Nudge" in resp.content
 
     resp = host_client.get(_sent_log_url(tournament), {"team": t1.pk})
     assert b"Welcome pack" in resp.content
-    assert b"Reminder" not in resp.content
+    assert b"Nudge" not in resp.content
 
-    resp = host_client.get(_sent_log_url(tournament), {"q": "remind"})
-    assert b"Reminder" in resp.content
+    resp = host_client.get(_sent_log_url(tournament), {"q": "nudge"})
+    assert b"Nudge" in resp.content
     assert b"Welcome pack" not in resp.content
 
 
@@ -886,3 +900,90 @@ def test_the_confirm_page_does_not_hide_the_mentors_only_choice(host_client, tou
     resp = host_client.post(_compose_url(tournament), _body(one, two, mentors_only="on"))
     assert resp.context["recipient_count"] == 2
     assert b'name="mentors_only" value="on"' in resp.content
+
+
+# --- mail outlives its team (Q4) ----------------------------------------------------
+
+
+def test_each_mail_stores_its_sport_and_team_name_when_sent(client, two_sports):
+    t = two_sports["tournament"]
+    client.force_login(make_caller("host", t))
+    client.post(_compose_url(t), _compose_post(t, two_sports["rescue_team"]))
+
+    sent = OutboundEmail.objects.get(subject="Hello")
+    assert (sent.sport, sent.team_name) == ("rescue", "Rescuers")
+    assert two_sports["soccer_email"].sport == "soccer"
+    assert two_sports["soccer_email"].team_name == "Kickers"
+
+
+def test_committee_keeps_the_mail_of_a_deleted_team_and_its_name(client, two_sports):
+    t = two_sports["tournament"]
+    two_sports["rescue_team"].delete()  # stays possible: no PROTECT
+    two_sports["rescue_email"].refresh_from_db()
+    assert two_sports["rescue_email"].team_id is None
+
+    client.force_login(_committee(t, "rescue.committee"))
+    log = client.get(_sent_log_url(t))
+    assert b"To rescue" in log.content and b"Rescuers" in log.content
+    assert b"To soccer" not in log.content
+    assert client.get(_detail_url(t, two_sports["rescue_email"])).status_code == 200
+    assert client.get(_detail_url(t, two_sports["soccer_email"])).status_code == 404
+
+    # Another sport's committee never gains it, and hosts keep it.
+    client.force_login(_committee(t, "soccer.committee"))
+    assert b"To rescue" not in client.get(_sent_log_url(t)).content
+    client.force_login(make_caller("host", t))
+    assert b"Rescuers" in client.get(_sent_log_url(t)).content
+
+
+def test_the_backfill_copies_sport_and_name_from_the_team(two_sports):
+    import importlib
+
+    from django.apps import apps
+
+    migration = importlib.import_module("core.migrations.0038_notifications")
+    OutboundEmail.objects.update(sport="", team_name="")
+    migration.backfill(apps, None)
+
+    rescue = OutboundEmail.objects.get(subject="To rescue")
+    soccer = OutboundEmail.objects.get(subject="To soccer")
+    assert (rescue.sport, rescue.team_name) == ("rescue", "Rescuers")
+    assert (soccer.sport, soccer.team_name) == ("soccer", "Kickers")
+
+
+def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tournament):
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league, name="Team One", mentor_email="one@example.test")
+    host_client.post(
+        _compose_url(tournament),
+        {
+            "teams": [team.pk],
+            "subject": "Hello",
+            "html_body": '<p>Hi ${team_name}</p><p><a href="https://portal.test/x">Open portal</a></p>',
+            "plain_body": "",
+        },
+    )
+    row = OutboundEmail.objects.get(tournament=tournament)
+    assert row.plain_body == "Hi Team One\n\nOpen portal (https://portal.test/x)"
+    sent = mail.outbox[-1]
+    assert sent.body == row.plain_body
+    assert sent.alternatives[0][1] == "text/html"
+
+
+def test_a_composed_mail_in_test_mode_is_marked_sent_and_not_delivered(host_client, tournament):
+    from django.test import override_settings
+
+    from core.mail_models import TEST_MODE_REASON
+
+    row = OutboundEmail.objects.create(
+        tournament=tournament, to_email="a@example.test", subject="Hi", html_body="<p>Hi</p>"
+    )
+    from core.mail_views import send_outbound_email
+
+    with override_settings(MAIL_TEST_MODE=True):
+        send_outbound_email(row)
+    row.refresh_from_db()
+    assert not mail.outbox
+    assert row.status == "sent" and row.reason == TEST_MODE_REASON == (
+        "would have been sent (test mode)"
+    )

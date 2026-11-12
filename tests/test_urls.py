@@ -208,9 +208,15 @@ EXPECTED_GATES = {
         "tournament:staff_roles",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
+        "tournament:notification_log",
+        "tournament:notification_lookup",
         "tournament:mail_compose",
         "tournament:mail_detail",
         "tournament:mail_sent_log",
+        "tournament:mail_outgoing",
+        "tournament:mail_drafts",
+        "tournament:mail_draft_delete",
+        "tournament:mail_outgoing_action",
     },
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",
@@ -274,6 +280,7 @@ EXPECTED_GATES = {
         "tournament:delete",
         "tournament:edit",
         "tournament:schedule_settings",
+        "tournament:notification_settings",
     },
     "LoginRequiredMixin": {
         "core:my_teams",
@@ -281,6 +288,9 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
+    },
+    "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
+        "tournament:my_notifications",
     },
     "MatchEditAccessMixin": {
         "soccer:match_edit",
@@ -296,6 +306,7 @@ EXPECTED_GATES = {
     },
     "PublicOrMemberMixin": {
         "tournament:team_schedule",
+        "tournament:team_follow",
         "rescue:landing",
         "soccer:landing",
         "rescue:league",
@@ -358,6 +369,9 @@ EXPECTED_GATES = {
         "core:home",
         "core:mail_click",
         "core:mail_open",
+        "core:notify_manage",
+        "core:notify_confirm",
+        "core:notify_follow",
         "core:shortlink_redirect",
         "healthz",
         "referee_app_link",

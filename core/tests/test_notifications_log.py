@@ -1,0 +1,218 @@
+"""Outgoing mails (the old delivery log) and the "Why wasn't I notified?" lookup (#184, PR 4)."""
+
+import pytest
+from django.urls import reverse
+
+from core.models import NotificationSettings, OutboundEmail
+from core.notifications import optin as optins
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def world(client):
+    tournament = TournamentFactory()
+    NotificationSettings.objects.create(tournament=tournament, enabled=True)
+    so = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    soccer_team, rescue_team = TeamFactory(league=so), TeamFactory(league=rl)
+    soccer_team.contacts.create(email="s@example.test", kind="mentor")
+    rescue_team.contacts.create(email="r@example.test", kind="mentor")
+    for team, email in ((soccer_team, "s@example.test"), (rescue_team, "r@example.test")):
+        d = OutboundEmail.objects.create(
+            tournament=tournament,
+            to_email=email,
+            kind="reminder",
+            subject=f"for {team.name}",
+            status="sent",
+            payload={"recipient_sports": {team.league.league_type: True}},
+        )
+        d.teams.add(team)
+        d.sport, d.team_name = OutboundEmail.sport_and_name([team])
+        d.save(update_fields=["sport", "team_name"])
+    ref = OutboundEmail.objects.create(
+        tournament=tournament,
+        to_email="ref@example.test",
+        kind="change",
+        subject="ref",
+        for_referee=True,
+    )
+    follow = OutboundEmail.objects.create(
+        tournament=tournament, to_email="stranger@example.test", kind="follow_confirm", subject="f"
+    )
+
+    class W:
+        pass
+
+    w = W()
+    w.__dict__.update(
+        tournament=tournament, soccer=soccer_team, rescue=rescue_team, ref=ref, follow=follow
+    )
+    w.log = reverse("tournament:mail_outgoing", kwargs={"slug": tournament.slug})
+    w.lookup = reverse("tournament:notification_lookup", kwargs={"slug": tournament.slug})
+    return w
+
+
+def login(client, kind, w):
+    client.force_login(make_caller(kind, w.tournament))
+
+
+def test_host_sees_everything_including_follower_addresses(client, world):
+    login(client, "host", world)
+    html = client.get(world.log).content.decode()
+    for needle in ("s@example.test", "r@example.test", "ref@example.test", "stranger@example.test"):
+        assert needle in html
+
+
+def test_a_committee_sees_only_its_sport_and_never_followers(client, world):
+    login(client, "soccer.committee", world)
+    html = client.get(world.log).content.decode()
+    assert "s@example.test" in html
+    assert "r@example.test" not in html and "stranger@example.test" not in html
+    assert "ref@example.test" in html  # referees.manage in soccer
+
+
+def test_a_committee_keeps_a_notification_after_its_team_is_deleted(client, world):
+    world.soccer.delete()  # allowed; the stored sport keeps the mail in scope
+    login(client, "soccer.committee", world)
+    assert "s@example.test" in client.get(world.log).content.decode()
+    login(client, "rescue.committee", world)
+    assert "s@example.test" not in client.get(world.log).content.decode()
+
+
+def test_log_filters(client, world):
+    login(client, "host", world)
+    html = client.get(world.log, {"team": world.rescue.pk}).content.decode()
+    assert "r@example.test" in html and "s@example.test" not in html
+    html = client.get(world.log, {"type": "change"}).content.decode()
+    assert "ref@example.test" in html and "r@example.test" not in html
+
+
+def test_lookup_explains_each_reason(client, world):
+    login(client, "host", world)
+
+    def page(email):
+        return client.get(world.lookup, {"email": email}).content.decode()
+
+    assert "not opted in" in page("s@example.test")
+    assert "not a team contact" in page("nobody@example.test")
+    optin = optins.record_optin(world.tournament, "s@example.test", source="host")[0]
+    html = page("s@example.test")
+    assert "opted in" in html and "recorded by" not in html
+    optins.opt_out(optin)
+    assert "They opted out on" in page("s@example.test")
+    world.soccer.contacts.all().delete()
+    optins.record_optin(world.tournament, "s@example.test", source="self")
+    assert "not a team contact" in page("s@example.test")
+
+
+def test_lookup_runs_the_planner_and_shows_tracked_items(client, world):
+    import datetime as dt
+
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchFactory
+
+    optins.record_optin(world.tournament, "s@example.test", source="host")
+    MatchFactory(
+        stage=StageFactory(league=world.soccer.league, status="open"),
+        home_team=world.soccer,
+        away_team=TeamFactory(league=world.soccer.league, name="Rivals"),
+        scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=5),
+    )
+    login(client, "host", world)
+    html = client.get(world.lookup, {"email": "s@example.test"}).content.decode()
+    assert "Rivals" in html and "reminder due at" in html
+
+
+def test_lookup_hides_roles_outside_the_committees_scope(client, world):
+    login(client, "soccer.committee", world)
+    html = client.get(world.lookup, {"email": "r@example.test"}).content.decode()
+    assert "contact of" not in html and "not a team contact" in html
+
+
+def test_a_viewer_is_refused(client, world):
+    login(client, "viewer", world)
+    assert client.get(world.log).status_code == 403
+    assert client.get(world.lookup).status_code == 403
+
+
+def test_a_notification_about_teams_of_several_sports_opens_for_each_committee(client, world):
+    """It has no single sport, so the log lists it through its teams; its detail page opens
+    the same way (it used to answer 404), for a committee of either sport, not for a third."""
+    mixed = OutboundEmail.objects.create(
+        tournament=world.tournament,
+        to_email="both@example.test",
+        kind="reminder",
+        subject="for both sports",
+        status="sent",
+        payload={"recipient_sports": {"soccer": True, "rescue": True}},
+    )
+    mixed.teams.add(world.soccer, world.rescue)
+    mixed.sport, mixed.team_name = OutboundEmail.sport_and_name([world.soccer, world.rescue])
+    mixed.save(update_fields=["sport", "team_name"])
+    assert mixed.sport == ""
+    detail = reverse(
+        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": mixed.pk}
+    )
+
+    for kind in ("soccer.committee", "rescue.committee", "host"):
+        login(client, kind, world)
+        assert "both@example.test" in client.get(world.log).content.decode()
+        assert client.get(detail).status_code == 200, kind
+
+    # A mail about only the other sport's team stays closed, and so does a follow confirmation.
+    other = OutboundEmail.objects.get(teams=world.rescue, subject=f"for {world.rescue.name}")
+    login(client, "soccer.committee", world)
+    assert (
+        client.get(
+            reverse(
+                "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": other.pk}
+            )
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            reverse(
+                "tournament:mail_detail",
+                kwargs={"slug": world.tournament.slug, "pk": world.follow.pk},
+            )
+        ).status_code
+        == 404
+    )
+
+
+def test_a_committee_can_open_the_referee_mail_the_log_lists(client, world):
+    """V2-15: listed in the log, so the detail must open too."""
+    url = reverse(
+        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": world.ref.pk}
+    )
+    login(client, "soccer.committee", world)
+    assert client.get(url).status_code == 200
+    login(client, "rescue.committee", world)
+    assert client.get(url).status_code == 404
+
+
+def test_the_log_says_when_it_is_capped_and_links_only_what_can_be_opened(client, world):
+    """V2-17."""
+    from django.utils import timezone
+
+    OutboundEmail.objects.filter(pk__in=[world.ref.pk, world.follow.pk]).update(
+        sent_at=timezone.now(), status="sent"
+    )
+    login(client, "host", world)
+    html = client.get(world.log).content.decode()
+    assert "latest 300" not in html and html.count(">View</a>") == 4
+    from core.views import outgoing_mails as views
+
+    old = views.LOG_LIMIT
+    views.LOG_LIMIT = 2
+    try:
+        assert "latest 2" in client.get(world.log).content.decode()
+    finally:
+        views.LOG_LIMIT = old
+    login(client, "soccer.committee", world)
+    html = client.get(world.log).content.decode()
+    assert html.count(">View</a>") == 2  # its team's row and the referee row; no follower rows

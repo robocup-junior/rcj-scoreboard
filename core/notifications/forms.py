@@ -1,0 +1,26 @@
+from django import forms
+
+from core.models import NotificationSettings
+
+
+class NotificationSettingsForm(forms.ModelForm):
+    class Meta:
+        model = NotificationSettings
+        fields = [
+            "enabled",
+            "reminders_enabled",
+            "changes_enabled",
+            "batch_minutes",
+            "public_follow_enabled",
+            "reply_to",
+        ]
+        labels = {
+            "reminders_enabled": "Reminders",
+            "changes_enabled": "Schedule change e-mails",
+        }
+
+    def clean_batch_minutes(self):
+        value = self.cleaned_data["batch_minutes"]
+        if not 0 <= value <= 60:
+            raise forms.ValidationError("Choose between 0 and 60 minutes.")
+        return value

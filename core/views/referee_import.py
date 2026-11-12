@@ -12,6 +12,7 @@ import zoneinfo
 from decimal import Decimal
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse
@@ -25,9 +26,11 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
+from core.default_roles import grant_default_roles
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Team
+from core.notifications import optin
 from core.referee_import import (
     COLUMNS,
     assignment_problems,
@@ -35,6 +38,7 @@ from core.referee_import import (
     full_name,
     normalize_name,
     parse_referee_file,
+    referee_email,
     windows_from_iso,
 )
 from core.roles import Cap, Sport
@@ -66,6 +70,8 @@ _DIFF_LABELS = {
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
+    "login_email": "sign-in email",
+    "notify_consent": "schedule emails",
 }
 # ``ParsedRow.errors`` keys: the file's columns plus the row-level checks.
 _ERROR_LABELS = {
@@ -79,6 +85,8 @@ _ERROR_LABELS = {
     "eligible_leagues": "Leagues",
     "available_windows": "Available",
     "cannot_host": "Can't referee",
+    "login_email": "Sign-in email",
+    "notify_consent": "Notify consent",
     "name": "Name",
     "assignments": "Match assignments",
     "unassign": "Unassigned",
@@ -146,6 +154,22 @@ def _display_rows(rows, tournament) -> list[dict]:
     return display
 
 
+def _unlinking_names(tournament, rows, columns) -> list[str]:
+    """Names of linked referees whose row leaves the login email blank: the file would
+    unlink their account, so the preview asks for a tick before that happens."""
+    if "login_email" not in columns:
+        return []
+    updates = [r for r in rows if r.action == "update" and not r.data.get("login_email")]
+    if not updates:
+        return []
+    linked = set(
+        Referee.objects.filter(
+            tournament=tournament, pk__in=[r.existing_pk for r in updates], user__isnull=False
+        ).values_list("pk", flat=True)
+    )
+    return [full_name(r.data) for r in updates if r.existing_pk in linked]
+
+
 def _preview_context(view, display_rows, summary, **extra) -> dict:
     return {
         **view.scope_context(),
@@ -202,8 +226,10 @@ def template_rows(tournament) -> list[list[str]]:
             csv_safe(", ".join(codes[:2])),
             "; ".join(windows),
             "",
+            "",
+            "",
         ],
-        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", ""],
+        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", "", "", ""],
     ]
 
 
@@ -274,6 +300,7 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
                 referee_ids=[row.existing_pk for row in parsed.rows if row.existing_pk],
             )
         )
+        unlinks = _unlinking_names(self.tournament, parsed.rows, parsed.columns)
         context = _preview_context(
             self,
             display_rows,
@@ -281,6 +308,7 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
             preview_id=preview_id,
             file_warnings=parsed.file_warnings,
             affiliation_conflicts=affiliation_conflicts,
+            unlinks=unlinks,
         )
         if not context["has_errors"] and context["importable"]:
             self.request.session[_session_key_for(self.tournament)] = {
@@ -299,6 +327,7 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
                 "columns": sorted(parsed.columns),
                 "preview_rows": display_rows,
                 "affiliation_conflicts": affiliation_conflicts,
+                "unlinks": unlinks,
             }
         return render(self.request, "referee/import_preview.html", context)
 
@@ -346,6 +375,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     stash["preview_rows"],
                     stash["summary"],
                     preview_id=stash["preview_id"],
+                    unlinks=stash.get("unlinks", []),
                     confirm_error="Please confirm the overwrite before importing.",
                 ),
             )
@@ -360,6 +390,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     stash["summary"],
                     preview_id=stash["preview_id"],
                     affiliation_conflicts=stash["affiliation_conflicts"],
+                    unlinks=stash.get("unlinks", []),
                     confirm_error="Please confirm the unassignments before importing.",
                 ),
             )
@@ -368,7 +399,11 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         request.session.pop(key)
         try:
             with import_context("referee_csv"), transaction.atomic():
-                self.apply(stash["rows"], set(stash["columns"]))
+                self.apply(
+                    stash["rows"],
+                    set(stash["columns"]),
+                    confirm_unlink=request.POST.get("confirm_unlink") == "on",
+                )
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         except ImportNeedsConfirmation as exc:
@@ -402,7 +437,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         )
         return redirect(self.url("tournament:referee_list"))
 
-    def apply(self, rows, columns):
+    def apply(self, rows, columns, *, confirm_unlink=False):
         # Unchanged rows matched the referee as it was at preview: nothing to write.
         rows = [row for row in rows if row["action"] in ("create", "update")]
         # Serialise concurrent confirms on this tournament, then re-check everything
@@ -458,6 +493,21 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             for field in ("active", "experience", "past_events", "organizations", "regions"):
                 if is_new or field in columns:
                     fields[field] = data[field]
+            email = data.get("login_email") or ""
+            # A blank cell would unlink a linked account: only on the preview's tick.
+            keeps_link = not email and referee.user_id is not None and not confirm_unlink
+            if (
+                (is_new or "login_email" in columns)
+                and email != referee_email(referee)
+                and not keeps_link
+            ):
+                # Like the referee form: an existing account is linked now, otherwise the
+                # referee is linked at their first login; clearing it unlinks.
+                fields["login_email"] = email
+                fields["user"] = (
+                    get_user_model().objects.filter(email__iexact=email).first() if email else None
+                )
+            before_user = referee.user_id
             if fields.get("experience") is not None:
                 fields["experience"] = Decimal(fields["experience"])
             if "experience" in fields:
@@ -474,7 +524,17 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 setattr(referee, name, value)
             if changed:
                 referee.save()
+            if referee.user_id not in (None, before_user):
+                grant_default_roles(
+                    self.request,
+                    self.tournament,
+                    referee.user,
+                    actor=self.request.user,
+                    granted_by=self.request.user,
+                )
             self.sync_children(referee, data, columns, is_new=is_new)
+            if data.get("notify_consent") and (is_new or "notify_consent" in columns):
+                self.record_notify_consent(referee)
 
         # Assigned referees the new organizations or regions put in conflict with a team are
         # unassigned (audited with the derived reason), only on the preview's tick.
@@ -482,6 +542,20 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             before,
             tournament_id=tournament.pk,
             confirm_all=self.request.POST.get("confirm_unassign") == "on",
+        )
+
+    def record_notify_consent(self, referee):
+        """The file's "yes": the referee agreed to schedule emails (recorded as a CSV import)."""
+        email = referee_email(referee)
+        if not email or optin.has_opted_out(self.tournament, email):
+            # A re-import never re-activates an opt-out: the host does that on the person's page.
+            return
+        optin.apply_host_choice(
+            self.tournament,
+            email,
+            notify=True,
+            recorded_by=self.request.user,
+            note="Agreed to receive schedule emails (notify_consent column of the referee CSV)",
         )
 
     @staticmethod

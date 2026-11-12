@@ -1,0 +1,18 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block page_title %}Delete Draft · {% endblock %}
+{% block tournament_heading %}Delete draft{% endblock %}
+{% block tournament_content %}
+<div class="panel">
+  <div class="panel-body">
+    <div class="alert alert-danger" id="draft-delete-confirm">
+      <strong>Delete the draft '{{ draft.subject }}'?</strong>
+      <p class="mb-0">It was never sent. The text and its recipients ({{ draft.who }}) are deleted for good.</p>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-danger">Delete</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_drafts' slug=tournament.slug %}">Cancel</a>
+    </form>
+  </div>
+</div>
+{% endblock %}
