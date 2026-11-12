@@ -12,6 +12,7 @@ from soccer.views import (
     inspection,
     match_edit,
     progress,
+    public_schedule,
     refplan,
     rest_clashes,
     results_entry,
@@ -193,6 +194,7 @@ urlpatterns = [
         name="referee_plan_apply",
     ),
     path("display/", display.NextMatchesView.as_view(), name="next_matches"),
+    path("schedule/", public_schedule.ScheduleView.as_view(), name="schedule"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
     path("matches/<int:number>/", include(match_patterns)),
     # The popup looks a match up by whatever was typed: a number or an old code.
