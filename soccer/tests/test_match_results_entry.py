@@ -100,6 +100,8 @@ ALL_ROWS = {"today_field", "other_league", "later"}
         ({}, ALL_ROWS),
         ({"date": "all"}, ALL_ROWS),
         ({"date": "bogus"}, ALL_ROWS),
+        ({"date": "9999-12-31"}, ALL_ROWS),
+        ({"date": "0001-01-01"}, ALL_ROWS),
         ({"league": "IR", "date": "all"}, {"today_field", "later"}),
         ({"field": "FIELD", "date": "all"}, {"today_field"}),
         ({"field": "²", "date": "all"}, ALL_ROWS),
