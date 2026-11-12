@@ -215,7 +215,8 @@ def test_tournament_sidebar_for_host(client, tournament, league, stage):
     assert stage_link("soccer:stage_progress", stage) in aside
     assert 'class="side-item nested-2"' in aside
     assert "Ada Lovelace · host" in aside
-    assert "Schedule" not in aside and "Publish" not in aside
+    assert reverse("soccer:schedule", kwargs=slug) in aside
+    assert "Publish" not in aside
 
 
 def _sport_groups(client, url):
