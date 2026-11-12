@@ -5,7 +5,13 @@ from django.urls import resolve, reverse
 
 from core.context_processors import nav
 from core.models import League, UserPreference
-from core.saved_filters import FilterSpec, count_label, resolve_filters, sport_key
+from core.saved_filters import (
+    FilterSpec,
+    count_label,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
@@ -234,3 +240,13 @@ def test_carry_and_clear_param_stay_on_the_page(tournament, user):
     state = resolve_filters(request, tournament, spec)
     assert state.carry == {"sport": "rescue"} and state.raw == {"q": "ann"}
     assert "clear_a=1" in state.clear_url and "sport=rescue" in state.clear_url
+
+
+def test_leagues_cleaner_within_limits_the_leagues(tournament):
+    first = LeagueFactory(tournament=tournament, order=1, abbrev="AA")
+    second = LeagueFactory(tournament=tournament, order=2, abbrev="BB")
+    other = LeagueFactory(order=3, abbrev="CC")  # another tournament
+    raw = f"{first.pk},{second.pk},{other.pk}"
+    assert leagues_cleaner(tournament)(raw) == [first, second]
+    assert leagues_cleaner(tournament, within=[second.pk])(raw) == [second]
+    assert leagues_cleaner(tournament, within=[other.pk])(raw) is None

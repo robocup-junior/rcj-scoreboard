@@ -116,6 +116,8 @@ ALLOWED_ROW_TICKS: dict[str, str] = {
 ALLOWED_JS: dict[str, str] = {
     "js:module_search.js": f"{_D} D-11: the module registry's MAC/label filter (ALLOWED_TEXT)",
     "js:rescue_map_editor.js": "the map editor's tile palette search, not an entity",
+    "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
+    "unsaved edits); its league filter is the pick list",
 }
 
 _NOT_ENTITY_ENUM = f"{_D} D-15: a short list of options, not a team, league, discipline, volunteer, referee, field or region"
