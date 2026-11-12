@@ -1,14 +1,18 @@
 """Public tournament-wide schedule, filterable by league / day / field and grouped by local day."""
 
+import datetime as dt
 from itertools import groupby
 
-from django.db.models import Case, F, Prefetch, Value, When
+from django.db.models import Case, Prefetch, Value, When
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
 from core.models import tournament_tz
-from core.roles import Sport
+from core.numbering import natural_name_key
+from core.roles import Cap, Sport
+from core.widgets import league_label
 from soccer.models import Match, MatchReferee
+from soccer.published import only_what_the_caller_may_see, published_view
 from soccer.views.results_entry import parse_match_filters
 
 # Who officiates first, then who is on standby: the choices' declaration order.
@@ -29,6 +33,18 @@ def group_by_day(matches, tz):
     return [(key, list(group)) for key, group in groupby(matches, key=day)]
 
 
+def _sort_key(match):
+    start = match.scheduled_start
+    return (
+        start is None,
+        start or dt.datetime.min.replace(tzinfo=dt.UTC),
+        match.field.name if match.field else "",
+        match.stage.league.order,
+        match.stage.order,
+        match.sequence,
+    )
+
+
 class ScheduleView(PublicOrMemberMixin, TemplateView):
     template_name = "soccer/schedule.html"
     # The page's ``caps``: a match code links to its edit page for soccer result staff only.
@@ -37,11 +53,18 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
     def get_context_data(self, **kwargs):
         tournament = self.tournament
         tz = tournament_tz(tournament)
-        filters, lookups = parse_match_filters(self.request.GET, tz)
-        matches = Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
-        rows = (
-            matches.filter(**lookups)
-            .select_related("home_team", "away_team", "field", "stage__league")
+        filters, _ = parse_match_filters(self.request.GET, tz)
+        leagues = list(tournament.leagues.order_by("order", "name"))
+        # Schedule editors see their leagues' working values, internal matches included (Q6);
+        # everyone else sees published matches only, as published (soccer.published).
+        editable = {lg.pk for lg in leagues if Cap.SCHEDULE_EDIT in self.staff.caps(lg)}
+        matches = only_what_the_caller_may_see(
+            Match.objects.filter(stage__league__tournament=tournament, is_bye=False),
+            self.staff,
+            leagues,
+        )
+        loaded = (
+            matches.select_related("home_team", "away_team", "field", "stage__league")
             # Names only: the referee's notes, availability and conflicts stay private.
             .prefetch_related(
                 Prefetch(
@@ -51,26 +74,38 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
                     ),
                 )
             )
-            .order_by(
-                F("scheduled_start").asc(nulls_last=True),
-                "field__name",
-                "stage__league__order",
-                "stage__order",
-                "sequence",
-            )
         )
-        days = matches.filter(scheduled_start__isnull=False).datetimes(
-            "scheduled_start", "day", tzinfo=tz
-        )
+        working = [m for m in loaded if m.stage.league_id in editable]
+        rows = working + published_view(m for m in loaded if m.stage.league_id not in editable)
+        for m in rows:
+            m.shown_home = m.public_home_label
+            m.shown_away = m.public_away_label
+            m.is_internal = not m.is_published
+        # Day and field come from what is shown (the snapshot for the public), so they are
+        # filtered here rather than in the database: an unpublished move must not leak.
+        if filters["leagues"]:
+            rows = [m for m in rows if m.stage.league.abbrev in filters["leagues"]]
+        if filters["date"] is not None:
+            rows = [
+                m
+                for m in rows
+                if m.scheduled_start and m.scheduled_start.astimezone(tz).date() == filters["date"]
+            ]
+        if filters["field_ids"]:
+            rows = [m for m in rows if m.field_id in filters["field_ids"]]
+        rows.sort(key=_sort_key)
+        fields = sorted(tournament.fields.all(), key=natural_name_key)
         return super().get_context_data(
             day_groups=group_by_day(rows, tz),
-            leagues=tournament.leagues.order_by("order", "name"),
-            fields=tournament.fields.order_by("name"),
-            days=[day.date() for day in days],
+            fields=fields,
+            league_pick=[(lg.abbrev, league_label(lg)) for lg in leagues],
+            field_pick=[(f.pk, f.name) for f in fields],
             display_tz=tz,
-            filter_league=filters["league"],
-            filter_field=filters["field_id"],
+            filter_leagues=filters["leagues"],
+            filter_field_ids=filters["field_ids"],
             filter_date=filters["date"],
-            active_filters=bool(lookups),
+            active_filters=bool(
+                filters["leagues"] or filters["field_ids"] or filters["date"] is not None
+            ),
             **kwargs,
         )

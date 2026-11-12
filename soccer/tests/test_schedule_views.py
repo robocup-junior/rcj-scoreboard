@@ -10,6 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
+from soccer import publishing
 from soccer.models import Match
 from soccer.tests.factories import (
     MatchFactory,
@@ -222,14 +223,26 @@ class TestFilters:
         html = get_html(client, schedule_url(auckland, league="NOPE"))
         assert "No matches match these filters." in html
 
-    def test_selects_list_options_and_mark_the_active_ones(self, client, auckland, matches):
+    def test_pick_lists_list_options_and_tick_the_active_ones(self, client, auckland, matches):
         url = schedule_url(auckland, league="VIS", date="2026-06-13", field=matches["f1"].pk)
         html = get_html(client, url)
-        assert re.search(r'<option value="VIS"\s+selected>', html)
-        assert re.search(r'<option value="2026-06-13"\s+selected>', html)
-        assert re.search(rf'<option value="{matches["f1"].pk}"\s+selected>', html)
-        assert '<option value="2026-06-12">' in html
-        assert "Field 02" in html
+
+        def ticked(name, value):
+            tag = re.search(rf'<input[^>]*name="{name}"[^>]*value="{value}"[^>]*>', html)
+            assert tag, (name, value)
+            return " checked" in tag.group(0)
+
+        assert ticked("league", "VIS") and not ticked("league", auckland.leagues.first().abbrev)
+        assert ticked("field", matches["f1"].pk) and not ticked("field", matches["f2"].pk)
+        assert re.search(r'<input type="date" name="date"[^>]*value="2026-06-13"', html)
+
+    def test_several_leagues_and_fields_combine(self, client, auckland, matches):
+        f1, f2 = matches["f1"].pk, matches["f2"].pk
+        both_fields = schedule_url(auckland) + f"?field={f1}&field={f2}&league=VIS"
+        assert self.shown(client, both_fields) == {"VIS-D1"}
+        ir = auckland.leagues.exclude(abbrev="VIS").get().abbrev
+        both_leagues = schedule_url(auckland) + f"?league={ir}&league=VIS&field={f2}"
+        assert self.shown(client, both_leagues) == {"IR-D2", "VIS-D1"}
 
 
 def test_empty_tournament(client, public_tournament):
@@ -332,3 +345,57 @@ def test_heading_names_the_active_filters_for_print(client, auckland, stage):
     heading = re.search(r"<h1>(.*?)</h1>", get_html(client, url), re.DOTALL).group(1)
     for text in (auckland.name, "IR", "Fri 12 Jun", "Field 05"):
         assert text in heading
+
+
+# --- Publishing (soccer.published): the public sees published matches, as published ----------
+
+
+def test_internal_matches_are_for_schedule_editors_only(client_for, public_tournament, stage):
+    MatchFactory(stage=stage, code="PUB-1", scheduled_start=local(12, 9))
+    MatchFactory(stage=stage, code="INT-1", scheduled_start=local(12, 10), visibility="internal")
+    url = schedule_url(public_tournament)
+    for role in ("anon", "viewer", "scorer"):
+        html = get_html(client_for(role), url)
+        assert "PUB-1" in html and "INT-1" not in html, role
+        assert 'data-publish-state="internal"' not in html, role
+    html = get_html(client_for("host"), url)
+    assert "INT-1" in html
+    assert html.count('data-publish-state="internal"') == 1
+
+
+def test_unpublished_move_does_not_leak_into_rows_or_filters(
+    client_for, auckland, stage, monkeypatch
+):
+    old_field = FieldFactory(tournament=auckland, name="Field Old")
+    new_field = FieldFactory(tournament=auckland, name="Field New")
+    match = MatchFactory(stage=stage, code="MOVED", scheduled_start=local(12, 9), field=old_field)
+    publishing.set_visibility(auckland, [match.pk], publishing.PUBLISH)
+    match.refresh_from_db()
+    match.scheduled_start, match.field = local(13, 15), new_field
+    match.save()
+
+    public = client_for("anon")
+    html = get_html(public, schedule_url(auckland))
+    assert "09:00" in html and "15:00" not in html
+    assert "Friday 12 June" in html and "Saturday 13 June" not in html
+    assert "Field Old" in " ".join(re.findall(r'<td data-label="Field">(.*?)</td>', html, re.S))
+    assert "MOVED" not in get_html(public, schedule_url(auckland, date="2026-06-13"))
+    assert "MOVED" not in get_html(public, schedule_url(auckland, field=new_field.pk))
+    assert "MOVED" in get_html(
+        public, schedule_url(auckland, date="2026-06-12", field=old_field.pk)
+    )
+
+    staff = get_html(client_for("host"), schedule_url(auckland))
+    assert "15:00" in staff and "Saturday 13 June" in staff
+
+
+def test_hidden_placeholders_read_opponent_to_be_decided(client_for, public_tournament, stage):
+    team = TeamFactory(league=stage.league, name="Known Team")
+    match = MatchFactory(
+        stage=stage, home_team=team, away_team=None, away_placeholder="Winner of SO#0:SF1"
+    )
+    publishing.set_hide_placeholders(public_tournament, [match.pk], True)
+    publishing.publish_changes(public_tournament)
+    html = get_html(client_for("anon"), schedule_url(public_tournament))
+    assert "Known Team" in html and "Opponent to be decided" in html
+    assert "SF1" not in html
