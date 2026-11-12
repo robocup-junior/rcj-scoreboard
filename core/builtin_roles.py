@@ -202,7 +202,7 @@ def notify_grant(
 
 def add_grant(tournament, person, role_key: str, granted_by):
     """Give ``person`` a staff role; the reviewer role also mirrors per-league rows."""
-    from rescue.documents import sync_reviewer_rows
+    from documents.models import sync_reviewer_rows
 
     grant, created = StaffGrant.objects.get_or_create(
         user=person,
@@ -216,7 +216,7 @@ def add_grant(tournament, person, role_key: str, granted_by):
 
 
 def remove_grant(tournament, grant: StaffGrant) -> None:
-    from rescue.documents import sync_reviewer_rows
+    from documents.models import sync_reviewer_rows
 
     with transaction.atomic():
         grant.delete()

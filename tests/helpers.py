@@ -80,7 +80,7 @@ def _grant_role(user, tournament, role):
     StaffGrant.objects.create(user=user, tournament=tournament, role=role)
     if role in REVIEWER_ROLE_KEYS:
         # What the grant flow does: a reviewer grant is mirrored into per-league reviewer rows.
-        from rescue.documents import sync_reviewer_rows
+        from documents.models import sync_reviewer_rows
 
         sync_reviewer_rows(tournament)
 
@@ -88,10 +88,10 @@ def _grant_role(user, tournament, role):
 def _add_reviewer_rows(user, tournament):
     """A reviewer row in every rescue league, added by hand: no ``rescue.reviewer`` grant."""
     from core.models import League
-    from rescue.tests.factories import RescueDocumentReviewerFactory
+    from documents.tests.factories import ReviewerFactory
 
     for league in League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE):
-        RescueDocumentReviewerFactory(user=user, league=league)
+        ReviewerFactory(user=user, league=league)
 
 
 def _link_referee(user, tournament, match):

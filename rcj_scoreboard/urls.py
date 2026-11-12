@@ -18,7 +18,6 @@ urlpatterns = [
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
     path("t/<slug:slug>/", include("rescue.urls")),
-    path("t/<slug:slug>/", include("core.urls_materials")),
     path("", include("core.urls")),
     path("r/<str:token>/", RefereeAppLandingView.as_view(), name="referee_app_link"),
     path(".well-known/assetlinks.json", android_assetlinks, name="android_assetlinks"),

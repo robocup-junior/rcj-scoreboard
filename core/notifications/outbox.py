@@ -450,9 +450,9 @@ def _portal_link(team, tracking_token, *texts) -> tuple[str, dict]:
     if not any("${portal_url}" in (text or "") for text in texts):
         return "", {}
     from core.notifications.render import absolute_url
-    from rescue.portal import portal_home_path
+    from documents.portal import portal_url
 
-    raw_url = absolute_url(portal_home_path(team, team.portal_token))
+    raw_url = absolute_url(portal_url(team))
     link_key = secrets.token_urlsafe(8)
     click_url = absolute_url(reverse("core:mail_click", args=[tracking_token, link_key]))
     return click_url, {link_key: raw_url}

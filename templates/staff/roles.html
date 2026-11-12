@@ -113,34 +113,6 @@
   })();
 </script>
 
-{% if reviewer_rows %}
-<h3 class="h6">Older per-league reviewer roles</h3>
-<div class="table-wrap mb-4">
-<table class="table table-sm align-middle stack" data-testid="staff-grants">
-  <thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col" class="text-end">Actions</th></tr></thead>
-  <tbody>
-    {% for row in reviewer_rows %}
-      <tr>
-        <td class="stack-title">{{ row.user.email }}</td>
-        <td data-label="Role">{{ row.role.display_label }}{% if row.league %} <span class="text-muted">&middot; {{ row.league.abbrev }}</span>{% endif %}</td>
-        <td class="text-end stack-actions" data-label="">
-          {% if row.can_revoke %}
-            <form method="post" class="d-inline">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="revoke">
-              <input type="hidden" name="kind" value="{{ row.kind }}">
-              <input type="hidden" name="pk" value="{{ row.pk }}">
-              <button class="btn btn-sm btn-outline-danger" type="submit">Revoke</button>
-            </form>
-          {% endif %}
-        </td>
-      </tr>
-    {% endfor %}
-  </tbody>
-</table>
-</div>
-{% endif %}
-
 <h3 class="h6">Tournament permissions</h3>
 <div class="table-wrap mb-4">
 <table class="table table-sm align-middle stack">

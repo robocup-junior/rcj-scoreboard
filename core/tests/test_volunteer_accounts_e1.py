@@ -10,7 +10,6 @@ from django.urls import reverse
 from core.join_links import ensure_default_join_links
 from core.models import JoinLink, VolunteerRequest
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from rescue.models import RescueTeamProfile  # noqa: F401
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db

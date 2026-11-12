@@ -214,7 +214,7 @@ ROLES: dict[str, Role] = {
 }
 
 #: Each sport's reviewer role. A grant is mirrored into per-league reviewer rows of that
-#: sport's leagues (``rescue.documents.sync_reviewer_rows``).
+#: sport's leagues (``documents.models.sync_reviewer_rows``).
 REVIEWER_ROLES: dict[str, str] = {Sport.RESCUE: "rescue.reviewer", Sport.SOCCER: "soccer.reviewer"}
 REVIEWER_ROLE = REVIEWER_ROLES[Sport.RESCUE]  # the Rescue one, kept for older callers
 REVIEWER_ROLE_KEYS = frozenset(REVIEWER_ROLES.values())

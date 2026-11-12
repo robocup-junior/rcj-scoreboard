@@ -25,7 +25,6 @@ from core.tests.factories import (
 from core.tests.factories import (
     TeamFactory as LegacyTeamFactory,
 )
-from rescue.models import RescueTeamProfile
 from tests.helpers import make_caller
 
 
@@ -284,8 +283,7 @@ def test_compose_post_portal_url_variable_is_click_tracked(host_client, tourname
     assert row.click_map  # one entry minted
     assert "/mail/click/" in row.html_body
     link_key, raw_url = next(iter(row.click_map.items()))
-    assert raw_url.startswith("http") and team.portal_token in raw_url
-    assert not RescueTeamProfile.objects.filter(team=team).exists()  # no profile row is needed
+    assert raw_url.startswith("http") and raw_url.endswith(f"/team/{team.pk}/")
     assert _click_url(row.tracking_token, link_key) in row.html_body
     # The actual sent HTML alternative carries the tracked link too.
     sent = mail.outbox[0]
@@ -304,7 +302,6 @@ def test_compose_post_omits_portal_url_tracking_when_not_referenced(host_client,
 
     row = OutboundEmail.objects.get(team=team)
     assert row.click_map == {}
-    assert not RescueTeamProfile.objects.filter(team=team).exists()
 
 
 def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(

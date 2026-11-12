@@ -7,8 +7,6 @@ from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.volunteer_peers import _PeerRolesGate
 from core.views.volunteer_request import _VolunteerRequestDeciderMixin
-from rescue.portal import TeamPortalMixin
-from rescue.review import _ReviewerOrHostRequiredMixin
 from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
 
@@ -34,7 +32,6 @@ def test_apps_use_their_own_appconfig_classes():
 # Most specific first: the first gate found in a view's MRO names its access rule.
 GATES = (
     MatchEditAccessMixin,
-    _ReviewerOrHostRequiredMixin,
     _VolunteerRequestDeciderMixin,
     _PeerRolesGate,
     mixins.CapabilityRequiredMixin,
@@ -42,7 +39,6 @@ GATES = (
     mixins.PublicOrMemberMixin,
     mixins.RegionAdminRequiredMixin,
     SiteAdminRequiredMixin,
-    TeamPortalMixin,
     LoginRequiredMixin,
 )
 
@@ -131,61 +127,19 @@ EXPECTED_GATES = {
         "soccer:referee_plan_apply",
         "tournament:referee_plan_settings",
     },
-    "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {
-        "materials:hub",
-        "materials:mail_texts",
-        "materials:reviewers",
-        "materials:use_standard",
-        "materials:import_teams",
-        "materials:submissions",
-        "materials:config",
-        "materials:config_wide",
-        "materials:delete",
-        "materials:delete_wide",
-        "materials:item_files",
-        "materials:item_files_wide",
-    },
+    "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {},
     "CapabilityRequiredMixin(DOCS_REVIEW)": {
         "soccer:award_scores",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
-        "materials:reset_item",
-        "materials:review_assignments",
         "soccer:award_ranking_settings",
         "soccer:award_ranking_publish",
         "soccer:award_ranking_override",
         "soccer:award_ranking_gameplay_override",
-        "materials:review_config",
-        "materials:review_status",
-        "rescue:document_config",
-        "rescue:document_review_assignments",
-        "rescue:document_review_config",
-        "rescue:document_review_status",
     },
-    "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=rescue)": {
-        "rescue:document_admin",
-        "rescue:document_config_teams",
-    },
-    "CapabilityRequiredMixin(RESCUE_TEAM_SERVICES; sport=rescue)": {
-        "rescue:reservation_bookings",
-        "rescue:reservation_edit",
-        "rescue:reservation_list",
-        "rescue:reservation_slot_delete",
-        "rescue:reservation_slots",
-    },
-    "CapabilityRequiredMixin(TEAM_RESOURCES)": {
-        "materials:cabinet_browse",
-        "rescue:cabinet_browse",
-        "rescue:cabinet_everyone",
-        "rescue:cabinet_file",
-        "rescue:cabinet_league",
-        "rescue:cabinet_sport",
-        "rescue:cabinet_team",
-        "rescue:survey_answer_file",
-        "rescue:survey_answers",
-        "rescue:survey_edit",
-        "rescue:survey_list",
-    },
+    "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=rescue)": {},
+    "CapabilityRequiredMixin(RESCUE_TEAM_SERVICES; sport=rescue)": {},
+    "CapabilityRequiredMixin(TEAM_RESOURCES)": {},
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",
@@ -362,8 +316,6 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
         "tournament:contact_kinds",
         "tournament:contact_kind_delete",
-        "materials:results",
-        "rescue:team_portal_regenerate",
         "tournament:archive",
         "tournament:delete",
         "tournament:edit",
@@ -468,27 +420,6 @@ EXPECTED_GATES = {
         "core:shortlink_edit",
         "core:shortlink_list",
     },
-    "TeamPortalMixin": {
-        "materials:team_material",
-        "materials:team_material_upload_image",
-        "materials:team_portal_calendar",
-        "materials:team_portal_home",
-        "rescue:team_cabinet",
-        "rescue:team_cabinet_file",
-        "rescue:team_document",
-        "rescue:team_document_upload_image",
-        "rescue:team_portal_home",
-        "rescue:team_reservation",
-        "rescue:team_survey",
-    },
-    "_ReviewerOrHostRequiredMixin": {
-        "rescue:document_review_file",
-        "rescue:document_review_queue",
-        "rescue:document_review_team",
-        "materials:review_file",
-        "materials:review_queue",
-        "materials:review_team",
-    },
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).
     "ungated": {
@@ -510,9 +441,6 @@ EXPECTED_GATES = {
         "core:shortlink_redirect",
         "healthz",
         "referee_app_link",
-        "rescue:document_answer_image",
-        "rescue:my_reviews",
-        "materials:my_reviews",
         "soccer_api:match_detail",
         "soccer_api:match_result",
         "soccer_api:match_conditions",

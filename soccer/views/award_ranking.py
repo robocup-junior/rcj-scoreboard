@@ -15,7 +15,7 @@ from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League
 from core.roles import Cap
-from rescue.conflicts import conflict_reasons
+from documents.conflicts import conflict_reasons
 from soccer.award_ranking import DEFAULT_MAXIMA, award_ranking, scoring_for
 from soccer.models import AwardScore
 

@@ -84,7 +84,7 @@ def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
 def test_the_bar_shows_on_the_step_page_with_progress_and_the_next_step(host_client, started):
     html = host_client.get(_url("league_select", started)).content.decode()
     assert "data-wizard-bar" in html
-    assert "Step 2 of 12: Leagues" in html
+    assert "Step 2 of 11: Leagues" in html
     assert "Continue to League settings" in html
     assert html.count('<button type="submit" class="wizard-pill') == 12
     assert "wizard-pill done" in html  # Basics
@@ -204,7 +204,7 @@ def test_continue_walks_the_settings_page_of_each_league_in_turn(host_client, st
     response = _move(host_client, started, "continue", step="leagues")
     assert response["Location"] == _url("league_edit", started, abbrev="RL")
     html = host_client.get(response["Location"]).content.decode()
-    assert "Step 3 of 12: League settings (RL)" in html
+    assert "Step 3 of 11: League settings (RL)" in html
     assert "Continue to League settings (SV)" in html
     response = _move(host_client, started, "continue", step="lset", league="RL")
     assert response["Location"] == _url("league_edit", started, abbrev="SV")
