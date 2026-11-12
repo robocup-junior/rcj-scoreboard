@@ -115,8 +115,9 @@ jobs:
         run: uv run ruff format --check .
 
       # DATABASE_URL is exported to $GITHUB_ENV by "Start Postgres".
+      # The `sweep` tests (route sweeps, migration tests) run in the `sweeps` job below.
       - name: pytest
-        run: uv run pytest -v -n auto --cov
+        run: uv run pytest -v -n auto -m "not sweep"
 
       - name: Stop Postgres
         if: always()
@@ -131,6 +132,61 @@ jobs:
           df -h / /tmp
           df -i / /tmp
           docker system df
+
+  # The exhaustive archive-lock and access-matrix sweeps plus the migration tests (marked
+  # `sweep` by conftest.py): about half the suite's CPU time, so they run here, off the
+  # gate. Non-blocking: continue-on-error keeps a red run from failing the workflow, and
+  # deploy does not wait for it. It runs after lint-and-test, not beside it, because both
+  # would share the same CPUs on the runner host and slow the gate down.
+  sweeps:
+    needs: lint-and-test
+    runs-on: [self-hosted, linux, x64, portainer, docker]
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+
+      # Same Postgres setup as lint-and-test (see the comment there).
+      - name: Start Postgres
+        run: |
+          NAME="rcj-ci-pg-sweeps-${{ github.run_id }}-${{ github.run_attempt }}"
+          echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
+          docker rm -f "$NAME" 2>/dev/null || true
+          NET=$(docker inspect "$(hostname)" \
+            --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
+          docker run -d --name "$NAME" --network "$NET" \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=rcj_scoreboard_ci \
+            postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci
+          PG_IP=$(docker inspect "$NAME" \
+            --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}")
+          echo "DATABASE_URL=postgres://postgres:postgres@$PG_IP:5432/rcj_scoreboard_ci" >> "$GITHUB_ENV"
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: pytest (sweeps)
+        run: uv run pytest -v -n auto -m sweep
+
+      - name: Stop Postgres
+        if: always()
+        run: |
+          if [ -n "$PG_CONTAINER" ]; then
+            docker rm -f -v "$PG_CONTAINER" || true
+          fi
 
   # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
   # Non-blocking for now: continue-on-error keeps a red run from failing the workflow or the PR

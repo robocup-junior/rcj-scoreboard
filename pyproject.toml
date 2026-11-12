@@ -58,6 +58,7 @@ testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests"]
 markers = [
     "browser: Playwright smoke test against a live server (tests/browser)",
     "slow: long end-to-end checks, skipped unless RUN_SLOW_TESTS=1 (e.g. the CatiGoal replay, #385)",
+    "sweep: exhaustive route sweeps and migration tests; set by conftest.py, CI runs them off the gate",
 ]
 filterwarnings = [
     "error",

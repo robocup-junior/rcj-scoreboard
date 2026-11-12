@@ -1,6 +1,8 @@
 """Shared fixtures: one private tournament with a league and a draft stage, plus a
 logged-in client per permission seat. Factories are imported lazily (they touch models)."""
 
+import re
+
 import pytest
 
 # Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
@@ -12,6 +14,22 @@ def pytest_configure():
 
     # PBKDF2 costs ~0.28 s per make_password; the login views hash on every POST.
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+# The exhaustive route sweeps and the migration tests are about 55% of CI time. CI runs them
+# in the non-blocking `sweeps` job (`-m sweep`) instead of the gate (`-m "not sweep"`); a plain
+# local `pytest` still runs everything.
+_SWEEP_FILES = {"test_archive_lock.py", "test_access_matrix.py"}
+_MIGRATION_FILE = re.compile(r"^test_migration_\d+_.*\.py$|_migration\.py$")
+
+
+@pytest.hookimpl(tryfirst=True)  # mark before `-m` deselects
+def pytest_collection_modifyitems(items):
+    for item in items:
+        name = item.path.name
+        cls = item.cls.__name__ if item.cls else ""
+        if name in _SWEEP_FILES or _MIGRATION_FILE.search(name) or cls.startswith("TestMigration"):
+            item.add_marker(pytest.mark.sweep)
 
 
 @pytest.fixture
