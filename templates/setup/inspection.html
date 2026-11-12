@@ -85,6 +85,7 @@
                     <input type="hidden" name="league" value="{{ league.abbrev }}">
                     <input type="hidden" name="point" value="{{ row.point.pk }}">
                     <select name="checklist" class="form-select form-select-sm d-inline-block w-auto" aria-label="Checklist of {{ row.point.name }}">
+                      <option value="none">No inspections</option>
                       {% for label, options in block.groups %}
                         <optgroup label="{{ label }}">
                           {% for pk, text in options %}<option value="{{ pk }}"{% if pk == row.point.checklist_id %} selected{% endif %}>{{ text }}</option>{% endfor %}
@@ -96,6 +97,7 @@
                   {% if row.shared_with %}<span class="text-muted small">used by {{ row.shared_with|join:", " }}</span>{% endif %}
                 </td>
                 <td class="text-nowrap">
+                  {% if row.point.checklist_id %}<a href="{% url 'soccer:inspection_checklist_edit' slug=tournament.slug pk=row.point.checklist_id %}">Edit checklist</a> &middot; {% endif %}
                   {% if row.records %}<span class="pill mute" data-records>{{ row.records }} inspection{{ row.records|pluralize }} recorded</span> &middot; {% endif %}
                   <form method="post" class="d-inline">
                     {% csrf_token %}
