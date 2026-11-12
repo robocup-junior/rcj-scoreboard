@@ -79,7 +79,7 @@
   </div>
 
   <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>
-  <noscript><p class="cal2-note">The calendar grid needs JavaScript. The list view works without it.</p></noscript>
+  <noscript><p class="cal2-note">The calendar grid needs JavaScript. The list view works without it.{% if can_publish %} <a href="{% url 'tournament:team_event_publish' slug=tournament.slug %}?plain=1{% if request.GET.publish %}&amp;items={{ request.GET.publish|urlencode }}{% endif %}">Publish calendar items</a>{% endif %}</p></noscript>
 
   <section class="cal2-list" data-list-host aria-label="Calendar list"{% if view != "list" %} hidden{% endif %}>
     {% include "calendar/_app_list.html" %}

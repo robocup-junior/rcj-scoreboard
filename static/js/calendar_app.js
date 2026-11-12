@@ -153,7 +153,7 @@
     const tokens = {};
     D.matches.concat(D.unplaced || []).forEach((m) => { tokens['match:' + m.id] = m.token; });
     D.events.forEach((e) => { tokens['event:' + e.id] = e.token; });
-    body = Object.assign({}, body, { tokens });
+    body = Object.assign({}, body, { tokens: body.tokens || tokens });
     const r = await fetch(url, {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
@@ -1332,7 +1332,7 @@
     const box = $('[data-calendar-publish]');
     if (!box) return;
     const verb = $('select', box), go = $('button', box);
-    const picked = () => selection().filter((s) => (s.kind === 'match' || s.kind === 'event') && s.item.edit);
+    const picked = () => selection().filter((s) => (s.kind === 'match' && s.item.edit) || (s.kind === 'event' && s.item.publishable));
     const sync = () => {
       const n = picked().length, name = verb.options[verb.selectedIndex].text;
       go.disabled = n === 0;
@@ -1355,9 +1355,10 @@
       return '';
     };
     go.addEventListener('click', () => {
-      if (verb.value === 'publish') { openPublishPopup(picked()); return; }
+      const selected = picked(), action = verb.value;
+      if (action === 'publish') { openPublishPopup(selected); return; }
       const ask = warning();
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(), 'Make them internal', { anchor: go }); else run();
+      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), 'Make them internal', { anchor: go }); else run(action, selected);
     });
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */
@@ -1383,7 +1384,7 @@
         : 'Teams and followers are told in one notice per person once the batching window ends, unless you choose otherwise.';
       if (info.notify) $('[data-pub-note]').textContent += ' This notifies about ' + info.notify.addresses + ' address' + (info.notify.addresses === 1 ? '' : 'es') + ' (' + info.notify.teams + ' team' + (info.notify.teams === 1 ? '' : 's') + (info.notify.staff ? ', ' + info.notify.staff + ' running ' + (info.notify.staff === 1 ? 'it' : 'them') : '') + ').';
       drawPublishSlice(urgent.length ? urgent : info.items.slice(0, 1), $('[data-pub-slice]'));
-      const close = (notice) => { dlg.close(); if (notice) run(notice); };
+      const close = (notice) => { dlg.close(); if (notice) run('publish', sel, notice); };
       $$('[data-pub-notice]', dlg).forEach((btn) => { btn.onclick = () => close(btn.dataset.pubNotice); });
       $('[data-pub-cancel]').onclick = () => close(null);
       dlg.oncancel = (e) => { e.preventDefault(); close(null); };
@@ -1412,12 +1413,12 @@
       }
       box.append(h('div', { class: 'cal2-small cal2-muted' }, hhmm(from) + ' to ' + hhmm(to) + ', the highlighted matches are the ones being published.'));
     }
-    const run = async (notice) => {
-      const items = picked().map((s) => ({ kind: s.kind, id: s.id }));
+    const run = async (action, selected, notice) => {
+      const items = selected.map((s) => ({ kind: s.kind, id: s.id }));
       if (!items.length) return;
       go.disabled = true;
       try {
-        const r = await post(D.urls.publish, Object.assign({ verb: verb.value, items }, notice ? { notice } : {}));
+        const r = await post(D.urls.publish, Object.assign({ verb: action, items, tokens: Object.fromEntries(selected.map((s) => [s.key, s.item.token])) }, notice ? { notice } : {}));
         if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); }
         else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad');
       } catch (err) {

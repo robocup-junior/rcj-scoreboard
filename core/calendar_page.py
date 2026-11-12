@@ -33,6 +33,8 @@ from core.team_events import (
     can_see_drafts,
     conflict_count,
     editable_leagues,
+    event_can_publish,
+    event_league_ids,
     published_view,
     scope_league_ids,
 )
@@ -354,6 +356,8 @@ class CalendarData:
 
     def events(self):
         mine = editable_leagues(self.staff, self.tournament)
+        mine_ids = {league.pk for league in mine}
+        host = Cap.TOURNAMENT_SETTINGS in self.staff.caps()
         rows = list(
             calendar_events(self.tournament).prefetch_related("staff_referees", "staff_users")
         )
@@ -426,6 +430,19 @@ class CalendarData:
                     "teamCount": len(members.get(event.pk, ())),
                     "conflicts": conflicts.get(event.pk, 0),
                     "edit": editable,
+                    "publishable": may_edit
+                    and event_can_publish(event)
+                    and (
+                        host
+                        or bool(
+                            event_league_ids(
+                                event,
+                                leagues=self.all_leagues,
+                                team_league_ids={team_league[t.pk] for t in event.teams.all()},
+                            )
+                            & mine_ids
+                        )
+                    ),
                     # A cancelled item still opens its edit page (that is where Reinstate is).
                     "url": self._url("tournament:team_event_edit", pk=event.pk)
                     if may_edit

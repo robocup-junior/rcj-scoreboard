@@ -574,6 +574,7 @@ def test_cancel_and_reinstate_commands_answer_with_state_and_log_one_entry_each(
         "id": event.pk,
         "status": "cancelled",
         "cancelled": True,
+        "publish_state": event.publish_state,
         "token": event.updated_at.isoformat(),
     }
     assert event.status == "cancelled" and _audit(event).count() == before + 1

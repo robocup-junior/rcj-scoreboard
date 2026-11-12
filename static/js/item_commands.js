@@ -45,8 +45,8 @@
     box.dataset.token = item.token;
     show(cancelBtn, !item.cancelled);
     show(reinstateForm, item.cancelled);
-    var line = document.querySelector("[data-status-cancelled]");
-    if (line) show(line, item.cancelled);
+    var line = document.querySelector("[data-status-line]");
+    if (line && s.data.status_html) line.outerHTML = s.data.status_html;
     if (focusAfter) (item.cancelled ? reinstateForm.querySelector("button") : cancelBtn).focus();
   });
 

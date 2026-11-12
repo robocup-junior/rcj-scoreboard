@@ -40,6 +40,7 @@ from core.team_events import (
     TeamEventNeedsConfirmation,
     can_edit_event,
     editable_leagues,
+    event_can_publish,
     event_league_ids,
     publish_events,
     summarise,
@@ -499,6 +500,10 @@ class CalendarPublishView(_Api):
         if notice not in publish_notice.NOTICES:
             raise _BadRequest("Choose Send now, Wait for batching or Don't notify.")
         self.check_items(body, [m for m in rows if m.pk in mine], events)
+        if verb in (publishing.PUBLISH, publishing.REPUBLISH) and any(
+            not event_can_publish(event) for event in events
+        ):
+            raise _BadRequest("A cancelled draft cannot be published. Nothing was published.")
         changed = 0
         skipped = []
         done_events = []

@@ -1,0 +1,17 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block page_title %}Publish calendar items · {% endblock %}
+{% block tournament_heading %}Publish calendar items and matches{% endblock %}
+{% block tournament_content %}
+{% if error %}<div class="alert alert-warning" role="alert">{{ error }} Review the current selection before trying again.</div>{% endif %}
+<p>Publishing makes these items visible to their teams. Schedule change notices are batched.</p>
+{% if events or matches %}
+<ul>{% for event in events %}<li>{{ event.name }} · {{ event.starts_at }}</li>{% endfor %}{% for match in matches %}<li>{{ match.code }} · {{ match.home_label }} vs {{ match.away_label }} · {{ match.scheduled_start|default:"no time" }}</li>{% endfor %}</ul>
+<form method="post">
+  {% csrf_token %}
+  {% for event in events %}<input type="hidden" name="ids" value="{{ event.pk }}"><input type="hidden" name="event_token_{{ event.pk }}" value="{{ event.updated_at.isoformat }}">{% endfor %}
+  {% for match in matches %}<input type="hidden" name="match_ids" value="{{ match.pk }}"><input type="hidden" name="match_token_{{ match.pk }}" value="{{ match.version }}">{% endfor %}
+  <button type="submit" class="btn btn-primary">Publish these items</button>
+  <a class="btn" href="{{ cancel_url }}">Cancel</a>
+</form>
+{% else %}<p>There are no drafts or changes ready to publish.</p><a href="{{ cancel_url }}">Back to calendar</a>{% endif %}
+{% endblock %}

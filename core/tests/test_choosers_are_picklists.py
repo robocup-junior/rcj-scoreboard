@@ -238,16 +238,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "route:rescue:document_config_teams.q",
         "js:rescue_team_access_filter.js",
     ),
-    "C-6": _gap(
-        "CALF-6, FE-07",
-        "CK-CHOOSERS-03",
-        "W3-B5",
-        "Referee form: a second search box over the conflict pick list",
-        _P + "referee/form.html:referee-conflict-search",
-        "route:tournament:referee_create.referee-conflict-search",
-        "route:tournament:referee_detail.referee-conflict-search",
-        "js:referee_conflict_filter.js",
-    ),
     "C-7": _gap(
         "CALF-6, MV-1",
         "CK-CHOOSERS-04",

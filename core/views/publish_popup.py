@@ -95,6 +95,7 @@ class CalendarPublishPreviewView(_Api):
             can_edit_event,
             change_lines,
             editable_leagues,
+            event_can_publish,
             event_league_ids,
         )
 
@@ -107,7 +108,7 @@ class CalendarPublishPreviewView(_Api):
         rows = []
         for e in events.order_by("starts_at", "pk"):
             state = publish_state.state(e)
-            if state == publish_state.PUBLISHED:
+            if not event_can_publish(e) or state == publish_state.PUBLISHED:
                 continue  # nothing to publish
             if not can_edit_event(self.staff, e, editable=mine) or not (
                 Cap.TOURNAMENT_SETTINGS in self.staff.caps()

@@ -189,21 +189,25 @@ def audience_team_ids(event: TeamEvent) -> set[int]:
     return audiences([event]).get(event.pk, set())
 
 
-def event_league_ids(event: TeamEvent) -> set[int]:
+def event_league_ids(event: TeamEvent, *, leagues=None, team_league_ids=None) -> set[int]:
     """Every league the event touches: the leagues its audience names (its disciplines, teams,
     referee and volunteer sections included) and the leagues of its single teams. Everyone
-    touches every league."""
-    leagues = list(event.tournament.leagues.all())
+    touches every league. Callers that have prefetched the tournament's leagues and event teams
+    can pass them to avoid a query for each event."""
+    if leagues is None:
+        leagues = list(event.tournament.leagues.all())
     if not event.audience:  # the old reading of the scope fields
         ids = {league.pk for league in event.leagues.all()}
-        ids |= set(event.teams.values_list("league_id", flat=True))
         if event.is_competition_wide:
             return {lg.pk for lg in leagues}
-        return ids | {lg.pk for lg in leagues if lg.league_type in set(event.discipline_list)}
-    ids = audience_module.league_ids_in(event.audience, leagues)
-    if ids is None:
-        return {lg.pk for lg in leagues}
-    return set(ids) | set(event.teams.values_list("league_id", flat=True))
+        ids |= {lg.pk for lg in leagues if lg.league_type in set(event.discipline_list)}
+    else:
+        ids = audience_module.league_ids_in(event.audience, leagues)
+        if ids is None:
+            return {lg.pk for lg in leagues}
+    if team_league_ids is None:
+        team_league_ids = event.teams.values_list("league_id", flat=True)
+    return set(ids) | set(team_league_ids)
 
 
 def scope_league_ids(event: TeamEvent, leagues) -> frozenset[int] | None:
@@ -1368,6 +1372,11 @@ def delete_team_event(tournament, event: TeamEvent) -> None:
         TeamEvent.objects.get(pk=event.pk, tournament=tournament).delete()
 
 
+def event_can_publish(event: TeamEvent) -> bool:
+    """A cancelled draft has never been visible and has no cancellation to publish."""
+    return event.status != TeamEvent.Status.CANCELLED or event.published_at is not None
+
+
 def publish_events(
     tournament, events: Iterable[TeamEvent], action: str = "publish"
 ) -> list[TeamEvent]:
@@ -1386,6 +1395,8 @@ def publish_events(
         errors = []
         if action != publish_state.UNPUBLISH:
             for row in rows:
+                if not event_can_publish(row):
+                    errors.append(f"{row.name}: a cancelled draft cannot be published.")
                 if not row.is_venue and not row.place and not row.field_ids:
                     errors.append(f"{row.name}: no location or field yet.")
         if errors:
