@@ -213,7 +213,8 @@
 
 // Popover mode (filter bars): [data-pl-popover] wraps a button and a panel holding a pick list.
 // The button reads "Label: all | A, B | n selected". The panel opens under the button; closing it
-// (click outside, Esc, Apply) submits the enclosing form when the selection changed.
+// (click outside, Esc, Apply) submits the enclosing form when the selection changed; in a
+// [data-auto-submit] GET form a tick submits at once (debounced) and there is no Apply.
 (function () {
   "use strict";
 
@@ -250,23 +251,32 @@
       var search = pop.querySelector(".pl-search");
       if (search) search.focus();
     }
-    function close(submit) {
+    pop.plOpen = open; // tab_swap.js reopens a popover that was open when its form was swapped
+    // A pick list in a [data-auto-submit] GET form applies on tick (debounced) and has no Apply
+    // link; the submit is caught by tab_swap.js, which updates the page in place.
+    var gform = pop.closest("form[data-auto-submit]");
+    var auto = !!gform && (gform.getAttribute("method") || "get").toLowerCase() === "get";
+    var timer = null;
+    if (auto && apply) { (apply.closest(".pl-pop-foot") || apply).remove(); apply = null; }
+    function submitForm() {
+      var form = pop.closest("form");
+      if (form && !pop.closest("[data-pl-no-submit]")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
+    }
+    pop.plClose = function (submit) {
       if (panel.hidden) return;
       panel.hidden = true;
       btn.setAttribute("aria-expanded", "false");
       refreshLabel();
-      if (submit && key() !== openValues) {
-        var form = pop.closest("form");
-        if (form && !pop.closest("[data-pl-no-submit]")) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
-      }
-    }
-    btn.addEventListener("click", function () { if (panel.hidden) open(); else close(true); });
-    if (apply) apply.addEventListener("click", function (e) { e.preventDefault(); close(true); btn.focus(); });
-    document.addEventListener("click", function (e) { if (!panel.hidden && !pop.contains(e.target)) close(true); });
-    pop.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && !panel.hidden) { close(true); btn.focus(); }
+      if (submit && !auto && key() !== openValues) submitForm();
+    };
+    btn.addEventListener("click", function () { if (panel.hidden) open(); else pop.plClose(true); });
+    if (apply) apply.addEventListener("click", function (e) { e.preventDefault(); pop.plClose(true); btn.focus(); });
+    list.addEventListener("picklist:change", function () {
+      refreshLabel();
+      if (!auto) return;
+      clearTimeout(timer);
+      timer = setTimeout(submitForm, 300);
     });
-    list.addEventListener("picklist:change", refreshLabel);
     panel.hidden = true;
     btn.hidden = false;
     pop.dataset.plPopReady = "1";
@@ -276,6 +286,21 @@
   function initPops(scope) {
     (scope || document).querySelectorAll("[data-pl-popover]").forEach(setupPop);
   }
+  // One outside-click and one Esc handler for every popover, so a swapped-in page adds none.
+  document.addEventListener("click", function (e) {
+    document.querySelectorAll("[data-pl-popover]").forEach(function (pop) {
+      if (pop.plClose && !pop.contains(e.target)) pop.plClose(true);
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    var pop = e.target.closest && e.target.closest("[data-pl-popover]");
+    if (!pop || !pop.plClose) return;
+    pop.plClose(true);
+    var btn = pop.querySelector("[data-pl-pop-btn]");
+    if (btn) btn.focus();
+  });
+
   var prev = window.RCJPickList.init;
   window.RCJPickList.init = function (scope) { prev(scope); initPops(scope); };
   if (document.readyState === "loading") {
@@ -283,4 +308,8 @@
   } else {
     initPops(document);
   }
+  // A page swapped in by tab_swap.js carries new lists.
+  document.addEventListener("content:swapped", function () {
+    window.RCJPickList.init(document);
+  });
 })();

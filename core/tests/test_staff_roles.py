@@ -752,4 +752,6 @@ def test_display_labels_name_the_sport_once():
     assert labels["soccer.reviewer"] == "Soccer: Document reviewer"
     assert labels["soccer.scorekeeper"] == "Soccer: Scorekeeper"
     assert labels["soccer.committee"] == "Soccer committee"
-    assert all(label.startswith(("Rescue", "Soccer")) for label in labels.values())
+    assert labels["onstage.reviewer"] == "OnStage: Document reviewer"
+    assert labels["onstage.committee"] == "OnStage committee"
+    assert all(label.startswith(("Rescue", "Soccer", "OnStage")) for label in labels.values())
