@@ -531,6 +531,7 @@ PUBLIC = frozenset(
         "tournament:referee_matches",
         "soccer:next_matches",
         "soccer:league_next_matches",
+        "soccer:schedule",
         "soccer:league_standings",
         "soccer:stage_standings",
         "soccer:award_ranking",

@@ -92,6 +92,40 @@ def annotate_entry_rows(tournament, rows, tz):
             setattr(m, f"{side}_block", clearance)
 
 
+def parse_match_filters(params, tz):
+    """``(values, queryset lookups)`` for league / field / date; junk dates mean all dates.
+
+    ``league`` and ``field`` may repeat (pick lists). ``league`` / ``field_id`` hold the one
+    chosen value, or nothing when several or none are chosen.
+
+    The first and last calendar days (``0001-01-01``, ``9999-12-31``) count as junk: in
+    some timezones their day window, or its UTC conversion in the database layer,
+    overflows ``datetime``.
+    """
+    leagues = [x for x in params.getlist("league") if x]
+    field_ids = [int(x) for x in params.getlist("field") if x.isdecimal()]
+    date = None
+    with suppress(ValueError):
+        date = datetime.date.fromisoformat(params.get("date") or "")
+    if date in (datetime.date.min, datetime.date.max):
+        date = None
+    lookups = {}
+    if date is not None:
+        lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = day_bounds(date, tz)
+    if leagues:
+        lookups["stage__league__abbrev__in"] = leagues
+    if field_ids:
+        lookups["field_id__in"] = field_ids
+    values = {
+        "league": leagues[0] if len(leagues) == 1 else "",
+        "leagues": leagues,
+        "field_id": field_ids[0] if len(field_ids) == 1 else None,
+        "field_ids": field_ids,
+        "date": date,
+    }
+    return values, lookups
+
+
 class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
     """Match code -> its edit page; a miss goes back to ``next`` (else the grid) with a message.
 
@@ -136,7 +170,9 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         listed = Match.objects.filter(stage__league__in=entry_leagues, is_bye=False).exclude(
             status=Match.Status.CANCELLED
         )
-        filters, lookups = self._parse_filters(request.GET, tz)
+        filters, lookups = parse_match_filters(request.GET, tz)
+        # A display toggle, not a lookup: the counts ignore it.
+        filters["unscored"] = request.GET.get("unscored") == "1"
         all_rows = list(
             listed.filter(**lookups)
             .select_related("home_team", "away_team", "field", "stage__league__tournament")
@@ -227,37 +263,6 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         kept = params.copy()
         kept.pop("unscored", None)
         return kept.urlencode()
-
-    @staticmethod
-    def _parse_filters(params, tz):
-        """``(values, queryset lookups)`` for league / field / date; junk dates mean all dates.
-
-        ``unscored`` is a display toggle, not a lookup: the counts ignore it.
-        """
-        leagues = [x for x in params.getlist("league") if x]
-        field_ids = [int(x) for x in params.getlist("field") if x.isdecimal()]
-        # One league: the jump box and the "next round" bar follow it; several or none: all.
-        league = leagues[0] if len(leagues) == 1 else ""
-        field_id = field_ids[0] if len(field_ids) == 1 else None
-        date = None
-        with suppress(ValueError):
-            date = datetime.date.fromisoformat(params.get("date") or "")
-        lookups = {}
-        if leagues:
-            lookups["stage__league__abbrev__in"] = leagues
-        if field_ids:
-            lookups["field_id__in"] = field_ids
-        if date is not None:
-            lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = day_bounds(date, tz)
-        values = {
-            "league": league,
-            "leagues": leagues,
-            "field_id": field_id,
-            "field_ids": field_ids,
-            "date": date,
-            "unscored": params.get("unscored") == "1",
-        }
-        return values, lookups
 
     @staticmethod
     def _time_groups(rows):
