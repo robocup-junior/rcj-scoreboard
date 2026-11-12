@@ -110,11 +110,7 @@ ALLOWED_TEXT: dict[str, str] = {
 
 ALLOWED_ROW_TICKS: dict[str, str] = {
     f"{key}": f"{_D} D-10: ticks on the rows of a result table (mail the selected teams), not a chooser"
-    for key in (
-        "tpl:templates/mail/_compose_recipients.html:teams",
-        "tpl:templates/materials/submissions.html:teams",
-        "route:materials:submissions.teams",
-    )
+    for key in ("tpl:templates/mail/_compose_recipients.html:teams",)
 }
 
 ALLOWED_JS: dict[str, str] = {
@@ -124,7 +120,6 @@ ALLOWED_JS: dict[str, str] = {
 
 _NOT_ENTITY_ENUM = f"{_D} D-15: a short list of options, not a team, league, discipline, volunteer, referee, field or region"
 NOT_ENTITY: dict[str, str] = {
-    "form:RescueSurveyBuilderForm.leagues": "W3-FU-6 FU6-NEW-RESCUE-NEW: convert after Rescue approval",
     "form:OrganizerRequestForm.region": "conversion pending: PickList only supports multiple choices; region must stay single-choice",
     "form:OrganizerRequestForm.timezone": "W3-FU-6 FU6-NEW-ZONE, tentatively accepted 2026-11-10",
     "tpl:templates/field/type_delete.html:move_to": "W3-FU-6 FU6-ADDED-RECORDS, tentatively accepted 2026-11-10",
@@ -152,19 +147,12 @@ NOT_ENTITY: dict[str, str] = {
             "calendar/referees.html:experience": "experience level of a referee: a short list",
             "field/_names_editor.html:table_type": "kind of table (1v1, 2v2, other)",
             "mail/compose.html:template-pick": "which mail template: not an entity of the list",
-            "materials/hub.html:requirement": _NOT_ENTITY_ENUM,
-            "materials/hub.html:template": "which hand-in template",
-            "materials/hub.html:zone": "which time zone of the hub's bar (a zone of the hand-in deadline)",
-            "materials/submissions.html:item": "which hand-in item",
             "notifications/_reminder_editor.html:rem-category": "a category of event",
             "notifications/_reminder_rows.html:{{ name }}__unit": "unit of a reminder (minutes, hours, days)",
-            "rescue/_block_builder.html:select": "question type of a document block",
-            "rescue/document_portal.html:{{ question.question_id }}": "answer options of a team's document question",
             "rescue/judge_line.html:select": "kind of victim or zone in the judge's screen",
             "rescue/_map_save_as_modal.html:target_stage": "a stage, not an entity of the list",
             "rescue/run_overview.html:round": f"{_D} C-13 note: rounds are not an entity of the list",
             "rescue/run_overview.html:status": "run status",
-            "rescue/survey_portal.html:{{ question.question_id }}": "W3-FU-6 FU6-EX-SURVEY: convert after Rescue approval",
             "setup/stage_series.html:{{ prefix }}intake": "how a stage takes its teams",
             "setup/stage_series.html:{{ prefix }}kind": "kind of stage",
             "setup/stage_series.html:{{ prefix }}legs": "number of legs",
@@ -220,23 +208,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "route:tournament:volunteer_list.q",
         "route:soccer:volunteers.q",
         "route:rescue:volunteers.q",
-    ),
-    "C-4": _gap(
-        "CALF-6",
-        "CK-CHOOSERS-19",
-        "W3-M3-fu",
-        "Materials submissions: Team box instead of the Teams pick list",
-        _P + "materials/submissions.html:q",
-        "route:materials:submissions.q",
-    ),
-    "C-5": _gap(
-        "CALF-6, MV-1",
-        "CK-CHOOSERS-02",
-        "W3-B5",
-        "Rescue documents team access: team name box",
-        _P + "rescue/document_teams.html:q",
-        "route:rescue:document_config_teams.q",
-        "js:rescue_team_access_filter.js",
     ),
     "C-7": _gap(
         "CALF-6, MV-1",
@@ -313,13 +284,6 @@ KNOWN_GAPS: dict[str, tuple[str, str, str, str, tuple[str, ...]]] = {
         "W3-B5",
         "Field names editor: league chips (checkboxes)",
         _P + "field/_names_editor.html:leagues",
-    ),
-    "C-17": _gap(
-        "CALF-6",
-        "none (Rescue proposal X-12)",
-        "Rescue proposal CH-1 / X-12 (not built)",
-        "Rescue reservations: plain checkbox list of leagues",
-        "form:RescueReservationBuilderForm.leagues",
     ),
     "C-18": _gap(
         "CALF-6",
