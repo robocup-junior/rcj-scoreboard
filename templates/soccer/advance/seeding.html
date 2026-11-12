@@ -1,0 +1,70 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Advance · seeding</span>
+{% endblock %}
+
+{% block page_title %}{{ league.abbrev }} Advance · {{ stage.name }} · {% endblock %}
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Advance · <span class="mono">{{ stage.name }}</span>
+{% endblock %}
+
+{% block tournament_content %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Seeding · {{ stage.name }}</div></div>
+    {% include "soccer/advance/_steps.html" %}
+    <p class="form-actions-help" style="padding:10px 18px 0">
+      Step 2 of 5. Seed 1 is the top seed. The seeds follow the ranking in {{ state.source.name }}.
+      To change one, type a new number; the other teams move down to make room.
+      Happy with it? Press <strong>Next</strong>.
+    </p>
+
+    <form id="seeding-form" method="post"
+          action="{% url 'soccer:advance_seeding' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="entries_token" value="{{ entries_token }}">
+      <div class="table-wrap">
+        <table class="table table-sm align-middle" id="advance-seeds">
+          <thead>
+            <tr>
+              <th scope="col">Seed</th>
+              <th scope="col">Team</th>
+              <th scope="col">Rank in {{ state.source.name }}</th>
+              <th scope="col">Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td>
+                  <input type="number" min="1" name="seed-{{ row.entry.pk }}" value="{{ row.entry.seed }}"
+                         id="seed-{{ row.entry.pk }}" style="width:5em"
+                         aria-label="Seed of {{ row.entry.team.name }}">
+                </td>
+                <td><label for="seed-{{ row.entry.pk }}">{{ row.entry.team.name }}</label></td>
+                <td>{{ row.rank|default:"–" }}</td>
+                <td class="muted">
+                  {% if row.rank is None %}not in {{ state.source.name }}
+                  {% elif row.differs %}not in ranking order{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
+    {% if differs %}
+      <form method="post" style="padding:0 18px 14px"
+            action="{% url 'soccer:advance_seeding' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        {% csrf_token %}
+        {% include "_replace_confirm.html" with label="Use the ranking order again" replaces=reset_confirm.replaces by=reset_confirm.by confirm="Yes, use the ranking order" name="reset" value="1" id="seeding-reset" kind="secondary" %}
+      </form>
+    {% endif %}
+  </div>
+{% endblock %}
+
+{% block page_actions %}
+  {% include "_page_actions.html" with back_url=state_url back_label="Back: Teams" primary_label="Next: Pairings" form_id="seeding-form" %}
+{% endblock %}

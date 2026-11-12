@@ -7,20 +7,38 @@
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
 <div class="soccer-scheduling soccer-match-editor">
-  <header class="soccer-match-identity"><div><span class="soccer-fixture-code">{{ match.code }} <span>{{ match.stage.league.name }} / {{ match.stage.name }}</span></span><h2>{{ match.home_team|default:match.home_placeholder }} <span class="soccer-vs">vs</span> {{ match.away_team|default:match.away_placeholder }}</h2></div><span class="soccer-status" data-status="{{ match.status }}">{{ match.status_label }}</span></header>
-  {% if schedule_errors %}<div class="soccer-error-summary" role="alert" tabindex="-1" data-schedule-errors><h2>{% if schedule_stale %}This match has changed{% elif schedule_needs_confirm %}This is during an Avoid calendar item{% else %}The schedule could not be updated{% endif %}</h2><p>{% if schedule_needs_confirm %}Nothing has been saved. Pick another time, or confirm below to schedule it there anyway (the confirmation is logged).{% else %}Your changes have not been saved.{% endif %}{% if schedule_stale %} Your edits are kept below. Review the current schedule, then reload before applying changes.{% elif not schedule_needs_confirm %} Your edits are kept below. Fix the conflicts and try again.{% endif %}</p><ul>{% for error in schedule_errors %}<li>{{ error }}</li>{% endfor %}</ul>{% if schedule_stale %}<a class="btn" href="{{ request.path }}">Reload latest schedule</a>{% endif %}</div>{% endif %}
+  <header class="soccer-match-identity"><div><span class="soccer-fixture-code">{{ match.code }} <span>{{ match.stage.league.name }} / {{ match.stage.name }}</span></span><h2>{{ match.home_label }} <span class="soccer-vs">vs</span> {{ match.away_label }}</h2></div><span class="soccer-status" data-status="{{ match.status }}">{{ match.status_label }}</span></header>
+  {% include "soccer/_warning_confirm.html" with part="banner" errors=schedule_errors stale=schedule_stale needs_confirm=schedule_needs_confirm level=schedule_level verb_phrase="place it" change_phrase="Change the time" stale_title="This match has changed" refused_title="The schedule could not be updated" stale_help="Your edits are kept below. Review the current schedule, then reload before applying changes." refused_help="Change the time, field or referees to remove the conflicts, then try again." kept="Your edits are kept below." %}
   {% if match.status == "scheduled" and not match.is_bye %}
   <div class="soccer-edit-layout">
     <section class="soccer-edit-main">
       <div class="soccer-section-heading"><h2>Time &amp; field</h2><p>Choose the new slot, then save when the schedule is clear.</p></div>
-      <form method="post" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug code=match.code %}">
-        {% url 'soccer:match_schedule' slug=tournament.slug code=match.code as schedule_url %}
-        {% include "soccer/_schedule_form.html" %}
+      <form method="post" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug number=match.number %}">
+        {% url 'soccer:match_schedule' slug=tournament.slug number=match.number as schedule_url %}
+        {% if resolved_placement %}{% include "soccer/_schedule_form.html" with schedule_needs_confirm=False %}{% else %}{% include "soccer/_schedule_form.html" %}{% endif %}
       </form>
     </section>
     <aside class="soccer-edit-aside" aria-label="Current schedule and automatic scheduling">
       <section class="soccer-current"><h2>Currently saved</h2><dl><div><dt>Time</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></section>
-      {% if can_manage_referees %}<section class="soccer-auto-place"><h2>Find a slot for me</h2><p>Automatically choose a time, field and referees for this match. Other matches keep their slots.</p><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ match.version }}"><button class="btn" type="submit" name="action" value="resolve"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button></form></section>{% endif %}
+      {% if can_manage_referees %}
+      <section class="soccer-auto-place">
+        <h2>Find a slot for me</h2>
+        <p>Automatically choose a time, field and referees for this match. Other matches keep their slots.</p>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="version" value="{{ match.version }}">
+          <input type="hidden" name="action" value="resolve">
+          {% if resolved_placement %}
+          <h3>Proposed schedule</h3>
+          <p>{% timezone tournament.timezone %}{{ resolved_placement.start|date:"D j M H:i" }}{% endtimezone %} · {{ resolved_placement.field.name }}</p>
+          <p>Referees: {% for referee, role in resolved_placement.assignments %}{{ referee.first_name }} {{ referee.last_name }} ({{ role }}){% if not forloop.last %}, {% endif %}{% empty %}None assigned{% endfor %}</p>
+          {% include "soccer/_warning_confirm.html" with part="buttons" level=schedule_level kinds=schedule_confirm_kinds verb="Schedule it" %}
+          {% else %}
+          <button class="btn" type="submit"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button>
+          {% endif %}
+        </form>
+      </section>
+      {% endif %}
     </aside>
   </div>
   {% else %}<div class="soccer-empty"><h2>This match is {{ match.get_status_display|lower }}</h2><p>Only matches still to be played can be scheduled. You can still review the stage timetable.</p><a class="btn" href="{{ return_url }}">Back to stage schedule</a></div>{% endif %}

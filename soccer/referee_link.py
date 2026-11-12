@@ -5,6 +5,7 @@ from django.db import IntegrityError, transaction
 
 from core.default_roles import HOST_ADDED, grant_default_roles
 from soccer.models import Referee
+from soccer.past_events import fill_if_blank
 
 
 def link_referees(user, request=None) -> int:
@@ -36,6 +37,7 @@ def link_referees(user, request=None) -> int:
         except IntegrityError:  # a concurrent login linked another row first
             continue
         linked += 1
+        fill_if_blank(referee)  # a blank only; a number a host entered is asked about
         created = (
             LogEntry.objects.get_for_object(referee)
             .filter(action=LogEntry.Action.CREATE)

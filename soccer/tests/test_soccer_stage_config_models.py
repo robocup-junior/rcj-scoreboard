@@ -208,7 +208,9 @@ def test_seed_source_is_restricted_but_a_tournament_delete_sweeps_everything():
         (SE, {"se_bracket_size": 3, "knockout_format": "final_third"}),
         (SE, {"se_bracket_size": 4, "knockout_format": "wat"}),
         (RR, {"rr_legs": 1, "knockout_format": "page_playoff"}),
-        (RR, {"rr_legs": 1, "num_qualifiers": 0}),
+        (RR, {"rr_legs": 1, "takes_to_place": 0}),
+        (RR, {"rr_legs": 1, "takes_from_place": 0}),
+        (RR, {"rr_legs": 1, "takes_from_place": 5, "takes_to_place": 4}),
     ],
 )
 def test_db_check_constraints_backstop_clean(stage_type, fields):
@@ -231,10 +233,10 @@ def test_db_accepts_each_format_at_its_own_sizes(knockout_format, size):
 @pytest.mark.django_db
 def test_stage_is_immutable_through_save_but_other_fields_are_editable():
     config = SoccerStageConfigFactory()
-    config.num_qualifiers = 2
+    config.takes_to_place = 2
     config.save()
     config.refresh_from_db()
-    assert config.num_qualifiers == 2
+    assert config.takes_to_place == 2
     config.stage = StageFactory(stage_type=RR)
     with pytest.raises(ValueError):
         config.save()

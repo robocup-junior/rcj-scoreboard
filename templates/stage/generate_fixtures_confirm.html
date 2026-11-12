@@ -7,3 +7,7 @@
     also deletes the matches.
   </div>
 {% endblock %}
+
+{% block after_preconditions %}
+  {% include "stage/_fixture_preview.html" %}
+{% endblock %}

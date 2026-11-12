@@ -830,7 +830,7 @@ class TestRevocationLocks:
         host.force_login(UserFactory(is_superuser=True))
         url = reverse(
             "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
         )
         submitted, revoked = [], []
         submit_thread = self._thread(submitted, lambda: submit().status_code)
@@ -877,7 +877,7 @@ class TestRevocationLocks:
         host.force_login(UserFactory(is_superuser=True))
         url = reverse(
             "soccer:match_referee_app_revoke",
-            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
         )
         responses, errors = [], []
 
@@ -915,7 +915,7 @@ class TestRevocationLocks:
         host.force_login(UserFactory(is_superuser=True))
         url = reverse(
             "soccer:match_referee_app",
-            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+            kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
         )
         results = []
         with transaction.atomic():

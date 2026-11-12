@@ -74,10 +74,11 @@ def _row(match):
     has_result = match.home_goals is not None and match.away_goals is not None
     return {
         "code": match.code,
+        "number": match.number,
         "status": match.status,
         "status_display": match.status_label,
-        "home_label": match.home_team.name if match.home_team_id else match.home_placeholder,
-        "away_label": match.away_team.name if match.away_team_id else match.away_placeholder,
+        "home_label": match.home_label,
+        "away_label": match.away_label,
         "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
         "is_unplaced": match.is_unscheduled,

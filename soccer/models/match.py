@@ -2,10 +2,17 @@
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.models import Field, Stage, Team
 from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
+
+
+def match_code(abbrev: str, order: int, sequence: int, is_bye: bool = False) -> str:
+    """The code a stage match gets by default: ``IR#2:07`` (``:BYE`` for a bye)."""
+    base = f"{abbrev}#{order}:{sequence:02d}"
+    return f"{base}:BYE" if is_bye else base
 
 
 class Match(models.Model):
@@ -39,6 +46,15 @@ class Match(models.Model):
     )
     sequence = models.PositiveIntegerField(
         help_text="Ordering within stage. Part of the unique key.",
+    )
+    number = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=(
+            "The match number, unique in the tournament (byes have none). Given out when the "
+            "fixtures are made; never renumbered. Checked on save (soccer.match_numbers)."
+        ),
     )
 
     # Nullable while a bracket / Swiss slot is still a placeholder.
@@ -127,6 +143,16 @@ class Match(models.Model):
         ),
     )
 
+    importance_override = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0.0), MaxValueValidator(1.0)],
+        help_text=(
+            "How important the match is, 0 to 1, set by hand. Blank works it out from the "
+            "stage and the standings; 0.5 or more counts as important (soccer.importance)."
+        ),
+    )
+
     version = models.PositiveIntegerField(default=0)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -190,7 +216,9 @@ class Match(models.Model):
 
     _RESULT_FIELDS = ("home_goals", "away_goals", "home_points", "away_points")
     # Columns save() may auto-fill; joined onto any caller-supplied update_fields.
-    _AUTOFILL_FIELDS = frozenset({"code", "status", "version", "updated_at", *_RESULT_FIELDS})
+    _AUTOFILL_FIELDS = frozenset(
+        {"code", "number", "status", "version", "updated_at", *_RESULT_FIELDS}
+    )
 
     def __str__(self):
         return self.code or f"Match #{self.pk or '?'}"
@@ -208,11 +236,13 @@ class Match(models.Model):
         super().clean()
         self._apply_auto_fills()
         self._normalize_code()
+        self._normalize_number()
         errors = self._validation_errors()
         if errors:
             raise ValidationError(errors)
 
     NOT_SCHEDULED_LABEL = "Not scheduled"
+    PAIRING_PENDING_LABEL = "Pairing pending"
 
     @property
     def is_unscheduled(self) -> bool:
@@ -220,9 +250,23 @@ class Match(models.Model):
         return self.status == self.Status.SCHEDULED and self.scheduled_start is None
 
     @property
+    def is_pairing_pending(self) -> bool:
+        """Planned ahead, teams not known yet: a later Swiss round or a knockout slot (#378)."""
+        return (
+            self.status == self.Status.SCHEDULED
+            and not self.is_bye
+            and (self.home_team_id is None or self.away_team_id is None)
+        )
+
+    @property
     def status_label(self) -> str:
-        """The status as shown to people: "Not scheduled" until the match has a time."""
-        return self.NOT_SCHEDULED_LABEL if self.is_unscheduled else self.get_status_display()
+        """The status as shown to people: "Not scheduled" until the match has a time, and
+        "Pairing pending" while it has a time but not its teams."""
+        if self.is_unscheduled:
+            return self.NOT_SCHEDULED_LABEL
+        if self.is_pairing_pending:
+            return self.PAIRING_PENDING_LABEL
+        return self.get_status_display()
 
     @property
     def is_reopenable(self) -> bool:
@@ -255,9 +299,25 @@ class Match(models.Model):
             "away_points": 0,
         }
 
+    @property
+    def home_label(self) -> str:
+        """The home team's name, else a readable placeholder ("Winner SF1"), else "TBD"."""
+        return self._side_label("home")
+
+    @property
+    def away_label(self) -> str:
+        return self._side_label("away")
+
+    def _side_label(self, side):
+        # Imported here: soccer.fixtures imports this module.
+        from soccer.fixtures.labels import humanize_placeholder
+
+        team = getattr(self, f"{side}_team")
+        return team.name if team else humanize_placeholder(getattr(self, f"{side}_placeholder"))
+
     def _generate_code(self):
-        base = f"{self.stage.league.abbrev}#{self.stage.order}:{self.sequence:02d}"
-        return f"{base}:BYE" if self.is_bye else base
+        stage = self.stage
+        return match_code(stage.league.abbrev, stage.order, self.sequence, self.is_bye)
 
     def _apply_auto_fills(self):
         """Idempotent: bye canonical shape, or auto points for a completed row."""
@@ -289,6 +349,25 @@ class Match(models.Model):
         elif self.is_bye and not self.code.endswith(":BYE"):
             self.code = f"{self.code}:BYE"
 
+    def _normalize_number(self):
+        """A bye has no number; any other match gets the tournament's next free one."""
+        if self.stage_id is None:
+            return
+        if self.is_bye:
+            self.number = None
+        elif self.number is None:
+            from soccer.match_numbers import next_number
+
+            self.number = next_number(self.stage.league.tournament_id)
+        else:
+            from soccer.models.schedule import ScheduleTemplate
+
+            tournament_id = self.stage.league.tournament_id
+            ScheduleTemplate.objects.get_or_create(tournament_id=tournament_id)
+            ScheduleTemplate.objects.filter(
+                tournament_id=tournament_id, last_match_number__lt=self.number
+            ).update(last_match_number=self.number)
+
     def _validation_errors(self):
         """``{field: [messages]}``; lists so several problems on one field accumulate."""
         errors: dict[str, list[str]] = {}
@@ -318,6 +397,7 @@ class Match(models.Model):
             self._record_fk_errors(err, stage)
             self._record_stage_round_errors(err, stage)
             self._record_code_uniqueness(err, stage)
+            self._record_number_uniqueness(err, stage)
         return errors
 
     def _record_reporter_errors(self, err, label):
@@ -435,6 +515,31 @@ class Match(models.Model):
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
             err("code", f"Match code {code!r} already exists in this tournament.")
+
+    def _record_number_uniqueness(self, err, stage):
+        """Numbers are unique per tournament; the DB cannot see the tournament from here."""
+        if self.number is None:
+            return
+        qs = type(self)._base_manager.filter(
+            stage__league__tournament_id=stage.league.tournament_id, number=self.number
+        )
+        if self.pk is not None:
+            qs = qs.exclude(pk=self.pk)
+        if qs.exists():
+            err("number", f"Match number {self.number} already exists in this tournament.")
+
+    @property
+    def label(self) -> str:
+        """``#37`` for compact places; ``Match #<pk>`` only for a bye, which has no number."""
+        return f"#{self.number}" if self.number is not None else (self.code or "bye")
+
+    @property
+    def long_label(self) -> str:
+        """``#37 (go26 · SE · Swiss R3)``: number first, the global identifier in brackets."""
+        if self.number is None:
+            return self.code
+        stage = self.stage
+        return f"#{self.number} ({stage.league.tournament.slug} · {stage.league.abbrev} · {stage.name})"
 
 
 def _fetch_related(instance, name):

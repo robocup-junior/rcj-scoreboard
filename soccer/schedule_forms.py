@@ -9,6 +9,7 @@ from core.forms.datetime import TournamentDateTimeField
 from core.models import Field
 from core.numbering import natural_name_key
 from soccer.grid import is_five_minute_mark
+from soccer.importance import IMPORTANT_AT, MANUAL_IMPORTANT, MANUAL_NORMAL
 from soccer.models import Referee
 from soccer.schedule_changes import KEEP_SLOT
 
@@ -30,6 +31,16 @@ class MatchScheduleForm(forms.Form):
         required=False,
         label="Slot length for this match (minutes)",
         help_text="Blank uses the league's slot length. A longer slot keeps the field and teams busy for longer.",
+    )
+    importance = forms.ChoiceField(
+        required=False,
+        label="Importance",
+        choices=[("", "Automatic"), ("normal", "Normal"), ("important", "Important")],
+        help_text=(
+            "Automatic: knockout matches, and league matches that can still decide who "
+            "qualifies, count as important. Important matches get more and more experienced "
+            "referees."
+        ),
     )
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),
@@ -61,6 +72,7 @@ class MatchScheduleForm(forms.Form):
             scheduled_start=match.scheduled_start,
             field=match.field_id,
             slot_minutes=_whole_minutes(match.duration),
+            importance=_importance_choice(match.importance_override),
             referees=[assignment.referee_id for assignment in match.match_referees.all()],
         )
         # Prefixes make repeated quick editors accessible without duplicate input IDs.
@@ -69,13 +81,22 @@ class MatchScheduleForm(forms.Form):
     def clean_scheduled_start(self):
         value = self.cleaned_data["scheduled_start"]
         if value == self.match.scheduled_start:
-            return value  # existing off-grid times stay valid; only changes are checked
+            return value  # existing unaligned times stay valid; only changes are checked
         tz = zoneinfo.ZoneInfo(self.match.stage.league.tournament.timezone)
         if not is_five_minute_mark(value.astimezone(tz)):
             raise forms.ValidationError(
                 "Start times move in steps of 5 minutes (for example 10:05 or 10:10)."
             )
         return value
+
+    def clean_importance(self):
+        if self.add_prefix("importance") not in self.data:
+            return KEEP_SLOT
+        choice = self.cleaned_data["importance"]
+        current = self.match.importance_override
+        if choice == _importance_choice(current):
+            return current  # untouched: keep a finer value set elsewhere
+        return {"": None, "normal": MANUAL_NORMAL, "important": MANUAL_IMPORTANT}[choice]
 
     def clean_slot_minutes(self):
         if self.add_prefix("slot_minutes") not in self.data:
@@ -88,6 +109,12 @@ class MatchScheduleForm(forms.Form):
         ):
             return self.match.duration  # untouched: keep a stored sub-minute value
         return None if minutes is None else datetime.timedelta(minutes=minutes)
+
+
+def _importance_choice(value):
+    if value is None:
+        return ""
+    return "important" if value >= IMPORTANT_AT else "normal"
 
 
 def _whole_minutes(duration):

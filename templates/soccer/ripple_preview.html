@@ -1,0 +1,77 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz %}
+{% block title %}Shift Preview · {{ stage.name }} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a><span class="sep">/</span><span class="cur">Shift preview</span>{% endblock %}
+{% block tournament_heading %}Shift {{ selection|length }} match{{ selection|length|pluralize:"es" }} by {{ minutes }} minutes{% endblock %}
+{% block tournament_actions %}<a class="btn" href="{{ back_url }}">Back to the schedule</a>{% endblock %}
+{% block tournament_content %}
+<div class="ripple-preview">
+  <p class="muted">Nothing has been saved yet. Each collision below can be fixed by shifting the other match too, or left flagged: it is then applied as it is and shows under schedule problems. A start that is off the schedule grid is a warning: you confirm it with Shift anyway. All times in <strong>{{ tz_name }}</strong>.</p>
+  {% if preview_errors %}
+    <div class="alert alert-error" role="alert"><strong>Nothing has been saved.</strong> Change the selection or the shift to remove these conflicts, then preview again.
+      <ul>{% for error in preview_errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+  {% endif %}
+
+  <form method="post" id="ripple-form">
+    {% csrf_token %}
+    <input type="hidden" name="minutes" value="{{ minutes }}">
+    {% for pk, version in versions %}
+      <input type="hidden" name="matches" value="{{ pk }}"><input type="hidden" name="version_{{ pk }}" value="{{ version }}">
+    {% endfor %}
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Moves · {{ ripple.moves|length }}</div></div>
+      <div class="table-wrap">
+        <table class="table table-sm" aria-label="Matches that move">
+          <thead><tr><th scope="col">Match</th><th scope="col">Field</th><th scope="col">From</th><th scope="col">To</th></tr></thead>
+          <tbody>
+            {% for move in ripple.moves %}
+              <tr data-move="{{ move.match.code }}"><td class="mono">{{ move.match.code }}</td><td class="mono">{{ move.match.field.name }}</td>
+                <td class="mono">{% timezone tournament.timezone %}{{ move.old_start|date:"D H:i" }}{% endtimezone %}</td>
+                <td class="mono">{% timezone tournament.timezone %}{{ move.new_start|date:"D H:i" }}{% endtimezone %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Collisions · {{ rows|length }}</div></div>
+      {% if rows %}
+        <div class="table-wrap">
+          <table class="table table-sm" aria-label="Collisions">
+            <thead><tr><th scope="col">Moved match</th><th scope="col">Problem</th><th scope="col"></th></tr></thead>
+            <tbody>
+              {% for row in rows %}
+                <tr data-collision="{{ row.collision.kind }}">
+                  <td class="mono">{{ row.collision.match.code }}</td>
+                  <td>{{ row.label }}: {{ row.collision.message }}</td>
+                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its committee</span>{% elif row.collision.kind == "off_grid" %}<span class="muted">Confirm with Shift anyway</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div style="padding:12px 18px">
+          {% if pullable %}<button class="btn" type="submit" name="action" value="expand">Shift all {{ pullable|length }} affected match{{ pullable|length|pluralize:"es" }} too</button>{% endif %}
+        </div>
+      {% else %}
+        <div class="panel-empty">No collisions: the shifted matches fit.</div>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if ripple.token %}
+    <form method="post" style="margin-top:12px">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="apply">
+      <input type="hidden" name="token" value="{{ ripple.token }}">
+      {% if ripple_level %}
+        {% include "soccer/_warning_confirm.html" with part="banner" errors=ripple_lines needs_confirm=True level=ripple_level verb_phrase="shift" change_phrase="Pull the other matches in or change the shift" kept="Whatever you leave flagged is applied as it is and shows under schedule problems." %}
+        {% include "soccer/_warning_confirm.html" with part="buttons" level=ripple_level verb="Shift" primary=True %}
+      {% else %}
+        <button class="btn btn-primary" type="submit">Apply the shift</button>
+      {% endif %}
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

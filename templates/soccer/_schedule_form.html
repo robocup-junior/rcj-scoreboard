@@ -4,6 +4,7 @@
   {% include "soccer/_setup_field.html" with field=form.scheduled_start %}
   {% include "soccer/_setup_field.html" with field=form.field %}
   {% include "soccer/_setup_field.html" with field=form.slot_minutes %}
+  {% include "soccer/_setup_field.html" with field=form.importance %}
 </div>
 <fieldset class="soccer-referees" aria-describedby="{{ form.referees.auto_id }}_helptext{% if form.referees.errors %} {{ form.referees.auto_id }}_errors{% endif %}"{% if form.referees.errors %} aria-invalid="true"{% endif %}>
   <legend>Referees <span class="soccer-optional">Optional</span></legend>
@@ -21,7 +22,7 @@
 </div>
 <div class="soccer-editor-actions">
   <button class="btn btn-primary" type="submit"{% if schedule_stale %} disabled{% endif %}>Save schedule</button>
-  {% if schedule_needs_confirm %}<button class="btn" type="submit" name="confirm_blocked" value="1">Confirm: place it in the Avoid calendar item anyway</button>{% endif %}
+  {% if schedule_needs_confirm %}{% include "soccer/_warning_confirm.html" with part="buttons" level=schedule_level kinds=schedule_confirm_kinds verb="Schedule it" %}{% endif %}
   <button class="btn" type="submit" name="action" value="preview" data-preview-button>Check conflicts</button>
   {% if quick_edit %}<button class="soccer-text-button" type="button" data-close-editor>Cancel</button>{% else %}<a class="soccer-text-button" href="{{ return_url }}">Cancel</a>{% endif %}
 </div>

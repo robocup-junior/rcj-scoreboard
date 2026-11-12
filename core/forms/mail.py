@@ -5,6 +5,7 @@ from django import forms
 from core.mail_models import MailTemplate
 from core.models import Team
 from core.richtext import sanitize_host_html
+from core.widgets import SelectListCheckboxes
 
 
 class MailComposeForm(forms.Form):
@@ -16,7 +17,7 @@ class MailComposeForm(forms.Form):
 
     teams = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=SelectListCheckboxes,
         label="Recipients",
         help_text="Teams without matching contacts are skipped. Each address receives one email per selected team.",
     )

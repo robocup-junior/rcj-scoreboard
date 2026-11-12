@@ -1,5 +1,16 @@
 {% extends "stage/action_confirm.html" %}
 
+{% block above_summary %}
+  {% if autoplace_confirm %}
+    {% include "soccer/_warning_confirm.html" with part="banner" errors=autoplace_confirm.lines needs_confirm=True level=autoplace_confirm.level verb_phrase="schedule" change_phrase="Change the schedule settings" %}
+    <form method="post" action="{{ post_url }}" class="inline-actions" style="margin:0 0 14px">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="{{ autoplace_confirm.action }}">
+      {% include "soccer/_warning_confirm.html" with part="buttons" kinds=autoplace_confirm.kinds level=autoplace_confirm.level verb="Schedule" primary=True %}
+    </form>
+  {% endif %}
+{% endblock %}
+
 {% block before_preconditions %}
   {# Today's rule is one number; #382 turns it into a minimum with more referees on higher-ranked matches. #}
   <div class="panel" id="referee-staffing">
@@ -58,7 +69,7 @@
       </div>
       <div class="table-wrap">
         <table class="table table-sm">
-          <thead><tr><th>Match</th><th>Time</th><th>Field</th><th>Referees</th></tr></thead>
+          <thead><tr><th>Match</th><th>Time</th><th>Field</th><th>Referees</th><th>Importance</th></tr></thead>
           <tbody>
             {% for row in plan.proposed_placed %}
               <tr>
@@ -66,6 +77,7 @@
                 <td class="mono"><time datetime="{{ row.start_iso }}">{{ row.time_label }}</time></td>
                 <td>{{ row.field_name }}</td>
                 <td class="muted">{{ row.referee_names }}{% if row.staffing_label %} <span class="pill warn">{{ row.staffing_label }}</span>{% endif %}</td>
+                <td class="mono" data-importance title="{{ row.importance_why }}">{{ row.importance }}<span class="muted"> {{ row.importance_why }}</span></td>
               </tr>
             {% endfor %}
           </tbody>
@@ -98,11 +110,10 @@
       <form method="post" action="{{ post_url }}" style="padding:12px 18px">
         {% csrf_token %}
         <p style="margin:0 0 10px">
-          Removes the time, field and referees from the {{ plan.clearable_match_count }}
-          match{{ plan.clearable_match_count|pluralize:"es" }} in this stage without a result,
-          then places them again. Changes made by hand are lost; matches with a result keep theirs.
+          Matches with a result keep theirs. Everything else in this stage is cleared
+          and scheduled again.
         </p>
-        <button type="submit" name="action" value="reset" class="btn btn-outline-danger">Clear the schedule and re-run</button>
+        {% include "_replace_confirm.html" with label="Clear the schedule and re-run" replaces=plan.reset_replaces by="a new placement: the matches are placed again by the same auto-place rules, with referees assigned again" confirm="Yes, clear and re-run" name="action" value="reset" %}
       </form>
     </div>
   {% endif %}

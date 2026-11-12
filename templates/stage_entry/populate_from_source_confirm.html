@@ -24,6 +24,13 @@
   confirm, or cancel and adjust start numbers / seeds manually.
 </div>
 
+{% if diff %}
+  <h3 class="h5">What this would change</h3>
+  <p class="text-muted small">Teams come from <strong>{{ source_stage.name }}</strong>, seeded by its ranking. Resetting replaces this stage's entries with the qualifying teams.</p>
+  {% include "stage_entry/_reset_diff.html" %}
+{% endif %}
+
+<h3 class="h5">The tied cut</h3>
 <div class="table-wrap">
 <table class="table table-sm align-middle">
   <thead>

@@ -41,6 +41,7 @@ from soccer.models.referee import (
     RefereeTeamConflict,
 )
 from soccer.models.referee_app import MatchCapabilityToken, ResultSubmission
+from soccer.models.refplan import RefereePlanDraft, RefereePlanSettings
 from soccer.models.schedule import FieldAvailability, LeagueScheduleOverrides, ScheduleTemplate
 
 __all__ = [
@@ -69,6 +70,8 @@ __all__ = [
     "Referee",
     "RefereeAvailability",
     "RefereeLeagueEligibility",
+    "RefereePlanDraft",
+    "RefereePlanSettings",
     "RefereeTeamConflict",
     "ResultSubmission",
     "Robot",
@@ -89,6 +92,8 @@ _REDACT = "core.audit.redact_for_audit"
 _AUDIT_OPTIONS = {
     # ``version`` is an optimistic-lock counter bumped on every save; logging it is noise.
     Match: {"exclude_fields": ["version"]},
+    # The match-number counter moves with every new match; the matches' own entries say it all.
+    ScheduleTemplate: {"exclude_fields": ["last_match_number"]},
     Referee: {"mask_fields": ["notes"], "mask_callable": _REDACT},
     RefereeTeamConflict: {"mask_fields": ["reason"], "mask_callable": _REDACT},
 }
@@ -109,6 +114,7 @@ for model, path in (
     (RefereeTeamConflict, "referee__tournament"),
     (MatchReferee, "match__stage__league__tournament"),
     (SoccerStageConfig, "stage__league__tournament"),
+    (RefereePlanSettings, "tournament"),
     (FieldAvailability, "field__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))

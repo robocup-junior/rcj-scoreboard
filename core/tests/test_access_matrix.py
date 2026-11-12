@@ -79,6 +79,7 @@ from rescue.tests.factories import (
     SurveyFactory,
     SurveyFileAnswerFactory,
 )
+from soccer.models import RefereePlanDraft
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     LeagueInspectionProfileFactory,
@@ -227,7 +228,6 @@ CAPABILITIES = {
     "tournament:stage_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_create_next": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:entry_copy_from_league": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_populate_from_source": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_bulk_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -235,6 +235,7 @@ CAPABILITIES = {
     "tournament:entry_activate": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_unfreeze": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_generate_fixtures_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:stage_plan_fixtures_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:stage_next_round": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:stage_next_round_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:stage_autoplace_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
@@ -258,10 +259,15 @@ CAPABILITIES = {
     "tournament:field_availability_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_availability_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "soccer:referee_plan": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "soccer:referee_plan_preview": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "soccer:referee_plan_apply": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_plan_settings": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import_template": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import_confirm": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_past_events": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_availability_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_availability_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
@@ -322,8 +328,15 @@ CAPABILITIES = {
     "soccer:advance_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_preview": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:advance_teams": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:advance_seeding": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:advance_pairings": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:advance_generate": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:advance_placement": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:match_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:stage_rest_clashes": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:stage_ripple": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:inspection_modules": CapabilityRule(
         Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),
@@ -483,6 +496,10 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
+    "soccer:match_referee_pin": _REFEREE_ASSIGN,
+    # Old /matches/<code>/... addresses: a redirect to the number form, which gates the page.
+    "soccer:match_code_redirect": _MATCH_EDIT,
+    "soccer:match_code_redirect_path": _MATCH_EDIT,
     "rescue:document_review_queue": _DOCS,
     "rescue:document_review_team": _DOCS,
     "rescue:document_review_file": _DOCS,
@@ -624,6 +641,7 @@ class World:
     referee: object
     referee_availability: object
     referee_conflict: object
+    referee_plan_draft: object
     field: object
     field_availability: object
     robot: object
@@ -720,6 +738,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         referee=referee,
         referee_availability=RefereeAvailabilityFactory(referee=referee),
         # A team with no match against ``referee``'s assignment, so its row can be removed.
+        referee_plan_draft=RefereePlanDraft.objects.create(tournament=tournament),
         referee_conflict=RefereeTeamConflictFactory(
             referee=referee, team=TeamFactory(league=so), reason="Sibling plays here"
         ),
@@ -820,11 +839,14 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "eid": world.entry[sport].pk,
         "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,
         "code": world.match.code,
+        "ref": str(world.match.number),
+        "rest": "edit/",
         "mr_pk": world.match_referee.pk,
         "cid": world.referee_conflict.pk,
+        "draft_pk": world.referee_plan_draft.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
-        "number": world.robot.number,
+        "number": world.match.number if "/matches/" in path else world.robot.number,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "survey_pk": world.survey.pk,
@@ -1160,8 +1182,10 @@ def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, 
         kwargs = route_kwargs(route, world, own_sport)
         kwargs["abbrev"] = world.league[other_sport].abbrev
         for method in ("GET", "POST"):
-            if not hasattr(route.view, method.lower()):
-                continue  # only exercise methods with an actual handler
+            if not hasattr(route.view, method.lower()) or method.lower() not in getattr(
+                route.view, "http_method_names", (method.lower(),)
+            ):
+                continue  # only exercise methods the view actually serves
             want = _wrong_abbrev_expected(route, caller, method, public=public, sport=other_sport)
             response = send(client, method.lower(), url_for(route, kwargs))
             got = observed_outcome(response)

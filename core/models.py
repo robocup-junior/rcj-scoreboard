@@ -547,6 +547,13 @@ class Field(models.Model):
         related_name="fields",
         help_text="Leagues this field may host. Empty means any league.",
     )
+    feature_table = models.BooleanField(
+        default=False,
+        help_text=(
+            "The feature table: when a Swiss round is paired, its top pairing is "
+            "placed here (if it has a slot), before the other pairings."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -649,11 +656,22 @@ def _validate_field_leagues_invariant(sender, instance, action, pk_set, reverse,
 
 
 class StageRound(models.Model):
-    """One round of a Swiss stage; created by the fixture generator only."""
+    """One round of a Swiss stage; created by the fixture generator and the league plan.
+
+    Round 1 is generated with the later rounds as pairing-pending placeholders
+    (``paired_at`` empty); pairing a round fills them in and stamps ``paired_at``.
+    """
 
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="stage_rounds")
     index = models.PositiveIntegerField(help_text="1-based round index within the stage.")
     created_at = models.DateTimeField(auto_now_add=True)
+    # No default: whoever creates a round says whether it is paired (a round created with its
+    # matches is, so it gets ``timezone.now()``) or only planned ahead (``None``).
+    paired_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the teams of this round were paired; empty while it is only planned.",
+    )
 
     class Meta:
         ordering = ["stage", "index"]

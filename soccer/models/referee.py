@@ -22,8 +22,10 @@ from core.affiliation import home_region, validate_organizations, validate_regio
 from core.audit import created_changes, log_bulk, not_yet_logged
 from soccer.models.match import Match
 
-#: 3.0 and up counts as experienced; the auto-placer and the labels read this one value.
+#: The default "experienced" level. The live value is per tournament: ``soccer.experience``.
 EXPERIENCED_LEVEL = Decimal("3.0")
+#: 4.0 and up counts as very experienced (#382). A constant for now, to be tuned on real events.
+VERY_EXPERIENCED_LEVEL = Decimal("4.0")
 
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
@@ -49,7 +51,10 @@ class Referee(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
-        help_text="0–5, decimals allowed; 3.0 or more counts as experienced",  # noqa: RUF001
+        help_text=(
+            "0–5, decimals allowed; the tournament's experienced level (3.0 unless a host "  # noqa: RUF001
+            "changed it) or more counts as experienced"
+        ),
     )
     past_events = models.PositiveSmallIntegerField(
         null=True,
@@ -146,7 +151,9 @@ class Referee(models.Model):
 
     @property
     def is_experienced(self) -> bool:
-        return self.experience_level is not None and self.experience_level >= EXPERIENCED_LEVEL
+        from soccer.experience import is_experienced
+
+        return is_experienced(self.experience_level, self.tournament)
 
 
 class RefereeAvailability(models.Model):
@@ -294,6 +301,13 @@ class MatchReferee(models.Model):
     referee = models.ForeignKey(Referee, on_delete=models.PROTECT, related_name="match_assignments")
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.MAIN)
     assigned_at = models.DateTimeField(auto_now_add=True)
+    pinned = models.BooleanField(
+        default=False,
+        help_text=(
+            "A pinned assignment is kept by the referee planner, even when it re-plans. "
+            "Assignments made by hand are pinned."
+        ),
+    )
 
     class Meta:
         # ``role`` is deliberately not in the ordering: alphabetical role order is misleading.
@@ -374,30 +388,22 @@ def has_covering_availability(referee, match) -> bool:
     ).exists()
 
 
-def conflict_of_interest_label(match, team_ids) -> str | None:
-    """``"conflict of interest with the home team (Alpha)"`` for ``match``'s sides in ``team_ids``.
+def conflict_of_interest_label(match, conflicted) -> str | None:
+    """The one wording of the conflict rule; see :func:`soccer.conflicts.label`."""
+    from soccer.conflicts import label
 
-    The one wording of the conflict rule (match page, schedule editor, model validation).
-    Names every conflicted side, so a host doesn't fix one and then discover the other,
-    and never the host-only ``reason``.
-    """
-    sides = [
-        f"{side} team ({getattr(match, f'{side}_team').name})"
-        for side in ("home", "away")
-        if getattr(match, f"{side}_team_id") is not None
-        and getattr(match, f"{side}_team_id") in team_ids
-    ]
-    if not sides:
-        return None
-    return f"conflict of interest with the {' and '.join(sides)}"
+    return label(match, conflicted)
 
 
 def team_conflict_message(referee, match) -> str | None:
+    """Why ``referee`` may not take ``match`` (recorded, same organization or same region)."""
+    from soccer.conflicts import conflict_map
+
     team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
-    conflicted = set(
-        referee.conflicts.filter(team_id__in=team_ids).values_list("team_id", flat=True)
-    )
-    label = conflict_of_interest_label(match, conflicted)
+    found = conflict_map(
+        [referee.pk], team_ids, tournament_id=match.stage.league.tournament_id
+    ).get(referee.pk, {})
+    label = conflict_of_interest_label(match, found)
     return f"Referee has a {label}." if label else None
 
 

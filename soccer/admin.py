@@ -88,11 +88,14 @@ class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "stage",
         "rr_legs",
         "swiss_rounds",
+        "auto_pair_next_round",
         "se_bracket_size",
         "knockout_format",
         "third_place_match",
-        "num_qualifiers",
+        "takes_from_place",
+        "takes_to_place",
         "referees_per_match",
+        "referees_per_match_max",
         "seed_source_stage",
     )
     list_filter = ("stage__league__tournament",)
@@ -229,7 +232,7 @@ class RefereeTeamConflictAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
 
 @admin.register(MatchReferee)
 class MatchRefereeAdmin(admin.ModelAdmin):
-    list_display = ("match", "referee", "role", "assigned_at")
+    list_display = ("match", "referee", "role", "pinned", "assigned_at")
     list_filter = ("role", "match__stage__league__tournament", "match__stage")
     list_select_related = ("match__stage__league__tournament", "referee")
     search_fields = ("match__code", "referee__last_name", "referee__first_name")
@@ -246,6 +249,10 @@ class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "default_period_duration",
         "default_half_time_duration",
         "referees_per_match",
+        "referees_per_match_max",
+        "conflict_rule_recorded",
+        "conflict_rule_organization",
+        "conflict_rule_region",
         "autoplace_enabled",
     )
     list_filter = ("autoplace_enabled",)

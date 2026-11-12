@@ -265,8 +265,10 @@ def test_never_renders_member_pii_or_referee_private_fields(client, public_tourn
 def test_match_code_links_to_edit_only_for_scorers(
     client_for, public_tournament, stage, role, linked
 ):
-    MatchFactory(stage=stage, code="IR-9")
-    edit = reverse("soccer:match_edit", kwargs={"slug": public_tournament.slug, "code": "IR-9"})
+    match = MatchFactory(stage=stage, code="IR-9")
+    edit = reverse(
+        "soccer:match_edit", kwargs={"slug": public_tournament.slug, "number": match.number}
+    )
     assert (edit in get_html(client_for(role), schedule_url(public_tournament))) is linked
 
 

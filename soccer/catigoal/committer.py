@@ -27,6 +27,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
+from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
 from .dto import parse_duration
@@ -208,7 +209,9 @@ def _sync_stages(plan, league_by_abbrev):
         _ensure_soccer_config(stage, ps)
         if ps.stage_type == SWISS:
             for idx in ps.stage_round_indexes:
-                sr, _ = StageRound.objects.get_or_create(stage=stage, index=idx)
+                sr, _ = StageRound.objects.get_or_create(
+                    stage=stage, index=idx, defaults={"paired_at": djtz.now()}
+                )
                 round_by_stage_idx[(stage.pk, idx)] = sr
     return stage_by_key, round_by_stage_idx
 
@@ -435,6 +438,8 @@ def commit_plan(plan, params, *, actor):
             )
         )
         counts[Action.CREATE] += 1
+    if new_objs:
+        assign_numbers(new_objs, new_objs[0].stage.league.tournament_id)
     Match.objects.bulk_create(new_objs, batch_size=500)
     log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 

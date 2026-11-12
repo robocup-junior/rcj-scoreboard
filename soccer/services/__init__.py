@@ -3,7 +3,13 @@ from soccer.services.auto_seed import (
     AutoSeedResult,
     AutoSeedTieAtCut,
     ConfirmedCutSnapshot,
+    SelectionPlan,
     auto_seed_from_source,
+    candidate_rows,
+    capacity_for,
+    preview_auto_seed,
+    seed_candidates,
+    target_capacity,
 )
 
 __all__ = [
@@ -11,5 +17,11 @@ __all__ = [
     "AutoSeedResult",
     "AutoSeedTieAtCut",
     "ConfirmedCutSnapshot",
+    "SelectionPlan",
     "auto_seed_from_source",
+    "candidate_rows",
+    "capacity_for",
+    "preview_auto_seed",
+    "seed_candidates",
+    "target_capacity",
 ]

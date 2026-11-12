@@ -19,7 +19,7 @@ from core.views import (
     tournament,
     volunteer,
 )
-from soccer.views import autoplace, fixtures, seeding, swiss
+from soccer.views import autoplace, fixtures, swiss
 
 app_name = "tournament"
 
@@ -27,13 +27,8 @@ entry_patterns = [
     path("", stage_entry.StageEntryListView.as_view(), name="entry_list"),
     path("new/", stage_entry.StageEntryCreateView.as_view(), name="entry_create"),
     path(
-        "copy-from-league/",
-        stage_entry.StageEntryBulkCopyView.as_view(),
-        name="entry_copy_from_league",
-    ),
-    path(
         "populate-from-source/",
-        seeding.StageEntryPopulateFromSourceView.as_view(),
+        stage_entry.StageEntryResetToSourceView.as_view(),
         name="entry_populate_from_source",
     ),
     path("save/", stage_entry.StageEntryBulkUpdateView.as_view(), name="entry_bulk_update"),
@@ -56,6 +51,11 @@ stage_patterns = [
         "fixtures/new/",
         fixtures.StageGenerateFixturesView.as_view(),
         name="stage_generate_fixtures_confirm",
+    ),
+    path(
+        "fixtures/plan/",
+        fixtures.StagePlanFixturesView.as_view(),
+        name="stage_plan_fixtures_confirm",
     ),
     path("rounds/next/", swiss.StageNextRoundView.as_view(), name="stage_next_round"),
     path(
@@ -147,6 +147,11 @@ league_patterns = [
 referee_patterns = [
     path("", referee.RefereeListView.as_view(), name="referee_list"),
     path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
+    path(
+        "planning-settings/",
+        referee.RefereePlanSettingsView.as_view(),
+        name="referee_plan_settings",
+    ),
     path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
     path(
         "import/template.csv",
@@ -161,6 +166,11 @@ referee_patterns = [
     path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
     path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
     path("<int:pk>/edit/", referee.RefereeUpdateView.as_view(), name="referee_edit"),
+    path(
+        "<int:pk>/past-events/",
+        referee.RefereePastEventsView.as_view(),
+        name="referee_past_events",
+    ),
     path("<int:pk>/delete/", referee.RefereeDeleteView.as_view(), name="referee_delete"),
     path(
         "<int:pk>/conflicts/new/",

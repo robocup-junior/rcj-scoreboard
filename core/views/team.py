@@ -3,6 +3,7 @@
 import zoneinfo
 from functools import cached_property
 
+from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -10,6 +11,7 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 from django_countries import countries
 
+from core.archive import lock_tournament
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
@@ -21,6 +23,11 @@ from core.saved_filters import (
     filter_bar_context,
     league_cleaner,
     resolve_filters,
+)
+from soccer.assignments import (
+    AffiliationNeedsConfirmation,
+    conflicted_assignments,
+    settle_affiliation_conflicts,
 )
 from soccer.inspection import team_inspection_statuses
 from soccer.models import Match
@@ -247,6 +254,47 @@ class TeamCreateView(_TeamFormMixin, CreateView):
 
 
 class TeamUpdateView(_TeamFormMixin, UpdateView):
+    def form_valid(self, form):
+        """Saving a new organization or region may make assigned referees conflict.
+
+        Unassigning is a referee-rights action, not a team edit: a user with referees.manage
+        is asked first (under the tournament lock; the savepoint undoes the save when it has
+        to ask). Anyone else saves the team, and is told which assignments now conflict, for
+        a referee manager to settle. A Rescue team has no such referee flow and is saved as
+        before.
+        """
+        if self.league.league_type == League.Type.RESCUE:
+            return super().form_valid(form)
+        if Cap.REFEREES_MANAGE not in self.staff.caps(self.league):
+            return self.save_and_warn(form)
+        try:
+            with transaction.atomic():
+                lock_tournament(self.league.tournament_id)
+                before = conflicted_assignments(team=self.object, lock=True)
+                response = super().form_valid(form)
+                if response.status_code == 302:
+                    settle_affiliation_conflicts(
+                        before, team=self.object, confirmed=form.confirmed_matches()
+                    )
+                return response
+        except AffiliationNeedsConfirmation as exc:
+            form.ask_affiliation(exc)
+            return self.render_to_response(self.get_context_data(form=form))
+
+    def save_and_warn(self, form):
+        before = conflicted_assignments(team=self.object)
+        response = super().form_valid(form)
+        if response.status_code == 302:
+            new = set(conflicted_assignments(team=self.object)) - set(before)
+            if new:
+                messages.warning(
+                    self.request,
+                    f"{len(new)} assigned referee{'s' if len(new) != 1 else ''} now "
+                    f"conflict{'s' if len(new) == 1 else ''} with {self.object.name}. They were not "
+                    "unassigned: someone who manages referees needs to review them.",
+                )
+        return response
+
     def get_form_title(self):
         return f"Edit team: {self.object.name}"
 

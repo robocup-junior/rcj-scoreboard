@@ -8,7 +8,7 @@ from itertools import groupby
 from operator import attrgetter
 
 from django.contrib import messages
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.generic import View
 
@@ -19,6 +19,7 @@ from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.scopes import leagues_with
 from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
+from soccer.match_numbers import find_match
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -32,6 +33,7 @@ from soccer.services.match_writes import (
     result_body,
     shadow_validate_match_payload,
 )
+from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.views.match_edit import MatchMixin
 from soccer.views.progress import SCORE_SEPARATOR
 
@@ -118,15 +120,14 @@ class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
         return self._jump(request, request.POST)
 
     def _jump(self, request, params):
-        code = (params.get("code") or "").strip()
-        if not code:
-            messages.error(request, "Enter a match code.")
-        elif not Match.objects.filter(
-            stage__league__tournament=self.tournament, code=code
-        ).exists():
-            messages.error(request, f"No match with code {code!r} in this tournament.")
+        ref = (params.get("number") or params.get("code") or "").strip()
+        match = find_match(self.tournament, ref) if ref else None
+        if not ref:
+            messages.error(request, "Enter a match number.")
+        elif match is None or match.number is None:
+            messages.error(request, f"There is no match {ref} in this tournament.")
         else:
-            return redirect(self.url("soccer:match_edit", code=code))
+            return redirect(self.url("soccer:match_edit", number=match.number))
         return redirect(safe_next_url(request) or self.url("soccer:results_entry"))
 
 
@@ -259,6 +260,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         propagation_failed = not resolve_downstream_placeholders_best_effort(
             match, actor=request.user, expected_feeder_version=match.version, unlocked=unlocked
         )
+        auto_pair_next_round(match, actor=request.user)
         body = result_body(match, propagation_failed)
         body["unlocked"] = self._enterable_codes(request.user, unlocked)
         return JsonResponse(body)
@@ -286,6 +288,19 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
     required_caps = Cap.RESULTS_ENTER
     capability_sport = Sport.SOCCER
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
+
+    def get_match(self):
+        """The match for whatever was typed: a number, or an old stage-local code."""
+        if not hasattr(self, "_match_cache"):
+            match = find_match(
+                self.tournament,
+                self.kwargs["ref"],
+                Match.objects.select_related(*self.match_select_related),
+            )
+            if match is None or match.number is None:
+                raise Http404("No such match.")
+            self._match_cache = match
+        return self._match_cache
 
     def capability_league(self):
         return self.get_match().stage.league

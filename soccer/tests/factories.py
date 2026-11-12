@@ -267,6 +267,23 @@ def make_soccer_stage(stage_type=STAGE_TYPE_ROUND_ROBIN, *, entries=0, league=No
     return stage, [StageEntryFactory(stage=stage, seed=seed) for seed in range(1, entries + 1)]
 
 
+def feed_cut(stage, last_place, *, first_place=1, **config):
+    """A later round-robin stage that takes places ``first_place``-``last_place`` of ``stage``:
+    the cut line on ``stage``'s standings (the receiving stage owns it)."""
+    receiver = StageFactory(
+        league=stage.league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=stage.order + 1
+    )
+    SoccerStageConfigFactory(
+        stage=receiver,
+        rr_legs=1,
+        seed_source_stage=stage,
+        takes_from_place=first_place,
+        takes_to_place=last_place,
+        **config,
+    )
+    return receiver
+
+
 def report_match(match, home_goals=None, away_goals=None, *, status=None, reporter=None, **fields):
     """Save ``match`` as reported (completed unless ``status`` says otherwise) and refresh it."""
     from django.utils import timezone

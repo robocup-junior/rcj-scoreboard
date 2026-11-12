@@ -9,6 +9,7 @@ import zoneinfo
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -27,11 +28,15 @@ from core.actions import (
     stage_type_label,
     stage_url,
 )
+from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
 from core.nav import append_next
 from core.roles import Cap
-from soccer.models import Match, Referee, ScheduleTemplate, SoccerStageConfig
+from soccer import warnings as registry
+from soccer.importance import ImportanceContext, match_importance
+from soccer.models import Match, MatchReferee, Referee, ScheduleTemplate, SoccerStageConfig
+from soccer.schedule_changes import ScheduleChangeError, rest_minutes
 from soccer.scheduling import (
     UnplacedReason,
     _lock_tournament_rows,
@@ -44,7 +49,8 @@ _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
     UnplacedReason.NO_VALID_SLOT.value: "No valid field + time slot",
     UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
-    UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches",
+    UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches to get a time",
+    UnplacedReason.TEAM_REST.value: registry.get(registry.TEAM_REST).unplaced,
 }
 
 
@@ -66,15 +72,21 @@ class _ProposedRow(NamedTuple):
     # "1 of 2 referees" when the match was placed with fewer referees than asked for.
     staffing_label: str = ""
     match_pk: int = 0
+    # How much the match matters to the referee planner, 0 to 1 (read-only, #382), and why.
+    importance: str = ""
+    importance_why: str = ""
+    match_number: int | None = None
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
     return dateformat.format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), TIME_FORMAT)
 
 
-def _proposed_row(placement, tz_name: str) -> _ProposedRow:
+def _proposed_row(placement, tz_name: str, ctx: ImportanceContext) -> _ProposedRow:
+    importance = match_importance(placement.match, ctx)
     return _ProposedRow(
         match_code=placement.match.code,
+        match_number=placement.match.number,
         start_iso=placement.start.isoformat(timespec="minutes"),
         field_name=placement.field.name,
         referee_names=", ".join(
@@ -87,6 +99,8 @@ def _proposed_row(placement, tz_name: str) -> _ProposedRow:
             else ""
         ),
         match_pk=placement.match.pk,
+        importance=f"{importance.value:.2f}",
+        importance_why=importance.why,
     )
 
 
@@ -97,7 +111,7 @@ class _UnplacedRow(NamedTuple):
 
 
 def _unplaced_detail_text(reason: str, detail: dict) -> str:
-    if reason == UnplacedReason.WAITS_FOR_SCHEDULE.value:
+    if reason in (UnplacedReason.WAITS_FOR_SCHEDULE.value, UnplacedReason.TEAM_REST.value):
         return str(detail.get("message", ""))
     if reason != UnplacedReason.INSUFFICIENT_REFEREES.value:
         return ""
@@ -138,6 +152,9 @@ class AutoplacePlan(ActionPlan):
     # Matches with a time, and matches "Clear the schedule and re-run" would clear and re-place.
     timed_match_count: int = 0
     clearable_match_count: int = 0
+    # The same matches by code, and how many referee assignments the reset removes with them.
+    clearable_match_codes: list[str] = field(default_factory=list)
+    clearable_referee_count: int = 0
     referee_settings_url: str = ""
     proposed_placed: list[_ProposedRow] = field(default_factory=list)
     proposed_unplaced: list[_UnplacedRow] = field(default_factory=list)
@@ -149,6 +166,19 @@ class AutoplacePlan(ActionPlan):
     @property
     def nothing_to_place(self) -> bool:
         return self.total_match_count > 0 and self.pending_match_count == 0
+
+    @property
+    def reset_replaces(self) -> str:
+        """What "Clear the schedule and re-run" removes, in words for the confirmation."""
+        codes = self.clearable_match_codes
+        shown = ", ".join(codes[:12]) + (f" and {len(codes) - 12} more" if len(codes) > 12 else "")
+        n = len(codes)
+        refs = self.clearable_referee_count
+        return (
+            f"the time and field of {n} match{'es' if n != 1 else ''} ({shown}) and "
+            f"{refs} referee assignment{'s' if refs != 1 else ''} on them, including "
+            "anything set by hand"
+        )
 
     @property
     def can_reset(self) -> bool:
@@ -198,8 +228,19 @@ class _AutoplaceReport:
     # ``match_code`` / ``time_label`` / ``field_name`` / ``referee_names`` per placed match.
     placed: list[dict] = field(default_factory=list)
     reset: bool = False
+    # Who has no free meal slot in a lunch window after the run.
+    lunch_missed: list[str] = field(default_factory=list)
+    # ``[name, match count]`` per referee used: the workload the run leaves.
+    referee_loads: list[list] = field(default_factory=list)
     # Matches with no time that were cancelled: why "nothing left to place" can be true.
     cancelled_remaining: int = 0
+
+    @property
+    def rest_clashes(self) -> int:
+        """Unplaced matches that only fit by breaking a team's rest: the host decides (#388)."""
+        return sum(
+            1 for row in self.unplaced if row.get("reason") == UnplacedReason.TEAM_REST.value
+        )
 
     @property
     def understaffed(self) -> list[dict]:
@@ -210,7 +251,9 @@ class _AutoplaceReport:
     def all_waiting_for_teams(self) -> bool:
         """Every unplaced match waits for earlier results; none can be scheduled by hand yet."""
         return bool(self.unplaced) and all(
-            row.get("reason") == UnplacedReason.TEAMS_NOT_RESOLVED.value for row in self.unplaced
+            row.get("reason")
+            in (UnplacedReason.WAITS_FOR_SCHEDULE.value, UnplacedReason.TEAMS_NOT_RESOLVED.value)
+            for row in self.unplaced
         )
 
 
@@ -299,6 +342,7 @@ def build_plan(stage) -> AutoplacePlan:
         reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
         stage_url(stage, "tournament:stage_autoplace_confirm"),
     )
+    clearable = scheduled.filter(Q(scheduled_start__isnull=False) | Q(field__isnull=False))
     plan = AutoplacePlan(
         stage_type_display=stage_type_label(stage),
         pending_match_count=scheduled.filter(scheduled_start__isnull=True).count(),
@@ -311,9 +355,11 @@ def build_plan(stage) -> AutoplacePlan:
             status=Match.Status.CANCELLED, scheduled_start__isnull=True
         ).count(),
         # Exactly what ``autoplace_stage(mode="reset")`` clears.
-        clearable_match_count=scheduled.filter(
-            Q(scheduled_start__isnull=False) | Q(field__isnull=False)
-        ).count(),
+        clearable_match_count=clearable.count(),
+        clearable_match_codes=list(
+            clearable.order_by("scheduled_start", "id").values_list("code", flat=True)
+        ),
+        clearable_referee_count=MatchReferee.objects.filter(match__in=clearable).count(),
         referee_settings_url=settings_url,
         referee_list_url=append_next(
             reverse("tournament:referee_list", kwargs={"slug": tournament.slug}),
@@ -400,7 +446,8 @@ def build_plan(stage) -> AutoplacePlan:
     # No ValueError guard: every input predict_autoplace rejects is gated above, and a
     # drift should 500 loudly rather than show a green button that fails on POST.
     preview = predict_autoplace(stage)
-    plan.proposed_placed = [_proposed_row(p, tournament.timezone) for p in preview.placed]
+    ctx = ImportanceContext()
+    plan.proposed_placed = [_proposed_row(p, tournament.timezone, ctx) for p in preview.placed]
     plan.proposed_unplaced = [_unplaced_row(u) for u in preview.unplaced]
     return plan
 
@@ -437,9 +484,50 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 result = autoplace_stage(
                     self.stage, mode=ACTION_RESET if reset else "fill", actor=request.user
                 )
+                lines = [
+                    f"{p.match.code}: "
+                    f"{registry.sentence(registry.SHORT_NOTICE, minutes=rest_minutes(p.match))}"
+                    for p in result.short_notice
+                ]
+                if lines and registry.SHORT_NOTICE not in registry.confirmed_from_post(
+                    request.POST
+                ):
+                    raise ScheduleChangeError(
+                        lines,
+                        needs_confirm=True,
+                        confirm_kinds={registry.SHORT_NOTICE},
+                        level=registry.AMBER,
+                    )
+                for placement in result.short_notice:
+                    log_change(
+                        placement.match,
+                        action=LogEntry.Action.UPDATE,
+                        actor=request.user,
+                        changes={"confirmed_short_notice": ["", str(placement.start)]},
+                    )
+        except ScheduleChangeError as exc:
+            # Leaving the transaction rolls back the whole fill/reset before asking.
+            plan = self.build_plan()
+            ctx = ImportanceContext()
+            plan.proposed_placed = [
+                _proposed_row(p, self.tournament.timezone, ctx) for p in result.placed
+            ]
+            plan.proposed_unplaced = [_unplaced_row(u) for u in result.unplaced]
+            return self.render_to_response(
+                self.get_context_data(
+                    plan=plan,
+                    autoplace_confirm={
+                        "lines": exc.errors,
+                        "kinds": sorted(exc.confirm_kinds),
+                        "level": exc.level,
+                        "action": ACTION_RESET if reset else "fill",
+                    },
+                )
+            )
         except ValueError as exc:
             return self.render_error(str(exc))
         tz_name = self.stage.league.tournament.timezone
+        ctx = ImportanceContext()
         self.stash_report(
             _AutoplaceReport(
                 placed_count=result.placed_count,
@@ -451,8 +539,10 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                     }
                     for u in result.unplaced
                 ],
-                placed=[_proposed_row(p, tz_name)._asdict() for p in result.placed],
+                placed=[_proposed_row(p, tz_name, ctx)._asdict() for p in result.placed],
                 reset=reset,
+                lunch_missed=list(result.lunch_missed),
+                referee_loads=[list(load) for load in result.referee_loads],
                 cancelled_remaining=Match.objects.filter(
                     stage=self.stage, status=Match.Status.CANCELLED, scheduled_start__isnull=True
                 ).count(),

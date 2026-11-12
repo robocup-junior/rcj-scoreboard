@@ -374,6 +374,15 @@ class StageForm(forms.ModelForm):
         label="Swiss rounds",
         help_text="Total number of Swiss rounds to run.",
     )
+    auto_pair_next_round = forms.BooleanField(
+        required=False,
+        label="Pair the next round automatically when all results are in",
+        help_text=(
+            "Off by default. When on, the next Swiss round is paired as soon as the last "
+            "result of a round is saved, up to the rounds planned. Scheduling and publishing "
+            "stay with you."
+        ),
+    )
     # Holds a bracket size ("4") or a format name; ``clean`` turns it into the stored pair.
     se_bracket_size = forms.ChoiceField(
         choices=knockout_choices(),
@@ -393,12 +402,55 @@ class StageForm(forms.ModelForm):
         ),
     )
 
+    referees_per_match = forms.IntegerField(
+        min_value=0,
+        max_value=5,
+        required=False,
+        label="Minimum referees per match",
+        help_text="Blank uses the tournament's schedule setting.",
+    )
+    referees_per_match_max = forms.IntegerField(
+        min_value=0,
+        max_value=5,
+        required=False,
+        label="Maximum referees per match",
+        help_text="The referee planner gives a match no more than this many (at most 5). "
+        "Blank uses the tournament's setting.",
+    )
+    seed_source_stage = forms.ModelChoiceField(
+        queryset=Stage.objects.none(),
+        required=False,
+        empty_label="Entered by hand",
+        label="Teams come from",
+        help_text="An earlier stage whose standings seed this one. Advance takes its top teams.",
+    )
+    source_first_place = forms.IntegerField(
+        min_value=1,
+        max_value=2_147_483_647,
+        required=False,
+        label="Takes from place",
+        help_text="The first place of that stage's standings this stage takes (default 1).",
+    )
+    source_top_n = forms.IntegerField(
+        min_value=1,
+        max_value=2_147_483_647,
+        required=False,
+        label="Takes up to place",
+        help_text=(
+            "The last place of that stage's standings this stage takes, e.g. 4 for places 1 to "
+            "4, or 5 to 8 with 'from place 5'. Only this stage sets it; several stages can "
+            "take different places from one source. Empty takes every team."
+        ),
+    )
+
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self._set_up_feeds()
+        self._set_up_source(league)
         name = self.fields["name"]
         name.help_text = (
             "A stage is one phase of the league, such as Swiss or knockout; "
@@ -427,8 +479,11 @@ class StageForm(forms.ModelForm):
                 if getattr(config, name) is not None:
                     self.initial.setdefault(name, getattr(config, name))
             self.initial["third_place_match"] = config.third_place_match
+            self.initial["auto_pair_next_round"] = config.auto_pair_next_round
             if config.se_bracket_size is not None:
                 self.initial["se_bracket_size"] = knockout_choice_for(config)
+            self.initial.setdefault("referees_per_match", config.referees_per_match)
+            self.initial.setdefault("referees_per_match_max", config.referees_per_match_max)
         if self.instance.pk is not None and self.instance.matches.exists():
             # The bracket was generated with this value; changing it needs an unfreeze.
             third = self.fields["third_place_match"]
@@ -437,8 +492,58 @@ class StageForm(forms.ModelForm):
             third.widget.attrs["data-locked"] = "true"
             third.help_text = "Fixtures exist; unlock the team list to change."
 
+    def _set_up_feeds(self):
+        """The stages that take their teams from this one, and the cut they take (read-only).
+
+        The cut is stored on this stage's config (one value, read by standings and Advance),
+        but edited only on the receiving stage's form.
+        """
+        self.feeds = []
+        self.cut = None
+        if self.instance.pk is None:
+            return
+        self.feeds = list(
+            Stage.objects.filter(soccer_config__seed_source_stage=self.instance).order_by("order")
+        )
+        config = getattr(self.instance, "soccer_config", None)
+        from soccer.intake import cut_for
+
+        self.cut = cut_for(self.instance) if config is not None else None
+
+    def _set_up_source(self, league):
+        """ "Teams come from [earlier stage], top N": only when the league has an earlier stage."""
+        league = league or getattr(self.instance, "league", None)
+        candidates = Stage.objects.none()
+        if league is not None and league.pk:
+            candidates = league.stages.filter(league_app="soccer").order_by("order")
+            if self.instance.pk is not None:
+                candidates = candidates.filter(order__lt=self.instance.order)
+        if not candidates.exists():
+            del self.fields["seed_source_stage"], self.fields["source_top_n"]
+            del self.fields["source_first_place"]
+            return
+        self.fields["seed_source_stage"].queryset = candidates
+        config = getattr(self.instance, "soccer_config", None)
+        source = config.seed_source_stage if config is not None else None
+        if source is not None:
+            self.initial.setdefault("seed_source_stage", source.pk)
+            self.initial.setdefault("source_top_n", config.takes_to_place)
+            self.initial.setdefault("source_first_place", config.takes_from_place)
+        if self.instance.pk is not None and self.instance.matches.exists():
+            # Seeded from this source already: changing it needs an unfreeze.
+            for name in ("seed_source_stage", "source_top_n", "source_first_place"):
+                self.fields[name].disabled = True
+            self.fields[
+                "seed_source_stage"
+            ].help_text = "Fixtures exist; unlock the team list to change."
+
     def clean(self):
         cleaned = super().clean()
+        first, last = cleaned.get("source_first_place"), cleaned.get("source_top_n")
+        if (first or last) and not self._effective_source(cleaned):
+            self.add_error("source_top_n", "Choose the stage the teams come from first.")
+        elif first and last and last < first:
+            self.add_error("source_top_n", "The last place cannot be before the first place.")
         if (
             self.instance.pk is None
             and not cleaned.get("name")
@@ -450,6 +555,9 @@ class StageForm(forms.ModelForm):
         # don't stack a misleading "required" error on top.
         if not field or field in self.errors:
             return cleaned
+        least, most = cleaned.get("referees_per_match"), cleaned.get("referees_per_match_max")
+        if least is not None and most is not None and most < least:
+            self.add_error("referees_per_match_max", "The maximum cannot be below the minimum.")
         if cleaned.get(field) in (None, ""):
             self.add_error(field, "This field is required for this stage type.")
         elif field == "swiss_rounds":
@@ -507,10 +615,40 @@ class StageForm(forms.ModelForm):
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         defaults[field_name] = self.cleaned_data[field_name]
         defaults["knockout_format"] = KNOCKOUT_BRACKET
+        defaults["auto_pair_next_round"] = bool(
+            stage.stage_type == STAGE_TYPE_SWISS and self.cleaned_data.get("auto_pair_next_round")
+        )
         if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
             defaults["knockout_format"] = self.cleaned_data["knockout_format"]
             defaults["third_place_match"] = self.cleaned_data["third_place_match"]
+        # A form that lacks the staffing inputs (a stale tab) must not blank them.
+        for name in ("referees_per_match", "referees_per_match_max"):
+            if self.add_prefix(name) in self.data:
+                defaults[name] = self.cleaned_data.get(name)
+        if self._posted("seed_source_stage") and not self.fields["seed_source_stage"].disabled:
+            # An unposted field keeps the stored source; an empty one clears it.
+            defaults["seed_source_stage"] = self.cleaned_data.get("seed_source_stage")
+        # The places this stage takes live on this (receiving) stage.
+        if self._posted("source_top_n") and not self.fields["source_top_n"].disabled:
+            defaults["takes_to_place"] = self.cleaned_data.get("source_top_n")
+        if self._posted("source_first_place") and not self.fields["source_first_place"].disabled:
+            defaults["takes_from_place"] = self.cleaned_data.get("source_first_place") or 1
+        if "seed_source_stage" in defaults and defaults["seed_source_stage"] is None:
+            defaults.setdefault("takes_to_place", None)
+            defaults.setdefault("takes_from_place", 1)
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
+
+    def _effective_source(self, cleaned):
+        """The chosen source, or the stored one when the field was not posted."""
+        if "seed_source_stage" not in self.fields:
+            return None
+        if self._posted("seed_source_stage") or self.fields["seed_source_stage"].disabled:
+            return cleaned.get("seed_source_stage")
+        config = getattr(self.instance, "soccer_config", None)
+        return config.seed_source_stage if config is not None else None
+
+    def _posted(self, name) -> bool:
+        return name in self.fields and self.add_prefix(name) in self.data
 
 
 class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
@@ -678,11 +816,20 @@ class ScheduleTemplateForm(forms.ModelForm):
         label="Set this start on every soccer league now",
         help_text="Replaces any league-specific start, so all leagues share one grid.",
     )
+    # An unchecked box is absent from a POST, so a stale tab without the conflict-rule
+    # checkboxes would read as "all off". The marker says the checkboxes were on the page.
+    conflict_rules_shown = forms.CharField(required=False, widget=forms.HiddenInput, initial="1")
     DURATION_FIELDS = {
         "default_match_duration": "default_match_duration_minutes",
         "default_period_duration": "default_period_duration_minutes",
         "default_half_time_duration": "default_half_time_duration_minutes",
     }
+
+    CONFLICT_RULE_FIELDS = (
+        "conflict_rule_recorded",
+        "conflict_rule_organization",
+        "conflict_rule_region",
+    )
 
     field_order = [
         "default_match_duration_minutes",
@@ -691,12 +838,33 @@ class ScheduleTemplateForm(forms.ModelForm):
         "grid_anchor",
         "apply_grid_anchor_to_leagues",
         "referees_per_match",
+        "rest_threshold_minutes",
+        "referees_per_match_max",
+        "conflict_rule_recorded",
+        "conflict_rule_organization",
+        "conflict_rule_region",
+        "rest_suggest_candidates",
+        "rest_spread_evenly",
+        "rest_prefer_low_stakes",
         "autoplace_enabled",
+        "conflict_rules_shown",
     ]
 
     class Meta:
         model = ScheduleTemplate
-        fields = ["grid_anchor", "referees_per_match", "autoplace_enabled"]
+        fields = [
+            "grid_anchor",
+            "referees_per_match",
+            "rest_threshold_minutes",
+            "referees_per_match_max",
+            "conflict_rule_recorded",
+            "conflict_rule_organization",
+            "conflict_rule_region",
+            "rest_suggest_candidates",
+            "rest_spread_evenly",
+            "rest_prefer_low_stakes",
+            "autoplace_enabled",
+        ]
         help_texts = {
             "autoplace_enabled": (
                 "When on, automatic scheduling may schedule this tournament's "
@@ -710,6 +878,20 @@ class ScheduleTemplateForm(forms.ModelForm):
         if self.is_bound and "referees_per_match" not in self.data:
             self.data = self.data.copy()
             self.data["referees_per_match"] = self.instance.referees_per_match
+        if self.is_bound and "conflict_rules_shown" not in self.data:
+            self.data = self.data.copy()
+            for name in self.CONFLICT_RULE_FIELDS:
+                if getattr(self.instance, name):
+                    self.data[name] = "on"
+                else:
+                    self.data.pop(name, None)
+        if self.is_bound and "referees_per_match_max" not in self.data:
+            self.data = self.data.copy()
+            if self.instance.referees_per_match_max is not None:
+                self.data["referees_per_match_max"] = self.instance.referees_per_match_max
+        if self.is_bound and "rest_threshold_minutes" not in self.data:
+            self.data = self.data.copy()
+            self.data["rest_threshold_minutes"] = self.instance.rest_threshold_minutes
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
 
@@ -727,6 +909,9 @@ class ScheduleTemplateForm(forms.ModelForm):
         # The DB enforces slot >= 2 * period + half_time and a model ``clean`` does not
         # run for these non-model fields, so mirror it for a friendly error.
         cleaned = super().clean()
+        least, most = cleaned.get("referees_per_match"), cleaned.get("referees_per_match_max")
+        if least is not None and most is not None and most < least:
+            self.add_error("referees_per_match_max", "The maximum cannot be below the minimum.")
         if all(cleaned.get(name) is not None for name in self.DURATION_FIELDS.values()):
             slot = self._duration("default_match_duration")
             period = self._duration("default_period_duration")

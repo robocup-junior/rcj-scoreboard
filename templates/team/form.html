@@ -26,6 +26,19 @@
       <div class="team-contact-toolbar"><button type="button" class="btn btn-outline-secondary" id="add-contact" hidden>Add contact</button><p id="contact-feedback" role="status" aria-live="polite">Contact changes apply when you save.</p></div>
       <p class="team-contact-fallback" id="contact-fallback">Use the empty row to add a contact, then save to add another. Tick Remove to delete a contact.</p>
     </section>
+    {% if form.affiliation_rows %}
+      <div class="alert alert-warning" id="unassign-confirm" role="alert" data-affiliation-confirm>
+        <p class="mb-2"><strong>The new organization or region makes {{ form.affiliation_rows|length }} assigned referee{{ form.affiliation_rows|length|pluralize }} conflict with {{ object.name }}.</strong>
+          Saving unassigns them, and each match then needs a referee. Played and cancelled matches keep theirs.</p>
+        <ul class="mb-2">{% for match, referee in form.affiliation_rows %}<li>{{ match.code }}: {{ referee.first_name }} {{ referee.last_name }}</li>{% endfor %}</ul>
+        <input type="hidden" name="unassign_step" value="1">
+        <div class="form-check">
+          <input class="form-check-input{% if form.affiliation_retry %} is-invalid{% endif %}" type="checkbox" name="unassign_matches" id="id_unassign_matches" value="{{ form.affiliation_ids }}">
+          <label class="form-check-label" for="id_unassign_matches">Unassign them and save</label>
+        </div>
+        {% if form.affiliation_retry %}<p class="invalid-feedback d-block mb-0">Tick the box to unassign them, or change the organization or region back.</p>{% endif %}
+      </div>
+    {% endif %}
     <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save changes{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a></div>
   </form>
   <details class="team-access-note"><summary>How contact permissions work</summary><p>Removing an address ends its account permissions when you save. Private links keep working until an organizer regenerates them.</p>{% if object %}{% team_portal_actions object %}{% endif %}</details>

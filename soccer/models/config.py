@@ -120,6 +120,15 @@ class SoccerStageConfig(models.Model):
         validators=[MinValueValidator(1)],
         help_text="Swiss only: total rounds intended.",
     )
+    auto_pair_next_round = models.BooleanField(
+        default=False,
+        verbose_name="Pair the next round automatically when all results are in",
+        help_text=(
+            "Swiss only: when the last result of a round is saved, the next round is paired "
+            "at once (never beyond the planned rounds). Its matches stay internal, and a "
+            "to-do reminds you to place and publish them."
+        ),
+    )
     se_bracket_size = models.PositiveIntegerField(
         null=True,
         blank=True,
@@ -147,11 +156,18 @@ class SoccerStageConfig(models.Model):
         limit_choices_to={"league_app": SOCCER_LEAGUE_APP},
         help_text="Stage whose standings seed this stage (nullable).",
     )
-    num_qualifiers = models.PositiveIntegerField(
+    # The receiving stage decides what it takes from its source's standings ("places X-Y"),
+    # so several stages can draw from one source (Finals 1-4, Consolation 5-8).
+    takes_from_place = models.PositiveIntegerField(
+        default=1,
+        validators=[MinValueValidator(1)],
+        help_text="First place of the source standings this stage takes.",
+    )
+    takes_to_place = models.PositiveIntegerField(
         null=True,
         blank=True,
         validators=[MinValueValidator(1)],
-        help_text="Top N entries advance to the next stage.",
+        help_text="Last place it takes; empty takes every team from the first place on.",
     )
     auto_seeded_at = models.DateTimeField(null=True, blank=True)
     referees_per_match = models.PositiveSmallIntegerField(
@@ -161,6 +177,15 @@ class SoccerStageConfig(models.Model):
         help_text=(
             "Auto-place gives each match of this stage this many referees. "
             "Blank uses the tournament's schedule setting."
+        ),
+    )
+    referees_per_match_max = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(5)],
+        help_text=(
+            "The referee planner never gives a match of this stage more than this many "
+            "(at most 5). Blank uses the tournament's setting."
         ),
     )
 
@@ -225,14 +250,33 @@ class SoccerStageConfig(models.Model):
                 name="soccer_stageconfig_knockout_format_valid",
             ),
             models.CheckConstraint(
-                condition=(models.Q(num_qualifiers__isnull=True) | models.Q(num_qualifiers__gte=1)),
-                name="soccer_stageconfig_num_qualifiers_positive",
+                condition=(
+                    models.Q(takes_from_place__gte=1)
+                    & (
+                        models.Q(takes_to_place__isnull=True)
+                        | models.Q(takes_to_place__gte=models.F("takes_from_place"))
+                    )
+                ),
+                name="soccer_stageconfig_takes_places_valid",
             ),
             models.CheckConstraint(
                 condition=(
                     models.Q(referees_per_match__isnull=True) | models.Q(referees_per_match__lte=5)
                 ),
                 name="soccer_stageconfig_referees_max5",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(referees_per_match_max__isnull=True)
+                    | (
+                        models.Q(referees_per_match_max__lte=5)
+                        & (
+                            models.Q(referees_per_match__isnull=True)
+                            | models.Q(referees_per_match_max__gte=models.F("referees_per_match"))
+                        )
+                    )
+                ),
+                name="soccer_stageconfig_referees_max_range",
             ),
         ]
 
@@ -308,6 +352,12 @@ class SoccerStageConfig(models.Model):
                     )
 
         self._clean_knockout(errors)
+        if (
+            self.referees_per_match_max is not None
+            and self.referees_per_match is not None
+            and self.referees_per_match_max < self.referees_per_match
+        ):
+            errors["referees_per_match_max"] = "The maximum cannot be below the minimum."
 
         if self.swiss_rounds is not None and stage is not None:
             n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()

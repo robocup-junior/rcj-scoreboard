@@ -1,6 +1,6 @@
 """Bases for stage actions (``schedule.edit``): a precondition-checklist confirm page, then a POST."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import NamedTuple
 
 from django.contrib import messages
@@ -132,6 +132,8 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
     submit_label = ""
     cancel_url_name = "tournament:entry_list"
     post_url_name = ""
+    # The confirm page's own (GET) URL, for forms that re-render it with new parameters.
+    page_url_name = ""
 
     def build_plan(self):
         raise NotImplementedError
@@ -148,15 +150,18 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
             error_title=self.error_title,
             submit_label=self.get_submit_label(plan),
             post_url=self.url(self.post_url_name),
+            page_url=self.url(self.page_url_name or self.post_url_name),
             cancel_url=self.url(self.cancel_url_name),
         )
         return ctx
 
-    def render_error(self, message: str, *, plan=None):
-        return self.render_to_response(self.get_context_data(plan=plan, error_message=message))
+    def render_error(self, message: str, *, plan=None, **extra):
+        return self.render_to_response(
+            self.get_context_data(plan=plan, error_message=message, **extra)
+        )
 
     def flash_autoplace_link(self, text: str, link_text: str, *, fixtures_url: str = "") -> None:
-        """Success flash ending in an Auto-place link, optionally after a "View fixtures" one."""
+        """Success flash ending in a "Schedule these matches" link, optionally after a "View fixtures" one."""
         view = (
             format_html('<a href="{}">View fixtures</a> · ', fixtures_url) if fixtures_url else ""
         )
@@ -185,7 +190,11 @@ class SessionReportMixin:
 
     def pop_report(self, report_cls):
         payload = self.request.session.pop(self.session_key(), None)
-        return report_cls(**payload) if payload else None
+        if not payload:
+            return None
+        # Unknown keys (a report stashed by an older deploy) are dropped, not a crash.
+        known = {f.name for f in fields(report_cls)}
+        return report_cls(**{k: v for k, v in payload.items() if k in known})
 
 
 class StageReportView(

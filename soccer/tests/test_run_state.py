@@ -159,10 +159,6 @@ def _gate_no_next_stage(source, monkeypatch):
     return None
 
 
-def _gate_target_not_se(source, monkeypatch):
-    return StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
-
-
 def _gate_no_config(source, monkeypatch):
     return StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
 
@@ -208,10 +204,6 @@ def _gate_source_incomplete(source, monkeypatch):
     return target
 
 
-def _gate_under_supply(source, monkeypatch):
-    return _ready_target(source, bracket_size=8)
-
-
 def _gate_unordered(source, monkeypatch):
     _scramble_ranks(monkeypatch)
     return _ready_target(source)
@@ -223,15 +215,15 @@ def _gate_unordered_and_short(source, monkeypatch):
 
 
 def test_every_reason_is_covered():
-    # Two reasons are DB-unreachable (config constraint / same-league next stage).
-    assert len(Reason) == 13
+    # Two reasons are DB-unreachable (config constraint / same-league next stage), and
+    # SOURCE_NO_RESULTS is only raised by ``services.advance.advance_state``.
+    assert len(Reason) == 12
 
 
 @pytest.mark.parametrize(
     "gate, reason",
     [
         (_gate_no_next_stage, Reason.NO_NEXT_STAGE),
-        (_gate_target_not_se, Reason.TARGET_NOT_SINGLE_ELIM),
         (_gate_no_config, Reason.TARGET_NO_CONFIG),
         (_gate_no_seed_source, Reason.TARGET_NO_SEED_SOURCE),
         (_gate_other_seed_source, Reason.TARGET_SEED_SOURCE_OTHER_STAGE),
@@ -239,7 +231,6 @@ def test_every_reason_is_covered():
         (_gate_pipeline_entries, Reason.TARGET_HAS_PIPELINE_ENTRIES),
         (_gate_frozen, Reason.TARGET_FROZEN),
         (_gate_source_incomplete, Reason.SOURCE_INCOMPLETE),
-        (_gate_under_supply, Reason.UNDER_SUPPLY),
         (_gate_unordered, Reason.SOURCE_STANDINGS_UNORDERED),
         (_gate_unordered_and_short, Reason.SOURCE_STANDINGS_UNORDERED),
     ],
@@ -256,6 +247,21 @@ def test_ineligible_reason_matches_auto_seed_refusal(gate, reason, monkeypatch):
             auto_seed_from_source(target)
 
 
+def test_under_supply_never_blocks_and_carries_a_hint():
+    source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    target = _ready_target(source, bracket_size=8)
+    rs = run_state.get_stage_run_state(source)
+    assert (rs.next_stage, rs.next_stage_eligible, rs.ineligibility_reason) == (target, True, None)
+    assert rs.fewer_qualify == "Fewer qualify than planned: 4 of 8."
+    assert len(auto_seed_from_source(target).entries) == 4
+
+
+def test_a_full_supply_has_no_hint():
+    source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    _ready_target(source)
+    assert run_state.get_stage_run_state(source).fewer_qualify == ""
+
+
 def test_eligible_source_is_accepted_by_auto_seed():
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     target = _ready_target(source)
@@ -264,6 +270,20 @@ def test_eligible_source_is_accepted_by_auto_seed():
     result = auto_seed_from_source(target)
     assert [e.seed for e in result.entries] == [1, 2, 3, 4]
     assert result.tied_at_cut == []
+
+
+@pytest.mark.parametrize(
+    ("stage_type", "config"), [("swiss", {"swiss_rounds": 2}), ("round_robin", {"rr_legs": 1})]
+)
+def test_swiss_and_round_robin_targets_take_every_source_team(stage_type, config):
+    source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    _complete_rr_source(source)
+    target = StageFactory(league=source.league, order=1, stage_type=stage_type)
+    SoccerStageConfigFactory(stage=target, seed_source_stage=source, **config)
+    rs = run_state.get_stage_run_state(source)
+    assert (rs.next_stage_eligible, rs.ineligibility_reason) == (True, None)
+    assert rs.cut.capacity == 4 and not rs.cut.nonqualifying_team_ids
+    assert [e.seed for e in auto_seed_from_source(target).entries] == [1, 2, 3, 4]
 
 
 def test_single_elim_source_keeps_parity():
@@ -301,8 +321,9 @@ def test_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying,
         tie_at_cut=False,
     )
     assert len(rs.cut.nonqualifying_team_ids) == nonqualifying
-    # A short supply still projects a cut, while staying ineligible.
-    assert rs.next_stage_eligible is (n_teams >= bracket_size)
+    # A short supply still projects a cut and never blocks; it carries a hint.
+    assert rs.next_stage_eligible is True
+    assert (rs.fewer_qualify == "") is (n_teams >= bracket_size)
 
 
 @pytest.mark.parametrize(

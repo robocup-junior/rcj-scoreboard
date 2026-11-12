@@ -32,11 +32,11 @@
       {% include "soccer/_match_edit_result_rows.html" %}
   </table>
 
-  <form method="post" action="{% url 'soccer:match_reopen' slug=tournament.slug code=match.code %}">
+  <form method="post" action="{% url 'soccer:match_reopen' slug=tournament.slug number=match.number %}">
     {% csrf_token %}
     <input type="hidden" name="version" value="{{ match.version }}">
     <button type="submit" class="btn btn-danger">Reopen match</button>
-    <a href="{% url 'soccer:match_edit' slug=tournament.slug code=match.code %}" class="btn btn-outline-secondary">Cancel</a>
+    <a href="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}" class="btn btn-outline-secondary">Cancel</a>
   </form>
 </div>
 {% endblock %}

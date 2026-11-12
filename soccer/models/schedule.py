@@ -65,7 +65,72 @@ class ScheduleTemplate(models.Model):
     referees_per_match = models.PositiveSmallIntegerField(
         default=1,
         validators=[MaxValueValidator(5)],
+        verbose_name="Minimum referees per match",
         help_text="Referees auto-place assigns to each match (0-5). Zero allows scheduling without referees.",
+    )
+    rest_threshold_minutes = models.PositiveSmallIntegerField(
+        default=30,
+        validators=[MaxValueValidator(240)],
+        verbose_name="Dangerously close scheduling warning threshold (minutes)",
+        help_text=(
+            "Warn when a team would play two matches less than this many minutes apart, or "
+            "when a match is created or moved to start less than this many minutes from now. "
+            "Auto-place keeps teams this far apart. A warning never refuses anything: you "
+            'confirm it with "anyway". 0 turns both warnings off.'
+        ),
+    )
+    referees_per_match_max = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(5)],
+        verbose_name="Maximum referees per match",
+        help_text=(
+            "The referee planner never gives a match more than this many (at most 5). "
+            "Blank: one more than the minimum."
+        ),
+    )
+    # Which conflicts of interest between a referee and a team are enforced (#382, #393):
+    # auto-place never places such a pair, and a manual assignment asks for a confirmation.
+    conflict_rule_recorded = models.BooleanField(
+        default=True,
+        verbose_name="Recorded conflicts",
+        help_text="Conflicts entered on a referee, team by team.",
+    )
+    conflict_rule_organization = models.BooleanField(
+        default=True,
+        verbose_name="Same organization or school",
+        help_text=(
+            "A referee and a team that share any organization or school conflict. "
+            "Turn off when schools are not a concern at this event."
+        ),
+    )
+    conflict_rule_region = models.BooleanField(
+        default=True,
+        verbose_name="Same region",
+        help_text=(
+            "A referee and a team that share any RCJ region conflict. Turn off for a "
+            "regional event, where everyone is from the same region."
+        ),
+    )
+    rest_suggest_candidates = models.BooleanField(
+        default=True,
+        verbose_name="Suggest other slots when a match is dangerously close to another",
+        help_text=(
+            "When a match only fits by breaking a team's rest, list several slots to choose "
+            "from, not just the earliest."
+        ),
+    )
+    rest_spread_evenly = models.BooleanField(
+        default=True,
+        verbose_name="Spread dangerously close matches evenly",
+        help_text="Prefer the slot that hits teams with the fewest back-to-back matches so far.",
+    )
+    rest_prefer_low_stakes = models.BooleanField(
+        default=False,
+        verbose_name="Prefer low-stakes teams",
+        help_text=(
+            "Prefer the slot that hits teams far from the qualification line in the standings."
+        ),
     )
     autoplace_enabled = models.BooleanField(
         default=True,
@@ -75,12 +140,30 @@ class ScheduleTemplate(models.Model):
         ),
     )
 
+    last_match_number = models.PositiveIntegerField(
+        default=0,
+        editable=False,
+        help_text=(
+            "The highest match number ever given out in this tournament. Counts up only, so a "
+            "deleted match's number is never handed out again (soccer.match_numbers). Not "
+            "audited: like Match.version it changes on every new match."
+        ),
+    )
+
     class Meta:
         verbose_name = "schedule template"
         verbose_name_plural = "schedule templates"
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(referees_per_match__lte=5), name="soccer_template_referees_max5"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(referees_per_match_max__isnull=True)
+                | (
+                    models.Q(referees_per_match_max__lte=5)
+                    & models.Q(referees_per_match_max__gte=models.F("referees_per_match"))
+                ),
+                name="soccer_template_referees_max_range",
             ),
             models.CheckConstraint(
                 condition=models.Q(default_match_duration__gt=datetime.timedelta(0)),
@@ -110,6 +193,14 @@ class ScheduleTemplate(models.Model):
 
     def clean(self):
         super().clean()
+        if (
+            self.referees_per_match_max is not None
+            and self.referees_per_match is not None
+            and self.referees_per_match_max < self.referees_per_match
+        ):
+            raise ValidationError(
+                {"referees_per_match_max": "The maximum cannot be below the minimum."}
+            )
         durations = (
             self.default_match_duration,
             self.default_period_duration,

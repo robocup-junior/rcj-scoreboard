@@ -23,6 +23,10 @@
          href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">+ Add team</a>
     {% endif %}
   {% endif %}
+  {% if stage.stage_type == "single_elim" and "schedule.edit" in caps and not is_frozen and not entries and not stage.matches.exists %}
+    <a class="btn btn-outline-primary"
+       href="{% url 'tournament:stage_plan_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Plan the bracket ahead</a>
+  {% endif %}
   {% if "league.configure" in caps and is_frozen %}
     <a class="btn btn-outline-warning"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
@@ -63,33 +67,22 @@
   </div>
 {% endif %}
 
-{% if populate_unavailable_reason %}
-  <div class="alert alert-info" role="status" style="margin:0 28px 14px">
-    <strong>Populate from source unavailable:</strong> {{ populate_unavailable_reason }}
-  </div>
+{% if source_status and "league.configure" in caps %}
+  {% if source_status.notice %}
+    <div class="alert alert-info" role="status" id="source-notice" style="margin:0 28px 14px">
+      {{ source_status.notice }}
+    </div>
+  {% endif %}
 {% endif %}
 
 <div class="meta-row">
-  {% if source_stage %}
-    <form method="post"
-          action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-          style="margin:0">
-      {% csrf_token %}
-      <button type="submit" class="btn"
-              {% if has_matches %}disabled aria-disabled="true" aria-describedby="populate-help"{% endif %}>Populate from {{ source_stage.name }} standings</button>
-      {% if has_matches %}
-        <span id="populate-help" class="form-actions-help">Fixtures already exist for this stage, so its entries can no longer be repopulated.</span>
-      {% endif %}
-    </form>
-  {% endif %}
-  {% if "league.configure" in caps %}
-    <form method="post"
-          action="{% url 'tournament:entry_copy_from_league' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-          style="margin:0">
-      {% csrf_token %}
-      <button type="submit" class="btn"
-              {% if is_frozen %}disabled aria-disabled="true" aria-describedby="frozen-help"{% endif %}>Copy all teams from {{ league.abbrev }}</button>
-    </form>
+  {% if source_status and "league.configure" in caps %}
+    {% if source_status.can_reset %}
+      <a class="btn"
+         href="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ source_status.label }}</a>
+    {% else %}
+      <span class="btn disabled" aria-disabled="true" aria-describedby="source-notice">{{ source_status.label }}</span>
+    {% endif %}
   {% endif %}
   <span class="pill mute">{{ entries|length }} teams</span>
   <span style="flex:1"></span>

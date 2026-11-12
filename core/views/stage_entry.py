@@ -1,4 +1,4 @@
-"""StageEntry list / inline group+seed / CRUD / withdraw / bulk-copy / unfreeze views.
+"""StageEntry list / inline group+seed / CRUD / withdraw / reset-to-source / unfreeze views.
 
 Every mutation takes the per-stage write lock (``_lock_stage_for_write``) and
 re-checks the freeze under it; the pre-lock freeze redirects are UX only. That lock
@@ -19,14 +19,37 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView
 
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk, not_yet_logged
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryBulkFormSet, StageEntryForm, blank_if_none
-from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScopedMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    PublicOrMemberMixin,
+    StageScopedMixin,
+)
 from core.models import Stage, StageEntry, StageRound
 from core.roles import Cap
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.fixtures.single_elim import is_planned_row
+from soccer.models import Match
+from soccer.services import (
+    AutoSeedError,
+    AutoSeedTieAtCut,
+    auto_seed_from_source,
+    preview_auto_seed,
+)
+from soccer.services.advance import tie_rows
+from soccer.services.auto_seed import assert_source_has_results
+from soccer.services.stage_source import (
+    default_source,
+    league_reset_diff,
+    source_status,
+    stage_reset_diff,
+)
 from soccer.views.progress import rerunnable_count, stage_match_sections, unplaced_count
+from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
+
+TIE_TEMPLATE = "stage_entry/populate_from_source_confirm.html"
 
 # Statuses owned by the fixtures pipeline; the UI never overwrites them.
 _PIPELINE_STATUSES = frozenset({StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED})
@@ -51,28 +74,6 @@ def _lock_stage_for_write(stage):
         )
     lock_tournament(stage.league.tournament_id)
     Stage.objects.select_for_update().filter(pk=stage.pk).get()
-
-
-def _populate_gate(stage, *, can_configure):
-    """``(source_stage, unavailable_reason)`` for the "Populate from source" button.
-
-    Only a league configurer on a single-elim stage could expect the button (the
-    template disables it once fixtures exist), and only while the stage has no
-    teams and no fixtures is a missing seed source worth explaining; everyone else
-    gets ``(None, None)``.
-    """
-    if not can_configure or stage.stage_type != STAGE_TYPE_SINGLE_ELIM:
-        return None, None
-    config = getattr(stage, "soccer_config", None)
-    if config is None or config.seed_source_stage_id is None:
-        if stage.entries.exists() or Match.objects.filter(stage=stage).exists():
-            return None, None
-        return None, (
-            "this stage has no seed source stage. Only a stage created with "
-            "“Generate next stage” on the league page is seeded automatically; "
-            "add its teams manually instead."
-        )
-    return config.seed_source_stage, None
 
 
 class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
@@ -121,9 +122,8 @@ class _FixturesPageMixin:
         ctx["unplaced_count"] = unplaced_count(matches)
         ctx["rerunnable_count"] = rerunnable_count(matches)
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
-        ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
-            self.stage, can_configure=Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
-        )
+        if self.can_edit_inline():
+            ctx["source_status"] = source_status(self.stage)
         if self.can_edit_inline():
             formset = bulk_formset or self.build_bulk_formset()
             by_pk = {form.instance.pk: form for form in formset}
@@ -442,46 +442,163 @@ class StageEntryActivateView(_EntryStatusView):
     target_status = StageEntry.Status.ACTIVE
 
 
-class StageEntryBulkCopyView(_EntryPageMixin, View):
-    """Enter every league team not yet in the stage; idempotent, pre-freeze only."""
+class _ResetToSourceBase(_EntryPageMixin, View):
+    """Reset the stage's teams to their source; pre-freeze only (#374).
 
-    http_method_names = ["post", "options"]
+    GET lists what would change. The first stage adds the league teams that are missing and
+    re-activates withdrawn entries, keeping groups and seeds. A later stage is re-seeded
+    from its source stage (``auto_seed_from_source``), including the tie-at-the-cut confirm.
+    """
+
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "stage_entry/reset_to_source_confirm.html"
+
+    def refusal(self):
+        # Rows planned ahead (no teams yet) are not fixtures: Advance treats them as empty too.
+        has_fixtures = any(not is_planned_row(m) for m in Match.objects.filter(stage=self.stage))
+        if _stage_has_frozen_entries(self.stage) or has_fixtures:
+            return (
+                "This stage has fixtures, so its teams can no longer be reset. Unlock the team list "
+                "first if you intend to regenerate fixtures."
+            )
+        return None
+
+    def refuse(self, message):
+        messages.error(self.request, message)
+        return redirect(self.list_url())
+
+    def get(self, request, *args, **kwargs):
+        source = default_source(self.stage)
+        if source is None:
+            if message := self.refusal():
+                return self.refuse(message)
+            diff = league_reset_diff(self.stage)
+            return self.render_diff(diff, source=None)
+        try:
+            assert_source_has_results(source)
+            plan = preview_auto_seed(self.stage, source)
+        except AutoSeedError as exc:
+            return self.refuse(str(exc))
+        if plan.snapshot is not None:
+            exc = AutoSeedTieAtCut(plan.tied_run, plan.rows, plan.snapshot)
+            return render(request, TIE_TEMPLATE, self.tie_context(exc, source, plan))
+        return self.render_diff(stage_reset_diff(self.stage, plan), source=source, plan=plan)
+
+    def render_diff(self, diff, *, source, plan=None):
+        action_label = source_status(self.stage).label
+        return render(
+            self.request,
+            self.template_name,
+            {
+                **self.scope_context(),
+                "breadcrumbs": self.entry_breadcrumbs(action_label),
+                "action_label": action_label,
+                "source": source,
+                "league_source": source is None,
+                "diff": diff,
+                "plan": plan,
+            },
+        )
 
     def post(self, request, *args, **kwargs):
-        stage = self.stage
-        with transaction.atomic():
-            _lock_stage_for_write(stage)
-            if _stage_has_frozen_entries(stage):
-                messages.error(
-                    request,
-                    "This stage's team list is locked. Unlock the team list first if you intend to regenerate fixtures.",
-                )
-                return redirect(self.list_url())
-            new_entries = [
-                StageEntry(stage=stage, team=team)
-                for team in stage.league.teams.exclude(stage_entries__stage=stage)
-            ]
-            # ignore_conflicts covers a racing manual create where the lock is
-            # weaker (SQLite); the reported count may then overcount slightly.
-            StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
-            # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing add logged.
-            log_bulk(
-                not_yet_logged(stage.entries.filter(team_id__in=[e.team_id for e in new_entries])),
-                action=LogEntry.Action.CREATE,
-                actor=request.user,
-                changes_for=created_changes,
-            )
+        source = default_source(self.stage)
+        if source is None:
+            return self.reset_first_stage()
+        return self.reset_from_stage(source)
 
-        abbrev = stage.league.abbrev
-        if new_entries:
-            messages.success(
-                request, f"Copied {len(new_entries)} team(s) from {abbrev} into {stage.name}."
-            )
-        else:
+    def reset_first_stage(self):
+        stage, request = self.stage, self.request
+        _lock_stage_for_write(stage)
+        if message := self.refusal():
+            return self.refuse(message)
+        new_entries = [
+            StageEntry(stage=stage, team=team)
+            for team in stage.league.teams.exclude(stage_entries__stage=stage)
+        ]
+        # ignore_conflicts covers a racing manual create where the lock is weaker (SQLite).
+        StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
+        # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing add logged.
+        log_bulk(
+            not_yet_logged(stage.entries.filter(team_id__in=[e.team_id for e in new_entries])),
+            action=LogEntry.Action.CREATE,
+            actor=request.user,
+            changes_for=created_changes,
+        )
+        # Per-row save, not update(), so auditlog records who re-activated what.
+        withdrawn = list(
+            stage.entries.select_for_update().filter(status=StageEntry.Status.WITHDRAWN)
+        )
+        for entry in withdrawn:
+            entry.status = StageEntry.Status.ACTIVE
+            entry.save(update_fields=["status"])
+        if not new_entries and not withdrawn:
             messages.info(
-                request, f"No new teams to copy — every team in {abbrev} is already entered."
+                request, f"Nothing to reset: every team in {stage.league.abbrev} is entered."
             )
+            return redirect(self.list_url())
+        parts = []
+        if new_entries:
+            parts.append(f"added {len(new_entries)} team{pluralize(len(new_entries))}")
+        if withdrawn:
+            parts.append(f"re-activated {len(withdrawn)}")
+        messages.success(
+            request, f"Reset {stage.name} to {stage.league.abbrev}: {' and '.join(parts)}."
+        )
         return redirect(self.list_url())
+
+    def reset_from_stage(self, source):
+        stage, request = self.stage, self.request
+        _lock_stage_for_write(stage)
+        selected = None
+        if request.POST.get("selection"):
+            try:
+                selected = [int(v) for v in request.POST.getlist("advance")]
+            except ValueError:
+                return self.refuse("A ticked team is not a valid team id.")
+        confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
+        try:
+            # The implied source is recorded in the same transaction as the seeding: when the
+            # seeding is refused (or waits for the tie confirmation), the link is not left behind.
+            with transaction.atomic():
+                config = getattr(stage, "soccer_config", None)
+                if config is not None and config.seed_source_stage_id != source.pk:
+                    # The default source was implied (the previous stage); record it. Through
+                    # save(), so auditlog logs the link.
+                    config.seed_source_stage = source
+                    config.save(update_fields=["seed_source_stage"])
+                stage.refresh_from_db()
+                result = auto_seed_from_source(
+                    stage,
+                    confirm_cut=confirm_cut,
+                    actor=request.user,
+                    selected_team_ids=selected,
+                )
+        except AutoSeedTieAtCut as exc:
+            return render(request, TIE_TEMPLATE, self.tie_context(exc, source))
+        except AutoSeedError as exc:
+            return self.refuse(str(exc))
+        count = len(result.entries)
+        messages.success(
+            request,
+            f"Populated {count} seeded entr{'y' if count == 1 else 'ies'} from {source.name}.",
+        )
+        return redirect(self.list_url())
+
+    def tie_context(self, exc, source, plan=None):
+        if plan is None:
+            plan = preview_auto_seed(self.stage, source)
+        return {
+            **self.scope_context(),
+            "source_stage": source,
+            "diff": stage_reset_diff(self.stage, plan),
+            "cut_position": exc.cut_position,
+            "tied_rows": tie_rows(plan),
+            "confirmed_cut_token": _serialize_cut_snapshot(exc.snapshot),
+        }
+
+
+class StageEntryResetToSourceView(TournamentLockedPostMixin, _ResetToSourceBase):
+    """POST runs under the tournament row lock: a late archive answers 423, nothing written."""
 
 
 class StageUnfreezeView(_EntryPageMixin, View):

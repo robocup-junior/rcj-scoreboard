@@ -1,6 +1,7 @@
 """Stage create / edit / delete / reorder views (``league.configure``)."""
 
 from functools import cached_property
+from types import SimpleNamespace
 
 from auditlog.models import LogEntry
 from django.contrib import messages
@@ -10,6 +11,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
@@ -24,7 +26,11 @@ from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.stage_summary import fixture_summaries, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+from soccer import standings
+from soccer.fixtures.swiss import discard_unpaired_rounds
+from soccer.intake import places_label
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, SoccerStageConfig
+from soccer.services import AutoSeedError, auto_seed_from_source, candidate_rows, capacity_for
 
 
 class _StageOrderMixin:
@@ -55,23 +61,115 @@ class _StageFormMixin(FormPageMixin):
     form_class = StageForm
     template_name = "stage/form.html"
 
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "league": self.league}
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        form = context["form"]
+        context["feeds"] = [
+            {
+                "name": stage.name,
+                "places": places_label(getattr(stage, "soccer_config", None)),
+                "url": reverse(
+                    "tournament:stage_edit",
+                    kwargs={
+                        "slug": self.tournament.slug,
+                        "abbrev": self.league.abbrev,
+                        "pk": stage.pk,
+                    },
+                ),
+            }
+            for stage in getattr(form, "feeds", [])
+        ]
+        context["feed_cut"] = getattr(form, "cut", None)
+        return context
+
     def get_success_url(self):
         return _league_url(self)
 
 
-class _FirstStageEntriesMixin:
-    """Enter every league team into the league's first stage.
+class _DefaultEntriesMixin:
+    """Fill a new stage from its default source (#374).
 
-    Placed after ``AppendOrderMixin`` so the "first stage" check runs under the
-    league lock. Later stages start empty: seeded from the previous stage or
-    entered by hand. ``bulk_create`` skips auditlog, so each entry is logged by hand,
-    as ``StageEntryBulkCopyView`` does.
+    The first stage takes every league team. A later stage takes the teams that advanced
+    from the previous stage, of any type (Swiss to Swiss included), seeded by its ranking:
+    the previous stage becomes its seed source, and the stage is filled once that source is
+    complete. Until then, or when the cut needs a decision, it stays empty and the Fixtures
+    page says why and offers Reset to source.
+
+    Placed after ``AppendOrderMixin`` so this runs under the league lock: no other stage can
+    appear meanwhile. ``bulk_create`` skips auditlog, so each entry is logged by hand.
     """
 
+    def fills_from_source(self, summary) -> bool:
+        return next_stage_ready(summary)
+
+    def _source_stage(self, form):
+        """The stage the host chose under "Teams come from"; none means "by hand".
+
+        Only a form that did not carry the field (an older tab, the next-stage shortcut)
+        falls back to the league's last stage (#374).
+        """
+        if form._posted("seed_source_stage"):
+            return form.cleaned_data.get("seed_source_stage")
+        return self.league.stages.order_by("order").last()
+
     def form_valid(self, form):
-        # Runs under the league lock, so no other stage can appear meanwhile.
-        if self.league.stages.exists():
-            return super().form_valid(form)
+        previous = self._source_stage(form)
+        if previous is None:
+            return self._enter_league_teams(form)
+        summary = fixture_summaries([previous]).get(previous.pk)
+        fill = self.fills_from_source(summary)
+        if fill:
+            rows = standings.compute(previous)
+            stage_type = form.cleaned_data["stage_type"]
+            candidates = candidate_rows(stage_type, previous, rows)
+            first, last = (
+                form.cleaned_data.get("source_first_place"),
+                form.cleaned_data.get("source_top_n"),
+            )
+            wanted = SimpleNamespace(takes_from_place=first or 1, takes_to_place=last)
+            capacity = capacity_for(
+                stage_type, form.cleaned_data.get("se_bracket_size"), wanted, candidates
+            )
+            enough = len(candidates) >= (first or 1) - 1 + capacity
+            if capacity and enough and not form.check_entry_count(capacity):
+                return self.form_invalid(form)
+        response = super().form_valid(form)
+        stage = self.object
+        # Through save(), not update(): auditlog logs the seed source.
+        for config in SoccerStageConfig.objects.filter(stage=stage):
+            config.seed_source_stage = previous
+            config.save(update_fields=["seed_source_stage"])
+        self._fill(stage, previous, fill)
+        return response
+
+    def _fill(self, stage, source, fill):
+        if not fill:
+            messages.info(
+                self.request,
+                f"{stage.name} will take its teams from {source.name} once {source.name} is "
+                "complete. Advance fills the list.",
+            )
+            return
+        try:
+            result = auto_seed_from_source(stage, actor=self.request.user)
+        except AutoSeedError:
+            messages.info(
+                self.request,
+                f"{stage.name} could not be filled from {source.name} automatically. "
+                "Review the teams on Fixtures, then use the button there to fill them.",
+            )
+            return
+        n = len(result.entries)
+        messages.success(
+            self.request,
+            f"Entered {n} team{'s' if n != 1 else ''} from {source.name} into {stage.name}, "
+            "seeded by their ranking.",
+        )
+
+    def _enter_league_teams(self, form):
         # Lock the roster so the Swiss check and the entries use the same teams.
         # of=("self",): Team's default ordering joins League/Tournament, which
         # must not be row-locked here (Tournament delete locks them first).
@@ -105,7 +203,7 @@ class StageCreateView(
     LeagueScopedMixin,
     _StageOrderMixin,
     AppendOrderMixin,
-    _FirstStageEntriesMixin,
+    _DefaultEntriesMixin,
     _StageFormMixin,
     CreateView,
 ):
@@ -148,10 +246,14 @@ def _next_stage_problem(summary) -> str | None:
 
 class _NextStageMixin:
     """Placed after ``AppendOrderMixin`` so ``form_valid`` runs under the league lock.
+    Fills the new stage like ``_DefaultEntriesMixin``, but always tries: the host asked for it.
 
     Re-checks the source there: a stale URL or double submit would otherwise append a
     second stage whose seed source is no longer adjacent, which Advance rejects.
     """
+
+    def fills_from_source(self, summary) -> bool:
+        return True
 
     def form_valid(self, form):
         source = get_object_or_404(
@@ -169,19 +271,7 @@ class _NextStageMixin:
             )
             return redirect(_league_url(self))
 
-        response = super().form_valid(form)
-        if self.object.stage_type == STAGE_TYPE_SINGLE_ELIM:
-            # Through save(), not update(): auditlog logs the seed source.
-            for config in SoccerStageConfig.objects.filter(stage=self.object):
-                config.seed_source_stage = source
-                config.save(update_fields=["seed_source_stage"])
-        else:
-            messages.info(
-                self.request,
-                f"Created draft stage {self.object.name}. Only single-elimination stages "
-                "can be seeded automatically; seed and generate its fixtures manually.",
-            )
-        return response
+        return super().form_valid(form)
 
 
 class StageCreateNextView(
@@ -191,6 +281,7 @@ class StageCreateNextView(
     _StageOrderMixin,
     AppendOrderMixin,
     _NextStageMixin,
+    _DefaultEntriesMixin,
     _StageFormMixin,
     CreateView,
 ):
@@ -204,6 +295,7 @@ class StageCreateNextView(
             **super().get_initial(),
             "name": "Finals",
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
+            "seed_source_stage": self.stage.pk,
             "se_bracket_size": 4,
             "third_place_match": self.tournament.has_third_place_match,
         }
@@ -223,9 +315,7 @@ class StageCreateNextView(
         return _league_url(self)
 
     def get_success_url(self):
-        if self.object.stage_type == STAGE_TYPE_SINGLE_ELIM:
-            return self.url("soccer:advance_preview", pk=self.object.pk)
-        return _league_url(self)
+        return self.url("soccer:advance_preview", pk=self.object.pk)
 
     def form_valid(self, form):
         form.instance.league = self.league
@@ -234,6 +324,7 @@ class StageCreateNextView(
 
 
 class StageUpdateView(
+    TournamentLockedPostMixin,
     CapabilityRequiredMixin,
     SoccerStageMixin,
     StageScopedMixin,
@@ -250,6 +341,31 @@ class StageUpdateView(
 
     def get_form_title(self):
         return f"Edit stage: {self.object.name}"
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        self._drop_surplus_swiss_rounds()
+        return response
+
+    def _drop_surplus_swiss_rounds(self):
+        """Lowering ``swiss_rounds`` removes the planned rounds above it, one log entry each.
+
+        Runs under the tournament lock the POST holds, so pairing cannot run meanwhile.
+        """
+        # Re-read: the form saved the config through update_or_create.
+        cap = (
+            SoccerStageConfig.objects.filter(stage=self.object)
+            .values_list("swiss_rounds", flat=True)
+            .first()
+        )
+        if self.object.stage_type != STAGE_TYPE_SWISS or cap is None:
+            return
+        if deleted := discard_unpaired_rounds(self.object, above=cap):
+            messages.warning(
+                self.request,
+                f"{deleted} planned match{'es' if deleted != 1 else ''} in rounds beyond "
+                f"{cap} {'were' if deleted != 1 else 'was'} deleted.",
+            )
 
     def get_success_url(self):
         return self.get_next_url() or super().get_success_url()

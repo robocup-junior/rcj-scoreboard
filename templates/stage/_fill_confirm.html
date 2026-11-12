@@ -1,0 +1,8 @@
+{% load soccer_warnings %}{# A planned row filled with teams that overlap, are too close or hear very late (V1-16). #}
+{% if fill_confirm %}
+  {% include "soccer/_warning_confirm.html" with part="banner" errors=fill_confirm.lines saved_state=fill_confirm.saved_state needs_confirm=True level=fill_confirm.level verb_phrase="generate" change_phrase="Go back and change the pairings" kept="Generate keeps the planned time and table of each row." %}
+  <div class="inline-actions" style="margin:0 0 14px">
+    {% for kind in fill_confirm.kinds %}<input type="hidden" name="confirm_kinds" value="{{ kind }}" form="action-confirm-form">{% endfor %}
+    <button class="btn{% if fill_confirm.level == 'red' %} btn-danger{% else %} btn-primary{% endif %}" type="submit" form="action-confirm-form" name="{{ fill_confirm.button }}" value="1" data-confirm-level="{{ fill_confirm.level }}">Generate anyway{% warning_button_suffix fill_confirm.level %}</button>
+  </div>
+{% endif %}

@@ -107,8 +107,8 @@ def test_round_robin_sections_by_group_then_sequence(scorer_client, stage):
 
 def test_swiss_sections_by_round(scorer_client, league):
     stage = make_stage(league, STAGE_TYPE_SWISS)
-    round1 = stage.stage_rounds.create(index=1)
-    round2 = stage.stage_rounds.create(index=2)
+    round1 = stage.stage_rounds.create(index=1, paired_at=timezone.now())
+    round2 = stage.stage_rounds.create(index=2, paired_at=timezone.now())
     MatchFactory(stage=stage, stage_round=round2, sequence=1, code="R2-A")
     MatchFactory(stage=stage, stage_round=round1, sequence=2, code="R1-A")
     html = get_html(scorer_client, stage)
@@ -188,7 +188,9 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
     assert cell(html, "Time") == "Fri 1 May 10:30"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
-    edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": "RR-A"})
+    edit_url = reverse(
+        "soccer:match_edit", kwargs={"slug": tournament.slug, "number": match.number}
+    )
     assert f'href="{edit_url}"' in html
     assert 'aria-label="Open RR-A: Red Giants vs Blue Sharks"' in html
     assert f'href="{progress_url(stage)}"' in html
@@ -239,7 +241,7 @@ def test_unresolved_teams_show_placeholders(scorer_client, league):
         away_placeholder="Winner of SF2",
     )
     html = get_html(scorer_client, stage)
-    assert cell(html, "Teams") == "Winner of SF1 vs Winner of SF2"
+    assert cell(html, "Teams") == "Winner SF1 vs Winner SF2"
 
 
 def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert_max_num_queries):

@@ -4,9 +4,11 @@ import threading
 import time
 import zoneinfo
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.db import connection, transaction
 from django.urls import reverse
@@ -19,11 +21,13 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
+from soccer import warnings as registry
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageConfig
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
+    MatchRefereeFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
@@ -49,7 +53,7 @@ def _frozen_at():
     return datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(seconds=5)
 
 
-def _unplaced_match(stage, sequence, home=None, away=None):
+def _unplaced_match(stage, sequence, home=None, away=None, duration=None):
     return MatchFactory(
         stage=stage,
         sequence=sequence,
@@ -57,8 +61,13 @@ def _unplaced_match(stage, sequence, home=None, away=None):
         away_team=away,
         scheduled_start=None,
         field=None,
-        duration=datetime.timedelta(minutes=25),
+        duration=duration or datetime.timedelta(minutes=25),
     )
+
+
+def _no_fit_match(stage, sequence):
+    """A match longer than any field window: it can never be placed."""
+    return _unplaced_match(stage, sequence, duration=datetime.timedelta(hours=5))
 
 
 @pytest.fixture
@@ -120,16 +129,18 @@ class TestConfirmPage:
         [row] = plan.proposed_placed
         assert row.match_code == Match.objects.get(stage=ready_stage).code
         assert row.field_name == "Field 1"
+        assert (row.importance, row.importance_why) == ("0.20", "Round-robin match")
         assert Referee.objects.get().last_name in row.referee_names
         assert row.start_iso.startswith(f"{ready_stage.league.tournament.start_date}T")
         body = resp.content.decode()
         assert "1 window, 3.0 h total" in body
+        assert "<th>Importance</th>" in body and "Round-robin match" in body
         assert "Will schedule — 1 match" in body
         assert f'action="{_url(ready_stage)}"' in body
         assert "disabled" not in body
 
     def test_unresolved_match_is_previewed_as_unplaced(self, host_client, ready_stage):
-        placeholder = _unplaced_match(ready_stage, 2)
+        placeholder = _no_fit_match(ready_stage, 2)
         resp = host_client.get(_url(ready_stage))
         plan = resp.context["plan"]
         assert plan.can_run
@@ -137,7 +148,7 @@ class TestConfirmPage:
         [unplaced] = plan.proposed_unplaced
         assert (unplaced.match_code, unplaced.reason_label) == (
             placeholder.code,
-            "Teams not yet resolved",
+            "No valid field + time slot",
         )
         assert "Won't schedule — 1 match" in resp.content.decode()
 
@@ -284,6 +295,75 @@ def _place_all(stage):
 
 
 class TestPost:
+    @pytest.mark.parametrize("reset", [False, True])
+    def test_short_notice_requires_the_displayed_confirmation(
+        self, host_client, ready_stage, monkeypatch, reset
+    ):
+        from soccer import schedule_changes
+
+        tournament = ready_stage.league.tournament
+        template = tournament.schedule_template
+        template.referees_per_match = 0
+        template.save(update_fields=["referees_per_match"])
+        start = datetime.datetime.combine(
+            tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+        )
+        monkeypatch.setattr(
+            schedule_changes,
+            "timezone",
+            SimpleNamespace(now=lambda: start - datetime.timedelta(minutes=10)),
+        )
+        match = Match.objects.get(stage=ready_stage)
+        if reset:
+            match.scheduled_start = start + datetime.timedelta(hours=2)
+            match.field = tournament.fields.get()
+            match.save()
+            MatchRefereeFactory(match=match, referee=Referee.objects.get())
+        before = (match.scheduled_start, match.field_id, match.version)
+        assignments = list(match.match_referees.values_list("pk", flat=True))
+        audit_count = LogEntry.objects.get_for_object(match).count()
+        data = {"action": "reset"} if reset else {}
+
+        refused = host_client.post(_url(ready_stage), data)
+
+        assert refused.status_code == 200
+        confirm = refused.context["autoplace_confirm"]
+        assert confirm["kinds"] == [registry.SHORT_NOTICE]
+        assert confirm["level"] == registry.AMBER
+        html = refused.content.decode()
+        assert "less than 30 minutes from now" in html
+        assert 'data-confirm-level="amber"' in html and "Schedule anyway" in html
+        assert f'name="confirm_kinds" value="{registry.SHORT_NOTICE}"' in html
+        assert refused.context["plan"].proposed_placed[0].start_iso == start.isoformat(
+            timespec="minutes"
+        )
+        match.refresh_from_db()
+        assert (match.scheduled_start, match.field_id, match.version) == before
+        assert list(match.match_referees.values_list("pk", flat=True)) == assignments
+        assert LogEntry.objects.get_for_object(match).count() == audit_count
+        assert f"autoplace_report_{ready_stage.pk}" not in host_client.session
+        # A bare amber button without the displayed kinds accepts nothing.
+        unconfirmed = host_client.post(_url(ready_stage), {**data, "confirm_blocked": "1"})
+        assert unconfirmed.status_code == 200
+        match.refresh_from_db()
+        assert (match.scheduled_start, match.field_id, match.version) == before
+
+        accepted = host_client.post(
+            _url(ready_stage),
+            {**data, "confirm_blocked": "1", "confirm_kinds": confirm["kinds"]},
+        )
+
+        assert accepted.status_code == 302 and accepted.url == _progress_url(ready_stage)
+        match.refresh_from_db()
+        assert match.scheduled_start == start
+        assert match.field_id == tournament.fields.get().pk
+        assert not match.match_referees.exists()
+        assert host_client.session[f"autoplace_report_{ready_stage.pk}"]["reset"] is reset
+        assert any(
+            entry.changes.get("confirmed_short_notice") == ["", str(start)]
+            for entry in LogEntry.objects.get_for_object(match)
+        )
+
     def test_places_and_lands_on_progress_with_times(self, host_client, ready_stage):
         resp = host_client.post(_url(ready_stage))
         assert resp.url == _progress_url(ready_stage)
@@ -295,12 +375,14 @@ class TestPost:
         referee = Referee.objects.get()
         assert placed["match_code"] == match.code
         assert placed["field_name"] == "Field 1"
+        assert (placed["importance"], placed["importance_why"]) == ("0.20", "Round-robin match")
         assert placed["referee_names"] == f"{referee.first_name} {referee.last_name}"
         # Progress, not a flash, tells the host what happened.
         assert list(get_messages(resp.wsgi_request)) == []
 
         body = host_client.get(resp.url).content.decode()
         assert "Schedule automatically:" in body and "1 match scheduled" in body
+        assert "Importance" in body and "Round-robin match" in body
         assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00", in the tournament's zone
         assert placed["time_label"].endswith("09:00")
         assert f"{referee.first_name} {referee.last_name}" in body
@@ -315,20 +397,17 @@ class TestPost:
         assert "Schedule automatically:" not in host_client.get(resp.url).content.decode()
 
     def test_partial_run_lists_the_unplaced_with_reasons_and_fixes(self, host_client, ready_stage):
-        placeholder = _unplaced_match(ready_stage, 2)
+        placeholder = _no_fit_match(ready_stage, 2)
         resp = host_client.post(_url(ready_stage))
         [row] = host_client.session[f"autoplace_report_{ready_stage.pk}"]["unplaced"]
         assert row["match_code"] == placeholder.code
-        assert row["reason"] == "teams_not_resolved"
-        assert row["reason_label"] == "Teams not yet resolved"
+        assert row["reason"] == "no_valid_slot"
+        assert row["reason_label"] == "No valid field + time slot"
 
         body = host_client.get(resp.url).content.decode()
         assert "1 match scheduled, 1 couldn't be scheduled" in body
-        assert placeholder.code in body and "Teams not yet resolved" in body
-        # Every unplaced match waits for teams: nothing to schedule by hand yet.
-        assert "Schedule them by hand" not in body
-        assert "These matches are scheduled once earlier results are in." in body
-        assert "as the matches are played" not in body  # no "Enter results" next step yet
+        assert placeholder.code in body and "No valid field + time slot" in body
+        assert "Schedule them by hand" in body
 
     def test_too_few_referees_place_the_match_understaffed(
         self, host_client, ready_stage, tournament, league
@@ -358,7 +437,7 @@ class TestPost:
         assert "Understaffed · 1 match" in body
         assert "1 of 2 referees" in body
         assign = reverse(
-            "soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code}
+            "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": match.number}
         )
         assert f'href="{assign}">Assign referees</a>' in body
 
@@ -481,6 +560,9 @@ class TestNothingLeftToPlace:
         assert "The stage&#x27;s only match already has a time." in body
         assert "Resolve the failing preconditions" not in body
         assert "Clear the schedule and re-run" in body
+        assert "<strong>Replaces:</strong>" in body
+        assert "the time and field of 1 match (" in body
+        assert "0 referee assignments on them, including anything set by hand" in body
 
     def test_blocked_reason_mentions_cancelled_matches(self, ready_stage):
         _place_all(ready_stage)

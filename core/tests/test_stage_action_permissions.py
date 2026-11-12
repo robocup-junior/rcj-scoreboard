@@ -9,25 +9,37 @@ from tests.helpers import assert_access
 pytestmark = pytest.mark.django_db
 
 GET_URLS = [
+    "tournament:stage_plan_fixtures_confirm",
     "tournament:stage_generate_fixtures_confirm",
     "tournament:stage_next_round_confirm",
     "tournament:stage_next_round",
     "tournament:stage_autoplace_confirm",
     "soccer:advance_preview",
     "soccer:advance_report",
+    "soccer:advance_placement",
     "tournament:stage_create_next",
 ]
 POST_URLS = [
+    "tournament:stage_plan_fixtures_confirm",
     "tournament:stage_generate_fixtures_confirm",
     "tournament:stage_next_round",
     "tournament:stage_autoplace_confirm",
     "soccer:advance_confirm",
+    "soccer:advance_teams",
+    "soccer:advance_seeding",
+    "soccer:advance_generate",
     "tournament:entry_populate_from_source",
     "tournament:stage_create_next",
 ]
-POST_ONLY_URLS = ["soccer:advance_confirm", "tournament:entry_populate_from_source"]
+POST_ONLY_URLS = ["soccer:advance_confirm", "soccer:advance_teams"]
 # The old auto-place report redirects to Progress (#376), behind the same gate.
-REDIRECT_URLS = ["tournament:stage_autoplace_report"]
+REDIRECT_URLS = [
+    "tournament:stage_autoplace_report",
+    # A stage nothing can be advanced into sends the host back to the Teams step.
+    "soccer:advance_seeding",
+    "soccer:advance_pairings",
+    "soccer:advance_generate",
+]
 
 
 def _url(name, stage, abbrev=None):

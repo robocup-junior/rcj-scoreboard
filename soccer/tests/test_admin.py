@@ -81,6 +81,7 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
             "stage": StageFactory().pk,
             "rr_legs": obj.rr_legs,
             "knockout_format": obj.knockout_format,
+            "takes_from_place": 1,
         }
     else:
         obj = _schedule_template()
@@ -91,6 +92,7 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
             "default_period_duration": "00:10:00",
             "default_half_time_duration": "00:05:00",
             "referees_per_match": 1,
+            "rest_threshold_minutes": 30,
             "autoplace_enabled": "on",
         }
     url = reverse(f"admin:soccer_{model}_change", args=[obj.pk])

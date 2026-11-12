@@ -163,14 +163,15 @@ class TestFailuresRollBack:
         _play_rounds(stage, 3)
         with pytest.raises(FixtureGenerationError, match="cannot be paired without rematches"):
             generate_swiss_round(stage)
-        _assert_nothing_written(stage, rounds=3, matches=6)
+        # Round 4 stays planned: three paired rounds (6 rows) plus its 2 pairing-pending rows.
+        _assert_nothing_written(stage, rounds=4, matches=8)
 
     def test_every_team_already_had_a_bye(self):
         stage, _ = _swiss(3, rounds=4)
         _play_rounds(stage, 3)
         with pytest.raises(FixtureGenerationError, match="already received a bye"):
             generate_swiss_round(stage)
-        _assert_nothing_written(stage, rounds=3, matches=6)
+        _assert_nothing_written(stage, rounds=4, matches=7)
 
     def test_standings_losing_an_active_team(self, monkeypatch):
         stage, _ = _swiss(4)
@@ -211,3 +212,26 @@ class TestPreviousRoundStatus:
         stage, _ = _swiss(0)
         StageRoundFactory(stage=stage, index=1)
         assert previous_round_status(stage, 2) == swiss.PreviousRoundStatus("empty", 1, 0)
+
+
+@pytest.mark.django_db
+def test_round_one_pairs_teams_by_entry_seed():
+    stage, entries = _swiss(4)
+    # Seeds 1..4 sit on entries 0..3; reverse them so the seed order differs from creation order.
+    for entry, seed in zip(entries, [3, 4, 1, 2], strict=True):
+        entry.seed = seed
+        entry.save(update_fields=["seed"])
+    round_ = generate_swiss_round(stage)
+    pairs = {_pair(m) for m in round_.matches.all()}
+    by_seed = [e.team_id for e in sorted(entries, key=lambda e: e.seed)]
+    assert pairs == {frozenset(by_seed[:2]), frozenset(by_seed[2:])}
+
+
+@pytest.mark.django_db
+def test_round_one_without_seeds_follows_the_standings_fallback():
+    stage, entries = _swiss(4)
+    for entry in entries:
+        entry.seed = None
+        entry.save(update_fields=["seed"])
+    round_ = generate_swiss_round(stage)
+    assert len(round_.matches.all()) == 2

@@ -64,6 +64,7 @@ UNSAFE = ("post", "put", "patch", "delete")
 READ_ONLY = frozenset(
     {
         "soccer:match_entry_row",
+        "soccer:referee_plan_preview",
         "tournament:dashboard",
         "tournament:league_list",
         "tournament:league_detail",
@@ -91,6 +92,8 @@ READ_ONLY = frozenset(
         "soccer:stage_progress",
         "soccer:advance_preview",
         "soccer:advance_report",
+        "soccer:advance_pairings",
+        "soccer:advance_placement",
         "soccer:inspection_dashboard",
         "soccer:inspection_scan_robot",
         "soccer:robot_photo_image",
@@ -132,6 +135,7 @@ LOCKED = frozenset(
     {
         "tournament:edit",
         "tournament:schedule_settings",
+        "tournament:referee_plan_settings",
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:league_create",
@@ -144,7 +148,6 @@ LOCKED = frozenset(
         "tournament:stage_delete",
         "tournament:stage_create_next",
         "tournament:entry_create",
-        "tournament:entry_copy_from_league",
         "tournament:entry_populate_from_source",
         "tournament:entry_bulk_update",
         "tournament:entry_delete",
@@ -152,6 +155,7 @@ LOCKED = frozenset(
         "tournament:entry_activate",
         "tournament:stage_unfreeze",
         "tournament:stage_generate_fixtures_confirm",
+        "tournament:stage_plan_fixtures_confirm",
         "tournament:stage_next_round",
         "tournament:stage_next_round_confirm",
         "tournament:stage_autoplace_confirm",
@@ -173,6 +177,7 @@ LOCKED = frozenset(
         "tournament:field_availability_edit_all",
         "tournament:field_availability_delete_all",
         "tournament:referee_create",
+        "tournament:referee_past_events",
         "tournament:referee_edit",
         "tournament:referee_delete",
         "tournament:referee_availability_create",
@@ -191,10 +196,16 @@ LOCKED = frozenset(
         "soccer:match_referee_app_revoke",
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
+        "soccer:match_referee_pin",
+        "soccer:referee_plan",
+        "soccer:referee_plan_apply",
         "soccer:match_result_json",
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",
         "soccer:advance_confirm",
+        "soccer:advance_teams",
+        "soccer:advance_seeding",
+        "soccer:advance_generate",
         "soccer:inspection_profile",
         "soccer:robot_inspection",
         "soccer:robot_module_register",
@@ -263,12 +274,16 @@ LOCKED = frozenset(
         "tournament:event_block_delete",
         "soccer:match_schedule",
         "soccer:stage_schedule",
+        "soccer:stage_rest_clashes",
+        "soccer:stage_ripple",
     }
 )
 
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: an organizer must be able to unarchive",
+    "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
+    "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
 }
 
@@ -670,8 +685,36 @@ def _seed_one_entry(world):
     return body
 
 
+def _reset_to_source(world):
+    """The world's first stage has no fixtures and misses one league team: Reset adds it."""
+    from core.models import StageEntry
+    from core.tests.factories import TeamFactory
+
+    stage = world.stage["soccer"]
+    with unlogged_writes("test data: an unfrozen stage without fixtures"):
+        stage.matches.all().delete()
+        StageEntry.objects.filter(stage=stage).update(frozen_at=None)
+    TeamFactory(league=stage.league)
+    return {}
+
+
+def _generate_fixtures(world):
+    """The world's soccer stage without fixtures: Generate commits the previewed plan."""
+    from core.models import StageEntry
+
+    stage = world.stage["soccer"]
+    with unlogged_writes("test data: an unfrozen stage without fixtures"):
+        stage.matches.all().delete()
+        StageEntry.objects.filter(stage=stage).update(frozen_at=None)
+    from soccer.fixtures import plan_fixtures
+
+    return {"fingerprint": plan_fixtures(stage).fingerprint()}
+
+
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 VALID_WRITES = {
+    "tournament:stage_generate_fixtures_confirm": (_generate_fixtures, {}),
+    "tournament:entry_populate_from_source": (_reset_to_source, {}),
     "tournament:entry_bulk_update": (_seed_one_entry, {}),
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),

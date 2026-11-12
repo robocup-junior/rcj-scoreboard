@@ -1,0 +1,63 @@
+{% extends "stage/action_confirm.html" %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Advance · <span class="mono">{{ stage.name }}</span>
+{% endblock %}
+
+{% block above_summary %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Generate · {{ stage.name }}</div></div>
+    {% include "soccer/advance/_steps.html" %}
+    <p class="form-actions-help" style="padding:10px 18px 14px">
+      Step 4 of 5. This creates the matches below. You can still go back and change things.
+    </p>
+  </div>
+{% endblock %}
+
+{% block before_preconditions %}
+  <div class="alert alert-warning" role="alert" style="margin:0 0 14px">
+    <strong>This locks the team list.</strong>
+    To change teams or seeds afterwards you will need to unlock the team list, which also
+    deletes the matches.
+  </div>
+{% endblock %}
+
+{% block after_preconditions %}
+  {% if plan.preview %}
+    <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}" form="action-confirm-form">
+    {% for name, value in edit_params %}
+      <input type="hidden" name="{{ name }}" value="{{ value }}" form="action-confirm-form">
+    {% endfor %}
+    <div class="panel" id="advance-generate-pairings">
+      <div class="panel-head">
+        <div class="panel-title">{{ plan.preview.proposal.match_count }} match{{ plan.preview.proposal.match_count|pluralize:"es" }}</div>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-sm align-middle">
+          <thead>
+            <tr><th scope="col">Match</th><th scope="col">Section</th><th scope="col">Home</th><th scope="col">Away</th></tr>
+          </thead>
+          <tbody>
+            {% for row in plan.preview.rows %}
+              <tr{% if row.is_bye %} class="muted"{% endif %}>
+                <td class="mono">{{ row.code }}</td>
+                <td>{{ row.section }}{% if row.group %} · group {{ row.group }}{% endif %}</td>
+                <td>{{ row.home }}</td>
+                <td>{% if row.is_bye %}bye{% else %}{{ row.away }}{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block page_actions %}
+  {% if plan.can_run %}
+    {% include "_page_actions.html" with back_url=back_url back_label="Back: Pairings" primary_label="Generate the matches" form_id="action-confirm-form" %}
+  {% else %}
+    {% include "_page_actions.html" with back_url=back_url back_label="Back: Pairings" primary_label="Generate the matches" primary_disabled=True status=plan.blocked_reason status_id="form-actions-help" %}
+  {% endif %}
+{% endblock %}

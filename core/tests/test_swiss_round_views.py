@@ -16,7 +16,7 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.fixtures import FixtureGenerationError
+from soccer.fixtures import FixtureGenerationError, plan_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
@@ -83,8 +83,13 @@ def _url(stage, name="tournament:stage_next_round_confirm"):
     return reverse(name, kwargs={**kwargs, "pk": stage.pk})
 
 
-def _post(client, stage):
-    return client.post(_url(stage, "tournament:stage_next_round"))
+def _post(client, stage, fingerprint=None):
+    if fingerprint is None:
+        try:
+            fingerprint = plan_fixtures(stage).fingerprint()
+        except FixtureGenerationError:
+            fingerprint = "x"  # the generator refuses before the preview matters
+    return client.post(_url(stage, "tournament:stage_next_round"), {"fingerprint": fingerprint})
 
 
 def _row(plan, label):
@@ -273,15 +278,18 @@ class TestPost:
         [flash] = [str(m) for m in get_messages(resp.wsgi_request)]
         assert "Generated round 2 with 2 matches." in flash
         assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in flash
-        assert "Schedule automatically the new matches." in flash
+        assert "Schedule these matches." in flash
 
     def test_odd_n_creates_bye(self, host_client, swiss):
         stage, teams = swiss(3, rounds=4)
         play_round(stage, 1, [teams[1:]], byes=teams[:1])
-        assert _post(host_client, stage).status_code == 302
+        resp = _post(host_client, stage)
+        assert resp.status_code == 302
         round_2 = StageRound.objects.get(stage=stage, index=2)
         assert round_2.matches.filter(is_bye=True).count() == 1
         assert round_2.matches.filter(is_bye=False).count() == 1
+        [flash] = [str(m) for m in get_messages(resp.wsgi_request)]
+        assert "Generated round 2 with 1 match and 1 bye." in flash
 
 
 class TestPostRefusesFailingPreconditions:
@@ -318,7 +326,7 @@ class TestPostRefusesFailingPreconditions:
 
 class TestPostGeneratorErrors:
     def _boom(self, monkeypatch, exc):
-        def boom(stage, *, actor=None):
+        def boom(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
             raise exc
 
         monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom)
@@ -358,3 +366,56 @@ class TestPostGeneratorErrors:
             for r in caplog.records
         )
         assert not StageRound.objects.filter(stage=stage, index=2).exists()
+
+
+class TestRoundPreview:
+    @pytest.fixture
+    def preview(self, host_client, swiss):
+        stage, teams = swiss(4)
+        play_round(stage, 1, pairs=[(teams[0], teams[1]), (teams[2], teams[3])])
+        return stage, teams, host_client.get(_url(stage))
+
+    def test_lists_the_real_pairings_and_no_rematch(self, preview):
+        _stage, teams, resp = preview
+        body = resp.content.decode()
+        assert 'id="fixture-preview"' in body
+        assert "Round 2" in body
+        proposal = resp.context["plan"].preview.proposal
+        pairs = {
+            frozenset({proposal.team_at(m.home_seat).pk, proposal.team_at(m.away_seat).pk})
+            for m in proposal.matches
+        }
+        assert pairs == {
+            frozenset({teams[0].pk, teams[2].pk}),
+            frozenset({teams[1].pk, teams[3].pk}),
+        }
+
+    def test_stale_fingerprint_writes_nothing(self, host_client, preview):
+        stage, teams, resp = preview
+        fingerprint = resp.context["plan"].fingerprint
+        entry = stage.entries.get(team=teams[0])
+        entry.status = StageEntry.Status.WITHDRAWN
+        entry.save(update_fields=["status"])
+        url = _url(stage, "tournament:stage_next_round")
+        again = host_client.post(url, {"fingerprint": fingerprint})
+        assert again.status_code == 200
+        assert "changed since this preview" in again.context["error_message"]
+        assert not StageRound.objects.filter(stage=stage, index=2).exists()
+
+
+class TestFingerprintIsRequired:
+    @pytest.mark.parametrize("fingerprint", ["", "0" * 24])
+    def test_a_missing_or_stale_fingerprint_writes_nothing(self, host_client, ready, fingerprint):
+        stage, _teams = ready
+        resp = host_client.post(
+            _url(stage, "tournament:stage_next_round"), {"fingerprint": fingerprint}
+        )
+        assert resp.status_code == 200
+        assert "preview is outdated, please review again" in resp.context["error_message"]
+        assert not StageRound.objects.filter(stage=stage, index=2, paired_at__isnull=False).exists()
+
+    def test_a_post_with_no_fingerprint_field_at_all_is_refused(self, host_client, ready):
+        stage, _teams = ready
+        resp = host_client.post(_url(stage, "tournament:stage_next_round"))
+        assert "preview is outdated, please review again" in resp.context["error_message"]
+        assert not StageRound.objects.filter(stage=stage, index=2, paired_at__isnull=False).exists()

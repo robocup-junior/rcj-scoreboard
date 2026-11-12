@@ -52,6 +52,7 @@ from django.views.generic import TemplateView, View
 from core.archive import TournamentArchived, lock_tournament
 from core.models import League, Team
 from core.roles import Cap
+from core.widgets import SelectListCheckboxes
 from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
 
 # ---------------------------------------------------------------------------
@@ -292,7 +293,7 @@ class RescueReservationBuilderForm(forms.ModelForm):
             league_type=League.Type.RESCUE
         ).order_by("abbrev")
         self.fields["leagues"].required = False
-        self.fields["teams"].widget = forms.CheckboxSelectMultiple()
+        self.fields["teams"].widget = SelectListCheckboxes()
         self.fields["teams"].queryset = Team.objects.filter(
             league__tournament=tournament, league__league_type=League.Type.RESCUE
         ).order_by("league__abbrev", "name")

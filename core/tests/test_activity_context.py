@@ -109,7 +109,7 @@ def test_a_web_result_names_the_submitting_account(scorer_client, scorer, stage)
     match = sf.MatchFactory(stage=stage)
     url = reverse(
         "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
     )
     scorer_client.post(
         url,

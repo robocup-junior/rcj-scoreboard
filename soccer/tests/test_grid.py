@@ -298,7 +298,7 @@ def test_a_longer_slot_runs_through_the_conflict_check(stage):
         change_schedule(
             [ScheduleChange(match, match.version, match.scheduled_start, field, None, 50 * MIN)]
         )
-    assert "Field overlaps another match" in " ".join(error.value.errors)
+    assert "The field is already used by another match" in " ".join(error.value.errors)
     match.refresh_from_db()
     assert match.duration is None
 
@@ -326,7 +326,7 @@ def test_slot_field_is_on_the_edit_page(stage, host_client):
     match = pending_match(stage)
     url = reverse(
         "soccer:match_schedule",
-        kwargs={"slug": stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
     )
     html = host_client.get(url).content.decode()
     assert "Slot length for this match (minutes)" in html

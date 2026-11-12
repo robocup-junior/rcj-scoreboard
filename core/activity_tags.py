@@ -214,6 +214,7 @@ TAGS: dict[str, Tags] = {
     "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
     "soccer.Referee": Tags(SETUP, referees=("pk",)),
     "soccer.RefereeAvailability": Tags(SETUP, referees=("referee_id",)),
+    "soccer.RefereePlanSettings": _none(SETUP, "planner weights are tournament-wide"),
     "soccer.RefereeLeagueEligibility": Tags(
         SETUP, leagues=("league_id",), referees=("referee_id",)
     ),

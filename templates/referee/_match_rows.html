@@ -1,4 +1,5 @@
 {% load tz %}
+<div class="table-responsive">
 <table class="table table-sm align-middle">
   <thead>
     <tr>
@@ -18,9 +19,9 @@
           {% if a.match.scheduled_start %}{{ a.match.scheduled_start|date:"Y-m-d H:i" }}{% else %}<span class="text-muted">—</span>{% endif %}
         </td>
         <td>
-          {{ a.match.home_team|default:a.match.home_placeholder|default:"TBD" }}
+          {{ a.match.home_label }}
           vs
-          {{ a.match.away_team|default:a.match.away_placeholder|default:"TBD" }}
+          {{ a.match.away_label }}
           <span class="mono text-muted" style="margin-left:6px">{{ a.match.code }}</span>
         </td>
         <td><code>{{ a.match.stage.league.abbrev }}</code></td>
@@ -32,3 +33,4 @@
     {% endtimezone %}
   </tbody>
 </table>
+</div>

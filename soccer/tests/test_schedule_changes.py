@@ -16,8 +16,10 @@ from core.tests.factories import (
     StageFactory,
     TournamentFactory,
 )
+from soccer import warnings as registry
 from soccer.assignments import assign_referee
-from soccer.models import LeagueScheduleOverrides, Match, MatchReferee
+from soccer.fixtures.single_elim import plan_single_elim
+from soccer.models import LeagueScheduleOverrides, Match, MatchReferee, SoccerStageConfig
 from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
@@ -25,6 +27,7 @@ from soccer.schedule_changes import (
     resolve_match,
 )
 from soccer.schedule_forms import MatchScheduleForm
+from soccer.schedule_problems import TEAM_REST
 from soccer.scheduling import autoplace_stage, effective_match_duration, effective_match_timing
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import (
@@ -45,7 +48,7 @@ MIN = datetime.timedelta(minutes=1)
 def url(match):
     return reverse(
         "soccer:match_schedule",
-        kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        kwargs={"slug": match.stage.league.tournament.slug, "number": match.number},
     )
 
 
@@ -126,13 +129,84 @@ def test_tournament_zero_ref_setting_places_without_referee_setup(stage):
     assert not MatchReferee.objects.filter(match=match).exists()
 
 
-def test_referee_experience_breaks_equal_workload_ties(stage):
+def test_equal_workload_goes_to_the_less_experienced_for_an_ordinary_match(stage):
+    open_field(stage.league.tournament)
+    eligible_referee(stage.league, experience_level=4)
+    low = eligible_referee(stage.league, experience_level=1)
+    match = pending_match(stage)
+    autoplace_stage(stage)
+    assert MatchReferee.objects.get(match=match).referee == low
+
+
+def test_equal_workload_goes_to_the_more_experienced_for_a_knockout_match(league):
+    tournament = league.tournament
+    open_field(tournament)
+    knockout = StageFactory(league=league, stage_type="single_elim")
+    high = eligible_referee(league, experience_level=4)
+    eligible_referee(league, experience_level=1)
+    match = pending_match(knockout)
+    autoplace_stage(knockout)
+    assert MatchReferee.objects.get(match=match).referee == high
+
+
+def test_a_hand_set_importance_decides_who_gets_the_experienced_referee(stage):
     open_field(stage.league.tournament)
     high = eligible_referee(stage.league, experience_level=4)
     eligible_referee(stage.league, experience_level=1)
-    match = pending_match(stage)
+    match = pending_match(stage, importance_override=0.9)
     autoplace_stage(stage)
     assert MatchReferee.objects.get(match=match).referee == high
+
+
+def test_a_knockout_set_to_normal_by_hand_goes_to_the_less_experienced(league):
+    open_field(league.tournament)
+    knockout = StageFactory(league=league, stage_type="single_elim")
+    eligible_referee(league, experience_level=4)
+    low = eligible_referee(league, experience_level=1)
+    match = pending_match(knockout, importance_override=0.1)
+    autoplace_stage(knockout)
+    assert MatchReferee.objects.get(match=match).referee == low
+
+
+def test_a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage):
+    """A 4-team round robin, 2 qualify: A 6, B 3, C 3, D 0 with A-D and B-C left."""
+    from core.tests.factories import StageEntryFactory, TeamFactory
+    from soccer.models import SoccerStageConfig
+    from soccer.tests.factories import (
+        MatchFactory,
+        SoccerStageConfigFactory,
+        feed_cut,
+        report_match,
+    )
+
+    SoccerStageConfigFactory(stage=stage)
+    feed_cut(stage, 2)
+    assert SoccerStageConfig.objects.get(stage=stage).stage.order < stage.order + 1
+    open_field(stage.league.tournament)
+    teams = [TeamFactory(league=stage.league) for _ in range(4)]
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    for a, b in [(0, 1), (0, 2), (1, 3), (2, 3)]:
+        report_match(MatchFactory(stage=stage, home_team=teams[a], away_team=teams[b]), 1, 0)
+    high = eligible_referee(stage.league, experience_level=4)
+    eligible_referee(stage.league, experience_level=1)
+    match = pending_match(stage, home_team=teams[0], away_team=teams[3])
+    pending_match(stage, home_team=teams[1], away_team=teams[2])
+    autoplace_stage(stage)
+    assert MatchReferee.objects.get(match=match).referee == high
+
+
+def test_match_counts_even_out_and_the_report_shows_them(stage):
+    tournament = stage.league.tournament
+    slot_25(tournament)
+    open_field(tournament, end=datetime.time(18))
+    first = eligible_referee(stage.league, experience_level=4)
+    second = eligible_referee(stage.league, experience_level=1)
+    for sequence in range(1, 5):
+        pending_match(stage, sequence=sequence)
+    report = autoplace_stage(stage)
+    counts = dict(report.referee_loads)
+    assert counts == {str(first): 2, str(second): 2}
 
 
 def test_autoplace_tries_a_later_referee_availability_boundary(stage):
@@ -184,7 +258,8 @@ def test_schedule_change_audit_entry_is_displayable(stage, host):
         assert isinstance(row.changes_display_dict, dict)
 
 
-@pytest.mark.parametrize("problem", ["field", "team", "referee", "window", "foreign", "league"])
+# A team in two places at once is not here: it is confirmed, not refused (test_warning_registry).
+@pytest.mark.parametrize("problem", ["field", "referee", "window", "foreign", "league"])
 def test_manual_rejects_conflicts_without_writing(stage, problem):
     tournament = stage.league.tournament
     field = open_field(tournament)
@@ -196,9 +271,6 @@ def test_manual_rejects_conflicts_without_writing(stage, problem):
         field=field if problem == "field" else other_field,
     )
     refs = None
-    if problem == "team":
-        match.home_team = existing.home_team
-        match.save()
     if problem == "referee":
         ref = eligible_referee(stage.league)
         MatchRefereeFactory(match=existing, referee=ref)
@@ -356,7 +428,9 @@ def test_result_staff_cannot_schedule(stage, scorer_client):
 
 def test_match_code_is_scoped_to_tournament(host_client, tournament):
     foreign = pending_match(StageFactory())
-    path = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": foreign.code})
+    path = reverse(
+        "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": foreign.number}
+    )
     assert host_client.get(path).status_code == 404
 
 
@@ -412,6 +486,427 @@ def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
     assert match.version == 1
     assert blocker.scheduled_start == at(tournament, 9) and blocker.version == 0
     assert other.scheduled_start is None and other.version == 0
+
+
+@pytest.mark.parametrize("with_assignments", [False, True])
+def test_resolve_short_notice_shows_its_proposal_and_confirms_only_displayed_kinds(
+    host_client, stage, monkeypatch, with_assignments
+):
+    from types import SimpleNamespace
+
+    from django.utils import timezone
+
+    tournament = stage.league.tournament
+    slot_25(tournament)
+    field = open_field(tournament)
+    match = (
+        scheduled_match(stage, field=field, start=at(tournament, 10))
+        if with_assignments
+        else pending_match(stage)
+    )
+    if with_assignments:
+        assistant = MatchRefereeFactory(
+            match=match,
+            referee=eligible_referee(stage.league),
+            role=MatchReferee.Role.ASSISTANT,
+            pinned=True,
+        )
+        main = MatchRefereeFactory(
+            match=match,
+            referee=eligible_referee(stage.league),
+            role=MatchReferee.Role.MAIN,
+            pinned=False,
+        )
+    template = tournament.schedule_template
+    template.referees_per_match = 2 if with_assignments else 0
+    template.save()
+    monkeypatch.setattr(
+        "soccer.schedule_changes.timezone",
+        SimpleNamespace(now=lambda: at(tournament, 8, 50), is_naive=timezone.is_naive),
+    )
+    payload = {"action": "resolve", "version": match.version}
+    before = (match.scheduled_start, match.field_id, match.version)
+
+    response = host_client.post(url(match), payload)
+
+    assert response.status_code == 400
+    assert response.context["schedule_needs_confirm"]
+    assert response.context["schedule_confirm_kinds"] == [registry.SHORT_NOTICE]
+    proposal = response.context["resolved_placement"]
+    assert proposal.start == at(tournament, 9) and proposal.field == field
+    html = response.content.decode()
+    assert "Proposed schedule" in html and "09:00" in html
+    assert "less than 30 minutes from now" in html
+    resolve_form = next(
+        form
+        for form in re.findall(r"<form\b.*?</form>", html, flags=re.S)
+        if 'value="resolve"' in form
+    )
+    assert 'name="confirm_kinds" value="short_notice"' in resolve_form
+    assert 'name="confirm_blocked"' in resolve_form
+    match.refresh_from_db()
+    assert (match.scheduled_start, match.field_id, match.version) == before
+
+    for kinds in ([], [registry.TEAM_REST]):
+        refused = host_client.post(
+            url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": kinds}
+        )
+        assert refused.status_code == 400 and refused.context["schedule_needs_confirm"]
+        match.refresh_from_db()
+        assert (match.scheduled_start, match.field_id, match.version) == before
+
+    accepted = host_client.post(
+        url(match),
+        {
+            **payload,
+            "confirm_blocked": "1",
+            "confirm_kinds": response.context["schedule_confirm_kinds"],
+        },
+    )
+    assert accepted.status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == proposal.start and match.field == proposal.field
+    assert match.version == 1
+    if with_assignments:
+        assistant.refresh_from_db()
+        main.refresh_from_db()
+        assert assistant.role == MatchReferee.Role.ASSISTANT and assistant.pinned
+        assert main.role == MatchReferee.Role.MAIN and not main.pinned
+        assert set(match.match_referees.values_list("pk", flat=True)) == {assistant.pk, main.pk}
+    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(match.pk)).latest(
+        "pk"
+    )
+    assert "confirmed_short_notice" in entry.changes
+
+
+@pytest.fixture
+def planned_final_for_resolution(league):
+    tournament = league.tournament
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.referees_per_match = 0
+    template.rest_threshold_minutes = 25
+    template.save()
+    stage = StageFactory(league=league, stage_type="single_elim")
+    open_field(tournament, end=datetime.time(14))
+    feeders = [
+        scheduled_match(
+            stage,
+            sequence=index,
+            code=f"{league.abbrev}#1:SF{index}",
+            field=open_field(tournament, end=datetime.time(14)),
+            start=at(tournament, 10, 30),
+        )
+        for index in (1, 2)
+    ]
+    final = pending_match(
+        stage,
+        sequence=3,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {feeders[0].code}",
+        away_placeholder=f"Winner of {feeders[1].code}",
+    )
+    return final, feeders
+
+
+def test_resolve_pending_final_keeps_rest_after_its_feeders(
+    host_client, planned_final_for_resolution
+):
+    final, feeders = planned_final_for_resolution
+    before = [(match.scheduled_start, match.field_id, match.version) for match in feeders]
+
+    response = host_client.post(url(final), {"action": "resolve", "version": final.version})
+
+    assert response.status_code == 302
+    final.refresh_from_db()
+    latest_end = max(match.scheduled_start + effective_match_duration(match) for match in feeders)
+    assert final.scheduled_start >= latest_end + 25 * MIN
+    assert final.version == 1 and final.is_pairing_pending
+    for match, saved in zip(feeders, before, strict=True):
+        match.refresh_from_db()
+        assert (match.scheduled_start, match.field_id, match.version) == saved
+
+
+def test_resolve_pending_final_refuses_an_unscheduled_feeder(
+    host_client, planned_final_for_resolution
+):
+    final, feeders = planned_final_for_resolution
+    feeder = feeders[0]
+    feeder.scheduled_start = None
+    feeder.field = None
+    feeder.save(update_fields=["scheduled_start", "field"])
+
+    response = host_client.post(url(final), {"action": "resolve", "version": final.version})
+
+    assert response.status_code == 400
+    assert (
+        f"waits for match {feeder.code} to be scheduled".lower()
+        in response.content.decode().lower()
+    )
+    final.refresh_from_db()
+    assert final.scheduled_start is None and final.field_id is None and final.version == 0
+    feeder.refresh_from_db()
+    assert feeder.scheduled_start is None and feeder.field_id is None
+
+
+def test_manual_pending_final_before_its_feeders_requires_confirmation(
+    host_client, planned_final_for_resolution
+):
+    final, feeders = planned_final_for_resolution
+    field = next(
+        field
+        for field in final.stage.league.tournament.fields.all()
+        if field.pk not in {feeder.field_id for feeder in feeders}
+    )
+    payload = data(final, field, hour=9)
+
+    response = host_client.post(url(final), payload)
+
+    assert response.status_code == 400
+    assert response.context["schedule_needs_confirm"]
+    assert response.context["schedule_confirm_kinds"] == [registry.BEFORE_FEEDERS]
+    assert 'name="confirm_kinds" value="before_feeders"' in response.content.decode()
+    final.refresh_from_db()
+    assert final.scheduled_start is None and final.field_id is None and final.version == 0
+    refused = host_client.post(url(final), {**payload, "confirm_blocked": "1"})
+    assert refused.status_code == 400
+    final.refresh_from_db()
+    assert final.scheduled_start is None and final.version == 0
+
+    accepted = host_client.post(
+        url(final),
+        {
+            **payload,
+            "confirm_blocked": "1",
+            "confirm_kinds": response.context["schedule_confirm_kinds"],
+        },
+    )
+    assert accepted.status_code == 302
+    final.refresh_from_db()
+    assert final.scheduled_start == at(final.stage.league.tournament, 9)
+    assert final.field == field and final.version == 1 and final.is_pairing_pending
+    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(final.pk)).latest(
+        "pk"
+    )
+    assert "confirmed_before_feeders" in entry.changes
+
+
+@pytest.mark.parametrize("with_team_overlap", [False, True])
+def test_manual_warning_retry_keeps_current_confirmation_level(
+    host_client, planned_final_for_resolution, monkeypatch, with_team_overlap
+):
+    from types import SimpleNamespace
+
+    from django.utils import timezone
+
+    final, feeders = planned_final_for_resolution
+    tournament = final.stage.league.tournament
+    template = tournament.schedule_template
+    template.rest_threshold_minutes = 30
+    template.save()
+    field = next(
+        field
+        for field in tournament.fields.all()
+        if field.pk not in {feeder.field_id for feeder in feeders}
+    )
+    if with_team_overlap:
+        final.home_team = feeders[0].home_team
+        final.save(update_fields=["home_team"])
+        scheduled_match(
+            StageFactory(league=final.stage.league),
+            field=open_field(tournament),
+            start=at(tournament, 9),
+            home_team=final.home_team,
+        )
+    clock = SimpleNamespace(value=at(tournament, 8, 29))
+    monkeypatch.setattr(
+        "soccer.schedule_changes.timezone",
+        SimpleNamespace(now=lambda: clock.value, is_naive=timezone.is_naive),
+    )
+    payload = data(final, field, hour=9)
+
+    def confirm(response):
+        button = (
+            "confirm_red"
+            if response.context["schedule_level"] == registry.RED
+            else "confirm_blocked"
+        )
+        return host_client.post(
+            url(final),
+            {**payload, button: "1", "confirm_kinds": response.context["schedule_confirm_kinds"]},
+        )
+
+    first = host_client.post(url(final), payload)
+    assert first.status_code == 400
+    assert registry.BEFORE_FEEDERS in first.context["schedule_confirm_kinds"]
+    assert registry.SHORT_NOTICE not in first.context["schedule_confirm_kinds"]
+    clock.value = at(tournament, 8, 31)
+    second = confirm(first)
+    assert second.status_code == 400
+    assert {registry.BEFORE_FEEDERS, registry.SHORT_NOTICE} <= set(
+        second.context["schedule_confirm_kinds"]
+    )
+    if with_team_overlap:
+        assert registry.TEAM_OVERLAP in second.context["schedule_confirm_kinds"]
+    third = confirm(second)
+    extra_confirmation = third.status_code == 400
+    if extra_confirmation:
+        assert third.context["schedule_level"] == registry.RED
+        assert confirm(third).status_code == 302  # The existing flow is recoverable.
+    else:
+        assert third.status_code == 302
+    final.refresh_from_db()
+    assert final.scheduled_start == at(tournament, 9)
+    assert second.context["schedule_level"] == (
+        registry.RED if with_team_overlap else registry.AMBER
+    ), f"The current red warning needed an extra confirmation: {extra_confirmation}"
+    assert not extra_confirmation
+
+
+def test_batch_feeder_warning_uses_all_proposed_times(planned_final_for_resolution):
+    final, feeders = planned_final_for_resolution
+    tournament = final.stage.league.tournament
+    field = next(
+        field
+        for field in tournament.fields.all()
+        if field.pk not in {feeder.field_id for feeder in feeders}
+    )
+    # Against the old 10:30 feeders, 10:00 would look invalid. The batch moves them too.
+    changes = [change(feeder, feeder.field, at(tournament, 9)) for feeder in feeders]
+    changes.append(change(final, field, at(tournament, 10)))
+
+    change_schedule(changes)
+
+    final.refresh_from_db()
+    assert final.scheduled_start == at(tournament, 10)
+    for feeder in feeders:
+        feeder.refresh_from_db()
+        assert feeder.scheduled_start == at(tournament, 9)
+
+
+def test_batch_feeder_warning_detects_proposed_later_feeders(planned_final_for_resolution):
+    final, feeders = planned_final_for_resolution
+    tournament = final.stage.league.tournament
+    field = next(
+        field
+        for field in tournament.fields.all()
+        if field.pk not in {feeder.field_id for feeder in feeders}
+    )
+    # Against the old 10:30 feeders, 11:00 would look valid. The batch moves them later.
+    changes = [change(feeder, feeder.field, at(tournament, 12)) for feeder in feeders]
+    changes.append(change(final, field, at(tournament, 11)))
+
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule(changes)
+
+    assert caught.value.needs_confirm
+    assert caught.value.confirm_kinds == {registry.BEFORE_FEEDERS}
+    final.refresh_from_db()
+    assert final.scheduled_start is None and final.version == 0
+    for feeder in feeders:
+        feeder.refresh_from_db()
+        assert feeder.scheduled_start == at(tournament, 10, 30) and feeder.version == 0
+
+
+@pytest.mark.parametrize("acceptance", ["kinds", "problems"])
+def test_moving_feeder_after_fixed_final_warns_and_logs_the_override(
+    planned_final_for_resolution, acceptance
+):
+    final, feeders = planned_final_for_resolution
+    tournament = final.stage.league.tournament
+    final.scheduled_start = at(tournament, 11, 30)
+    final.field = next(
+        field
+        for field in tournament.fields.all()
+        if field.pk not in {feeder.field_id for feeder in feeders}
+    )
+    final.save(update_fields=["scheduled_start", "field"])
+    saved_final = (final.scheduled_start, final.field_id, final.version)
+    feeder = feeders[0]
+    proposed = change(feeder, feeder.field, at(tournament, 12))
+
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([proposed], accepted_problems={(final.pk, registry.BEFORE_FEEDERS)})
+    assert caught.value.confirm_kinds == {registry.BEFORE_FEEDERS}
+    feeder.refresh_from_db()
+    assert feeder.scheduled_start == at(tournament, 10, 30) and feeder.version == 0
+
+    accepted = (
+        {"confirmed_kinds": {registry.BEFORE_FEEDERS}}
+        if acceptance == "kinds"
+        else {"accepted_problems": {(feeder.pk, registry.BEFORE_FEEDERS)}}
+    )
+    change_schedule([proposed], **accepted)
+
+    feeder.refresh_from_db()
+    assert feeder.scheduled_start == at(tournament, 12) and feeder.version == 1
+    final.refresh_from_db()
+    assert (final.scheduled_start, final.field_id, final.version) == saved_final
+    entry = LogEntry.objects.filter(content_type__model="match", object_pk=str(feeder.pk)).latest(
+        "pk"
+    )
+    assert "confirmed_before_feeders" in entry.changes
+    # Re-saving only the assignments does not ask again about an unchanged accepted order.
+    change_schedule([change(feeder, feeder.field, feeder.scheduled_start)])
+
+
+def test_feeder_duration_override_uses_the_proposed_end(planned_final_for_resolution):
+    final, feeders = planned_final_for_resolution
+    tournament = final.stage.league.tournament
+    final.scheduled_start = at(tournament, 11, 30)
+    final.field = next(
+        field
+        for field in tournament.fields.all()
+        if field.pk not in {feeder.field_id for feeder in feeders}
+    )
+    final.save(update_fields=["scheduled_start", "field"])
+    feeder = feeders[0]
+    proposed = ScheduleChange(
+        feeder, feeder.version, feeder.scheduled_start, feeder.field, duration=75 * MIN
+    )
+
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([proposed])
+
+    assert caught.value.needs_confirm
+    assert caught.value.confirm_kinds == {registry.BEFORE_FEEDERS}
+    feeder.refresh_from_db()
+    assert feeder.duration == 25 * MIN and feeder.version == 0
+
+
+@pytest.mark.parametrize("earlier_slot_occupied", [False, True])
+def test_resolve_feeder_respects_the_already_timed_final(
+    host_client, tournament, league, earlier_slot_occupied
+):
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.referees_per_match = 0
+    template.rest_threshold_minutes = 0
+    template.save()
+    field = open_field(tournament)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4, third_place_match=False)
+    feeder, _other, final = plan_single_elim(stage)
+    final.scheduled_start, final.field = at(tournament, 9, 25), field
+    final.save(update_fields=["scheduled_start", "field"])
+    if earlier_slot_occupied:
+        scheduled_match(StageFactory(league=league), field=field)
+    saved = (final.scheduled_start, final.field_id, final.version)
+    feeder_before = (feeder.scheduled_start, feeder.field_id, feeder.version)
+
+    response = host_client.post(url(feeder), {"action": "resolve", "version": feeder.version})
+
+    feeder.refresh_from_db()
+    if earlier_slot_occupied:
+        assert response.status_code == 400
+        assert "no valid slot" in response.content.decode().lower()
+        assert (feeder.scheduled_start, feeder.field_id, feeder.version) == feeder_before
+    else:
+        assert response.status_code == 302
+        assert feeder.scheduled_start == at(tournament, 9)
+    final.refresh_from_db()
+    assert (final.scheduled_start, final.field_id, final.version) == saved
 
 
 def test_league_form_roundtrip_null_and_override(league):
@@ -552,7 +1047,9 @@ def test_generated_match_reads_not_scheduled_on_schedule_and_match_pages(host_cl
 
     schedule_page = host_client.get(url(pending)).content.decode()
     assert 'data-status="scheduled">Not scheduled</span>' in schedule_page
-    edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": pending.code})
+    edit_url = reverse(
+        "soccer:match_edit", kwargs={"slug": tournament.slug, "number": pending.number}
+    )
     match_page = host_client.get(edit_url).content.decode()
     assert "<span>Not scheduled</span>" in match_page
     assert "Schedule time, field and referees" in match_page
@@ -623,3 +1120,122 @@ def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host
     assert "accepts this league" in exc.value.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start is None
+
+
+def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_client):
+    field = FieldFactory(tournament=stage.league.tournament)
+    match = pending_match(stage)
+    # A form that never sends the field leaves the value alone.
+    host_client.post(url(match), data(match, field))
+    match.refresh_from_db()
+    assert match.importance_override is None
+    host_client.post(url(match), data(match, field, importance="important"))
+    match.refresh_from_db()
+    assert match.importance_override == 0.8
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
+    assert entry.changes_dict["importance_override"] == ["None", "0.8"]
+    # Untouched, or sent as the choice it already is: a finer value set elsewhere is kept.
+    Match.objects.filter(pk=match.pk).update(importance_override=0.65)
+    match.refresh_from_db()
+    host_client.post(url(match), data(match, field, importance="important"))
+    match.refresh_from_db()
+    assert match.importance_override == 0.65
+    host_client.post(url(match), data(match, field, importance="normal"))
+    match.refresh_from_db()
+    assert match.importance_override == 0.2
+    host_client.post(url(match), data(match, field, importance=""))
+    match.refresh_from_db()
+    assert match.importance_override is None
+
+
+def test_a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    ref = eligible_referee(stage.league)
+    match = pending_match(stage, home_team=None, away_team=None, home_placeholder="Round 2 pairing")
+    assert match.is_pairing_pending
+
+    change_schedule([change(match, field, at(tournament, 10), refs=[ref])])
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 10)
+    assert match.status_label == "Pairing pending"
+    row = MatchReferee.objects.get(match=match)
+    row.full_clean()  # the conflict check skips the sides that are not known yet
+    assert row.referee == ref
+
+
+def _rest_pair(stage):
+    tournament = stage.league.tournament
+    slot_25(tournament)
+    tournament.schedule_template.rest_threshold_minutes = 25  # one slot, as these tests count
+    tournament.schedule_template.save(update_fields=["rest_threshold_minutes"])
+    field = open_field(tournament)
+    team = scheduled_match(stage, start=at(tournament, 9), field=field).home_team
+    other = pending_match(stage, home_team=team)
+    return tournament, field, other
+
+
+def test_breaking_team_rest_by_hand_warns_then_confirms_and_logs(stage):
+    tournament, field, match = _rest_pair(stage)
+    # 09:25 directly after the team's 09:00-09:25 match: no free slot between them.
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([change(match, field, at(tournament, 9, 25))])
+    assert caught.value.needs_confirm and "dangerously close" in caught.value.errors[0]
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+
+    change_schedule([change(match, field, at(tournament, 9, 25))], confirmed_kinds={TEAM_REST})
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 25)
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("timestamp")
+    assert "confirmed_team_rest" in entry.changes
+
+
+def test_a_slot_with_the_rest_needs_no_confirmation(stage):
+    tournament, field, match = _rest_pair(stage)
+    change_schedule([change(match, field, at(tournament, 9, 50))])
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 50)
+
+
+def _back_to_back(stage):
+    """Two matches of one team placed directly after each other (a schedule from before rest)."""
+    tournament = stage.league.tournament
+    slot_25(tournament)
+    field = open_field(tournament)
+    first = scheduled_match(stage, start=at(tournament, 9), field=field)
+    second = scheduled_match(
+        stage, start=at(tournament, 9, 25), field=field, home_team=first.home_team
+    )
+    return tournament, field, second
+
+
+def test_staffing_a_match_that_is_already_back_to_back_needs_no_rest_confirmation(stage):
+    tournament, field, match = _back_to_back(stage)
+    ref = eligible_referee(stage.league)
+
+    change_schedule([change(match, field, at(tournament, 9, 25), refs=[ref])])
+
+    assert MatchReferee.objects.filter(match=match, referee=ref).exists()
+
+
+def test_a_changed_slot_length_still_asks_about_rest(stage):
+    tournament, field, match = _back_to_back(stage)
+
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule(
+            [ScheduleChange(match, match.version, at(tournament, 9, 25), field, None, 20 * MIN)]
+        )
+
+    assert caught.value.needs_confirm and "dangerously close" in caught.value.errors[0]
+
+
+def test_moving_a_back_to_back_match_still_asks_about_rest(stage):
+    tournament, field, match = _back_to_back(stage)
+
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([change(match, field, at(tournament, 9, 30))])
+
+    assert caught.value.needs_confirm

@@ -12,7 +12,10 @@ from soccer.views import (
     match_edit,
     progress,
     public_schedule,
+    refplan,
+    rest_clashes,
     results_entry,
+    ripple,
     schedule,
     standings,
 )
@@ -40,12 +43,18 @@ match_patterns = [
         match_edit.MatchRefereeRemoveView.as_view(),
         name="match_referee_remove",
     ),
+    path(
+        "referees/<int:mr_pk>/pin/",
+        match_edit.MatchRefereePinView.as_view(),
+        name="match_referee_pin",
+    ),
     path("result.json", results_entry.MatchResultJSONView.as_view(), name="match_result_json"),
-    path("entry-row/", results_entry.MatchEntryRowView.as_view(), name="match_entry_row"),
     # GET on /confirm/ renders the confirmation, POST on /reopen/ performs it.
     path("reopen/", match_edit.MatchReopenView.as_view(), name="match_reopen"),
     path("reopen/confirm/", match_edit.MatchReopenView.as_view(), name="match_reopen_confirm"),
 ]
+
+# Numbers are told apart from the old stage-local codes by being digits only.
 
 robot_patterns = [
     path("", inspection.RobotInspectionView.as_view(), name="robot_inspection"),
@@ -75,6 +84,12 @@ robot_patterns = [
 
 league_patterns = [
     path("stages/<int:pk>/schedule/", schedule.StageScheduleView.as_view(), name="stage_schedule"),
+    path("stages/<int:pk>/ripple/", ripple.StageRippleView.as_view(), name="stage_ripple"),
+    path(
+        "stages/<int:pk>/rest-clashes/",
+        rest_clashes.StageRestClashesView.as_view(),
+        name="stage_rest_clashes",
+    ),
     path(
         "inspection/",
         inspection.LeagueInspectionDashboardView.as_view(),
@@ -104,6 +119,29 @@ league_patterns = [
         name="advance_preview",
     ),
     path(
+        "stages/<int:pk>/advance/teams/", advance.AdvanceTeamsView.as_view(), name="advance_teams"
+    ),
+    path(
+        "stages/<int:pk>/advance/seeding/",
+        advance.AdvanceSeedingView.as_view(),
+        name="advance_seeding",
+    ),
+    path(
+        "stages/<int:pk>/advance/pairings/",
+        advance.AdvancePairingsView.as_view(),
+        name="advance_pairings",
+    ),
+    path(
+        "stages/<int:pk>/advance/generate/",
+        advance.AdvanceGenerateView.as_view(),
+        name="advance_generate",
+    ),
+    path(
+        "stages/<int:pk>/advance/placement/",
+        advance.AdvancePlacementView.as_view(),
+        name="advance_placement",
+    ),
+    path(
         "stages/<int:pk>/advance/report/",
         advance.AdvanceReportView.as_view(),
         name="advance_report",
@@ -117,10 +155,38 @@ urlpatterns = [
         SoccerVolunteerListView.as_view(),
         name="volunteers",
     ),
+    path("referees/plan/", refplan.RefereePlanView.as_view(), name="referee_plan"),
+    path(
+        "referees/plan/<int:draft_pk>/",
+        refplan.RefereePlanPreviewView.as_view(),
+        name="referee_plan_preview",
+    ),
+    path(
+        "referees/plan/<int:draft_pk>/apply/",
+        refplan.RefereePlanApplyView.as_view(),
+        name="referee_plan_apply",
+    ),
     path("display/", display.NextMatchesView.as_view(), name="next_matches"),
     path("schedule/", public_schedule.ScheduleView.as_view(), name="schedule"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
-    path("matches/<str:code>/", include(match_patterns)),
+    path("matches/<int:number>/", include(match_patterns)),
+    # The popup looks a match up by whatever was typed: a number or an old code.
+    path(
+        "matches/by/<str:ref>/entry-row/",
+        results_entry.MatchEntryRowView.as_view(),
+        name="match_entry_row",
+    ),
+    # Old addresses (/matches/SE%232%3A07/...) redirect to the number form.
+    path(
+        "matches/<str:code>/",
+        match_edit.LegacyMatchCodeRedirectView.as_view(),
+        name="match_code_redirect",
+    ),
+    path(
+        "matches/<str:code>/<path:rest>",
+        match_edit.LegacyMatchCodeRedirectView.as_view(),
+        name="match_code_redirect_path",
+    ),
     path(
         "enter-result/",
         results_entry.DashboardJumpToMatchView.as_view(),

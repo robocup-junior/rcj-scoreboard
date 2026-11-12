@@ -43,6 +43,9 @@ LOGGERS = {"log_bulk", "log_change", "log_create", "log_result_change"}
 #: "path::function" -> why the signal-free write there needs no change-log entry.
 NO_LOG_NEEDED = {
     "core/health.py::healthz": "SELECT 1 liveness probe; writes nothing",
+    "soccer/refplan/solve.py::one_solve_at_a_time": (
+        "pg_try_advisory_lock / pg_advisory_unlock: a lock, no row is written"
+    ),
     "soccer/catigoal/replay.py::Replay._apply_pairing": (
         "transient clear of the teams so none is in two rows at once; every row is then "
         "saved, which writes the audit entry (DEBUG-only replay of a past tournament)"
