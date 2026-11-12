@@ -858,7 +858,10 @@ class TestChecklistVersionOnRecords:
         with unlogged_writes("test data: move the record to yesterday"):
             Inspection.objects.filter(robot__team=team).update(inspection_date=past)
         page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
-        assert "Weight" in page and "Robot mass" not in page
+        assert "Weight" in page
+        # Today's label is present only in the initially hidden comparison column.
+        assert "<td>Robot mass" not in page
+        assert '<th scope="col" data-comparison-cell hidden>' in page
         assert f"Checked against {checklist.name} v1" in page
 
     def test_edit_applies_to_future_inspections(self, inspector_client, team, checklist):
