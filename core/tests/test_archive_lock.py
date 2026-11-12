@@ -87,6 +87,7 @@ READ_ONLY = frozenset(
         "tournament:notification_log",
         "tournament:notification_lookup",
         "tournament:mail_template_list",
+        "soccer:schedule",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:league_standings",
