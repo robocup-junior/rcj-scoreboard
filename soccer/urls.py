@@ -11,6 +11,7 @@ from soccer.views import (
     inspection,
     match_edit,
     progress,
+    public_schedule,
     results_entry,
     schedule,
     standings,
@@ -117,6 +118,7 @@ urlpatterns = [
         name="volunteers",
     ),
     path("display/", display.NextMatchesView.as_view(), name="next_matches"),
+    path("schedule/", public_schedule.ScheduleView.as_view(), name="schedule"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
     path("matches/<str:code>/", include(match_patterns)),
     path(

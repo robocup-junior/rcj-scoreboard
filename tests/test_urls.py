@@ -290,6 +290,7 @@ EXPECTED_GATES = {
         "soccer:league_next_matches",
         "soccer:league_standings",
         "soccer:next_matches",
+        "soccer:schedule",
         "soccer:stage_standings",
         "tournament:dashboard",
         "tournament:entry_list",
