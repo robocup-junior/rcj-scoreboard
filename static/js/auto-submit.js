@@ -9,7 +9,9 @@
 (function () {
   "use strict";
 
-  var TYPED = 'input[type="search"], input[type="text"]';
+  function typed(box) {
+    return box.tagName === "INPUT" && (box.type === "search" || box.type === "text");
+  }
 
   function init(root) {
     root.querySelectorAll("form[data-auto-submit]").forEach(setup);
@@ -35,13 +37,13 @@
     if (!live) return;
     form.addEventListener("input", function (event) {
       var box = event.target;
-      if (!box.matches(TYPED) || box.closest("[data-pl-popover]")) return;
+      if (!typed(box) || box.closest("[data-pl-popover]")) return;
       clearTimeout(timer);
       timer = setTimeout(submit, 300);
     });
     form.addEventListener("keydown", function (event) {
       var box = event.target;
-      if (event.key === "Enter" && box.matches(TYPED) && !box.closest("[data-pl-popover]")) {
+      if (event.key === "Enter" && typed(box) && !box.closest("[data-pl-popover]")) {
         event.preventDefault();
         submit();
       }

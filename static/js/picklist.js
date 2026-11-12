@@ -214,7 +214,7 @@
 // Popover mode (filter bars): [data-pl-popover] wraps a button and a panel holding a pick list.
 // The button reads "Label: all | A, B | n selected". The panel opens under the button; closing it
 // (click outside, Esc, Apply) submits the enclosing form when the selection changed; in a
-// [data-auto-submit] GET form a tick submits at once (debounced) and there is no Apply.
+// [data-auto-submit="live"] GET form a tick submits at once (debounced) and there is no Apply.
 (function () {
   "use strict";
 
@@ -252,9 +252,9 @@
       if (search) search.focus();
     }
     pop.plOpen = open; // tab_swap.js reopens a popover that was open when its form was swapped
-    // A pick list in a [data-auto-submit] GET form applies on tick (debounced) and has no Apply
+    // A pick list in a [data-auto-submit="live"] GET form applies on tick (debounced) and has no Apply
     // link; the submit is caught by tab_swap.js, which updates the page in place.
-    var gform = pop.closest("form[data-auto-submit]");
+    var gform = pop.closest('form[data-auto-submit="live"]');
     var auto = !!gform && (gform.getAttribute("method") || "get").toLowerCase() === "get";
     var timer = null;
     if (auto && apply) { (apply.closest(".pl-pop-foot") || apply).remove(); apply = null; }
