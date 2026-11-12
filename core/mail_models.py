@@ -122,12 +122,16 @@ class OutboundEmail(models.Model):
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
+        HANDIN_LINK = "handin_link", "Hand-in link"
+        HANDIN_REMINDER = "handin_reminder", "Hand-in reminder"
 
     #: Kinds the notifier queues and sends (everything but composed mail).
     NOTIFICATION_KINDS = (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE, Kind.FOLLOW_CONFIRM)
     #: Kinds the runaway fuse (``NOTIFY_EMAILS_PER_HOUR``) counts. Welcome mail follows a
     #: host's recorded consent and follow confirmations have their own limit.
     FUSED_KINDS = (Kind.REMINDER, Kind.CHANGE)
+    #: Delivery succeeded even if the recipient has since opened or clicked it.
+    DELIVERED_STATUSES = (Status.SENT, Status.OPENED, Status.CLICKED)
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="outbound_emails"
@@ -307,6 +311,12 @@ class Mailing(models.Model):
         if self.fixed:
             count = len(self.fixed_recipients or [])
             return f"{count} recipient{'s' if count != 1 else ''} (fixed)"
+        if (self.recipient_rule or {}).get("audience") is not None:
+            from core.mail_recipients import describe
+
+            return (
+                f"{describe(self.recipient_rule, self.tournament)} (checked again when it is sent)"
+            )
         return "everyone who matches (checked again when it is sent)"
 
     def hold(self, *, actor=None) -> bool:
@@ -354,8 +364,27 @@ class MailTemplate(models.Model):
     html_body = models.TextField()
     is_system = models.BooleanField(default=False)
 
+    class Purpose(models.TextChoices):
+        HANDIN_LINK = "handin_link", "Hand-in link"
+        HANDIN_REMINDER = "handin_reminder", "Hand-in reminder"
+
+    #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
+    #: that purpose opens in the editor prefilled. Blank for an ordinary template.
+    purpose = models.CharField(max_length=24, blank=True, default="", choices=Purpose.choices)
+    #: Who saved it ("Save as template…" on the compose screen); blank for seeded rows.
+    created_by = models.ForeignKey(
+        "core.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
     class Meta:
         ordering = ["-is_system", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "purpose"],
+                condition=~models.Q(purpose=""),
+                name="mailtemplate_one_text_per_purpose",
+            )
+        ]
 
     def __str__(self):
         return self.name

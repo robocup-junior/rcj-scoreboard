@@ -79,7 +79,8 @@ def test_portal_lock_links_back_to_the_portal(client, tournament, portal):
     kwargs = {"slug": tournament.slug, "team_pk": portal.team_id, "token": portal.access_token}
     response = client.post(reverse("rescue:team_document", kwargs=kwargs))
     assert response.status_code == 423
-    assert reverse("rescue:team_portal_home", kwargs=kwargs).encode() in response.content
+    # The portal home of a soccer team (the fixture's league) is the neutral materials path.
+    assert reverse("materials:team_portal_home", kwargs=kwargs).encode() in response.content
 
 
 def test_reads_still_work_when_archived(host_client, tournament, league):

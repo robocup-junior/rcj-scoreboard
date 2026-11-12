@@ -30,7 +30,7 @@ pytestmark = pytest.mark.django_db
 
 ALL = set(ROLES)
 NON_COMMITTEE = {key for key, role in ROLES.items() if not role.committee}
-SOCCER_PEER = {"soccer.scorekeeper", "soccer.inspector"}
+SOCCER_PEER = {"soccer.scorekeeper", "soccer.inspector", "soccer.reviewer"}
 
 
 def _url(name, tournament, **kwargs):

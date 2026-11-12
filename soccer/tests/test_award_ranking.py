@@ -1,0 +1,208 @@
+"""#402 PR7: absolute material scores and the plain-sum award ranking."""
+
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import StaffGrant, TournamentMembership
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from rescue.documents import DocumentReviewer, TeamDocument
+from rescue.materials import ensure_soccer_materials
+from rescue.portal import get_or_create_team_profile
+from rescue.review import DocumentReview, compute_material_scores
+from soccer import award_ranking as ar
+from soccer.models import AwardScore
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def league():
+    league = LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
+    ensure_soccer_materials(league)
+    return league
+
+
+def _pk(league, key):
+    from rescue.tests.factories import item_pk
+
+    return item_pk(league, key)
+
+
+def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
+    """A review of ``team``'s ``kind`` giving each question the level in ``levels`` (by order)."""
+    from rescue.documents import DocumentConfig
+
+    config = DocumentConfig.objects.get(league=league, template_key=kind)
+    reviewer = reviewer or UserFactory()
+    DocumentReviewer.objects.get_or_create(user=reviewer, league=league)
+    document, _ = TeamDocument.objects.get_or_create(
+        profile=get_or_create_team_profile(team), config=config
+    )
+    questions = [q for b in config.review_blocks.all() for q in b.questions.all()]
+    scores = {str(q.id): levels[i] for i, q in enumerate(questions)}
+    return DocumentReview.objects.create(
+        document=document,
+        reviewer=reviewer,
+        scores=scores,
+        submitted_at=timezone.now() if submitted else None,
+    )
+
+
+def _score(league, team, kind):
+    from rescue.documents import DocumentConfig
+
+    config = DocumentConfig.objects.get(league=league, template_key=kind)
+    return compute_material_scores(config)[team.pk]["score"]
+
+
+def test_table_1_points():
+    scoring = ar.scoring_for(TournamentFactory())
+    points = [ar.gameplay_points(p, scoring) for p in (1, 2, 3, 4, 19, 28, 40, None)]
+    assert points == [30, 27, 25, 24, 9, 0, 0, 0]
+
+
+def test_absolute_scores_follow_the_published_maxima(league):
+    team = TeamFactory(league=league)
+    # TDP: four items at the top level (5) and both bonus items (1 each): 5 + 2 = 7.
+    _review(league, team, "tdp", [5, 5, 5, 5, 1, 1])
+    assert _score(league, team, "tdp") == Decimal("7.00")
+    # Half marks: items at level 3 of 5 give 3/5 of the 5 core points; one bonus gives 1.
+    other = TeamFactory(league=league)
+    _review(league, other, "tdp", [3, 3, 3, 3, 1, 0])
+    assert _score(league, other, "tdp") == Decimal("4.00")
+    # Poster: six items at the top level give 5; video: one yes gives 1.
+    _review(league, team, "poster", [5] * 6)
+    _review(league, team, "video", [1])
+    assert _score(league, team, "poster") == Decimal("5.00")
+    assert _score(league, team, "video") == Decimal("1.00")
+
+
+def test_drafts_and_strangers_do_not_count_and_scores_average(league):
+    team = TeamFactory(league=league)
+    _review(league, team, "poster", [5] * 6, submitted=False)
+    assert _score(league, team, "poster") == 0
+    _review(league, team, "poster", [5] * 6)
+    _review(league, team, "poster", [1] * 6)
+    assert _score(league, team, "poster") == Decimal("3.00")  # the average level is 3 of 5
+    document = TeamDocument.objects.get(profile__team=team, config__template_key="poster")
+    document.penalty_percent = 20
+    document.save()
+    assert _score(league, team, "poster") == Decimal("2.40")
+
+
+def test_the_total_is_a_plain_sum_and_review_only_is_not_added(league, monkeypatch):
+    team = TeamFactory(league=league, name="A")
+    rival = TeamFactory(league=league, name="B")
+    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 19, rival.pk: 1})
+    _review(league, team, "tdp", [5, 5, 5, 5, 1, 1])  # 7
+    _review(league, team, "poster", [5] * 6)  # 5
+    _review(league, team, "video", [1])  # 1
+    _review(league, team, "journal", [5, 5, 5])  # review only: not added
+    for criterion, points in (("interview", 3), ("sportsmanship", 2), ("community", 5)):
+        AwardScore.objects.create(team=team, criterion=criterion, points=points)
+    ranking = ar.award_ranking(league)
+    by_name = {row.team.name: row for row in ranking.rows}
+    # 9 (place 19) + 7 + 1 + 5 + 3 + 2 + 5, the example row of the rubric.
+    assert by_name["A"].total == 32
+    assert by_name["A"].unscored == {_pk(league, "journal"): True}  # reviewed, no number (V4-16)
+    assert _pk(league, "journal") not in by_name["A"].materials and not by_name["A"].review_only
+    assert by_name["B"].total == 30  # the winner of the gameplay only
+    assert [row.team.name for row in ranking.rows] == ["A", "B"]
+    assert [row.rank for row in ranking.rows] == [1, 2]
+
+
+def test_a_tie_goes_to_the_better_gameplay_place(league, monkeypatch):
+    first = TeamFactory(league=league, name="First")
+    second = TeamFactory(league=league, name="Second")
+    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {first.pk: 1, second.pk: 2})
+    AwardScore.objects.create(team=second, criterion="interview", points=3)  # 27 + 3 = 30
+    ranking = ar.award_ranking(league)
+    assert [r.total for r in ranking.rows] == [30, 30]
+    assert [r.team.name for r in ranking.rows] == ["First", "Second"]
+    assert [r.rank for r in ranking.rows] == [1, 2]
+
+
+def test_the_conversion_is_configurable_per_tournament(league):
+    league.tournament.award_scoring = {"top_points": [10, 5], "base": 20}
+    scoring = ar.scoring_for(league.tournament)
+    assert [ar.gameplay_points(p, scoring) for p in (1, 2, 3, 10)] == [10, 5, 17, 10]
+
+
+def test_gameplay_places_come_from_the_last_complete_stage_derived_from_results(league):
+    """Completion is derived from the matches, never from ``Stage.status``."""
+    from core.tests.factories import StageEntryFactory, StageFactory
+    from soccer.tests.factories import MatchFactory, report_match
+
+    assert ar.gameplay_places(league) == {}
+    StageFactory(league=league)  # no matches: not complete
+    assert ar.gameplay_places(league) == {}
+
+    stage = StageFactory(league=league, order=5)
+    teams = TeamFactory.create_batch(2, league=league)
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    played = MatchFactory(stage=stage, home_team=teams[0], away_team=teams[1])
+    assert ar.gameplay_places(league) == {}  # a scheduled match is still to play
+    # The stored status is ignored in both directions.
+    assert stage.status == "draft"
+    report_match(played, 2, 0)
+    assert ar.gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
+
+    # A later stage with an unplayed match is not finished: the places stay with stage 5.
+    later = StageFactory(league=league, order=9)
+    MatchFactory(stage=later)
+    assert ar.gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
+
+
+def test_the_page_is_hidden_until_disclosed(client, league):
+    url = reverse("soccer:award_ranking", kwargs={"slug": league.tournament.slug, "abbrev": "SOC"})
+    league.tournament.is_public = True
+    league.tournament.save()
+    assert client.get(url).status_code == 404
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=league.tournament, role="host")
+    client.force_login(host)
+    assert client.get(url).status_code == 200
+    settings_url = reverse(
+        "soccer:award_ranking_settings",
+        kwargs={"slug": league.tournament.slug, "abbrev": "SOC"},
+    )
+    response = client.post(settings_url, {"top_points": "10, 8", "base": "20", "disclosed": "on"})
+    assert response.status_code == 302
+    league.tournament.refresh_from_db()
+    assert league.tournament.award_scoring == {
+        "top_points": [10.0, 8.0],
+        "base": 20.0,
+        "disclosed": True,
+        "maxima": {"interview": 5.0, "sportsmanship": 3.0, "community": 5.0},
+    }
+    client.logout()
+    assert client.get(url).status_code == 200
+
+
+def test_settings_need_the_documents_capability(client, league):
+    person = UserFactory()
+    StaffGrant.objects.create(user=person, tournament=league.tournament, role="soccer.reviewer")
+    client.force_login(person)
+    url = reverse(
+        "soccer:award_ranking_settings", kwargs={"slug": league.tournament.slug, "abbrev": "SOC"}
+    )
+    assert client.post(url, {"base": "5"}).status_code == 403
+
+
+def test_query_count_is_fixed_per_league(league):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def count():
+        with CaptureQueriesContext(connection) as ctx:
+            ar.award_ranking(league)
+        return len(ctx)
+
+    TeamFactory.create_batch(2, league=league)
+    few = count()
+    TeamFactory.create_batch(20, league=league)
+    assert count() == few

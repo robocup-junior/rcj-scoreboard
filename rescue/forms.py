@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
-from core.models import League, Stage, Team, tournament_tz
+from core.models import Stage, Team, tournament_tz
 from core.widgets import SelectListCheckboxes, SelectListMultiple
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
@@ -25,9 +25,9 @@ from rescue.constants import (
 )
 from rescue.documents import (
     DOCUMENT_FILE_QUESTION_TYPES,
-    RescueDocumentConfig,
-    RescueDocumentReviewer,
-    RescueTeamDocument,
+    DocumentConfig,
+    DocumentReviewer,
+    TeamDocument,
     validate_blocks_shape,
 )
 from rescue.models import (
@@ -39,7 +39,7 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
-from rescue.review import RescueReviewBlock
+from rescue.review import ReviewBlock, config_filter
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 from rescue.surveys import Survey, validate_questions_shape
 
@@ -859,15 +859,15 @@ class RescueCsvImportForm(forms.Form):
 class RescueReviewAssignmentForm(forms.Form):
     """Add one (block, reviewer, optional team) grant on
     ``rescue.review.RescueReviewAssignmentView``. ``team`` left blank
-    means "every team in the league" (``RescueReviewAssignment.team``
+    means "every team in the league" (``ReviewAssignment.team``
     nullable)."""
 
     review_block = forms.ModelChoiceField(
-        queryset=RescueReviewBlock.objects.none(),
+        queryset=ReviewBlock.objects.none(),
         widget=forms.Select(attrs={"class": "form-select"}),
     )
     reviewer = forms.ModelChoiceField(
-        queryset=RescueDocumentReviewer.objects.none(),
+        queryset=DocumentReviewer.objects.none(),
         widget=forms.Select(attrs={"class": "form-select"}),
     )
     team = forms.ModelChoiceField(
@@ -879,8 +879,10 @@ class RescueReviewAssignmentForm(forms.Form):
 
     def __init__(self, *args, league, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["review_block"].queryset = RescueReviewBlock.objects.filter(league=league)
-        self.fields["reviewer"].queryset = RescueDocumentReviewer.objects.filter(
+        self.fields["review_block"].queryset = ReviewBlock.objects.filter(
+            league=league, **config_filter()
+        )
+        self.fields["reviewer"].queryset = DocumentReviewer.objects.filter(
             league=league
         ).select_related("user")
         self.fields["team"].queryset = league.teams.order_by("name")
@@ -955,7 +957,7 @@ class RescueDocumentConfigForm(forms.ModelForm):
     )
 
     class Meta:
-        model = RescueDocumentConfig
+        model = DocumentConfig
         fields = ["enabled", "default_deadline", "max_length"]
 
     def __init__(self, *args, tournament, **kwargs):
@@ -986,7 +988,7 @@ class RescueTeamDocumentForm(forms.ModelForm):
     (``rescue/documents.py``'s ``RescueTeamDocumentListView``)."""
 
     class Meta:
-        model = RescueTeamDocument
+        model = TeamDocument
         fields = ["enabled", "public", "deadline", "penalty_percent"]
 
     def __init__(self, *args, tournament, **kwargs):
@@ -1028,18 +1030,56 @@ class RescueDocumentFileUploadForm(forms.Form):
         ),
     }
 
+    #: ``file`` questions: extension -> content-type predicate. The config's formats pick the
+    #: extensions; each keeps its content-type check.
+    _FORMAT_RULES = {
+        "pdf": (".pdf", lambda ct: ct == "application/pdf"),
+        "png": (".png", lambda ct: ct == "image/png"),
+        "jpg": (".jpg", lambda ct: ct == "image/jpeg"),
+        "jpeg": (".jpeg", lambda ct: ct == "image/jpeg"),
+        "webp": (".webp", lambda ct: ct == "image/webp"),
+        "mp4": (".mp4", lambda ct: ct == "video/mp4"),
+        "zip": (
+            ".zip",
+            lambda ct: ct in ("application/zip", "application/x-zip-compressed"),
+        ),
+    }
+    MAX_FILE_BYTES = 20 * 1024 * 1024  # a ``file`` question without a configured size
+
     file = forms.FileField()
 
-    def __init__(self, *args, question_type, **kwargs):
+    def __init__(self, *args, question_type, formats=None, max_mb=None, **kwargs):
         if question_type not in DOCUMENT_FILE_QUESTION_TYPES:
             raise ValueError(f"Not a file question type: {question_type!r}")
         super().__init__(*args, **kwargs)
         self.question_type = question_type
+        self.formats = [f.lower().lstrip(".") for f in (formats or [])] or ["pdf"]
+        self.max_mb = max_mb
+
+    def _rules(self):
+        if self.question_type != "file":
+            attr, extensions, content_type_ok = self._RULES[self.question_type]
+            return getattr(self, attr), extensions, content_type_ok
+        known = [self._FORMAT_RULES[f] for f in self.formats if f in self._FORMAT_RULES]
+        # jpg and jpeg are one format to a team.
+        if any(ext in (".jpg", ".jpeg") for ext, _ in known):
+            known += [self._FORMAT_RULES["jpg"], self._FORMAT_RULES["jpeg"]]
+        extensions = {ext for ext, _ in known}
+        max_bytes = (self.max_mb * 1024 * 1024) if self.max_mb else self.MAX_FILE_BYTES
+
+        def content_type_ok(ct):
+            # The type must fit the extension the name carries, not just any allowed format.
+            name = (self._name or "").lower()
+            return any(ok(ct) for ext, ok in known if name.endswith(ext))
+
+        return max_bytes, extensions, content_type_ok
+
+    _name = ""
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
-        max_bytes_attr, extensions, content_type_ok = self._RULES[self.question_type]
-        max_bytes = getattr(self, max_bytes_attr)
+        self._name = upload.name
+        max_bytes, extensions, content_type_ok = self._rules()
         if upload.size > max_bytes:
             raise forms.ValidationError(f"File is too large (max {max_bytes // (1024 * 1024)} MB).")
         name = (upload.name or "").lower()
@@ -1114,10 +1154,12 @@ class RescueSurveyBuilderForm(forms.ModelForm):
     ``RescueDocumentConfigForm``: ``questions`` is edited as raw JSON in a
     textarea with strict server-side shape validation on save
     (``validate_questions_shape``), not a rich client-side builder.
-    ``leagues``/``teams`` are scoped to this survey's tournament's Rescue
-    leagues/teams -- both may be left empty, which targets the whole
+    ``leagues``/``teams`` are scoped to this survey's tournament's leagues/teams
+    (of any sport, #402) -- both may be left empty, which targets the whole
     tournament (see ``Survey.targets_team``); ``require_targets`` (set for
-    callers who are not hosts) makes at least one of them mandatory."""
+    callers who are not hosts) makes at least one of them mandatory, and
+    ``allowed_leagues`` (a League queryset, set for them too) narrows the choices to
+    the leagues they manage, so a committee never targets another sport's teams."""
 
     questions_json = forms.CharField(
         required=False,
@@ -1149,7 +1191,7 @@ class RescueSurveyBuilderForm(forms.ModelForm):
             "top_description": forms.Textarea(attrs={"rows": 3}),
         }
 
-    def __init__(self, *args, tournament, require_targets=False, **kwargs):
+    def __init__(self, *args, tournament, require_targets=False, allowed_leagues=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.tournament = tournament
         self.require_targets = require_targets
@@ -1160,14 +1202,15 @@ class RescueSurveyBuilderForm(forms.ModelForm):
         # afterwards would silently discard them (widget.choices stays
         # empty, rendering an empty checkbox list with no error).
         self.fields["leagues"].widget = forms.CheckboxSelectMultiple()
-        self.fields["leagues"].queryset = tournament.leagues.filter(
-            league_type=League.Type.RESCUE
-        ).order_by("abbrev")
+        leagues = tournament.leagues.all()
+        if allowed_leagues is not None:
+            leagues = leagues.filter(pk__in=[league.pk for league in allowed_leagues])
+        self.fields["leagues"].queryset = leagues.order_by("abbrev")
         self.fields["leagues"].required = False
         self.fields["teams"].widget = SelectListCheckboxes()
-        self.fields["teams"].queryset = Team.objects.filter(
-            league__tournament=tournament, league__league_type=League.Type.RESCUE
-        ).order_by("league__abbrev", "name")
+        self.fields["teams"].queryset = Team.objects.filter(league__in=leagues).order_by(
+            "league__abbrev", "name"
+        )
         self.fields["teams"].required = False
         if self.instance.pk and not self.is_bound:
             self.fields["questions_json"].initial = json.dumps(self.instance.questions, indent=2)

@@ -5,7 +5,7 @@
   <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ private_portal_url|escapejs }}')">Copy portal link</button>
   {% if can_regenerate %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:team_portal_regenerate' slug=tournament.slug team_pk=team.pk %}">Regenerate link</a>{% endif %}
   {% elif can_create %}
-  <form method="post" action="{% url 'rescue:team_portal_create' slug=tournament.slug team_pk=team.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Create portal link</button></form>
+  <form method="post" action="{{ create_url }}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Create portal link</button></form>
   {% endif %}
 </span>
 {% endif %}

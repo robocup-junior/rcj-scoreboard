@@ -1,0 +1,47 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'soccer:award_ranking' slug=tournament.slug abbrev=league.abbrev %}">Award ranking</a>
+  <span class="sep">/</span>
+  <span class="cur">Scores</span>
+{% endblock %}
+
+{% block page_title %}{{ league.abbrev }} Interview, Sportsmanship and Community Scores · {% endblock %}
+{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Interview, sportsmanship and community scores{% endblock %}
+
+{% block tournament_content %}
+<p class="muted">Points as judged, per team. Leave a cell empty for no score yet; 0 is a score. Each change is saved with who made it, and shows in the <a href="{% url 'soccer:award_ranking' slug=tournament.slug abbrev=league.abbrev %}">award ranking</a> at once.</p>
+{% if tournament.is_archived %}<p class="muted"><span class="pill mute">Archived</span> Scores cannot be changed.</p>{% endif %}
+<form method="post">
+  {% csrf_token %}
+  <div class="table-responsive">
+    <table class="table award-scores">
+      <thead>
+        <tr>
+          <th scope="col">Team</th>
+          {% for key, label, maximum in criteria %}<th scope="col">{{ label }} <span class="muted">(max {{ maximum|floatformat:"-2" }})</span></th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <th scope="row" data-label="Team">{{ row.team.name }}{% if row.conflict and row.blocked %}<div class="muted">Conflict of interest, you cannot score this team: {{ row.conflict|join:"; " }}</div>{% elif row.conflict %}<div class="field-error"><span class="pill warn">Conflict</span> {{ row.conflict|join:"; " }}. You may score this team as an organizer; the audit log notes the conflict.</div>{% endif %}</th>
+            {% for cell in row.cells %}
+              <td data-label="{{ cell.label }}">
+                <input type="hidden" name="orig_{{ row.team.pk }}_{{ cell.key }}" value="{{ cell.orig }}">
+                <input type="text" inputmode="decimal" name="{{ cell.name }}" value="{{ cell.value }}" size="5"
+                       aria-label="{{ cell.label }}, {{ row.team.name }}"{% if row.blocked or tournament.is_archived %} disabled{% endif %}{% if cell.error %} aria-invalid="true"{% endif %}>
+                {% if cell.error %}<div class="field-error">{{ cell.error }}</div>{% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="muted">This league has no teams.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if not tournament.is_archived %}<button type="submit" class="btn btn-primary mt-2">Save scores</button>{% endif %}
+</form>
+{% endblock %}

@@ -23,15 +23,15 @@ from PIL import Image
 from core.models import League, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from rescue.documents import (
-    RescueDocumentAnswerImage,
+    DocumentAnswerImage,
     validate_blocks_shape,
 )
 from rescue.forms import RescueDocumentAnswerImageUploadForm, RescueDocumentFileUploadForm
 from rescue.models import (
-    RescueDocumentConfig,
-    RescueDocumentFile,
-    RescueTeamDocument,
+    DocumentConfig,
+    DocumentFile,
     RescueTeamProfile,
+    TeamDocument,
 )
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
@@ -139,7 +139,7 @@ def _league_url(tournament, league):
 
 def _setup(question, document_kwargs=None):
     """One league with a single-question enabled config, one team with a
-    portal profile, and (optionally) a pre-created RescueTeamDocument."""
+    portal profile, and (optionally) a pre-created TeamDocument."""
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     blocks = [{"block_id": "b1", "title": "Block", "questions": [copy.deepcopy(question)]}]
@@ -278,8 +278,8 @@ def test_post_upload_for_64_char_question_id_fits_file_field(client, settings, t
     )
 
     assert resp.status_code == 302
-    stored = RescueDocumentFile.objects.get(question_id=qid)
-    assert len(stored.file.name) <= RescueDocumentFile._meta.get_field("file").max_length
+    stored = DocumentFile.objects.get(question_id=qid)
+    assert len(stored.file.name) <= DocumentFile._meta.get_field("file").max_length
     assert stored.file.name.endswith(".pdf")
     assert stored.original_name.startswith("a-rather-long")
 
@@ -295,17 +295,17 @@ def test_upload_image_for_64_char_question_id_fits_image_field(client, settings,
     )
 
     assert resp.status_code == 200
-    image = RescueDocumentAnswerImage.objects.get(question_id=qid)
-    assert len(image.file.name) <= RescueDocumentAnswerImage._meta.get_field("file").max_length
+    image = DocumentAnswerImage.objects.get(question_id=qid)
+    assert len(image.file.name) <= DocumentAnswerImage._meta.get_field("file").max_length
 
 
 def test_config_save_rejects_invalid_blocks_at_model_layer():
     tournament = TournamentFactory()
     league = _rescue_league(tournament)
-    config = RescueDocumentConfig(tournament=tournament, league=league, blocks=[{"title": "no id"}])
+    config = DocumentConfig(tournament=tournament, league=league, blocks=[{"title": "no id"}])
     with pytest.raises(ValidationError):
         config.save()
-    assert not RescueDocumentConfig.objects.filter(league=league).exists()
+    assert not DocumentConfig.objects.filter(league=league).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +343,7 @@ def test_host_can_save_valid_blocks_json(client):
         follow=True,
     )
     assert resp.status_code == 200
-    config = RescueDocumentConfig.objects.get(league=league)
+    config = DocumentConfig.objects.get(league=league)
     assert config.enabled is True
     assert config.max_length == 500
     assert config.blocks[0]["block_id"] == "b1"
@@ -361,7 +361,7 @@ def test_host_gets_clear_error_for_malformed_json(client):
     assert b"Invalid JSON" in resp.content
     assert b'<a href="#id_blocks_json" class="alert-link jump-link">' in resp.content
     assert b'id="id_blocks_json"' in resp.content
-    config = RescueDocumentConfig.objects.get(league=league)
+    config = DocumentConfig.objects.get(league=league)
     assert config.enabled is False
     assert config.blocks == []
 
@@ -378,7 +378,7 @@ def test_host_gets_clear_error_for_missing_question_id(client):
     )
     assert resp.status_code == 400
     assert b"question_id" in resp.content
-    config = RescueDocumentConfig.objects.get(league=league)
+    config = DocumentConfig.objects.get(league=league)
     assert config.blocks == []
 
 
@@ -601,7 +601,7 @@ def test_host_can_edit_team_document_row(client):
         follow=True,
     )
     assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile__team=team)
+    document = TeamDocument.objects.get(profile__team=team)
     assert document.enabled is False  # checkbox omitted from POST => False
     assert document.public is True
     assert document.penalty_percent == 10
@@ -752,7 +752,7 @@ def test_post_rejects_missing_required_answer(client):
     resp = client.post(_team_document_url(tournament, team, profile.access_token), {})
     assert resp.status_code == 400
     assert b"This field is required" in resp.content
-    document = RescueTeamDocument.objects.get(profile=profile)
+    document = TeamDocument.objects.get(profile=profile)
     assert "q_text" not in document.answers
 
 
@@ -765,7 +765,7 @@ def test_post_enforces_max_length(client):
     )
     assert resp.status_code == 400
     assert b"Maximum length" in resp.content
-    document = RescueTeamDocument.objects.get(profile=profile)
+    document = TeamDocument.objects.get(profile=profile)
     assert "q_text" not in document.answers
 
 
@@ -786,7 +786,7 @@ def test_post_accepts_scale_in_range(client):
         _team_document_url(tournament, team, profile.access_token), {"q_scale": "3"}, follow=True
     )
     assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
+    document = TeamDocument.objects.get(profile=profile)
     assert document.answers["q_scale"] == 3
 
 
@@ -809,7 +809,7 @@ def test_post_accepts_valid_select_option(client):
         follow=True,
     )
     assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
+    document = TeamDocument.objects.get(profile=profile)
     assert document.answers["q_select"] == "junior"
 
 
@@ -828,8 +828,8 @@ def test_post_upload_accepts_same_type_file(client, settings, tmp_path):
         follow=True,
     )
     assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert RescueDocumentFile.objects.filter(document=document, question_id="q_pdf").exists()
+    document = TeamDocument.objects.get(profile=profile)
+    assert DocumentFile.objects.filter(document=document, question_id="q_pdf").exists()
 
 
 def test_post_upload_rejects_wrong_type_file(client, settings, tmp_path):
@@ -842,8 +842,8 @@ def test_post_upload_rejects_wrong_type_file(client, settings, tmp_path):
     )
     assert resp.status_code == 400
     assert b"Invalid file" in resp.content
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert not RescueDocumentFile.objects.filter(document=document, question_id="q_pdf").exists()
+    document = TeamDocument.objects.get(profile=profile)
+    assert not DocumentFile.objects.filter(document=document, question_id="q_pdf").exists()
 
 
 def test_post_upload_rejects_oversized_file(client, settings, tmp_path, monkeypatch):
@@ -859,8 +859,8 @@ def test_post_upload_rejects_oversized_file(client, settings, tmp_path, monkeypa
     )
     assert resp.status_code == 400
     assert b"too large" in resp.content
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert not RescueDocumentFile.objects.filter(document=document, question_id="q_pdf").exists()
+    document = TeamDocument.objects.get(profile=profile)
+    assert not DocumentFile.objects.filter(document=document, question_id="q_pdf").exists()
 
 
 def test_post_upload_required_file_missing_is_rejected(client):
@@ -880,18 +880,20 @@ def test_post_replaces_existing_file_on_reupload(
 
     with django_capture_on_commit_callbacks(execute=True):
         client.post(url, {"q_pdf": _pdf_upload(name="first.pdf")})
-    document = RescueTeamDocument.objects.get(profile=profile)
-    first_file = RescueDocumentFile.objects.get(document=document, question_id="q_pdf")
+    document = TeamDocument.objects.get(profile=profile)
+    first_file = DocumentFile.objects.get(document=document, question_id="q_pdf")
     first_path = first_file.file.path
     assert pathlib.Path(first_path).exists()
 
     with django_capture_on_commit_callbacks(execute=True):
         client.post(url, {"q_pdf": _pdf_upload(name="second.pdf")})
 
-    assert RescueDocumentFile.objects.filter(document=document, question_id="q_pdf").count() == 1
-    second_file = RescueDocumentFile.objects.get(document=document, question_id="q_pdf")
+    assert DocumentFile.objects.filter(document=document, question_id="q_pdf").count() == 1
+    second_file = DocumentFile.objects.get(document=document, question_id="q_pdf")
     assert second_file.original_name == "second.pdf"
-    assert not pathlib.Path(first_path).exists()
+    # Version one still refers to the replaced file, so it stays in storage (C-MAT-1).
+    assert pathlib.Path(first_path).exists()
+    assert pathlib.Path(second_file.file.path).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -908,7 +910,7 @@ def test_post_past_deadline_rejected_for_team(client):
         _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}
     )
     assert resp.status_code == 403
-    document = RescueTeamDocument.objects.get(profile=profile)
+    document = TeamDocument.objects.get(profile=profile)
     assert document.answers == {}
 
 
@@ -922,7 +924,7 @@ def test_post_past_deadline_allowed_for_host(client):
         _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}, follow=True
     )
     assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
+    document = TeamDocument.objects.get(profile=profile)
     assert document.answers["q_text"] == "short"
 
 
@@ -943,8 +945,8 @@ def test_upload_image_accepts_valid_png_for_input_question(client, settings, tmp
 
     assert resp.status_code == 200
     url = resp.json()["url"]
-    document = RescueTeamDocument.objects.get(profile=profile)
-    image = RescueDocumentAnswerImage.objects.get(document=document, question_id="q_text")
+    document = TeamDocument.objects.get(profile=profile)
+    image = DocumentAnswerImage.objects.get(document=document, question_id="q_text")
     # A relative capability URL keyed by access_key: no portal token, no /media/.
     assert url == _answer_image_url(tournament, image.access_key)
     assert profile.access_token not in url
@@ -981,7 +983,7 @@ def test_answer_image_unknown_key_or_other_tournament_404s(client, settings, tmp
         _upload_image_url(tournament, team, profile.access_token),
         {"question_id": "q_text", "file": _png_upload()},
     )
-    image = RescueDocumentAnswerImage.objects.get()
+    image = DocumentAnswerImage.objects.get()
     other = TournamentFactory(is_public=True)
 
     assert client.get(_answer_image_url(tournament, "x" * 43)).status_code == 404
@@ -1005,7 +1007,7 @@ def test_answer_image_uploaded_url_survives_answer_sanitization(client, settings
         {"q_text": f'<p>hi<img src="{url}"><img src="https://evil.example/p.png"></p>'},
     )
 
-    answer = RescueTeamDocument.objects.get(profile=profile).answers["q_text"]
+    answer = TeamDocument.objects.get(profile=profile).answers["q_text"]
     assert f'src="{url}"' in answer
     assert "evil.example" not in answer
 
@@ -1020,7 +1022,7 @@ def test_upload_image_rejects_unknown_question_id(client, settings, tmp_path):
     )
 
     assert resp.status_code == 400
-    assert not RescueDocumentAnswerImage.objects.exists()
+    assert not DocumentAnswerImage.objects.exists()
 
 
 def test_upload_image_rejects_non_input_question_type(client, settings, tmp_path):
@@ -1033,7 +1035,7 @@ def test_upload_image_rejects_non_input_question_type(client, settings, tmp_path
     )
 
     assert resp.status_code == 400
-    assert not RescueDocumentAnswerImage.objects.exists()
+    assert not DocumentAnswerImage.objects.exists()
 
 
 def test_upload_image_rejects_oversized_file(client, settings, tmp_path, monkeypatch):
@@ -1050,7 +1052,7 @@ def test_upload_image_rejects_oversized_file(client, settings, tmp_path, monkeyp
 
     assert resp.status_code == 400
     assert b"too large" in resp.content
-    assert not RescueDocumentAnswerImage.objects.exists()
+    assert not DocumentAnswerImage.objects.exists()
 
 
 def test_upload_image_rejects_disallowed_extension(client, settings, tmp_path):
@@ -1064,7 +1066,7 @@ def test_upload_image_rejects_disallowed_extension(client, settings, tmp_path):
 
     assert resp.status_code == 400
     assert b"Invalid image extension" in resp.content
-    assert not RescueDocumentAnswerImage.objects.exists()
+    assert not DocumentAnswerImage.objects.exists()
 
 
 def test_upload_image_rejects_non_image_content(client, settings, tmp_path):
@@ -1082,7 +1084,7 @@ def test_upload_image_rejects_non_image_content(client, settings, tmp_path):
     )
 
     assert resp.status_code == 400
-    assert not RescueDocumentAnswerImage.objects.exists()
+    assert not DocumentAnswerImage.objects.exists()
 
 
 def test_upload_image_rejected_when_document_not_editable_for_team(client, settings, tmp_path):
@@ -1095,7 +1097,7 @@ def test_upload_image_rejected_when_document_not_editable_for_team(client, setti
     )
 
     assert resp.status_code == 403
-    assert not RescueDocumentAnswerImage.objects.exists()
+    assert not DocumentAnswerImage.objects.exists()
 
 
 def test_upload_image_host_can_upload_when_not_editable_for_team(client, settings, tmp_path):
@@ -1109,10 +1111,8 @@ def test_upload_image_host_can_upload_when_not_editable_for_team(client, setting
     )
 
     assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert RescueDocumentAnswerImage.objects.filter(
-        document=document, question_id="q_text"
-    ).exists()
+    document = TeamDocument.objects.get(profile=profile)
+    assert DocumentAnswerImage.objects.filter(document=document, question_id="q_text").exists()
 
 
 def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_path):
@@ -1132,7 +1132,7 @@ def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_
         _upload_image_url(tournament, team, token), {"question_id": "q_text", "file": _png_upload()}
     )
     assert resp.status_code == 404
-    assert not RescueDocumentAnswerImage.objects.exists()
+    assert not DocumentAnswerImage.objects.exists()
 
 
 # ---------------------------------------------------------------------------
@@ -1199,7 +1199,7 @@ def test_admin_hub_aggregates_status_per_rescue_league(client):
     team1 = TeamFactory(league=league_a)
     team2 = TeamFactory(league=league_a)
     team3 = TeamFactory(league=league_a)
-    # League B never gets a RescueDocumentConfig and has no teams at all.
+    # League B never gets a DocumentConfig and has no teams at all.
 
     document1 = RescueTeamDocumentFactory(
         profile=get_or_create_team_profile(team1), answers={"q1": "yes"}
@@ -1273,7 +1273,7 @@ def test_rejected_post_rerenders_posted_sanitized_text_not_saved_answer(client):
     assert "&lt;p&gt;old" not in body
     assert "&lt;script" not in body  # the sanitized value, not raw POST
     assert 'value="3"' in body
-    document = RescueTeamDocument.objects.get(profile=profile)
+    document = TeamDocument.objects.get(profile=profile)
     assert document.answers == {"q_text": "<p>old</p>"}
 
 
@@ -1288,7 +1288,7 @@ def test_rejected_post_keeps_the_answer_that_failed_its_own_check(client):
     assert resp.status_code == 400
     assert b"Maximum length" in resp.content
     assert b"this text is way past the limit" in resp.content
-    assert "q_text" not in RescueTeamDocument.objects.get(profile=profile).answers
+    assert "q_text" not in TeamDocument.objects.get(profile=profile).answers
 
 
 # ---------------------------------------------------------------------------
@@ -1312,7 +1312,7 @@ def test_team_document_deadline_round_trips_in_tournament_timezone(client):
         },
     )
     assert resp.status_code in (302, 303)
-    document = RescueTeamDocument.objects.get(profile__team=team)
+    document = TeamDocument.objects.get(profile__team=team)
     assert document.deadline == datetime(2026, 7, 1, 14, 59, tzinfo=UTC)
 
     body = client.get(_teams_url(tournament)).content.decode()
@@ -1330,7 +1330,7 @@ def test_config_default_deadline_round_trips_in_tournament_timezone(client):
         {"enabled": "on", "default_deadline": "2026-07-01T23:59", "blocks_json": "[]"},
     )
     assert resp.status_code in (302, 303)
-    config = RescueDocumentConfig.objects.get(league=league)
+    config = DocumentConfig.objects.get(league=league)
     assert config.default_deadline == datetime(2026, 7, 1, 14, 59, tzinfo=UTC)
 
     body = client.get(_config_url(tournament, league)).content.decode()

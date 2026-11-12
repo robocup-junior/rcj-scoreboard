@@ -1,0 +1,21 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load document_tags %}
+
+{% block page_title %}My Document Reviews · {% endblock %}
+{% block tournament_heading %}My document reviews{% endblock %}
+
+{% block tournament_content %}
+{% for group in groups %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">{{ group.league.abbrev }} &middot; {{ group.league.name }}</div></div>
+    <div class="panel-body">
+      {% for config in group.configs %}
+        <p><a class="btn btn-sm" href="{% review_url 'queue' group.league item=config.pk %}">{{ config.name }}</a> <span class="muted">{{ config.get_requirement_display }}</span></p>
+      {% empty %}
+        <p class="muted">No documents are on in this league.</p>
+      {% endfor %}
+      {% if group.league.league_type == "soccer" %}<p><a class="btn btn-sm" href="{% url 'soccer:award_scores' slug=tournament.slug abbrev=group.league.abbrev %}">Interview, sportsmanship and community scores</a></p>{% endif %}
+    </div>
+  </div>
+{% endfor %}
+{% endblock %}

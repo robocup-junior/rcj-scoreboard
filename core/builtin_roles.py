@@ -25,7 +25,7 @@ from django.urls import reverse
 
 from core import scopes
 from core.models import StaffGrant, Volunteer, VolunteerAssignment
-from core.roles import REVIEWER_ROLE, ROLES
+from core.roles import REVIEWER_ROLE_KEYS, ROLES
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +210,7 @@ def add_grant(tournament, person, role_key: str, granted_by):
         role=role_key,
         defaults={"granted_by": granted_by},
     )
-    if role_key == REVIEWER_ROLE:
+    if role_key in REVIEWER_ROLE_KEYS:
         sync_reviewer_rows(tournament)
     return grant, created
 
@@ -220,7 +220,7 @@ def remove_grant(tournament, grant: StaffGrant) -> None:
 
     with transaction.atomic():
         grant.delete()
-        if grant.role == REVIEWER_ROLE:
+        if grant.role in REVIEWER_ROLE_KEYS:
             sync_reviewer_rows(tournament, revoked=grant)
 
 

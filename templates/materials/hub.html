@@ -1,0 +1,166 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz document_tags %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Documents</span>
+{% endblock %}
+
+{% block page_title %}Team Documents · {% endblock %}
+{% block tournament_heading %}Team documents{% endblock %}
+
+{% block tournament_content %}
+{% include "materials/_tabs.html" %}
+<style>
+  .mat-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+  .mat-prompt { background: var(--warn-soft); border: 1px solid rgba(138, 90, 0, .35); border-radius: 6px; padding: .4rem .6rem; }
+  .mat-hint { font-size: .85em; color: var(--warn); }
+  .mat-inline { display: inline; margin: 0; }
+  .mat-inline select { min-width: 8.5rem; }
+  .mat-inline input[type=date] { min-width: 10rem; }
+  .mat-league > summary { cursor: pointer; }
+</style>
+
+{% if rows and not tournament.is_archived %}
+<form method="post" id="deadline-bar" class="panel mat-bar p-3 mb-3" aria-label="Set a deadline on several items">{% csrf_token %}
+  <input type="hidden" name="action" value="bulk_deadline">
+  <div><label class="form-label" for="bar-date">Deadline</label>
+    <input class="form-control" type="date" id="bar-date" name="date"></div>
+  <div><label class="form-label" for="bar-time">Time</label>
+    <input class="form-control" type="time" id="bar-time" name="time" value="23:59"></div>
+  <div><label class="form-label" for="bar-zone">Zone</label>
+    <select class="form-select" id="bar-zone" name="zone">
+      {% for value, label in zones %}<option value="{{ value }}"{% if value == zone_default %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <div class="deadline-shortcuts" role="group" aria-label="Deadline shortcuts">
+    {% for shortcut in shortcuts %}<button type="button" class="btn btn-sm btn-outline-secondary" data-shortcut="{{ shortcut.key }}" data-value="{{ shortcut.value }}" data-zone="{{ shortcut.zone }}">{{ shortcut.label }}</button>{% endfor %}
+  </div>
+  <button type="submit" class="btn btn-primary" data-apply disabled>Set on the ticked rows (0)</button>
+  <p class="muted w-100 mb-0">Tick rows below and set one deadline on all of them from here. A row that already has a different deadline is listed first, and you decide whether it is replaced.</p>
+</form>
+{% endif %}
+
+{% if rows %}
+  {% for row in rows %}
+  <details class="panel mt-3 mat-league" aria-labelledby="league-{{ row.league.pk }}"{% if not row.done %} open{% endif %}>
+    <summary class="panel-head"><span class="panel-title" id="league-{{ row.league.pk }}">{{ row.league.abbrev }} <span class="muted">{{ row.league.name }}{% if not row.wide %} &middot; {{ row.team_count }} team{{ row.team_count|pluralize }}{% endif %}</span></span>
+      {% if row.done %}
+        <span class="muted">&middot; {{ row.item_count }} item{{ row.item_count|pluralize }} &middot; deadlines set &middot; rubrics &middot; {{ row.reviewer_count }} reviewer{{ row.reviewer_count|pluralize }}{% if row.mail and row.mail.sent %} &middot; links sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"D H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}{% endif %}</span>
+      {% else %}
+        {% for prompt in row.prompts %}<span class="pill warn">{% if prompt == "No reviewers" %}<a href="{% url 'materials:reviewers' slug=tournament.slug %}">{{ prompt }}</a>{% else %}{{ prompt }}{% endif %}</span> {% endfor %}
+      {% endif %}
+    </summary>
+    <div class="panel-body">
+      {% if not row.wide %}<p class="mb-2"><a href="{% url 'soccer:award_ranking' slug=tournament.slug abbrev=row.league.abbrev %}">Award ranking</a></p>{% endif %}
+      {% if row.cells %}
+      <div class="table-responsive">
+        <table class="table materials-grid">
+          <thead><tr>
+            <th scope="col">{% if not tournament.is_archived %}<input type="checkbox" data-tick-all="{{ row.league.pk }}" aria-label="Tick every item of {{ row.league.abbrev }}">{% endif %}</th>
+            <th scope="col">Item</th><th scope="col">Requirement</th><th scope="col">Hand-in</th><th scope="col">Deadline</th><th scope="col">Points</th><th scope="col">Template</th><th scope="col">Handed in</th><th scope="col"></th></tr></thead>
+          <tbody>
+          {% for cell in row.cells %}
+            <tr>
+              <td data-label="Tick">{% if not tournament.is_archived %}<input type="checkbox" name="items" value="{{ cell.config.pk }}" form="deadline-bar" data-league="{{ row.league.pk }}" aria-label="Tick {{ cell.config.name }}">{% endif %}</td>
+              <th scope="row" data-label="Item">{{ cell.config.name }}</th>
+              <td data-label="Requirement">
+                {% if tournament.is_archived %}<span class="pill {% if cell.config.requirement == 'required' %}accent{% elif cell.config.requirement == 'optional' %}ok{% else %}mute{% endif %}">{{ cell.config.get_requirement_display }}</span>
+                {% else %}
+                <form method="post" class="mat-inline" data-materials-inline>{% csrf_token %}
+                  <input type="hidden" name="action" value="set_requirement">
+                  <input type="hidden" name="item" value="{{ cell.config.pk }}">
+                  <select class="form-select form-select-sm" name="requirement" aria-label="Requirement of {{ cell.config.name }}">
+                    {% for value, label in requirements %}<option value="{{ value }}"{% if value == cell.config.requirement %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                  </select>
+                  <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>Save</button>
+                </form>
+                {% endif %}
+              </td>
+              <td data-label="Hand-in">{{ cell.hand_in_text }}</td>
+              <td data-label="Deadline">
+                {% if tournament.is_archived %}
+                  {% if cell.config.default_deadline %}{% deadline_label cell.config.default_deadline cell.config tournament %}{% else %}No deadline{% endif %}
+                {% else %}
+                <form method="post" class="mat-inline" data-materials-inline>{% csrf_token %}
+                  <input type="hidden" name="action" value="set_deadline">
+                  <input type="hidden" name="item" value="{{ cell.config.pk }}">
+                  <input class="form-control form-control-sm" type="date" name="date" value="{{ cell.deadline_date }}" aria-label="Deadline of {{ cell.config.name }}">
+                  <button type="submit" class="btn btn-sm btn-outline-secondary" data-inline-fallback>Save</button>
+                </form>
+                {% if cell.config.default_deadline %}<div class="muted">{% deadline_label cell.config.default_deadline cell.config tournament %}</div>{% endif %}
+                {% endif %}
+                {% if cell.no_deadline %}<div class="mat-hint">No deadline &middot; tick the row and use the bar above</div>
+                {% elif cell.config.requirement == 'off' %}<div class="muted">Off: no deadline needed</div>{% endif %}
+              </td>
+              <td data-label="Points" class="muted">{% if cell.config.is_unscored %}Unscored (reviewed only){% elif cell.config.counts_toward_ranking %}{{ cell.config.ranking_points|default_if_none:0|floatformat:"-2" }} pts{% else %}Review only{% endif %}</td>
+              <td data-label="Template">
+                {% if cell.custom %}<span class="muted">&mdash; (custom)</span>
+                {% elif cell.changed %}<span class="pill warn">changed from template</span>{% if not tournament.is_archived and not row.wide %} <a href="{% url 'materials:reset_item' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Reset to template</a>{% endif %}
+                {% else %}<span class="pill mute">from template</span>{% endif %}
+                {% if cell.shared_with %}<div class="muted">shared with {{ cell.shared_with|join:", " }}</div>{% endif %}
+              </td>
+              <td data-label="Handed in" class="muted">{{ cell.handed_in }}{% if cell.late %} &middot; {{ cell.late }} late{% if cell.on_time_kept %} &middot; {{ cell.on_time_kept }} with an on-time version (as of the deadline) kept{% endif %}{% endif %}</td>
+              <td>
+                <a class="btn btn-sm btn-outline-secondary" href="{% if row.wide %}{% url 'materials:config_wide' slug=tournament.slug pk=cell.config.pk %}{% else %}{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}{% endif %}">Edit</a>
+                {% if cell.rubric_missing %}<div class="mat-hint">Not configured yet: rubric missing</div>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      {% if not row.cells and row.wide %}<p class="muted">No item yet. Use "Add item".</p>{% endif %}
+      {% if not row.cells and not row.wide and not tournament.is_archived %}
+      <form method="post" action="{% url 'materials:use_standard' slug=tournament.slug %}" class="mat-prompt mb-2">{% csrf_token %}
+        <input type="hidden" name="league" value="{{ row.league.pk }}">
+        <button type="submit" class="btn btn-primary">Use the standard items</button>
+        <span class="muted">Adds {{ row.standard_items|join:", " }}, each with its template's rubric.</span>
+      </form>
+      {% endif %}
+      {% if row.mail and not tournament.is_archived %}
+      <p class="mb-2">
+        {% if row.mail.sent %}<span class="pill ok">Sent {% timezone tournament.timezone %}{{ row.mail.sent_at|date:"j M H:i" }}{% endtimezone %} to {{ row.mail.sent_count }} team{{ row.mail.sent_count|pluralize }}</span>{% else %}<span class="pill accent">Document links not sent yet</span>{% endif %}
+        {% if row.mail.sent and row.mail.new_teams %}<span class="muted">&middot; {{ row.mail.new_teams|length }} added since</span> <a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}{% for pk in row.mail.new_teams %}&amp;teams={{ pk }}{% endfor %}">Send to the {{ row.mail.new_teams|length }} new team{{ row.mail.new_teams|length|pluralize }}</a>{% elif not row.mail.sent %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_link&amp;league={{ row.league.pk }}">Write the document message</a>{% endif %}
+        {% if row.mail.sent %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_reminder&amp;league={{ row.league.pk }}">Send a reminder</a>{% endif %}
+      </p>
+      {% endif %}
+      {% if not tournament.is_archived %}
+      <form method="post" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add an item to {{ row.league.abbrev }}">{% csrf_token %}
+        <input type="hidden" name="action" value="add_item">
+        <input type="hidden" name="league" value="{{ row.league.pk }}">
+        <div><label class="form-label" for="add-template-{{ row.league.pk }}">Add item</label>
+          <select class="form-select" id="add-template-{{ row.league.pk }}" name="template">
+            <option value="">An empty item</option>
+            {% for t in row.templates %}<option value="{{ t.key }}">From template: {{ t.label }}</option>{% endfor %}
+          </select></div>
+        <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
+          <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty item"></div>
+        <button type="submit" class="btn btn-outline-secondary">Add item</button>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+  {% endfor %}
+{% endif %}
+{% if not has_leagues %}
+  <p class="muted mt-3">This tournament has no soccer leagues.</p>
+{% endif %}
+
+{% if todo %}
+<section class="panel mt-3" aria-labelledby="todo-title">
+  <div class="panel-head"><div class="panel-title" id="todo-title">Required documents still missing</div></div>
+  <div class="panel-body">
+    {% for group in todo %}
+      <h3>{{ group.label }} <span class="pill {% if group.key == 'overdue' %}accent{% else %}mute{% endif %}">{{ group.items|length }}</span></h3>
+      <ul>
+        {% for item in group.items %}
+          <li><strong>{{ item.team.name }}</strong> <span class="muted">{{ item.league.abbrev }}</span> &middot; {{ item.config.name }}{% if item.deadline %} &middot; due {% deadline_label item.deadline item.config tournament %}{% endif %}{% if item.closed %} <span class="pill mute">closed</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+<script src="{% static 'js/materials_hub.js' %}" defer></script>
+{% endblock %}

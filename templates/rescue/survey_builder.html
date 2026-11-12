@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% load static %}
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
   <span class="cur">{{ survey.name }}</span>
@@ -12,18 +13,24 @@
 {% endblock %}
 
 {% block tournament_content %}
+{{ builder_blocks|json_script:"blocks-data" }}
+{{ league_options|json_script:"league-options" }}
 {% include "_error_summary.html" %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Settings</div>
-    <span class="muted">v1 editor &mdash; questions are edited as raw JSON below, not a drag-and-drop builder.</span>
   </div>
-  <form method="post" class="panel-body" novalidate>
+  <form method="post" class="panel-body" id="survey-builder-form" novalidate>
     {% csrf_token %}
     {% for field in form %}
-      {% include "tournament/_form_field.html" with field=field %}
+      {% if field.name != "questions_json" %}{% include "tournament/_form_field.html" with field=field %}{% endif %}
     {% endfor %}
-    <button type="submit" class="btn btn-primary">Save</button>
+    {{ form.questions_json.errors }}
+    {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
+    <input type="hidden" name="questions_editor" value="visual" data-editor-mode>
+    {% include "rescue/_block_builder.html" with builder_auto_id=form.questions_json.auto_id json_name="questions_json" flat=True %}
+    <button type="submit" class="btn btn-primary mt-3">Save</button>
   </form>
 </div>
+<script src="{% static 'js/rescue_document_builder.js' %}"></script>
 {% endblock %}

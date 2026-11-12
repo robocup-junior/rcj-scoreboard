@@ -12,7 +12,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from rescue.documents import RescueDocumentReviewer, sync_reviewer_rows
+from rescue.documents import DocumentReviewer, sync_reviewer_rows
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 
 pytestmark = pytest.mark.django_db
@@ -62,26 +62,26 @@ def test_reviewer_rows_mirror_grants_and_revoke_only_mirrored(stage):
     tournament = stage.league.tournament
     mirrored, manual = UserFactory(), UserFactory()
     other = LeagueFactory(tournament=tournament, abbrev="RM", league_type=League.Type.RESCUE)
-    RescueDocumentReviewer.objects.create(user=manual, league=stage.league)
+    DocumentReviewer.objects.create(user=manual, league=stage.league)
 
     sync_reviewer_rows(tournament)  # no grants: nothing happens
-    assert not RescueDocumentReviewer.objects.filter(user=mirrored).exists()
+    assert not DocumentReviewer.objects.filter(user=mirrored).exists()
 
     for user in (mirrored, manual):
         StaffGrant.objects.create(user=user, tournament=tournament, role=REVIEWER_ROLE)
     sync_reviewer_rows(tournament)
     sync_reviewer_rows(tournament)  # idempotent
-    assert RescueDocumentReviewer.objects.filter(user=mirrored, via_grant=True).count() == 2
-    assert RescueDocumentReviewer.objects.get(user=manual, league=stage.league).via_grant is False
-    assert RescueDocumentReviewer.objects.get(user=manual, league=other).via_grant is True
+    assert DocumentReviewer.objects.filter(user=mirrored, via_grant=True).count() == 2
+    assert DocumentReviewer.objects.get(user=manual, league=stage.league).via_grant is False
+    assert DocumentReviewer.objects.get(user=manual, league=other).via_grant is True
 
     for user in (mirrored, manual):
         grant = StaffGrant.objects.get(user=user, tournament=tournament, role=REVIEWER_ROLE)
         grant.delete()
         sync_reviewer_rows(tournament, revoked=grant)
-    assert not RescueDocumentReviewer.objects.filter(user=mirrored).exists()
-    assert list(RescueDocumentReviewer.objects.filter(user=manual)) == [
-        RescueDocumentReviewer.objects.get(user=manual, league=stage.league)
+    assert not DocumentReviewer.objects.filter(user=mirrored).exists()
+    assert list(DocumentReviewer.objects.filter(user=manual)) == [
+        DocumentReviewer.objects.get(user=manual, league=stage.league)
     ]
 
 

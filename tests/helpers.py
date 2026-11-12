@@ -1,6 +1,6 @@
 """Helpers shared by tests across apps."""
 
-from core.roles import REVIEWER_ROLE, ROLES
+from core.roles import REVIEWER_ROLE_KEYS, ROLES
 
 ANON_REDIRECT = "login"
 
@@ -78,7 +78,7 @@ def _grant_role(user, tournament, role):
     from core.models import StaffGrant
 
     StaffGrant.objects.create(user=user, tournament=tournament, role=role)
-    if role == REVIEWER_ROLE:
+    if role in REVIEWER_ROLE_KEYS:
         # What the grant flow does: a reviewer grant is mirrored into per-league reviewer rows.
         from rescue.documents import sync_reviewer_rows
 
@@ -114,7 +114,7 @@ CALLER_KINDS = (
     "superuser",
     "inactive_superuser",
     *ROLES,  # one StaffGrant of that role
-    "reviewer_row",  # hand-added RescueDocumentReviewer rows, no reviewer grant
+    "reviewer_row",  # hand-added DocumentReviewer rows, no reviewer grant
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
 )

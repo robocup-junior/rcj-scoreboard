@@ -1,0 +1,43 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Message texts</span>
+{% endblock %}
+
+{% block page_title %}Team Documents · {% endblock %}
+{% block tournament_heading %}Team documents{% endblock %}
+
+{% block tournament_content %}
+{% include "materials/_tabs.html" %}
+{% if mail_texts %}
+<section class="panel" aria-labelledby="texts-title">
+  <div class="panel-head"><div class="panel-title" id="texts-title">Message texts</div></div>
+  <div class="panel-body">
+    <p class="muted">Every document message opens in the editor with the text below. Variables: <code>${team_name}</code>, <code>${league_name}</code>, <code>${tournament_name}</code>, <code>${deadline}</code>, <code>${portal_url}</code>.</p>
+    {% for entry in mail_texts %}
+    <form method="post" class="mb-4">{% csrf_token %}
+      <input type="hidden" name="purpose" value="{{ entry.purpose }}">
+      <h3 class="h6">{{ entry.text.name }}</h3>
+      <label class="form-label" for="subject-{{ entry.purpose }}">Subject</label>
+      <input class="form-control mb-2" id="subject-{{ entry.purpose }}" name="subject" value="{{ entry.text.subject }}" maxlength="255">
+      <label class="form-label" for="body-{{ entry.purpose }}">Text</label>
+      <textarea class="form-control mb-2" id="body-{{ entry.purpose }}" name="html_body" rows="6" data-rich-text="true">{{ entry.text.html_body }}</textarea>
+      <button type="submit" class="btn btn-primary">Save</button>
+      <details class="mt-2"><summary>Preview as {{ entry.preview.team.name|default:"an example team" }} would receive it</summary>
+        <p class="mb-1"><strong>Subject:</strong> {{ entry.preview.subject }}</p>
+        <div class="border rounded p-2 mb-1">{{ entry.preview.html|safe }}</div>
+        <pre class="border rounded p-2" style="white-space: pre-wrap">{{ entry.preview.plain }}</pre>
+      </details>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/quill.min.js' %}"></script>
+<script src="{% static 'js/rich_text_editor.js' %}"></script>
+{% else %}
+<p class="muted">The message texts cannot be edited on an archived tournament.</p>
+{% endif %}
+{% endblock %}

@@ -6,11 +6,11 @@
   <span class="cur">Document config</span>
 {% endblock %}
 
-{% block tournament_heading %}Document submission &middot; {{ league.abbrev }}{% endblock %}
+{% block tournament_heading %}{% if material %}{{ material_label }}{% else %}Document submission{% endif %} &middot; {% if scope_label %}{{ scope_label }}{% else %}{{ league.abbrev }}{% endif %}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_config_teams' slug=tournament.slug %}?league={{ league.abbrev }}">Per-team access &amp; links</a>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_admin' slug=tournament.slug %}">Documents hub</a>
+  {% if teams_url %}<a class="btn btn-outline-secondary" href="{{ teams_url }}">Per-team access &amp; links</a>{% endif %}
+  <a class="btn btn-outline-secondary" href="{{ hub_url }}">{% if material %}Materials hub{% else %}Documents hub{% endif %}</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -18,138 +18,66 @@
 {{ builder_blocks|json_script:"blocks-data" }}
 
 {% if read_only %}<p class="muted">This tournament is archived, so the config is read-only.</p>{% endif %}
+{% if material and not_set_up %}
+<p class="muted">This material is not set up yet. These are the starting values; nothing is created, and teams see nothing, until you save.</p>
+{% elif material %}
+<div class="panel mb-3">
+  <div class="panel-body d-flex flex-wrap gap-2 align-items-center">
+    {% for label, url in review_links %}<a class="btn btn-outline-secondary" href="{{ url }}">{{ label }}</a>{% endfor %}
+    {% if results_url %}<a class="btn btn-outline-secondary" href="{{ results_url }}">Results (hosts only)</a>{% endif %}
+    {% if not read_only and has_template_rubric %}
+      <button type="button" class="btn btn-outline-secondary" data-open-dialog="reload-rubric">Reload the 2026 rubric</button>
+      <dialog id="reload-rubric" aria-labelledby="reload-rubric-title">
+        <form method="post" class="p-3">{% csrf_token %}
+          <input type="hidden" name="action" value="load_template">
+          <h2 class="h5" id="reload-rubric-title">Reload the published 2026 rubric?</h2>
+          <p class="alert alert-danger">Replaced: rubric blocks and questions you added or changed. Removed: the reviewer assignments of blocks that go. Kept: your scoring settings.</p>
+          <button type="submit" class="btn btn-danger">Replace the rubric with the 2026 one</button>
+          <button type="button" class="btn btn-outline-secondary" data-close-dialog>Cancel</button>
+        </form>
+      </dialog>
+      <script>
+        document.querySelectorAll("[data-open-dialog]").forEach(function (b) {
+          b.addEventListener("click", function () { document.getElementById(b.dataset.openDialog).showModal(); });
+        });
+        document.querySelectorAll("[data-close-dialog]").forEach(function (b) {
+          b.addEventListener("click", function () { b.closest("dialog").close(); });
+        });
+      </script>
+    {% endif %}
+    {% if not read_only %}<a class="btn btn-outline-danger ms-auto" href="{{ delete_url }}">Delete this item</a>{% endif %}
+  </div>
+</div>
+{% endif %}
 <div class="panel mb-3">
   <div class="panel-head">
     <div class="panel-title">Settings</div>
   </div>
   <div class="panel-body">
-    <form method="post" id="document-config-form" novalidate>
+    <form method="post" id="document-config-form"{% if picker_url %} data-cabinet-picker-url="{{ picker_url }}"{% endif %} novalidate>
       {% csrf_token %}
+      {% if material %}
+        {% for field in material_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "materials/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
+      {% else %}
       {% include "tournament/_form_field.html" with field=form.enabled %}
       {% include "tournament/_form_field.html" with field=form.default_deadline %}
       {% include "tournament/_form_field.html" with field=form.max_length %}
+      {% endif %}
 
       {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
       {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
       <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
-      <div class="panel mt-3" id="{{ form.blocks_json.auto_id }}" data-block-builder{% if raw_blocks_json is not None %} data-start-json{% endif %}>
-        <div class="panel-head">
-          <div class="panel-title">Blocks &amp; questions</div>
-          <div class="d-flex gap-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle-json>Edit as JSON</button>
-            <button type="button" class="btn btn-sm btn-primary" data-add-block>+ Add block</button>
-          </div>
-        </div>
-        <div class="panel-body">
-          <div data-blocks-list></div>
-          <div data-json-fallback style="display:none;">
-            <label class="form-label">Blocks (raw JSON)</label>
-            <textarea name="blocks_json" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
-{% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
-            <div class="form-text">
-              A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...",
-              "type": "input|select|scale|picture|movie|pdf|zip|explanationOnly", "title": "...", "required": true, ...}]}].
-            </div>
-          </div>
-        </div>
-      </div>
+      {% include "rescue/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" import_teams_url=import_teams_url %}
 
-      {% if not read_only %}<button type="submit" class="btn btn-primary mt-3">Save</button>{% endif %}
+      {% if not read_only %}<button type="submit" class="btn btn-primary mt-3">{% if not_set_up %}Set up{% else %}Save{% endif %}</button>{% endif %}
     </form>
   </div>
 </div>
 
-<template data-question-template>
-  <div class="document-question-card border rounded p-3 mb-2" data-question-card>
-    <div class="row g-2 align-items-start">
-      <div class="col-md-3">
-        <label class="form-label">Type</label>
-        <select class="form-select form-select-sm" data-question-type>
-          <option value="input">Written answer</option>
-          <option value="select">Multiple choice</option>
-          <option value="scale">Scale (numeric rating)</option>
-          <option value="picture">Picture upload</option>
-          <option value="movie">Video upload</option>
-          <option value="pdf">PDF upload</option>
-          <option value="zip">Archive (zip) upload</option>
-          <option value="explanationOnly">Instructional text only (no answer)</option>
-        </select>
-      </div>
-      <div class="col-md-6">
-        <label class="form-label">Question title / text</label>
-        <input type="text" class="form-control form-control-sm" data-question-title>
-      </div>
-      <div class="col-md-2 d-flex align-items-end" data-question-required-wrap>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" data-question-required>
-          <label class="form-check-label">Required</label>
-        </div>
-      </div>
-      <div class="col-md-1 d-flex gap-1 justify-content-end align-items-end">
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="-1" title="Move up">&uarr;</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="1" title="Move down">&darr;</button>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-question title="Remove">&times;</button>
-      </div>
-    </div>
-
-    <div class="mt-2" data-type-fields-input style="display:none;">
-      <label class="form-label">Max length (characters, optional)</label>
-      <input type="number" min="1" class="form-control form-control-sm" style="max-width:10rem" data-question-max-length>
-    </div>
-
-    <div class="mt-2" data-type-fields-scale style="display:none;">
-      <div class="row g-2">
-        <div class="col-md-3">
-          <label class="form-label">Least (min)</label>
-          <input type="number" class="form-control form-control-sm" data-scale-least>
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">Most (max)</label>
-          <input type="number" class="form-control form-control-sm" data-scale-most>
-        </div>
-      </div>
-    </div>
-
-    <div class="mt-2" data-type-fields-select style="display:none;">
-      <label class="form-label">Choices</label>
-      <div data-options-list></div>
-      <button type="button" class="btn btn-sm btn-outline-secondary" data-add-option>+ Add choice</button>
-    </div>
-  </div>
-</template>
-
-<template data-option-template>
-  <div class="d-flex gap-2 align-items-center mb-1" data-option-row>
-    <input type="text" class="form-control form-control-sm" style="max-width:16rem" placeholder="Label shown to the team" data-option-label>
-    <button type="button" class="btn btn-sm btn-outline-secondary" data-move-option="-1" title="Move up">&uarr;</button>
-    <button type="button" class="btn btn-sm btn-outline-secondary" data-move-option="1" title="Move down">&darr;</button>
-    <button type="button" class="btn btn-sm btn-outline-danger" data-remove-option title="Remove">&times;</button>
-  </div>
-</template>
-
-<template data-block-template>
-  <div class="document-block-card panel mb-3" data-block-card>
-    <div class="panel-head">
-      <div class="d-flex gap-2 align-items-center flex-grow-1">
-        <span class="muted">Block</span>
-        <input type="text" class="form-control form-control-sm" style="max-width:20rem" placeholder="Block title" data-block-title>
-        <label class="d-flex align-items-center gap-1 mb-0" style="white-space:nowrap;">
-          <span class="muted" style="font-size:.8rem">Weight</span>
-          <input type="number" min="0" step="0.1" class="form-control form-control-sm" style="width:5.5rem" data-block-weight>
-        </label>
-      </div>
-      <div class="d-flex gap-1">
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="-1" title="Move up">&uarr;</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="1" title="Move down">&darr;</button>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-block title="Remove block">&times;</button>
-      </div>
-    </div>
-    <div class="panel-body">
-      <div data-questions-list></div>
-      <button type="button" class="btn btn-sm btn-primary" data-add-question>+ Add question</button>
-    </div>
-  </div>
-</template>
-
+{% if material %}<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/quill.min.js' %}"></script>
+<script src="{% static 'js/cabinet_picker.js' %}"></script>
+<script src="{% static 'js/rich_text_editor.js' %}"></script>{% endif %}
+<script src="{% static 'js/team_import.js' %}"></script>
 <script src="{% static 'js/rescue_document_builder.js' %}"></script>
 {% endblock %}

@@ -19,7 +19,7 @@ from core.models import TournamentMembership
 from core.tests.factories import (
     TournamentFactory,
 )
-from rescue.models import RescueReviewBlock
+from rescue.models import ReviewBlock
 from rescue.tests.factories import (
     RescueReviewBlockFactory,
     RescueReviewQuestionFactory,
@@ -55,6 +55,8 @@ def _valid_payload():
                     "scale_least": 1,
                     "scale_most": 6,
                     "required": True,
+                    "levels": None,
+                    "bonus": False,
                 }
             ],
         }
@@ -98,6 +100,8 @@ def test_review_config_get_seeds_context_from_existing_blocks_and_questions(clie
                     "scale_least": 1,
                     "scale_most": 6,
                     "required": True,
+                    "levels": None,
+                    "bonus": False,
                 }
             ],
         }
@@ -131,7 +135,7 @@ def test_review_config_post_valid_json_saves_and_redirects(client):
     assert resp.status_code in (302, 303)
     assert resp["Location"] == _review_config_url(tournament, league)
 
-    block = RescueReviewBlock.objects.get(league=league, client_key="b1")
+    block = ReviewBlock.objects.get(league=league, client_key="b1")
     assert block.title == "Presentation"
     assert block.weight == Decimal("2")
     question = block.questions.get(client_key="q1")
@@ -150,8 +154,8 @@ def test_review_config_post_valid_json_removes_blocks_missing_from_payload(clien
         _review_config_url(tournament, league), {"blocks_json": json.dumps(_valid_payload())}
     )
     assert resp.status_code in (302, 303)
-    assert not RescueReviewBlock.objects.filter(league=league, client_key="stale").exists()
-    assert RescueReviewBlock.objects.filter(league=league, client_key="b1").exists()
+    assert not ReviewBlock.objects.filter(league=league, client_key="stale").exists()
+    assert ReviewBlock.objects.filter(league=league, client_key="b1").exists()
 
 
 def test_review_config_post_invalid_json_rerenders_with_invalid_json_error(client):
@@ -164,7 +168,7 @@ def test_review_config_post_invalid_json_rerenders_with_invalid_json_error(clien
     errors = resp.context["errors"]
     assert any("Invalid JSON" in error for error in errors)
     assert b"data-error-summary" in resp.content
-    assert not RescueReviewBlock.objects.filter(league=league).exists()
+    assert not ReviewBlock.objects.filter(league=league).exists()
 
 
 def test_review_config_post_invalid_shape_rerenders_with_validation_errors(client):
@@ -178,7 +182,7 @@ def test_review_config_post_invalid_shape_rerenders_with_validation_errors(clien
     errors = resp.context["errors"]
     assert errors
     assert any("client_key" in error for error in errors)
-    assert not RescueReviewBlock.objects.filter(league=league).exists()
+    assert not ReviewBlock.objects.filter(league=league).exists()
 
 
 def _saved_review_block(league):
@@ -267,4 +271,4 @@ def test_review_config_judge_forbidden_post(client):
         _review_config_url(tournament, league), {"blocks_json": json.dumps(_valid_payload())}
     )
     assert resp.status_code == 403
-    assert not RescueReviewBlock.objects.filter(league=league).exists()
+    assert not ReviewBlock.objects.filter(league=league).exists()

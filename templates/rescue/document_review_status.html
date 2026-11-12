@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load document_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -8,12 +9,37 @@
 {% block tournament_heading %}Review status &middot; {{ league.abbrev }}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=league.abbrev %}">Review config</a>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=league.abbrev %}">Assignments</a>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=league.abbrev %}">Review queue</a>
+  <a class="btn btn-outline-secondary" href="{% review_url 'config' league %}">Review config</a>
+  <a class="btn btn-outline-secondary" href="{% review_url 'assignments' league %}">Assignments</a>
+  <a class="btn btn-outline-secondary" href="{% review_url 'queue' league %}">Review queue</a>
 {% endblock %}
 
 {% block tournament_content %}
+{% if conflicted_reviews %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Reviews with a conflict of interest <span class="muted">&middot; {{ conflicted_reviews|length }}</span></div>
+  </div>
+  <div class="panel-body muted">
+    These reviews were submitted before the reviewer had the conflict below. They still count in
+    the score and nothing was changed automatically.
+  </div>
+  <div class="table-wrap">
+    <table class="table table-sm" aria-label="Reviews by conflicted reviewers">
+      <thead><tr><th>Reviewer</th><th>Team</th><th>Conflict</th></tr></thead>
+      <tbody>
+        {% for item in conflicted_reviews %}
+          <tr>
+            <td>{{ item.reviewer.email }}</td>
+            <td>{{ item.team.name }}</td>
+            <td><span class="pill warn">{{ item.reasons|join:"; " }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Reviewers <span class="muted">&middot; {{ rows|length }}</span></div>

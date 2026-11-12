@@ -1,9 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz %}
+{% load static tz document_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=league.abbrev %}">Review queue</a>
+  <a href="{% review_url 'queue' league %}">Review queue</a>
   <span class="sep">/</span>
   <span class="cur">{{ team.name }}</span>
 {% endblock %}
@@ -28,41 +28,48 @@
 <link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Submission</div>
+    <div class="panel-title">Submission{% if document.late %} &middot; Latest (late){% endif %}</div>
   </div>
   <div class="panel-body">
-    {% for block in answer_blocks %}
-      <div class="mb-3">
-        <div class="fw-bold mb-2">{{ block.title }}</div>
-        {% for question in block.questions %}
-          {% if question.type != "explanationOnly" %}
-            <div class="mb-2">
-              <div class="muted">{{ question.title }}</div>
-              {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" %}
-                {% if question.file %}
-                  <a href="{% url 'rescue:document_review_file' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk file_pk=question.file.pk %}">{{ question.file.original_name }}</a>
-                {% else %}
-                  <span class="muted">No file uploaded.</span>
-                {% endif %}
-              {% elif question.type == "select" %}
-                <div>
-                  {% for opt in question.options %}{% if opt.key == question.answer %}{{ opt.label }}{% endif %}{% endfor %}
-                  {% if not question.answer %}<span class="muted">No answer.</span>{% endif %}
-                </div>
-              {% elif question.type == "input" %}
-                <div class="ql-editor p-0">{{ question.answer|default:"—"|safe }}</div>
-              {% else %}
-                <div>{{ question.answer|default:"—" }}</div>
-              {% endif %}
-            </div>
-          {% endif %}
-        {% endfor %}
-      </div>
-    {% empty %}
-      <div class="panel-empty">The submission form has no questions.</div>
-    {% endfor %}
+    {% include "rescue/_review_submission_blocks.html" with blocks=answer_blocks version=None %}
   </div>
 </div>
+{% if versions|length > 1 %}
+<div class="panel" id="versions">
+  <div class="panel-head">
+    <div class="panel-title">Versions ({{ versions|length }})</div>
+  </div>
+  <div class="panel-body">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Saved</th><th>By</th><th></th><th></th></tr></thead>
+      <tbody>
+      {% for row in versions %}
+        <tr{% if row.on_time %} class="table-success"{% endif %}>
+          <td>{% timezone tournament.timezone %}{{ row.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}</td>
+          <td>{% if row.version.saved_by %}{{ row.version.saved_by.get_full_name|default:row.version.saved_by.get_username }} (staff){% else %}Team{% endif %}</td>
+          <td>
+            {% if forloop.first %}<span class="badge text-bg-secondary">Latest</span>{% endif %}
+            {% if row.on_time %}<span class="badge text-bg-success">On-time version</span>{% endif %}
+            {% if row.version.late %}<span class="badge text-bg-warning">Late</span>{% endif %}
+          </td>
+          <td>{% if not forloop.first %}<a href="?version={{ row.version.pk }}#shown-version">Open</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% if shown_version %}
+<div class="panel" id="shown-version">
+  <div class="panel-head">
+    <div class="panel-title">Version of {% timezone tournament.timezone %}{{ shown_version.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}{% if shown_version.on_time %} &middot; On-time version{% endif %}{% if shown_version.version.late %} &middot; Late{% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% include "rescue/_review_submission_blocks.html" with blocks=shown_version.blocks version=shown_version.version %}
+  </div>
+</div>
+{% endif %}
 {% endif %}
 
 <div class="panel">
@@ -90,6 +97,27 @@
                   <div class="muted" style="font-size: .85em;">{{ row.question.description|safe }}</div>
                 {% endif %}
               </div>
+              {% if row.question.levels %}
+              <div class="col-md-4">
+                <fieldset class="level-picker" aria-label="{{ row.question.title }}">
+                  {% for level in row.question.levels %}
+                    <label class="level-option">
+                      <input type="radio" name="{{ row.question.id }}" value="{{ level.points|floatformat:'0u' }}"{% if row.value == level.points %} checked{% endif %}>
+                      {{ level.label }} <span class="text-muted">({{ level.points }})</span>
+                      {% if level.description %}<span class="d-block small text-muted">{{ level.description|linebreaksbr }}</span>{% endif %}
+                    </label>
+                  {% endfor %}
+                  {% if not row.question.required %}
+                    <label class="level-option">
+                      <input type="radio" name="{{ row.question.id }}" value=""{% if row.value is None or row.value == "" %} checked{% endif %}>
+                      No score
+                    </label>
+                  {% endif %}
+                </fieldset>
+                {% if row.errors %}<div class="text-danger">{{ row.errors|join:", " }}</div>{% endif %}
+                {% if row.question.bonus %}<div class="muted">Bonus item</div>{% endif %}
+              </div>
+              {% else %}
               <div class="col-md-2">
                 <div class="d-flex align-items-center gap-2">
                   <input
@@ -106,6 +134,7 @@
                   <div class="text-danger">{{ row.errors|join:", " }}</div>
                 {% endif %}
               </div>
+              {% endif %}
             </div>
           {% endfor %}
         </div>

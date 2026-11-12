@@ -64,9 +64,9 @@
           <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span></td>
           <td data-label="Change"><span class="activity-change">
             {% if row.entry.action == 1 and row.changes %}
-              {% for field, old, new in row.changes %}{{ field }} <span class="diff-old">{{ old }}</span> → <span class="diff-new">{{ new }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+              {% for field, old, new in row.changes %}{% if old|length > 120 or new|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} changed (long text)</summary><div>Before: <span class="diff-old">{{ old }}</span></div><div>After: <span class="diff-new">{{ new }}</span></div></details>{% else %}{{ field }} <span class="diff-old">{{ old }}</span> → <span class="diff-new">{{ new }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
             {% elif row.summary %}
-              {% for field, value in row.summary %}{{ field }} <span class="diff-new">{{ value }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
+              {% for field, value in row.summary %}{% if value|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} (long text)</summary><span class="diff-new">{{ value }}</span></details>{% else %}{{ field }} <span class="diff-new">{{ value }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
             {% else %}
               <span class="text-muted">&mdash;</span>
             {% endif %}

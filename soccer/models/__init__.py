@@ -1,6 +1,7 @@
 """Soccer models. Submodules group the tables by concern; import from here."""
 
 from core.audit import audit_register, audit_scope
+from soccer.models.awards import AwardScore
 from soccer.models.config import (
     _SOCCER_TYPE_FIELD,
     FINAL_THIRD_SIZE,
@@ -58,6 +59,7 @@ __all__ = [
     "SUPPORTED_RR_LEGS",
     "SUPPORTED_SE_BRACKET_SIZES",
     "_SOCCER_TYPE_FIELD",
+    "AwardScore",
     "FieldAvailability",
     "Inspection",
     "InspectionMeasurement",
@@ -116,6 +118,7 @@ for model, path in (
     (SoccerStageConfig, "stage__league__tournament"),
     (RefereePlanSettings, "tournament"),
     (FieldAvailability, "field__tournament"),
+    (AwardScore, "team__league__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))
 
