@@ -20,7 +20,7 @@ from core.views import (
     referee_calendar,
     referee_import,
     setup_breaks,
-    setup_inspection,
+    setup_modules,
     setup_reminders,
     setup_wizard,
     staff,
@@ -36,7 +36,7 @@ from core.views import (
     volunteer,
     volunteer_request,
 )
-from soccer.views import autoplace, fixtures, swiss
+from soccer.views import autoplace, fixtures, inspection_settings, swiss
 
 app_name = "tournament"
 
@@ -266,8 +266,11 @@ urlpatterns = [
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
     path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
     path(
-        "setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"
+        "setup/inspection/",
+        inspection_settings.InspectionSettingsView.as_view(),
+        name="setup_inspection",
     ),
+    path("setup/modules/", setup_modules.SetupModulesView.as_view(), name="setup_modules"),
     path("setup/reminders/", setup_reminders.SetupRemindersView.as_view(), name="setup_reminders"),
     path("setup/breaks/add/", setup_breaks.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
     # The addresses of the old wizard's pages, now steps inside the normal pages.
@@ -313,6 +316,11 @@ urlpatterns = [
     path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
     path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
     path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
+    path(
+        "calendar/move-column/",
+        calendar_api.CalendarMoveColumnView.as_view(),
+        name="calendar_move_column",
+    ),
     path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
     path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
     path(

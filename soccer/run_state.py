@@ -7,7 +7,7 @@ import enum
 from collections import Counter
 from dataclasses import dataclass, field
 
-from core.models import League, Stage, StageEntry
+from core.models import TIEBREAK_CRITERIA, League, Stage, StageEntry
 from soccer import ranking, standings
 from soccer.intake import places, second_cut_for
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
@@ -41,6 +41,9 @@ class CutInfo:
     nonqualifying_team_ids: tuple[int, ...]
     tied_team_ids: tuple[int, ...]
     tie_at_cut: bool
+    #: What separates the last qualifier from the first non-qualifier when it was not points,
+    #: e.g. ``goals scored`` (#432); empty when points did, or nothing is cut.
+    decided_by: str = ""
     #: The last place the "left out" stages take, drawn as a second dotted line (or ``None``).
     second_after: int | None = None
 
@@ -172,7 +175,17 @@ def cut_at(rows: list[standings.Row], capacity: int, offset: int = 0) -> CutInfo
         nonqualifying_team_ids=tuple(r.team.id for r in rows[:offset] + rows[offset + capacity :]),
         tied_team_ids=tuple(t.id for t in tied_teams),
         tie_at_cut=bool(tied_teams),
+        decided_by=_cut_decider(rows, offset + capacity),
     )
+
+
+_CRITERION_NAMES = {**TIEBREAK_CRITERIA, "seed": "start number / seed (a forced tiebreak)"}
+
+
+def _cut_decider(rows, capacity) -> str:
+    if capacity < 1 or len(rows) <= capacity:
+        return ""
+    return _CRITERION_NAMES.get(rows[capacity - 1].separated_by, "")
 
 
 def _ui_standings_for(

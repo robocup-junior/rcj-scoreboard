@@ -113,8 +113,11 @@ READ_ONLY = frozenset(
         "soccer:advance_report",
         "soccer:advance_pairings",
         "soccer:advance_placement",
+        "soccer:inspection_checklists",
         "soccer:inspection_dashboard",
         "soccer:inspection_scan_robot",
+        "soccer:inspection_profile",
+        "soccer:inspection_items",
         "soccer:robot_photo_image",
         "rescue:landing",
         "rescue:league",
@@ -160,6 +163,10 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "soccer:inspection_checklist_new",
+        "soccer:inspection_checklist_edit",
+        "soccer:inspection_checklist_copy",
+        "soccer:inspection_checklist_delete",
         "tournament:field_detail",
         "tournament:field_detail_all",
         "tournament:edit",
@@ -241,6 +248,7 @@ LOCKED = frozenset(
         "soccer:match_edit",
         "soccer:match_referee_app",
         "soccer:match_referee_app_revoke",
+        "soccer:match_inspection_confirm",
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
         "soccer:match_referee_pin",
@@ -253,17 +261,18 @@ LOCKED = frozenset(
         "soccer:advance_teams",
         "soccer:advance_seeding",
         "soccer:advance_generate",
-        "soccer:inspection_profile",
-        "soccer:inspection_items",
-        "soccer:inspection_item_update",
-        "soccer:inspection_standard_item",
         "soccer:robot_inspection",
+        "soccer:robot_inspection_clear",
+        "soccer:robot_inspection_delete",
+        "soccer:robot_rename",
+        "soccer:inspection_surplus_robots",
         "soccer:robot_module_register",
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
         "soccer:robot_photo_upload",
         "soccer:robot_photo_delete",
         "soccer:inspection_modules",
+        "tournament:setup_modules",
         "soccer:inspection_module_edit",
         "soccer:inspection_module_delete",
         "rescue:rounds",
@@ -366,6 +375,7 @@ LOCKED = frozenset(
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
         "soccer:stage_ripple",
+        "tournament:calendar_move_column",
     }
 )
 
@@ -420,6 +430,7 @@ ROOT = {
     "core:catigoal_import_confirm": R_IMPORT,
     "soccer_api:match_detail": R_NONE,
     "soccer_api:match_result": R_API,
+    "soccer_api:match_conditions": R_API,
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
     "core:notify_manage": R_PRIVACY,
@@ -884,7 +895,7 @@ VALID_WRITES = {
     ),
     "soccer:robot_photo_upload": (lambda w: {"image": _png(), "slot": "front"}, {}),
     "soccer:robot_module_register": (
-        lambda w: {"mac_address": "11:22:33:44:55:66", "module_type": "comm"},
+        lambda w: {"mac_address": "11:22:33:44:55:66"},
         {},
     ),
     # A fresh team: the world's referee is assigned against the world's match teams.

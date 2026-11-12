@@ -65,6 +65,12 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {},
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
+        "tournament:setup_inspection",
+        "soccer:inspection_checklists",
+        "soccer:inspection_checklist_new",
+        "soccer:inspection_checklist_edit",
+        "soccer:inspection_checklist_copy",
+        "soccer:inspection_checklist_delete",
         "tournament:todo_dismiss",
         "tournament:todo_restore",
         "rescue:stage_create",
@@ -76,8 +82,7 @@ EXPECTED_GATES = {
         "rescue:stage_maps_pdf",
         "soccer:inspection_profile",
         "soccer:inspection_items",
-        "soccer:inspection_item_update",
-        "soccer:inspection_standard_item",
+        "soccer:inspection_surplus_robots",
         "tournament:entry_activate",
         "tournament:entry_create",
         "tournament:entry_delete",
@@ -233,6 +238,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
         "tournament:audience_preview",
         "tournament:calendar_referees",
+        "tournament:calendar_move_column",
         "tournament:calendar",
         "tournament:calendar_data",
         "tournament:ical_link_create",
@@ -249,9 +255,14 @@ EXPECTED_GATES = {
         "soccer:robot_photo_delete",
         "soccer:robot_photo_image",
         "soccer:robot_photo_upload",
+        "soccer:robot_rename",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
+    },
+    "CapabilityRequiredMixin(SOCCER_INSPECTION_OVERRIDE)": {
+        "soccer:robot_inspection_clear",
+        "soccer:robot_inspection_delete",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_module_delete",
@@ -259,6 +270,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(GET=SOCCER_INSPECT, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_modules",
+        "tournament:setup_modules",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
         "rescue:volunteers",
@@ -347,8 +359,6 @@ EXPECTED_GATES = {
         "tournament:ical_link_revoke",
         "tournament:ical_link_rotate",
         "tournament:schedule_settings",
-        "tournament:notification_settings",
-        "tournament:team_event_people",
         "tournament:referee_join_code",
         "tournament:setup",
         "tournament:setup_checklist_toggle",
@@ -358,11 +368,12 @@ EXPECTED_GATES = {
         "tournament:setup_plans",
         "tournament:setup_review",
         "tournament:setup_venue",
+        "tournament:notification_settings",
+        "tournament:team_event_people",
         "tournament:setup_move",
         "tournament:stage_series",
         "tournament:join_settings",
         "tournament:setup_breaks_add",
-        "tournament:setup_inspection",
         "tournament:notification_reminders",
         "tournament:setup_reminders",
     },
@@ -393,6 +404,7 @@ EXPECTED_GATES = {
         "soccer:match_referee_app_revoke",
         "soccer:match_code_redirect",
         "soccer:match_code_redirect_path",
+        "soccer:match_inspection_confirm",
     },
     "MatchEditAccessMixin(has_required_role=_RefereeAssignmentView)": {
         "soccer:match_referee_assign",
@@ -486,6 +498,7 @@ EXPECTED_GATES = {
         "materials:my_reviews",
         "soccer_api:match_detail",
         "soccer_api:match_result",
+        "soccer_api:match_conditions",
     },
 }
 

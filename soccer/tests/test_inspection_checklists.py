@@ -102,3 +102,18 @@ def test_an_item_key_is_unique_within_its_checklist(tournament):
         tournament=tournament, name="Other", league_type="soccer"
     )
     other.items.create(key="dimensions_ok", label="same key, another list", kind="bool")
+
+
+def test_a_choice_item_keeps_its_answers_and_the_ones_that_pass(tournament):
+    checklist = seed_checklist(tournament, "vision")
+    kicker = checklist.items.get(key="kicker_compliant")
+    assert kicker.kind == "choice"
+    assert [value for value, _ in kicker.choices] == ["yes", "no", "none"]
+    assert set(kicker.passing) == {"yes", "none"}
+    assert kicker.criterion() == next(
+        c for c in template_for("vision") if c.key == "kicker_compliant"
+    )
+    version = checklist.current_version()
+    assert any(
+        c.key == "kicker_compliant" and c.passing == {"yes", "none"} for c in version.criteria()
+    )

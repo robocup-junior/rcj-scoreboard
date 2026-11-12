@@ -106,7 +106,7 @@ def test_top_k_of_each_group_takes_the_best_of_every_group(soccer_league):
     groups_stage, finals = soccer_league.stages.order_by("order")
     assert finals.soccer_config.takes_to_place == 4  # 2 per group x 2 groups
     _play_groups(groups_stage)
-    rows, _ = auto_seed.source_ranking(groups_stage)
+    rows = auto_seed.source_ranking(groups_stage)
     # Firsts of the groups come before the seconds: seeds 1 and 2, then the two runners-up.
     assert [row.team.seed for row in rows[:2]] == [1, 2]
     assert sorted(row.team.seed for row in rows[2:4]) == [3, 4]
@@ -214,7 +214,7 @@ def test_a_group_less_entry_does_not_rank_every_team_twice(soccer_league):
     _play_groups(groups_stage)
     extra = TeamFactory(league=soccer_league, name="Late", seed=9)
     StageEntry.objects.create(stage=groups_stage, team=extra, group=None)
-    rows, _ = auto_seed.source_ranking(groups_stage)
+    rows = auto_seed.source_ranking(groups_stage)
     teams = [row.team.pk for row in rows]
     assert len(teams) == len(set(teams)) == 8
     assert [r.rank for r in rows] == list(range(1, 9))

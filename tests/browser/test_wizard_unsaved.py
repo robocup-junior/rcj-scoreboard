@@ -24,16 +24,27 @@ def reminders_page(host_page, smoke):
 
 def edit_reminders(page):
     page.locator('[data-reminder-row] input[type="number"]').first.fill("23")
-    page.get_by_role("button", name="Finish setup", exact=True).click()
+    page.locator("form[data-wizard-continue] button").click()
     expect(page.locator("[data-wizard-dialog]")).to_be_visible()
 
 
-def test_finish_saves_settings_and_reminder_rows(host_page, smoke):
+def finish_modules(page, smoke):
+    page.wait_for_url(
+        "**" + reverse("tournament:setup_modules", kwargs={"slug": smoke.tournament.slug})
+    )
+    page.get_by_role("button", name="Finish setup", exact=True).click()
+    page.wait_for_url("**/#todo")
+    smoke.tournament.refresh_from_db()
+    assert wizard.status(smoke.tournament, "modules") == wizard.DONE
+    assert smoke.tournament.setup_wizard["closed"] is True
+
+
+def test_continue_then_finish_saves_settings_and_reminder_rows(host_page, smoke):
     page = reminders_page(host_page, smoke)
     page.locator("#id_reply_to").fill("wizard@example.test")
     edit_reminders(page)
     page.locator("[data-wizard-save]").click()
-    page.wait_for_url("**/#todo")
+    finish_modules(page, smoke)
     smoke.tournament.refresh_from_db()
     assert wizard.status(smoke.tournament, "remind") == wizard.DONE
     rule = ReminderRule.objects.get(
@@ -53,7 +64,7 @@ def test_stay_keeps_dirty_reminders_on_the_page(host_page, smoke):
     assert wizard.status(smoke.tournament, "remind") != wizard.DONE
 
 
-def test_failed_api_save_keeps_finish_from_advancing(host_page, smoke):
+def test_failed_api_save_keeps_continue_from_advancing(host_page, smoke):
     page = reminders_page(host_page, smoke)
     page.route(
         "**/setup/reminders/",
@@ -94,7 +105,7 @@ def test_slug_save_uses_the_updated_move_and_return_destination(host_page, smoke
     assert smoke.tournament.setup_wizard.get("closed", False) is close
 
 
-def test_finish_saves_reminders_before_required_enable_confirmation(host_page, smoke):
+def test_continue_saves_reminders_before_required_enable_confirmation(host_page, smoke):
     from core.models import NotificationSettings
 
     config = NotificationSettings.objects.create(tournament=smoke.tournament, enabled=False)
@@ -118,7 +129,7 @@ def test_finish_saves_reminders_before_required_enable_confirmation(host_page, s
     expect(page.locator("[data-rem-now]")).to_contain_text("Now in effect")
     config.refresh_from_db()
     assert config.enabled
-    page.get_by_role("button", name="Finish setup", exact=True).click()
-    page.wait_for_url("**/#todo")
+    page.locator("form[data-wizard-continue] button").click()
+    finish_modules(page, smoke)
     rule.refresh_from_db()
     assert rule.reminders == [{"before": 23}, {"before": 10}, {"before": 5}]

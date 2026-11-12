@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import json
 import logging
 
@@ -33,6 +34,7 @@ MATCH_RESULT_AUDIT_FIELDS = (
     "away_confirmed",
     "reported_by_id",
     "reported_at",
+    "device_submitted_at",
     # Not ``version``: Match is audit-registered with exclude_fields=["version"].
     "updated_at",
 )
@@ -139,7 +141,9 @@ def log_result_change(match, before, actor, *, additional_data=None):
     )
 
 
-def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
+def commit_match_result_cas(
+    *, match, payload, submitted_version, actor, extra_filters=None, audit_extra=None
+):
     """``UPDATE ... WHERE pk AND version``; on success refresh ``match``, audit, return True.
 
     Raises ``core.archive.TournamentArchived`` when the tournament, read under its row
@@ -156,7 +160,7 @@ def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_f
         if Match.objects.filter(**filters).update(**payload) != 1:
             return False
         match.refresh_from_db()
-        log_result_change(match, before, actor)
+        log_result_change(match, before, actor, additional_data=audit_extra)
     return True
 
 
@@ -173,6 +177,7 @@ def cleared_payload(status=Match.Status.SCHEDULED, **overrides):
         "away_confirmed": False,
         "reported_by": None,
         "reported_at": None,
+        "device_submitted_at": None,
         "version": F("version") + 1,
         "updated_at": timezone.now(),
         **overrides,
@@ -180,12 +185,27 @@ def cleared_payload(status=Match.Status.SCHEDULED, **overrides):
 
 
 def completion_payload(
-    match, home_goals, away_goals, comment, reporter, *, home_confirmed=False, away_confirmed=False
+    match,
+    home_goals,
+    away_goals,
+    comment,
+    reporter,
+    *,
+    home_confirmed=False,
+    away_confirmed=False,
+    home_points=None,
+    away_points=None,
+    device_submitted_at=None,
 ):
-    """CAS payload completing ``match`` with a score; points follow the league's scheme."""
-    home_points, away_points = Match.auto_points_for(
-        home_goals, away_goals, match.stage.league.scoring()
-    )
+    """CAS payload completing ``match`` with a score.
+
+    Points follow the league's scheme from the ACTUAL goals unless both are given (a result
+    awarded by hand; ``result_warnings`` asks for a confirmation when they disagree, #433).
+    """
+    if home_points is None or away_points is None:
+        home_points, away_points = Match.auto_points_for(
+            home_goals, away_goals, match.stage.league.scoring()
+        )
     payload = cleared_payload(
         Match.Status.COMPLETED,
         home_goals=home_goals,
@@ -196,6 +216,7 @@ def completion_payload(
         home_confirmed=home_confirmed,
         away_confirmed=away_confirmed,
         reported_by=reporter,
+        device_submitted_at=device_submitted_at,
     )
     payload["reported_at"] = payload["updated_at"]
     return payload
@@ -286,3 +307,50 @@ def parse_score_fields(body, errors):
     elif "\x00" in comment:
         errors["comment"] = ["must not contain NUL bytes"]
     return home, away, version, comment.strip()[:2000]
+
+
+def parse_device_time(raw):
+    """The submitting device's clock as an aware UTC datetime, or None.
+
+    Optional and advisory: a missing, non-string, naive (no offset) or unparseable value is
+    ignored, never an error. ISO-8601 with an offset, e.g. ``2026-11-03T14:05:09+01:00`` or ``...Z``.
+    """
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > 64:
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(raw.strip())
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return None
+        return parsed.astimezone(datetime.UTC)
+    except ValueError, OverflowError:
+        return None
+
+
+def parse_optional_points(body, errors):
+    """``(home_points, away_points)``: both absent -> ``(None, None)``; one alone is an error."""
+    raw = [body.get("home_points"), body.get("away_points")]
+    if all(v in (None, "") for v in raw):
+        return None, None
+    if any(v in (None, "") for v in raw):
+        errors["__all__"] = ["home_points and away_points must be given together"]
+        return None, None
+    home = coerce_nonneg_int(raw[0], "home_points", errors)
+    away = coerce_nonneg_int(raw[1], "away_points", errors)
+    return home, away
+
+
+def parse_confirmed(body) -> list[str]:
+    """Warning codes the caller says it confirmed (``confirm`` list, or comma-separated)."""
+    raw = body.get("confirm") if hasattr(body, "get") else None
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if hasattr(body, "getlist") and not isinstance(raw, list):
+        raw = body.getlist("confirm")
+    if not isinstance(raw, list):
+        return []
+    return [c.strip() for c in raw if isinstance(c, str) and c.strip()]
+
+
+def confirmation_audit(codes):
+    """The audit-log extra recording which warnings the user explicitly confirmed."""
+    return {"confirmed_warnings": sorted(codes)} if codes else None

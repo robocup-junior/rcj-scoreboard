@@ -43,7 +43,7 @@ def _local(tournament, moment):
 
 
 def test_there_are_eleven_steps_and_inspection_and_hand_ins_are_two_of_them():
-    assert len(wizard.STEPS) == 11
+    assert len(wizard.STEPS) == 12
     keys = list(wizard.KEYS)
     assert keys.index("inspect") + 1 == keys.index("handin") < keys.index("remind")
     assert wizard.step_for_page("materials:hub") == "handin"
@@ -64,7 +64,7 @@ def test_the_calendar_page_carries_the_pre_create_panel_on_this_step_only(host_c
     _at(started, "breaks")
     response = host_client.get(page)
     html = response.content.decode()
-    assert "data-wizard-bar" in html and "Step 7 of 11: Breaks and ceremonies" in html
+    assert "data-wizard-bar" in html and "Step 7 of 12: Breaks and ceremonies" in html
     assert "data-breaks-panel" in html
     assert 'data-compact="1"' in html  # the component, compact
     assert 'data-view-btn="list"' in html  # with the Calendar | List toggle
@@ -178,7 +178,7 @@ def test_the_stage_page_lists_each_stage_with_its_fixtures_page(host_client, sta
     assert "Schedule the fixtures on the calendar" in html
     fixtures = _url("entry_list", started, abbrev="SV", pk=stage.pk)
     assert fixtures in html
-    assert "Step 9 of 11: Stage plans" not in html  # the label is the step's own
+    assert "Step 9 of 12: Stage plans" not in html  # the label is the step's own
     assert "Schedule automatically" in html
 
 
@@ -200,58 +200,66 @@ def two(started):
     return sv, rl
 
 
-def test_every_inspection_mode_is_offered_for_every_league(host_client, started, two):
+def _checklist(tournament, name="Entry checklist", template="vision"):
+    from soccer.inspection_checklists import seed_checklist
+
+    return seed_checklist(tournament, template, name)
+
+
+def _add_point(host_client, tournament, league, checklist, name="Check-in", moment="check_in"):
+    return host_client.post(
+        _url("setup_inspection", tournament),
+        {
+            "action": "add_point",
+            "league": league.abbrev,
+            "name": name,
+            "moment": moment,
+            "checklist": checklist.pk,
+        },
+    )
+
+
+def test_every_league_gets_a_block_with_an_add_button_rescue_included(host_client, started, two):
     _at(started, "inspect")
     response = host_client.get(_url("setup_inspection", started))
     html = response.content.decode()
-    assert "Step 9 of 11: Inspection" in html
-    rows = {row["league"].abbrev: row for row in response.context["rows"]}
-    assert [value for value, _label, _on, _hint in rows["SV"]["choices"]] == [
-        "vision",
-        "infrared",
-        "entry_sk",
-        "entry_ir",
-    ]
-    assert [value for value, _label, _on, _hint in rows["RL"]["choices"]] == ["rescue"]
-    assert 'value="none"' in html and "Not inspected here" in html
-    assert (
-        reverse("soccer:inspection_profile", kwargs={"slug": started.slug, "abbrev": "SV"}) in html
-    )
+    assert "Step 9 of 12: Inspection" in html
+    blocks = {b["league"].abbrev: b for b in response.context["blocks"]}
+    assert set(blocks) == {"SV", "RL"}
+    assert html.count("+ Add inspection point") == 2
+    assert html.count("No inspection points.") == 2
+    assert "Inspection profile" not in html and "Module registry" not in html
+    assert "Not inspected here" not in html
 
 
-def test_choosing_a_mode_saves_the_leagues_profile_with_the_profile_form(host_client, started, two):
+def test_adding_a_point_makes_the_leagues_profile(host_client, started, two):
     sv, rl = two
-    host_client.post(
-        _url("setup_inspection", started), {"mode__SV": "infrared", "mode__RL": "rescue"}
-    )
+    checklist = _checklist(started)
+    _add_point(host_client, started, sv, checklist)
+    _add_point(host_client, started, rl, _checklist(started, "Rescue checklist", "rescue"))
     profile = LeagueInspectionProfile.objects.get(league=sv)
-    assert profile.category == "infrared" and profile.robots_per_team == 2
-    rescue = LeagueInspectionProfile.objects.get(league=rl)
-    assert rescue.category == "rescue" and rescue.robots_per_team == 1
-    host_client.post(_url("setup_inspection", started), {"mode__SV": "entry_sk"})
-    profile.refresh_from_db()
-    assert (profile.category, profile.robots_per_team) == ("entry_sk", 1)  # 1v1
-    assert LeagueInspectionProfile.objects.filter(league=sv).count() == 1
+    assert (profile.mode, profile.robots_per_team) == ("once", 2)
+    assert LeagueInspectionProfile.objects.get(league=rl).robots_per_team == 1
 
 
-def test_not_inspected_switches_inspection_off_also_when_a_profile_exists(
-    host_client, started, two
-):
+def test_removing_the_last_point_switches_inspection_off(host_client, started, two):
     sv, _ = two
-    host_client.post(_url("setup_inspection", started), {"mode__SV": "none"})
-    assert not LeagueInspectionProfile.objects.filter(league=sv).exists()
-    host_client.post(_url("setup_inspection", started), {"mode__SV": "infrared"})
-    host_client.post(_url("setup_inspection", started), {"mode__SV": "none"})
+    _add_point(host_client, started, sv, _checklist(started))
+    point = sv.inspection_points.get()
+    host_client.post(
+        _url("setup_inspection", started),
+        {"action": "remove_point", "league": "SV", "point": point.pk},
+    )
     assert not LeagueInspectionProfile.objects.filter(league=sv).exists()  # V5-19
+    assert not sv.inspection_points.exists()
 
 
-def test_the_profile_page_goes_back_to_the_step_inside_the_wizard(host_client, started, two):
+def test_the_old_profile_page_goes_to_the_step(host_client, started, two):
     _at(started, "inspect")
     url = reverse("soccer:inspection_profile", kwargs={"slug": started.slug, "abbrev": "SV"})
-    page = host_client.get(url).content.decode()
-    assert "data-wizard-bar" in page and "not part of the setup wizard" not in page
-    response = host_client.post(url, {"category": "vision", "robots_per_team": 2})
-    assert response.status_code == 302 and response["Location"] == _url("setup_inspection", started)
+    response = host_client.get(url)
+    assert response.status_code == 302
+    assert response["Location"] == _url("setup_inspection", started) + "#insp-SV"
 
 
 def test_inspection_warns_when_leagues_were_skipped(host_client, started):
@@ -261,7 +269,7 @@ def test_inspection_warns_when_leagues_were_skipped(host_client, started):
     assert "wizard-warning" in html and "was skipped" in html
 
 
-def test_the_inspection_page_is_for_hosts_only(client_for, started):
+def test_the_inspection_page_is_for_those_who_configure_leagues(client_for, started):
     assert_access(
         client_for, _url("setup_inspection", started), anon=404, viewer=403, scorer=403, host=200
     )
@@ -275,7 +283,7 @@ def test_the_hand_in_step_is_the_materials_page_with_no_frame_of_its_own(host_cl
     _at(started, "handin")
     html = host_client.get(url).content.decode()
     # The wizard shows the same view with its header prompts (MAT-C b): no guide above it.
-    assert "Step 10 of 11: Documents" in html
+    assert "Step 10 of 12: Documents" in html
     assert "data-handin-guide" not in html and "in five parts" not in html
     assert "Add item" in html  # the page's own item rows are there
     assert 'aria-label="Documents"' in html  # and its tab bar
@@ -309,7 +317,7 @@ def test_a_wide_item_page_carries_the_hand_in_step_bar(host_client, started, two
     _at(started, "handin")
     url = reverse("materials:config_wide", kwargs={"slug": started.slug, "pk": item.pk})
     html = host_client.get(url).content.decode()
-    assert "Step 10 of 11: Documents" in html
+    assert "Step 10 of 12: Documents" in html
 
 
 def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, started):
@@ -330,7 +338,7 @@ def test_hand_ins_warn_without_leagues_and_skipping_never_blocks(host_client, st
 def test_the_reminders_step_is_the_notification_page_with_the_editor(host_client, started):
     _at(started, "remind")
     html = host_client.get(_url("notification_settings", started)).content.decode()
-    assert "Step 11 of 11: Reminders" in html
+    assert "Step 11 of 12: Reminders" in html
     assert "reminders-title" in html and "data-rem-category" in html and "data-rem-tree" in html
     assert "digest" not in html.lower()
 
@@ -425,22 +433,17 @@ def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
 def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
     host_client, started, two
 ):
-    # V5-29 / V5-7: a mode the league cannot have is refused with an error message.
+    # V5-29 / V5-7: a robots number outside 1 to 10 is refused with an error message.
+    sv, _ = two
+    _add_point(host_client, started, sv, _checklist(started))
     response = host_client.post(
         _url("setup_inspection", started),
-        {"mode__SV": "rescue"},
+        {"action": "save_robots", "robots__SV": "11"},
         HTTP_X_REQUESTED_WITH="wizard",
     )
     assert response["X-Wizard-Saved"] == "0"
     assert response["X-Wizard-Location"] == _url("setup_inspection", started)
-    assert not LeagueInspectionProfile.objects.filter(league=two[0]).exists()
-
-
-def test_each_inspection_choice_has_a_one_line_hint(host_client, started):
-    LeagueFactory(tournament=started, abbrev="SV", name="Soccer Vision", league_type="soccer")
-    html = host_client.get(_url("setup_inspection", started)).content.decode()
-    assert "For Soccer Infrared" in html and "For Soccer Entry Infrared" in html
-    assert "This matches the league" in html
+    assert LeagueInspectionProfile.objects.get(league=sv).robots_per_team == 2
 
 
 def test_the_lines_have_editable_lengths(host_client, started):

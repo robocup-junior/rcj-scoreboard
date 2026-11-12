@@ -482,6 +482,7 @@ class CalendarData:
             "paint": self._url("tournament:calendar_paint"),
             "publishDrafts": self._url("tournament:team_event_publish"),
             "reminders": self._url("tournament:calendar_reminders"),
+            "moveColumn": self._url("tournament:calendar_move_column"),
         }
 
     def build(self) -> dict:

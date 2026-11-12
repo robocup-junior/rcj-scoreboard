@@ -1,5 +1,6 @@
 """Token-authenticated referee API; shapes and status codes are a contract with the app."""
 
+import datetime
 import hashlib
 import json
 from dataclasses import dataclass
@@ -15,20 +16,19 @@ from django_ratelimit.decorators import ratelimit
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
 from core.ratelimit import client_ip
-from soccer.inspection import (
-    team_inspection_notes,
-    team_inspection_robots,
-    team_inspection_status,
-    tournament_today,
-)
+from soccer.inspection import confirm_conditions, robots_per_team
+from soccer.inspection_notices import notices_for_league
+from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_timing
+from soccer.scoring import result_warnings
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
     completion_payload,
     current_state,
     invalid_response,
+    parse_device_time,
     parse_json_body,
     parse_score_fields,
     resolve_downstream_placeholders_best_effort,
@@ -116,6 +116,8 @@ class _Submission:
     away_confirmed: bool
     actual_modules_present: bool
     actual_modules: dict
+    # Optional device clock; not part of the request hash, so a retry with another clock replays.
+    device_submitted_at: datetime.datetime | None = None
 
     @classmethod
     def parse(cls, body):
@@ -147,6 +149,7 @@ class _Submission:
             away_confirmed=confirmed["away"],
             actual_modules_present=present,
             actual_modules=modules,
+            device_submitted_at=parse_device_time(body.get("device_submitted_at")),
         ), errors
 
     @property
@@ -197,31 +200,80 @@ def _team_module_macs(team):
         return []
     by_robot = {}
     for mac, number in (
-        Module.objects.filter(
-            robot__team=team, module_type="comm", robot__number__lte=profile.robots_per_team
-        )
+        Module.objects.filter(robot__team=team, robot__number__lte=robots_per_team(profile))
         .order_by("robot__number", "mac_address")
         .values_list("mac_address", "robot__number")
     ):
         by_robot.setdefault(number, mac)
-    return [by_robot.get(n, "") for n in range(1, profile.robots_per_team + 1)]
+    return [by_robot.get(n, "") for n in range(1, robots_per_team(profile) + 1)]
+
+
+def _checklist_payload(inspection):
+    """The checklist version an inspection was recorded against, or ``None`` (recorded before
+    checklists were pinned, or no inspection)."""
+    version = inspection.checklist_version if inspection is not None else None
+    if version is None:
+        return None
+    return {"name": version.checklist.name, "version": version.number}
+
+
+def _block_payload(match):
+    """The pre-kick-off block as the app reads it (``blocked`` only when no robot can play)."""
+    blocks = match_block(match)
+    payload = {
+        "home_inspection_conditions": [],
+        "away_inspection_conditions": [],
+        "blocked": any(block.blocked for block in blocks),
+        "block_message": block_message(blocks),
+    }
+    for block in blocks:
+        payload[f"{block.side}_inspection_conditions"] = [
+            {"id": c.pk, "robot": robot.number, "text": c.text, "met": c.is_met}
+            for robot in block.cant_play
+            for c in robot.open_conditions
+        ]
+    return payload
 
 
 def _match_payload(match):
     tournament = match.stage.league.tournament
     timing = effective_match_timing(match)
-    today = tournament_today(tournament)
+    clearances = match_clearances([match])
     payload = {"match_code": match.code, "match_number": match.number}
+    mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):
         team = side_team(match, side)
+        clearance = clearances.get((match.pk, side))
+        mode = mode or (clearance.mode if clearance else None)
         payload[f"{side}_team"] = team.name if team else None
         payload[f"{side}_module_macs"] = _team_module_macs(team) if team else []
-        payload[f"{side}_inspection_status"] = (
-            team_inspection_status(team, today) if team else "missing"
+        payload[f"{side}_inspection_status"] = clearance.status if clearance else "missing"
+        payload[f"{side}_inspection_notes"] = (
+            [{"robot": r.number, "note": r.note} for r in clearance.robots if r.note]
+            if clearance
+            else []
         )
-        payload[f"{side}_inspection_notes"] = team_inspection_notes(team, today) if team else []
-        payload[f"{side}_inspection_robots"] = team_inspection_robots(team, today) if team else []
+        payload[f"{side}_inspection_robots"] = (
+            [
+                {
+                    "robot": r.number,
+                    "status": r.status,
+                    "note": r.note,
+                    "can_play": r.can_play,
+                    "needs": [str(need) for need in r.needs],
+                    "pregame_inspected": r.pregame_inspected,
+                    "checklist": _checklist_payload(r.inspection),
+                }
+                for r in clearance.robots
+            ]
+            if clearance
+            else []
+        )
+        payload[f"{side}_can_play"] = clearance.can_play if clearance else True
+    payload["inspection_mode"] = mode
+    payload["inspection_notices"] = notices_for_league(match.stage.league)
+    payload.update(_block_payload(match))
     payload.update(
         field=match.field.short_name if match.field_id else None,
         # Deprecated alias of ``field``: soccer-referee-app still reads ``venue``.
@@ -248,6 +300,46 @@ class MatchDetailAPIView(View):
         if refusal is not None:
             return refusal
         return _json(200, ok=True, **_match_payload(token.match))
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class MatchConditionsAPIView(View):
+    """Confirm open inspection conditions of this match's teams before kick-off.
+
+    Body: ``{"conditions": [id, ...]}`` (ids from ``*_inspection_conditions``). Unknown ids,
+    other matches' conditions and met ones are ignored. Idempotent: repeating it confirms
+    nothing new. It does not use up the token.
+    """
+
+    @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="POST", block=False))
+    @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="POST", block=False))
+    def post(self, request):
+        token, refusal = _authenticate(request)
+        if refusal is not None:
+            return refusal
+        body = parse_json_body(request)
+        ids = body.get("conditions") if isinstance(body, dict) else None
+        if not isinstance(ids, list) or not all(
+            isinstance(i, int) and not isinstance(i, bool) for i in ids
+        ):
+            return invalid_response({"conditions": ["must be a list of ids"]})
+        match = token.match
+        marker = {"via_token": {"id": token.pk, "match": match.code}}
+        try:
+            with (
+                audit_context(actor=token.created_by, additional_data=marker),
+                transaction.atomic(),
+            ):
+                lock_tournament(match.stage.league.tournament_id)
+                if _lock_token(token).revoked_at is not None:
+                    return _json(401, ok=False, reason="unauthorized")
+                match.refresh_from_db()
+                if match.status != Match.Status.SCHEDULED:
+                    return _json(409, ok=False, reason="terminal")
+                confirmed = confirm_conditions(match, ids, user=token.created_by, via="app")
+        except TournamentArchived:
+            return _json(423, ok=False, reason="archived")
+        return _json(200, ok=True, confirmed=confirmed, **_block_payload(match))
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -300,6 +392,8 @@ class MatchResultAPIView(View):
             return _json(409, ok=False, reason="consumed", current=current_state(current))
 
         match = token.match
+        # Informational only: the app may still send a score for a blocked robot's team.
+        warning = block_message(match_block(match))
         payload = completion_payload(
             match,
             sub.home,
@@ -308,13 +402,14 @@ class MatchResultAPIView(View):
             token.created_by,
             home_confirmed=sub.home_confirmed,
             away_confirmed=sub.away_confirmed,
+            device_submitted_at=sub.device_submitted_at,
         )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
             return invalid_response({k: list(v) for k, v in model_errors.items()})
 
         if self._commit(match, payload, sub.version, token):
-            response = self._finalize(token, match, sub)
+            response = self._finalize(token, match, sub, warning)
         else:
             response = self._recover_after_cas_miss(token, match, sub)
         return response if response is not None else self._classify_failure(match)
@@ -361,13 +456,25 @@ class MatchResultAPIView(View):
                 extra_filters=SCHEDULED_WITH_TEAMS,
             )
 
-    def _finalize(self, token, match, sub):
+    def _finalize(self, token, match, sub, warning=""):
         """Propagate, consume the token and record the reply; None if consumed concurrently."""
         propagation_failed = not resolve_downstream_placeholders_best_effort(
             match, actor=token.created_by, expected_feeder_version=match.version
         )
         auto_pair_next_round(match, actor=token.created_by)
         out = result_body(match, propagation_failed, confirmations=True)
+        if warning:
+            out["inspection_warning"] = warning
+        # Advisory only (#433): the result is already saved; the app may show these to the referee.
+        # The API takes no points, so the saved points are always the scheme's own and only
+        # ``at_cap`` can fire here; ``points_mismatch`` is for hand-awarded results on the desk.
+        out["warnings"] = result_warnings(
+            match.stage.league.scoring(),
+            match.home_goals,
+            match.away_goals,
+            match.home_points,
+            match.away_points,
+        )
         recorded = self._record(token, sub.idem, sub.request_hash, 200, out)
         if recorded is None:
             return None

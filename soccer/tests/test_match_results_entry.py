@@ -623,6 +623,29 @@ def test_jump_get_ignores_other_tournaments_matches(scorer_client, tournament):
     assert _message_texts(response) == [f"There is no match {foreign.code} in this tournament."]
 
 
+def test_jump_number_opens_the_match_whatever_league_it_is_in(scorer_client, tournament, stage):
+    """Numbers are unique in the tournament (ID-1): no league is needed to read one."""
+    ir_match = MatchFactory(stage=stage)
+    other = LeagueFactory(tournament=tournament, abbrev="OTHER")
+    other_match = MatchFactory(stage=StageFactory(league=other))
+    assert ir_match.number != other_match.number
+
+    assert _jump(scorer_client, tournament, code=str(ir_match.number))["Location"] == _edit_url(
+        ir_match
+    )
+    assert _jump(scorer_client, tournament, code=f"#{other_match.number}")["Location"] == _edit_url(
+        other_match
+    )
+
+
+def test_jump_number_with_no_match_says_so(scorer_client, tournament, stage):
+    MatchFactory(stage=stage)
+
+    response = _jump(scorer_client, tournament, code="99")
+
+    assert _message_texts(response) == ["There is no match 99 in this tournament."]
+
+
 def _topbar_of(response):
     return _topbar_of_content(response.content.decode())
 
@@ -974,3 +997,17 @@ def test_js_swaps_unlocked_rows_and_counts_them_once():
     unlock = src.split("function unlockRows", 1)[1].split("\n  }\n", 1)[0]
     assert "is-locked" in unlock  # only waiting rows are swapped; other codes are ignored
     assert 'matches("form.mre-row")) setRemaining(1)' in unlock
+
+
+def test_json_stores_the_device_time_and_ignores_a_bad_one(scorer_client, scorer, match):
+    stamp = "2026-11-03T14:05:09+01:00"
+    assert _post(scorer_client, match, _score(match, device_submitted_at=stamp)).status_code == 200
+    match.refresh_from_db()
+    assert match.device_submitted_at == dt.datetime(2026, 11, 3, 13, 5, 9, tzinfo=dt.UTC)
+
+
+def test_json_ignores_a_device_time_without_offset(scorer_client, scorer, match):
+    body = _score(match, device_submitted_at="2026-11-03T14:05:09")
+    assert _post(scorer_client, match, body).status_code == 200
+    match.refresh_from_db()
+    assert match.device_submitted_at is None

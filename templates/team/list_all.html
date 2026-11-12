@@ -85,6 +85,8 @@
                 <td data-label="Inspection today">
                   {% if team.inspection_status == "ok" %}<span class="pill ok">Passed</span>
                   {% elif team.inspection_status == "failed" %}<span class="pill danger">Failed</span>
+                  {% elif team.inspection_status == "conditional" %}<span class="pill warn">Conditional (open)</span>
+                  {% elif team.inspection_status == "pregame" %}<span class="pill mute">Inspection before each match</span>
                   {% else %}<span class="pill mute">Not inspected</span>{% endif %}
                 </td>
               {% endif %}

@@ -10,6 +10,7 @@ from soccer.views import (
     award_ranking,
     display,
     inspection,
+    inspection_checklists,
     match_edit,
     progress,
     public_schedule,
@@ -49,6 +50,11 @@ match_patterns = [
         match_edit.MatchRefereePinView.as_view(),
         name="match_referee_pin",
     ),
+    path(
+        "inspection/confirm/",
+        match_edit.MatchInspectionConfirmView.as_view(),
+        name="match_inspection_confirm",
+    ),
     path("result.json", results_entry.MatchResultJSONView.as_view(), name="match_result_json"),
     # GET on /confirm/ renders the confirmation, POST on /reopen/ performs it.
     path("reopen/", match_edit.MatchReopenView.as_view(), name="match_reopen"),
@@ -69,6 +75,17 @@ robot_patterns = [
         "modules/<int:module_pk>/detach/",
         inspection.RobotModuleDetachView.as_view(),
         name="robot_module_detach",
+    ),
+    path("rename/", inspection.RobotRenameView.as_view(), name="robot_rename"),
+    path(
+        "inspection/delete/",
+        inspection.RobotInspectionDeleteView.as_view(),
+        name="robot_inspection_delete",
+    ),
+    path(
+        "inspection/clear/",
+        inspection.RobotInspectionClearView.as_view(),
+        name="robot_inspection_clear",
     ),
     path("photos/", inspection.RobotPhotoUploadView.as_view(), name="robot_photo_upload"),
     path(
@@ -98,23 +115,18 @@ league_patterns = [
     ),
     path(
         "inspection/profile/",
-        inspection.LeagueInspectionProfileView.as_view(),
+        inspection._InspectionSettingsRedirect.as_view(),
         name="inspection_profile",
     ),
     path(
         "inspection/items/",
-        inspection.InspectionItemsView.as_view(),
+        inspection._InspectionSettingsRedirect.as_view(),
         name="inspection_items",
     ),
     path(
-        "inspection/items/standard/",
-        inspection.InspectionStandardItemView.as_view(),
-        name="inspection_standard_item",
-    ),
-    path(
-        "inspection/items/<int:pk>/",
-        inspection.InspectionItemUpdateView.as_view(),
-        name="inspection_item_update",
+        "inspection/surplus-robots/",
+        inspection.InspectionSurplusRobotsView.as_view(),
+        name="inspection_surplus_robots",
     ),
     path(
         "inspection/scan/",
@@ -221,6 +233,31 @@ urlpatterns = [
     ),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("inspection/modules/", inspection.ModuleRegistryView.as_view(), name="inspection_modules"),
+    path(
+        "inspection/checklists/",
+        inspection_checklists.ChecklistListView.as_view(),
+        name="inspection_checklists",
+    ),
+    path(
+        "inspection/checklists/new/<str:kind>/",
+        inspection_checklists.ChecklistCreateView.as_view(),
+        name="inspection_checklist_new",
+    ),
+    path(
+        "inspection/checklists/<int:pk>/",
+        inspection_checklists.ChecklistEditView.as_view(),
+        name="inspection_checklist_edit",
+    ),
+    path(
+        "inspection/checklists/<int:pk>/copy/",
+        inspection_checklists.ChecklistCopyView.as_view(),
+        name="inspection_checklist_copy",
+    ),
+    path(
+        "inspection/checklists/<int:pk>/delete/",
+        inspection_checklists.ChecklistDeleteView.as_view(),
+        name="inspection_checklist_delete",
+    ),
     path(
         "inspection/modules/<int:pk>/edit/",
         inspection.ModuleEditView.as_view(),

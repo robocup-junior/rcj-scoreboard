@@ -20,7 +20,8 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
 from core.league_catalog import catalog_entry_for, is_retired_name
 from core.models import League
-from soccer.models import Inspection, LeagueInspectionProfile
+from soccer.inspection_checklists import seed_checklist
+from soccer.models import Inspection, InspectionChecklist, LeagueInspectionProfile
 
 
 def plan_for(league):
@@ -41,7 +42,7 @@ def plan_for(league):
         and profile.category == LeagueInspectionProfile.Category.INFRARED
         and not Inspection.objects.filter(robot__team__league=league).exists()
     ):
-        changes.append(("inspection category", profile.category, entry.inspection_category))
+        changes.append(("inspection checklist", profile.category, entry.inspection_category))
     return changes, ""
 
 
@@ -100,10 +101,17 @@ class Command(BaseCommand):
                     league.catalog_key = entry.key
                     fields.append("catalog_key")
                 league.save(update_fields=fields)
-                if any(field == "inspection category" for field, _old, _new in changes):
-                    profile = league.inspection_profile
-                    profile.category = entry.inspection_category
-                    profile.save(update_fields=["category"])
+                if any(field == "inspection checklist" for field, _old, _new in changes):
+                    # Nothing was recorded, so the points can use the new league's checklist.
+                    checklist_name = f"{entry.name} checklist"
+                    checklist = InspectionChecklist.objects.filter(
+                        tournament_id=league.tournament_id, name=checklist_name, archived=False
+                    ).first() or seed_checklist(
+                        league.tournament, entry.inspection_category, checklist_name
+                    )
+                    for point in league.inspection_points.filter(active=True):
+                        point.checklist = checklist
+                        point.save(update_fields=["checklist"])
         except TournamentArchived:
             return False
         return True

@@ -246,6 +246,15 @@ def test_enter_results_is_a_during_the_event_item(soccer):
     assert _by_step(_items(soccer, now=now), "teams").urgency(now) == Urgency.BEFORE_EVENT
 
 
+def test_enter_results_item_opens_the_league_unscored(soccer):
+    """W-23: the to-do row lands on this league's unscored matches, not on every match."""
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    _schedule(stage)
+    item = _by_step(_items(soccer), "enter_results", stage)
+    assert item.url.endswith(f"?league={stage.league.abbrev}&unscored=1")
+
+
 def test_swiss_then_finals_after_round_3_offers_advance(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer)
@@ -721,6 +730,26 @@ def test_an_item_that_waits_for_a_stage_names_it_in_the_line(soccer):
 def test_a_panel_with_nothing_held_has_no_line(soccer):
     panel = build_panel([], staff=HOST, now=datetime.datetime.now(UTC))
     assert panel.held_back == [] and panel.held_count == 0
+
+
+# --- withdrawn teams with open matches (ISS-7) -----------------------------------------------
+
+
+def test_a_withdrawn_team_with_open_matches_is_an_urgent_item_until_none_is_open(soccer):
+    stage = _swiss(soccer, rounds=1, teams=4)
+    match = stage.matches.filter(is_bye=False).first()
+    entry = stage.entries.get(team=match.home_team)
+    assert not [i for i in _items(soccer) if i.step == "withdrawn_matches"]
+
+    entry.status = entry.Status.WITHDRAWN
+    entry.save(update_fields=["status"])
+    item = _by_step(_items(soccer), "withdrawn_matches")
+    assert item.title == f"{entry.team.name} withdrew: 1 open match need a decision"
+    assert item.required and item.state == State.OPEN
+    assert item.urgency(datetime.datetime.now(UTC)) == Urgency.OVERDUE
+
+    report_match(match, 0, 3)  # forfeited, cancelled or replaced all close it the same way
+    assert not [i for i in _items(soccer) if i.step == "withdrawn_matches"]
 
 
 def _semis(league, *, seeded):

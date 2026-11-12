@@ -274,3 +274,19 @@ def test_replay_german_open_2026_final_ranking():
     # CatiGoal's only superteam table was published after one of three games.
     assert data["leagues"][4]["final_ranking_outdated"] is True
     assert report.counts["1vs1e"]["tables_equal"] == 6
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not os.environ.get("RUN_SLOW_TESTS"), reason="slow: set RUN_SLOW_TESTS=1")
+@pytest.mark.django_db(transaction=True)
+def test_replay_1vs1_lightweight_with_goals_scored_tiebreak_matches_catigoal():
+    """#432: with CatiGoal's own order (goal difference, goals scored) the champions agree."""
+    data = json.loads(DATA.read_text(encoding="utf-8"))
+    for league in data["leagues"]:
+        if league["abbrev"] == "1vs1L":
+            league["tiebreak_order"] = ["goal_difference", "goals_scored", "head_to_head"]
+    report = Replay(data, slug="replay-test-tb", actor=UserFactory()).run()
+
+    assert [d for d in report.differences if d.cause == "bug"] == []
+    rankings = report.final_rankings
+    assert _places_ok(rankings["1vs1L"]["catigoal"], rankings["1vs1L"]["scoreboard"]) == []

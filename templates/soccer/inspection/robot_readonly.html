@@ -17,31 +17,36 @@
        href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}{{ date_query }}">Back to dashboard</a>
   </div>
 
+  {% for entry in entries %}
+    {% with inspection=entry.inspection %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Inspection</div>
+      <div class="panel-title">{{ entry.label }}</div>
       {% if inspection %}
         {% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>
         {% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>
-        {% else %}<span class="pill warn">Conditional</span>{% endif %}
+        {% elif inspection.cleared_at %}<span class="pill ok">Conditional (cleared)</span>
+        {% else %}<span class="pill warn">Conditional (open)</span>{% endif %}
       {% endif %}
     </div>
 
-    {% if not inspection %}
-      <div class="panel-empty muted">No inspection recorded on {{ view_date }}.</div>
-    {% else %}
+      {% if entry.version %}
+        <div class="panel-body muted" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i" }}{% endtimezone %})</div>
+      {% endif %}
       <div class="table-wrap">
         <table class="table mb-0">
           <thead>
             <tr><th scope="col">Criterion</th><th scope="col">Recorded</th><th scope="col">Result</th></tr>
           </thead>
           <tbody>
-            {% for row in crit_rows %}
+            {% for row in entry.crit_rows %}
               <tr>
                 <td>{{ row.crit.label }}{% if row.crit.unit %} ({{ row.crit.unit }}){% endif %}</td>
                 <td>
                   {% if row.crit.kind == "number" or row.crit.kind == "battery" %}
                     {% if row.how %}{{ row.how }}{% elif row.measurement.value_number is not None %}{{ row.measurement.value_number }}{% else %}<span class="muted">—</span>{% endif %}
+                  {% elif row.crit.kind == "choice" %}
+                    {% if row.choice_label %}{{ row.choice_label }}{% else %}<span class="muted">—</span>{% endif %}
                   {% else %}
                     {% if row.measurement.value_bool is True %}Yes{% elif row.measurement.value_bool is False %}No{% else %}<span class="muted">—</span>{% endif %}
                   {% endif %}
@@ -56,14 +61,25 @@
           </tbody>
         </table>
       </div>
-      {% if switched_off %}
+      {% if entry.switched_off %}
         <div class="panel-body muted">Switched off for this league (not checked):
-          {% for crit in switched_off %}{{ crit.label }}{% if not forloop.last %}; {% endif %}{% endfor %}</div>
+          {% for crit in entry.switched_off %}{{ crit.label }}{% if not forloop.last %}; {% endif %}{% endfor %}</div>
       {% endif %}
-      {% if notices %}
+      {% if entry.notices %}
         <div class="panel-body">
           <div class="mre-toolbar-label">Notices for the team</div>
-          <ul class="mb-0">{% for notice in notices %}<li>{{ notice.label }}</li>{% endfor %}</ul>
+          <ul class="mb-0">{% for notice in entry.notices %}<li>{{ notice.label }}</li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      {% if inspection.result == "conditional" %}
+        <div class="panel-body">
+          <div class="mre-toolbar-label">Conditions{% if inspection.cleared_at %} · cleared {% if inspection.cleared_how == "committee" %}by the committee{% else %}(all met){% endif %}{% endif %}</div>
+          <ul class="mb-0">
+            {% for condition in inspection.conditions.all %}
+              <li>{{ condition.text }}
+                {% if condition.met_at %}<span class="pill ok">met</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
+            {% empty %}<li class="muted">No conditions recorded.</li>{% endfor %}
+          </ul>
         </div>
       {% endif %}
       {% if inspection.notes %}
@@ -76,6 +92,9 @@
         {% if inspection.inspected_by %}Inspected by {{ inspection.inspected_by.email }} · {% endif %}
         last updated {% timezone tournament.timezone %}{{ inspection.updated_at|date:"Y-m-d H:i" }}{% endtimezone %}
       </div>
-    {% endif %}
   </div>
+    {% endwith %}
+  {% empty %}
+    <div class="panel"><div class="panel-empty muted">No inspection recorded on {{ view_date }}.</div></div>
+  {% endfor %}
 {% endblock %}

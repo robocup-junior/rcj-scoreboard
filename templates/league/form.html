@@ -46,8 +46,15 @@
         {% include "soccer/_setup_field.html" with field=form.points_draw %}
         {% include "soccer/_setup_field.html" with field=form.points_loss %}
         {% include "soccer/_setup_field.html" with field=form.bye_home_goals %}
+        {% include "soccer/_setup_field.html" with field=form.goal_diff_cap %}
+        {% include "soccer/_setup_field.html" with field=form.tiebreak_order %}
       </div>
       <p class="setup-intro" data-bye-line>A bye counts as a <strong data-bye-goals>{{ form.bye_home_goals.value|default_if_none:"" }}</strong>:0 win, worth <strong data-bye-points>{{ form.points_win.value|default_if_none:"" }}</strong> points. (The points are the win points.)</p>
+      <p class="setup-intro" data-cap-example>Try it: a finished match
+        <input type="number" min="0" value="15" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-home aria-label="Home goals in the example">
+        :
+        <input type="number" min="0" value="3" class="form-control form-control-sm d-inline-block" style="width:5rem" data-cap-away aria-label="Away goals in the example">
+        counts in the standings as <strong data-cap-counted></strong> (goal difference <span data-cap-diff></span>). The match keeps its actual score.</p>
     </fieldset>
   </div>
   <fieldset class="setup-section" data-league-type-rescue-config>
@@ -63,6 +70,7 @@
 
 {% block form_after %}
 <script src="{% static 'js/league_type_toggle.js' %}" defer></script>
+<script src="{% static 'js/tiebreak_order_editor.js' %}" defer></script>
 <script>
   (function () {
     // The line under the scoring boxes spells out what a bye is worth, from the boxes above it.
@@ -77,6 +85,26 @@
     goals.addEventListener("input", sync);
     points.addEventListener("input", sync);
     sync();
+    // The cap example: the bigger score is cut down to the other plus the cap.
+    var example = document.querySelector("[data-cap-example]");
+    var cap = document.getElementById("id_goal_diff_cap");
+    if (!example || !cap) return;
+    var home = example.querySelector("[data-cap-home]");
+    var away = example.querySelector("[data-cap-away]");
+    function counted() {
+      var h = parseInt(home.value, 10) || 0;
+      var a = parseInt(away.value, 10) || 0;
+      var limit = parseInt(cap.value, 10);
+      if (limit > 0) {
+        if (h - a > limit) h = a + limit;
+        if (a - h > limit) a = h + limit;
+      }
+      example.querySelector("[data-cap-counted]").textContent = h + ":" + a;
+      var diff = h - a;
+      example.querySelector("[data-cap-diff]").textContent = (diff > 0 ? "+" : "") + diff;
+    }
+    [home, away, cap].forEach(function (el) { el.addEventListener("input", counted); });
+    counted();
   })();
 </script>
 {% endblock %}

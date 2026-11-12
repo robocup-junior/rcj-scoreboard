@@ -764,3 +764,103 @@ class EventProbeMarksView(_PlanBase):
             else []
         )
         return _json({"items": event_plan.as_json(self.tournament, items, rows)})
+
+
+class CalendarMoveColumnView(_Api):
+    """Move matches to another table, the regular gesture (P-C12; CAL-13 b, CAL-14 b, K-7).
+
+    POST ``{target, matches: [ids]}`` (select them and drag them to another column) or
+    ``{target, source, since}`` (a table is out from ``since`` on: every match left on it moves),
+    with ``move_hours`` (one tick in the one dialog: the table's hours from ``since`` on go to the
+    target too; off, only the matches move; the older ``availability`` still works), ``confirm`` (match
+    ids whose warnings were accepted) and ``preview`` (judge and roll back). The answer lists
+    every match as moved, needs your confirmation or refused, like the old plan table. Anyone who
+    may change a league's schedule moves its matches; the fields capability grants the move for
+    that table's matches (it is the one who may close the table); the tables' playing times follow
+    only for someone who may change them."""
+
+    required_caps = Cap.SCHEDULE_VIEW
+
+    def post(self, request, *args, **kwargs):
+        from core.views.calendar import may_write_field
+        from soccer.table_swap import TableSwapError, run_move, run_swap
+
+        body = self.body()
+        target = self.tournament.fields.filter(pk=_int(body.get("target"))).first()
+        if target is None:
+            raise _BadRequest("Choose the field to move to.")
+        confirm = [int(i) for i in body.get("confirm", []) if str(i).isdigit()]
+        apply = not body.get("preview")
+        staff = self.staff
+
+        def allowed(match):
+            caps = staff.caps(match.stage.league)
+            if Cap.SCHEDULE_EDIT in caps:
+                return True
+            return Cap.TOURNAMENT_FIELDS_MANAGE in caps and match.field_id == source_pk
+
+        source = None
+        source_pk = None
+        try:
+            if body.get("matches"):
+                ids = [int(i) for i in body["matches"] if str(i).isdigit()]
+                matches = list(
+                    Match.objects.filter(pk__in=ids, stage__league__tournament=self.tournament)
+                    .select_related("stage__league", "field")
+                    .order_by("scheduled_start", "pk")
+                )
+                plan = run_move(
+                    self.tournament,
+                    matches,
+                    target,
+                    confirm_pks=confirm,
+                    actor=request.user,
+                    apply=apply,
+                    allowed=allowed,
+                )
+            else:
+                source = self.tournament.fields.filter(pk=_int(body.get("source"))).first()
+                if source is None:
+                    raise _BadRequest("Choose the field that is out.")
+                source_pk = source.pk
+                since = self.local_time(body.get("since"))
+                plan = run_swap(
+                    self.tournament,
+                    source,
+                    target,
+                    since,
+                    mode="move" if body.get("move_hours") else body.get("availability", "none"),
+                    confirm_pks=confirm,
+                    actor=request.user,
+                    apply=apply,
+                    allowed=allowed,
+                    may_change_availability=may_write_field(staff, source, self.tournament)
+                    and may_write_field(staff, target, self.tournament),
+                )
+        except TableSwapError as exc:
+            if "archived" in str(exc).lower():
+                return archived_response(request, self.tournament)
+            raise _BadRequest(str(exc)) from exc
+        return _json(
+            {
+                "ok": True,
+                "applied": apply,
+                "target": target.name,
+                "availability": plan.availability,
+                "moved": [_swap_row(r) for r in plan.of("moved")],
+                "confirm": [_swap_row(r) for r in plan.of("confirm")],
+                "refused": [_swap_row(r) for r in plan.of("refused")],
+            }
+        )
+
+
+def _int(raw):
+    return int(raw) if str(raw).isdigit() else None
+
+
+def _swap_row(row) -> dict:
+    return {
+        "id": row.match.pk,
+        "code": row.match.code,
+        "messages": row.messages,
+    }

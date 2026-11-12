@@ -274,13 +274,13 @@ class LeagueScheduleOverridesAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
 @admin.register(LeagueInspectionProfile)
 class LeagueInspectionProfileAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
     frozen_field = "league"
-    list_display = ("league", "category", "robots_per_team", "created_at")
-    list_filter = ("category", "league__tournament")
+    list_display = ("league", "robots_per_team", "created_at")
+    list_filter = ("league__tournament",)
     list_select_related = ("league__tournament",)
 
 
 @admin.register(Robot)
-class RobotAdmin(admin.ModelAdmin):  # the only place surplus robots can be deleted
+class RobotAdmin(admin.ModelAdmin):  # no longer the only place: see the inspection pages
     list_display = ("team", "number", "name", "created_at")
     list_filter = ("team__league__tournament",)
     list_select_related = ("team",)
@@ -289,8 +289,8 @@ class RobotAdmin(admin.ModelAdmin):  # the only place surplus robots can be dele
 
 @admin.register(Module)
 class ModuleAdmin(admin.ModelAdmin):
-    list_display = ("mac_address", "module_type", "label", "tournament", "robot")
-    list_filter = ("tournament", "module_type")
+    list_display = ("mac_address", "label", "tournament", "robot")
+    list_filter = ("tournament",)
     list_select_related = ("tournament", "robot__team")
     search_fields = ("mac_address", "label")
 
@@ -305,7 +305,14 @@ class InspectionAdmin(admin.ModelAdmin):
 
 @admin.register(InspectionMeasurement)
 class InspectionMeasurementAdmin(admin.ModelAdmin):
-    list_display = ("inspection", "criterion_key", "value_number", "value_bool", "passed")
+    list_display = (
+        "inspection",
+        "criterion_key",
+        "value_number",
+        "value_bool",
+        "value_choice",
+        "passed",
+    )
     list_filter = ("passed", "criterion_key")
     list_select_related = ("inspection__robot__team",)
 

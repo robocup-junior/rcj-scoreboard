@@ -5,21 +5,27 @@ import re
 from django import forms
 from django.conf import settings
 from django.db import transaction
+from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 
 from core import field_types, setup_templates
 from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
+    SOCCER_GOAL_DIFF_CAP_DEFAULT,
     SOCCER_POINTS_DRAW_DEFAULT,
     SOCCER_POINTS_LOSS_DEFAULT,
     SOCCER_POINTS_WIN_DEFAULT,
+    TIEBREAK_CRITERIA,
+    TIEBREAK_ORDER_DEFAULT,
     League,
     OrganizerRequest,
     Stage,
     StageEntry,
     Team,
     Tournament,
+    validate_tiebreak_order,
 )
 from core.regions import timezone_aliases
 from core.roles import ROLES, Sport
@@ -346,6 +352,115 @@ def rescue_subleague_field():
     )
 
 
+def _normalise_criterion(raw):
+    return str(raw).strip().lower().replace(" ", "_").replace("-", "_")
+
+
+class TiebreakOrderWidget(forms.Widget):
+    """Drag-and-drop order editor (``js/tiebreak_order_editor.js``) over a no-JS fallback.
+
+    The fallback is a multi-select plus one position number per criterion. The script hides
+    it and posts the chosen order as ``<name>__list`` (comma-separated, may be empty). The
+    hidden ``<name>__sent`` marker tells "nothing chosen" (points only) from "field absent".
+    """
+
+    def __init__(self, attrs=None):
+        super().__init__(attrs)
+
+    class Media:
+        js = ("js/tiebreak_order_editor.js",)
+
+    def value_omitted_from_data(self, data, files, name):
+        return f"{name}__sent" not in data
+
+    def value_from_datadict(self, data, files, name):
+        if f"{name}__sent" not in data and name not in data and f"{name}__list" not in data:
+            return None
+        if f"{name}__list" in data:
+            return [
+                p for p in (_normalise_criterion(x) for x in data[f"{name}__list"].split(",")) if p
+            ]
+        keys = list(TIEBREAK_CRITERIA)
+
+        def position(key):
+            raw = str(data.get(f"{name}__pos_{key}", "")).strip()
+            return (int(raw) if raw.isdigit() else 10_000, keys.index(key) if key in keys else 0)
+
+        chosen = [_normalise_criterion(x) for x in _getlist(data, name)]
+        return sorted(dict.fromkeys(chosen), key=position)
+
+    def format_value(self, value):
+        if isinstance(value, str):
+            return [p for p in (_normalise_criterion(x) for x in value.split(",")) if p]
+        return list(value or [])
+
+    def render(self, name, value, attrs=None, renderer=None):
+        chosen = self.format_value(value)
+        wid = (attrs or {}).get("id") or f"id_{name}"
+        options = format_html_join(
+            "",
+            '<option value="{}"{}>{}</option>',
+            (
+                (key, mark_safe(" selected") if key in chosen else "", label)
+                for key, label in TIEBREAK_CRITERIA.items()
+            ),
+        )
+        positions = format_html_join(
+            "",
+            '<label class="tiebreak-pos">{} <input type="number" min="1" max="{}" '
+            'class="form-control form-control-sm" name="{}__pos_{}" value="{}"></label>',
+            (
+                (
+                    label,
+                    len(TIEBREAK_CRITERIA),
+                    name,
+                    key,
+                    chosen.index(key) + 1 if key in chosen else "",
+                )
+                for key, label in TIEBREAK_CRITERIA.items()
+            ),
+        )
+        return format_html(
+            '<div class="tiebreak-editor" data-tiebreak-editor data-name="{name}" '
+            "data-criteria='{criteria}'>"
+            '<input type="hidden" name="{name}__sent" value="1">'
+            '<div class="tiebreak-fallback" data-tiebreak-fallback>'
+            '<select multiple size="{size}" class="form-select" id="{wid}" name="{name}">{options}</select>'
+            '<div class="tiebreak-positions">Order numbers (1 = first): {positions}</div>'
+            "</div></div>",
+            name=name,
+            criteria=json.dumps(TIEBREAK_CRITERIA),
+            size=len(TIEBREAK_CRITERIA),
+            wid=wid,
+            options=options,
+            positions=positions,
+        )
+
+
+def _getlist(data, name):
+    return data.getlist(name) if hasattr(data, "getlist") else list(data.get(name) or [])
+
+
+class TiebreakOrderField(forms.Field):
+    """The league's ordered tiebreak criteria; empty means points only (#432)."""
+
+    widget = TiebreakOrderWidget
+
+    def prepare_value(self, value):
+        return list(value) if isinstance(value, list | tuple) else value
+
+    def to_python(self, value):
+        if value is None:
+            return []
+        if isinstance(value, list | tuple):
+            return [_normalise_criterion(v) for v in value]
+        return [p for p in (_normalise_criterion(x) for x in str(value).split(",")) if p]
+
+    def validate(self, value):
+        super().validate(value)
+        validate_tiebreak_order(value)
+
+
 class LeagueForm(forms.ModelForm):
     """Create or edit a league; ``tournament`` and ``order`` are set by the view.
 
@@ -390,6 +505,26 @@ class LeagueForm(forms.ModelForm):
         label="Goals awarded for a bye",
         help_text="Credited to the team that gets a bye.",
     )
+    goal_diff_cap = forms.IntegerField(
+        initial=SOCCER_GOAL_DIFF_CAP_DEFAULT,
+        required=False,
+        min_value=1,
+        label="Goal difference cap",
+        help_text=(
+            "A match counts for at most this goal difference in the standings: with 10, "
+            "15:3 counts as 13:3. Results keep the actual score. Leave empty for no cap."
+        ),
+    )
+    tiebreak_order = TiebreakOrderField(
+        required=False,
+        initial=list(TIEBREAK_ORDER_DEFAULT),
+        label="Tiebreak order",
+        help_text=(
+            "How teams level on points are separated, in order. Drag criteria from the "
+            "available box into the list (or remove all for points only). Teams still "
+            "level share the place."
+        ),
+    )
     rescue_subleague = rescue_subleague_field()
     match_duration_minutes = forms.IntegerField(
         min_value=1,
@@ -423,6 +558,8 @@ class LeagueForm(forms.ModelForm):
             "bye_home_goals",
             "day_starts_at",
             "day_ends_at",
+            "tiebreak_order",
+            "goal_diff_cap",
             "table_type",
         ]
         labels = _DAY_WINDOW_LABELS

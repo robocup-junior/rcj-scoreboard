@@ -32,14 +32,16 @@ def _day_context(tournament, date: datetime.date | None, for_match=None) -> dict
 
 def inspection_context(inspection) -> dict:
     tournament = inspection.robot.team.league.tournament
-    # TODO(#403): ``Inspection.for_match`` is the pre-game inspection; until that field
-    # exists every inspection is a begin-of-day one.
-    for_match = getattr(inspection, "for_match", None)
-    return _day_context(tournament, inspection.inspection_date, for_match)
+    # ``for_match`` is a pre-game inspection: gameplay, and it involves that match.
+    return _day_context(tournament, inspection.inspection_date, inspection.for_match)
 
 
 def measurement_context(measurement) -> dict:
     return inspection_context(measurement.inspection)
+
+
+def condition_context(condition) -> dict:
+    return inspection_context(condition.inspection)
 
 
 def photo_context(photo) -> dict:

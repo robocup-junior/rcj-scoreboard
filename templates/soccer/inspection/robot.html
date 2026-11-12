@@ -1,15 +1,66 @@
 {% extends "soccer/inspection/_robot_base.html" %}
-{% load nav_extras static %}
+{% load nav_extras static tz %}
 
-{% block robot_actions %}<span class="muted">{{ today }}</span>{% endblock %}
+{% block robot_actions %}<span class="muted">{{ today }}{% if is_past_day %} · past day (committee edit){% endif %}</span>{% endblock %}
 
 {% block robot_body %}
+  {% if upcoming_matches %}
+    <div class="panel" id="pregame">
+      <div class="panel-head"><div class="panel-title">Inspection before a game</div></div>
+      <div class="panel-body">
+        <p class="muted mb-2">This league inspects every robot right before each game. It is a full inspection, recorded for one match. Nothing is recorded until you save the checklist below.</p>
+        <form method="get" class="photo-upload-row">
+          <select name="match" class="form-select" aria-label="Match">
+            {% for m in upcoming_matches %}
+              <option value="{{ m.code }}"{% if pregame_match and pregame_match.pk == m.pk %} selected{% endif %}>{% if forloop.first %}Next: {% endif %}Match {{ m.code }}{% if m.scheduled_start %} · {% timezone tournament.timezone %}{{ m.scheduled_start|date:"D H:i" }}{% endtimezone %}{% endif %}{% if m.field %} · {{ m.field.short_name }}{% endif %}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-outline-primary">Inspect for this match</button>
+          {% if pregame_match %}<a class="btn btn-outline-secondary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">Regular inspection</a>{% endif %}
+        </form>
+      </div>
+    </div>
+  {% endif %}
+  {% if day_entries %}
+    <div class="panel" id="day-inspections">
+      <div class="panel-head"><div class="panel-title">Inspections on {{ today|date:'Y-m-d' }}</div></div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <tbody>
+            {% for entry in day_entries %}
+              <tr>
+                <td>{{ entry.label }}</td>
+                <td>{{ entry.inspection.get_result_display }}{% if entry.inspection.result == "conditional" %}{% if entry.inspection.cleared_at %} (cleared){% else %} (open){% endif %}{% endif %}</td>
+                <td class="text-end">
+                  <span class="row-actions">
+                    {% if entry.match %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}?match={{ entry.match.code|urlencode }}{% if is_past_day %}&amp;date={{ today|date:'Y-m-d' }}{% endif %}#checklist">Edit</a>{% endif %}
+                    {% if can_clear_conditions %}
+                      <form method="post" action="{% url 'soccer:robot_inspection_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">
+                        <input type="hidden" name="inspection" value="{{ entry.inspection.pk }}">
+                        {% with rn=robot.number|stringformat:"s" %}{% with what=entry.label|add:" inspection of "|add:team.name|add:", robot "|add:rn|add:", result: "|add:entry.inspection.get_result_display %}
+                        {% include "_replace_confirm.html" with small=True label="Delete" replaces=what|add:". Its measurements and conditions are deleted with it; the photos stay." by="nothing: that day has no inspection of this kind any more" confirm="Yes, delete this inspection" %}
+                        {% endwith %}{% endwith %}
+                      </form>
+                    {% endif %}
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
   <div class="panel{% if saved == 'checklist' %} just-saved{% endif %}" id="checklist">
     <div class="panel-head">
-      <div class="panel-title">Checklist</div>
+      <div class="panel-title">Checklist{% if pregame_match %} · for match {{ pregame_match.code }}{% endif %}</div>
     </div>
     <form id="checklist-form" method="post" novalidate class="panel-body">
       {% csrf_token %}
+      {% if pregame_match %}<input type="hidden" name="match" value="{{ pregame_match.code }}">{% endif %}
+      {% if is_past_day %}<input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">{% endif %}
       {% include "_error_summary.html" %}
       {% if form.notices %}
         <div class="notice-list mb-3" role="note">
@@ -26,12 +77,13 @@
       {# Measurement criteria in a two-column grid; result + notes full width. #}
       <div class="form-grid">
         {% for field in form.visible_fields %}
-          {% if field.name != "result" and field.name != "notes" %}
+          {% if field.name != "result" and field.name != "notes" and field.name != "conditions" %}
             {% include "tournament/_form_field.html" with field=field %}
           {% endif %}
         {% endfor %}
       </div>
       {% include "tournament/_form_field.html" with field=form.result %}
+      {% include "tournament/_form_field.html" with field=form.conditions %}
       {% include "tournament/_form_field.html" with field=form.notes %}
     </form>
   </div>
@@ -45,13 +97,12 @@
       <div class="table-wrap">
       <table class="table mb-0">
         <thead>
-          <tr><th scope="col">MAC</th><th scope="col">Type</th><th scope="col">Label</th><th scope="col" class="text-end">Actions</th></tr>
+          <tr><th scope="col">MAC</th><th scope="col">Label / robot number</th><th scope="col" class="text-end">Actions</th></tr>
         </thead>
         <tbody>
           {% for module in modules %}
             <tr>
               <td>{{ module.mac_address }}</td>
-              <td>{{ module.module_type }}</td>
               <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="text-end">
                 <span class="row-actions">
@@ -83,7 +134,7 @@
             <option value="">Assign existing module…</option>
             {% for module in unassigned_modules %}
               <option value="{{ module.pk }}"
-                      data-search="{{ module.mac_address }} {{ module.label }} {{ module.module_type }}">{{ module.mac_address }}{% if module.label %} · {{ module.label }}{% endif %}</option>
+                      data-search="{{ module.mac_address }} {{ module.label }}">{{ module.mac_address }}{% if module.label %} · {{ module.label }}{% endif %}</option>
             {% endfor %}
           </select>
           <button type="submit" class="btn btn-outline-primary">Assign</button>
@@ -95,8 +146,7 @@
         {% csrf_token %}
         <input type="text" name="mac_address" class="form-control" maxlength="17" data-mac-scan
                placeholder="MAC (e.g. A1:B2:C3:D4:E5:F6)" aria-label="MAC address" required>
-        <input type="text" name="label" class="form-control" placeholder="Label (optional)" aria-label="Label">
-        <input type="text" name="module_type" value="comm" class="form-control" aria-label="Module type">
+        <input type="text" name="label" class="form-control" placeholder="Label / robot number (optional)" aria-label="Label / robot number">
         <button type="submit" class="btn btn-outline-primary">Register for this robot</button>
       </form>
       {% elif not unassigned_modules %}

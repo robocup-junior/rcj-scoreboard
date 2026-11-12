@@ -11,6 +11,16 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  // The browser's clock goes along with a saved result (ISO-8601, UTC) so staff can spot a
+  // double press; the server ignores a missing or odd value.
+  document.addEventListener("submit", function (event) {
+    var input = event.target.querySelector && event.target.querySelector("[data-device-time]");
+    // On the conflict page "Keep mine" uses my_device_submitted_at instead; this one is the save's own.
+    if (input) {
+      input.value = new Date().toISOString();
+    }
+  });
+
   function init() {
     // Delegated, so steppers inserted later (the Ctrl+K match popup) work too. Several
     // pages and the base template can load this file; the first copy wires the page.

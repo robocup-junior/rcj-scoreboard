@@ -16,13 +16,20 @@
   <a class="btn" href="{% url 'soccer:inspection_modules' slug=tournament.slug %}">Module registry</a>
   {% if "league.configure" in caps %}
     <a class="btn"
-       href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Edit profile</a>
-    <a class="btn"
-       href="{% url 'soccer:inspection_items' slug=tournament.slug abbrev=league.abbrev %}">Checklist items</a>
+       href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Inspection settings</a>
+    <a class="btn" href="{% url 'soccer:inspection_checklists' slug=tournament.slug %}">Checklists</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
+  {% if has_profile %}
+    <p class="muted">Inspection required: <strong>{{ mode_label|lower }}</strong>.
+      {% if every_game %}
+        {% if only_cant_play %}<a class="pill warn" href="?{% if not is_today %}date={{ view_date|date:'Y-m-d' }}{% endif %}">Showing: can't play next match ({{ cant_play_count }}) · show all</a>
+        {% else %}<a class="pill {% if cant_play_count %}warn{% else %}mute{% endif %}" href="?cant_play=1{% if not is_today %}&amp;date={{ view_date|date:'Y-m-d' }}{% endif %}">Can't play next match: {{ cant_play_count }}</a>{% endif %}
+      {% endif %}
+    </p>
+  {% endif %}
   <div class="mre-toolbar">
     <form method="get" class="mre-toolbar-group" aria-label="Choose inspection date">
       <span class="mre-toolbar-label">Viewing</span>
@@ -59,9 +66,9 @@
 
     {% if not has_profile %}
       <div class="panel-empty">
-        No inspection profile configured for this league.
+        No inspection points for this league.
         {% if "league.configure" in caps %}
-          <a href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up the inspection profile</a>
+          <a href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Add an inspection point</a>
         {% else %}
           Ask an organizer of the tournament to set one up.
         {% endif %}
@@ -72,7 +79,7 @@
       <div class="table-wrap">
       <table class="table stack">
         <thead>
-          <tr><th scope="col">Team</th><th scope="col">First match</th><th scope="col">Status</th><th scope="col">Robots</th></tr>
+          <tr><th scope="col">Team</th><th scope="col">First match</th><th scope="col">Status</th>{% if every_game %}<th scope="col">Next match</th>{% endif %}<th scope="col">Robots</th></tr>
         </thead>
         <tbody>
           {% for row in rows %}
@@ -88,18 +95,33 @@
               <td data-label="Status">
                 {% if row.status == "ok" %}<span class="pill ok">✓ Cleared</span>
                 {% elif row.status == "failed" %}<span class="pill danger">✕ Failed</span>
+                {% elif row.status == "conditional" %}<span class="pill warn">Conditional (open)</span>
+                {% elif row.status == "pregame" %}<span class="pill mute">Inspection before each match</span>
                 {% else %}<span class="pill mute">• Pending</span>{% endif %}
               </td>
+              {% if every_game %}
+                <td data-label="Next match">
+                  {% if row.next_match %}
+                    <span>
+                      <a href="{% url 'soccer:match_edit' slug=tournament.slug number=row.next_match.match.number %}#before-kickoff">{{ row.next_match.match.code }}</a>
+                      {% for r in row.next_match.clearance.robots %}
+                        <span class="pill {% if r.can_play %}ok{% else %}warn{% endif %}">R{{ r.number }}: {% if r.can_play %}✓{% else %}inspection needed{% endif %}</span>
+                      {% endfor %}
+                    </span>
+                  {% else %}<span class="text-muted">—</span>{% endif %}
+                </td>
+              {% endif %}
               <td data-label="Robots">
                 <span>
                 {% for robot in row.robots %}
                   {% if is_future %}
                     <span>Robot {{ robot.robot }}</span>
                   {% else %}
-                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.robot %}{% if is_past %}?date={{ view_date|date:'Y-m-d' }}{% endif %}">Robot {{ robot.robot }}
+                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.robot %}{% if is_past %}?date={{ view_date|date:'Y-m-d' }}{% endif %}">Robot {{ robot.robot }}{% if robot.name %} · {{ robot.name }}{% endif %}
                       {# Hidden text rather than aria-label: a link's name is built from its content. #}
                       {% if robot.status == "ok" %}<span class="inspection-marker inspection-ok" title="Passed">✔<span class="visually-hidden"> passed</span></span>
-                      {% elif robot.status == "failed" %}<span class="inspection-marker inspection-failed" title="Failed">✕<span class="visually-hidden"> failed</span></span>{% endif %}</a>
+                      {% elif robot.status == "failed" %}<span class="inspection-marker inspection-failed" title="Failed">✕<span class="visually-hidden"> failed</span></span>
+                      {% elif robot.status == "conditional" %}<span class="inspection-marker inspection-conditional" title="Conditional (open)">!<span class="visually-hidden"> conditional, open</span></span>{% endif %}</a>
                   {% endif %}
                   {% if not forloop.last %}<span class="sep">·</span>{% endif %}
                 {% endfor %}

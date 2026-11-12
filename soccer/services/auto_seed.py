@@ -1,6 +1,7 @@
 """Seed a stage's entries (any type) from the source stage's standings (no fixtures)."""
 
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -93,44 +94,51 @@ def _group_first(target: Stage | None) -> bool:
 
 
 def source_ranking(source: Stage, target: Stage | None = None):
-    """``(rows, key)``: the source's teams in the order they are seeded, and the function that
-    tells which rows are level.
+    """The source's teams in the order they are seeded.
 
     A knockout is ranked by its bracket placement (``ranking.stage_ranking``: the third-place
     winner never outranks the losing finalist); any other stage by its standings. Rows of a
-    knockout are renumbered to that order, and rows are level when they share a place.
+    knockout are renumbered to that order, and a row sharing the place of the one above it is
+    marked ``resolved_by_fallback`` (level, as the tie at the cut is read from that flag).
     """
     if _is_grouped(source) and _group_first(target):
         return _grouped_ranking(source)
     rows = standings.compute(source)
     if source.stage_type != STAGE_TYPE_SINGLE_ELIM:
-        return rows, _sporting_key
+        return rows
     by_team = {row.team.pk: row for row in rows}
     place_of: dict[int, int] = {}
+    display_place_of: dict[int, int | None] = {}
     ordered = []
     for placed in ranking.stage_ranking(source):
         row = by_team.get(placed.team.pk)
         if row is None or row.team.pk in place_of:
             continue
         place_of[row.team.pk] = placed.place if placed.place is not None else len(rows) + 1
+        display_place_of[row.team.pk] = placed.place
         ordered.append(row)
     for row in rows:  # entries the bracket never placed rank last, in standings order
         if row.team.pk not in place_of:
             place_of[row.team.pk] = len(rows) + 1
             ordered.append(row)
+    place_counts = Counter(p for p in display_place_of.values() if p is not None)
     previous = None
     for index, row in enumerate(ordered, start=1):
         row.rank = index
+        row.place = display_place_of.get(row.team.pk)
+        row.shared = row.place is not None and place_counts[row.place] > 1
         row.resolved_by_fallback = place_of[row.team.pk] == previous
         previous = place_of[row.team.pk]
-    return ordered, lambda row: place_of[row.team.pk]
+    return ordered
 
 
 def _grouped_ranking(source: Stage):
-    """``(rows, key)`` for a group phase: every group ranked on its own, then the groups'
-    firsts, seconds and so on one after the other, so "places 1..K x groups" are exactly the
-    top K of each group. Within one place, the better record goes first. Rows are level when
-    they share a place in their group and a record."""
+    """The rows of a group phase: every group ranked on its own, then the groups' firsts,
+    seconds and so on one after the other, so "places 1..K x groups" are exactly the top K of
+    each group. Within one place, the better record goes first. Rows are level (marked
+    ``resolved_by_fallback``) when they share a place in their group and a record, and the
+    fallback ordered some of them; the group's own flag stays in ``group_fallback`` (the tie
+    inside a group is read from it, see ``_detect_group_cut_ties``)."""
     groups = sorted(
         set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
     )
@@ -143,6 +151,7 @@ def _grouped_ranking(source: Stage):
     for group in groups:
         for row in standings.compute(source, group=group):
             place_in_group[row.team.pk] = row.rank
+            row.group_fallback = row.resolved_by_fallback
             rows.append(row)
     rows.sort(
         key=lambda r: (
@@ -153,28 +162,46 @@ def _grouped_ranking(source: Stage):
             r.team.pk,
         )
     )
+    previous = None
     for index, row in enumerate(rows, start=1):
         row.rank = index
-    return rows, lambda row: (place_in_group[row.team.pk], *_sporting_key(row))
+    # Rows with an equal place and record are contiguous; they are level when the fallback
+    # ordered any of them.
+    runs: list[list] = []
+    for row in rows:
+        key = (place_in_group[row.team.pk], *_sporting_key(row))
+        if runs and key == previous:
+            runs[-1].append(row)
+        else:
+            runs.append([row])
+        previous = key
+    for run in runs:
+        level = any(r.group_fallback for r in run)
+        for position, row in enumerate(run):
+            row.resolved_by_fallback = level and position > 0
+    return rows
 
 
-def _detect_cut_tie(rows, *, n, sporting_key=_sporting_key):
-    """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean."""
-    if len(rows) <= n:
+def _detect_cut_tie(rows, *, n, fallback="resolved_by_fallback"):
+    """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean.
+
+    A row is fallback-resolved when it was level with the row above on every criterion of the
+    league's tiebreak order (#432), so the cut is a tie exactly when row N+1 is.
+    """
+    if len(rows) <= n or not getattr(rows[n], fallback):
         return []
-    key = sporting_key(rows[n - 1])
-    if key != sporting_key(rows[n]):
-        return []
-    # Ranked rows with an equal sporting key are always contiguous.
-    run = [r for r in rows if sporting_key(r) == key]
-    if not any(r.resolved_by_fallback for r in run):
-        return []
-    return [r.team for r in run]
+    start = n - 1
+    while start > 0 and getattr(rows[start], fallback):
+        start -= 1
+    end = n + 1
+    while end < len(rows) and getattr(rows[end], fallback):
+        end += 1
+    return [r.team for r in rows[start:end]]
 
 
 def _detect_group_cut_ties(rows, group_of, *, cut):
     """The tie at the cut *inside* a group phase: in some group, place K and place K+1 are
-    level on the sporting record and the fallback ordered them (``K = cut / groups``).
+    level on the configured criteria and the fallback ordered them (``K = cut / groups``).
 
     The merged ranking of a group phase lists the groups' firsts, then their seconds, so
     ``_detect_cut_tie`` never sees two teams of one group side by side; this looks at each
@@ -188,14 +215,7 @@ def _detect_group_cut_ties(rows, group_of, *, cut):
     per_group = cut // len(by_group)
     tied = []
     for members in by_group.values():
-        if len(members) <= per_group:
-            continue
-        key = _sporting_key(members[per_group - 1])
-        if key != _sporting_key(members[per_group]):
-            continue
-        run = [r for r in members if _sporting_key(r) == key]
-        if any(r.resolved_by_fallback for r in run):
-            tied += [r.team for r in run]
+        tied += _detect_cut_tie(members, n=per_group, fallback="group_fallback")
     return tied
 
 
@@ -301,7 +321,7 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         config = _target_config(target)
         source = config.seed_source_stage
     _assert_source_invariants(target, source)
-    rows, level_key = source_ranking(source, target)
+    rows = source_ranking(source, target)
     withdrawn = _withdrawn_ids(source)
     first, last = places(config)
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
@@ -325,7 +345,7 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     cut = cut_place(config, capacity) if capacity else 0
     # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced, see
     # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
-    tied = _detect_cut_tie(rows, n=cut, sporting_key=level_key)
+    tied = _detect_cut_tie(rows, n=cut)
     if not tied and cut and _is_grouped(source) and _group_first(target):
         group_of = dict(source.entries.values_list("team_id", "group"))
         tied = _detect_group_cut_ties(rows, group_of, cut=cut)
@@ -458,7 +478,7 @@ def _seed_selection(
     target, source, config, selected_team_ids, actor, tied_at_cut=(), keep_seed_order=None
 ):
     _assert_source_settled(source)
-    rows, _ = source_ranking(source, target)
+    rows = source_ranking(source, target)
     # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
     if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
         raise AutoSeedError(

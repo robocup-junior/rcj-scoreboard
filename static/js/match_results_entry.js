@@ -208,6 +208,28 @@
       focusNextRow(row);
     } else if (status === 409 && body.reason === "conflict") {
       lockRow(row, "⚠ Updated elsewhere.", body.edit_url, "Resolve");
+    } else if (status === 409 && body.reason === "confirm" && Array.isArray(body.warnings)) {
+      // Soft checks (#433): points that do not fit the score, a score already cut to the cap.
+      // Shown in the row itself, never as a browser popup (W-21): the host sees which row
+      // it concerns and what saving does.
+      var codes = body.warnings.map(function (w) { return w.code; });
+      var box = el("div", "mre-warn");
+      body.warnings.forEach(function (w) { box.appendChild(el("div", "", w.message)); });
+      var keep = el("button", "btn btn-sm btn-primary me-2", "Save as entered");
+      keep.type = "button";
+      keep.addEventListener("click", function () { submitRow(row, codes); });
+      var change = el("button", "btn btn-sm btn-link", "Change the score");
+      change.type = "button";
+      change.addEventListener("click", function () {
+        setStatus(row, []);
+        var first = row.querySelector('input[type="number"]');
+        if (first) first.focus();
+      });
+      var actions = el("div", "mt-1");
+      actions.appendChild(keep);
+      actions.appendChild(change);
+      setStatus(row, [box, actions]);
+      keep.focus();
     } else if (status === 409 && body.reason === "terminal") {
       lockRow(row, "Match is terminal.", body.edit_url, "Open");
     } else if (status === 423 && body.reason === "archived") {
@@ -219,7 +241,7 @@
     }
   }
 
-  function submitRow(row) {
+  function submitRow(row, confirmed) {
     // In-flight guard: a double-click or held Enter must not enqueue two POSTs.
     if (row.dataset.inflight === "1") return;
     row.dataset.inflight = "1";
@@ -249,6 +271,9 @@
         home_goals: field("home_goals"),
         away_goals: field("away_goals"),
         version: field("version"),
+        confirm: confirmed || [],
+        // The browser's clock, ISO-8601 with an offset (UTC); the server ignores it if odd.
+        device_submitted_at: new Date().toISOString(),
       }),
     })
       .then(function (res) {
@@ -257,7 +282,14 @@
           .then(function (json) { handleResponse(row, res.status, json); });
       })
       .catch(function () { setStatusError(row, "Network error — try again."); })
-      .finally(release);
+      .finally(function () {
+        release();
+        if (row.resubmitConfirmed) {
+          var codes = row.resubmitConfirmed;
+          row.resubmitConfirmed = null;
+          submitRow(row, codes);
+        }
+      });
   }
 
   function wire() {

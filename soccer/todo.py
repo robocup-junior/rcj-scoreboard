@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 
 from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import League, Stage, StageEntry
 from core.roles import Cap
@@ -31,6 +32,7 @@ from soccer.models import (
 )
 from soccer.schedule_problems import team_overlaps
 from soccer.services.advance import advance_state
+from soccer.withdrawals import open_matches_of
 
 
 @dataclass
@@ -48,6 +50,8 @@ class SoccerData:
     no_deadline: dict[int, int] = field(default_factory=dict)
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
+    #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
+    withdrawn_open: list = field(default_factory=list)
 
 
 @dataclass
@@ -56,6 +60,16 @@ class HandInLinks:
     unsent: int
     required: bool
     earliest_deadline: datetime | None
+
+
+def _withdrawn_with_open_matches(stages) -> list:
+    out = []
+    entries = StageEntry.objects.filter(stage__in=stages, status=StageEntry.Status.WITHDRAWN)
+    for entry in entries.select_related("team", "stage"):
+        matches = open_matches_of(entry.team_id, entry.stage)
+        if matches:
+            out.append((entry, matches))
+    return out
 
 
 def _item_rows(leagues) -> dict[int, list[tuple[str, datetime | None]]]:
@@ -202,6 +216,7 @@ def load(ctx: TodoContext) -> SoccerData:
     )
     return SoccerData(
         double_booked=team_overlaps(ctx.tournament),
+        withdrawn_open=_withdrawn_with_open_matches(stages),
         summaries=fixture_summaries(stages),
         entry_counts=entry_counts,
         referees_ready=any(referee_flags),
@@ -271,9 +286,10 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         key=f"league:{league.pk}:inspection",
         stage=None,
         phase=PHASE_SETUP + 3,
-        title="Inspection profile",
-        hint="Only if robots are inspected before matches.",
-        url=reverse("soccer:inspection_profile", kwargs=league_kw),
+        title="Inspection points",
+        hint="Only if robots are inspected.",
+        url=reverse("tournament:setup_inspection", kwargs={"slug": slug})
+        + f"#insp-{league.abbrev}",
         cap=Cap.LEAGUE_CONFIGURE,
         required=False,
         due=ctx.event_start,
@@ -361,6 +377,50 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     for index, stage in enumerate(stages):
         out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
     out.extend(_double_booked_items(league, stages, ctx, data))
+    out.extend(_withdrawn_items(league, stages, ctx, data))
+    return out
+
+
+def _withdrawn_items(league, stages, ctx, data) -> list[TodoItem]:
+    """Urgent: "RoboRats withdrew: 2 open matches need a decision" (ISS-7).
+
+    Open until none of the team's matches is scheduled: forfeited, cancelled or replaced.
+    Due now (or at the first open match, if that is earlier), so it sits with the overdue items.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    now = timezone.now()
+    out = []
+    for entry, matches in data.withdrawn_open:
+        if entry.stage.league_id != league.pk or entry.stage_id not in stage_index:
+            continue
+        count = len(matches)
+        starts = [m.scheduled_start for m in matches if m.scheduled_start]
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:withdrawn:{entry.pk}",
+                league=league,
+                stage=entry.stage,
+                phase=PHASE_STAGES + stage_index[entry.stage_id] * PHASE_STAGE_STEP + 9,
+                step="withdrawn_matches",
+                title=(
+                    f"{entry.team.name} withdrew: {count} open match{'es' if count != 1 else ''} "
+                    "need a decision"
+                ),
+                hint="Forfeit each match if the team might come back; reschedule the rounds if not.",
+                url=reverse(
+                    "tournament:entry_list",
+                    kwargs={
+                        "slug": ctx.tournament.slug,
+                        "abbrev": league.abbrev,
+                        "pk": entry.stage_id,
+                    },
+                ),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=min([now, *starts]),
+                done=False,
+            )
+        )
     return out
 
 
@@ -475,9 +535,12 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                 if outstanding
                 else ("" if summary else "Generate fixtures first.")
             ),
-            url=reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug})
-            + "?"
-            + urlencode({"league": league.abbrev, "unscored": "1"}),
+            # Open on this league's unscored matches, not the whole tournament (W-23).
+            url=(
+                reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug})
+                + "?"
+                + urlencode({"league": league.abbrev, "unscored": "1"})
+            ),
             cap=Cap.RESULTS_ENTER,
             required=True,
             due=summary.oldest_unscored_start if summary else None,

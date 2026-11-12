@@ -1,0 +1,50 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Inspection</a>
+  <span class="sep">/</span>
+  <span class="cur">Surplus robots</span>
+{% endblock %}
+
+{% block page_title %}{{ league.abbrev }} Surplus Robots · {% endblock %}
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Surplus robots
+{% endblock %}
+
+{% block tournament_content %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Robots above {{ profile.robots_per_team }} per team</div></div>
+    {% if robots %}
+      <form method="post">
+        {% csrf_token %}
+        <div class="table-wrap">
+          <table class="table mb-0">
+            <thead>
+              <tr><th scope="col"><span class="visually-hidden">Delete</span></th><th scope="col">Team</th><th scope="col">Robot</th><th scope="col">Inspections</th><th scope="col">Photos</th></tr>
+            </thead>
+            <tbody>
+              {% for robot in robots %}
+                <tr>
+                  <td><input type="checkbox" name="robot" value="{{ robot.pk }}" id="robot-{{ robot.pk }}" aria-label="Delete {{ robot.team.name }} robot {{ robot.number }}"></td>
+                  <td>{{ robot.team.name }}</td>
+                  <td>Robot {{ robot.number }}{% if robot.name %} · {{ robot.name }}{% endif %}</td>
+                  <td>{{ robot.inspection_count }}</td>
+                  <td>{{ robot.photo_count }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="panel-body">
+          <p class="muted">Deleting a robot also deletes its inspections and photos. This cannot be undone.</p>
+          <button type="submit" class="btn btn-danger">Delete ticked robots</button>
+          <a class="btn btn-outline-secondary" href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Back</a>
+        </div>
+      </form>
+    {% else %}
+      <div class="panel-empty muted">No robots above the profile. Nothing to remove.</div>
+    {% endif %}
+  </div>
+{% endblock %}

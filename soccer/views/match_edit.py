@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import quote
 
 from auditlog.models import LogEntry
@@ -19,6 +20,7 @@ from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
@@ -31,19 +33,27 @@ from soccer.assignments import (
     assign_choices,
     assign_referee,
     assignment_warnings,
+    conflict_label,
+    ensure_user_assigned,
     needs_referee,
     remove_referee,
     required_referees,
     set_pinned,
 )
 from soccer.forms import MatchResultForm
+from soccer.inspection import confirm_conditions
+from soccer.inspection_notices import notices_for_league
+from soccer.inspection_rules import block_message, match_block
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
+from soccer.scoring import result_warnings, unconfirmed
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     cleared_payload,
     commit_match_result_cas,
     completion_payload,
+    confirmation_audit,
+    parse_device_time,
     parse_version,
     resolve_downstream_placeholders_best_effort,
     shadow_validate_match_payload,
@@ -64,6 +74,8 @@ def _raw_user_submission(post):
         "home_goals": post.get("home_goals", "") or None,
         "away_goals": post.get("away_goals", "") or None,
         "forfeit_side": post.get("forfeit_side", ""),
+        "home_points": post.get("home_points", "") or None,
+        "away_points": post.get("away_points", "") or None,
         "comment": post.get("comment", ""),
     }
 
@@ -177,6 +189,12 @@ class MatchEditView(MatchEditAccessMixin, View):
                 revoked_at__isnull=True, expires_at__gt=timezone.now()
             ).exists()
         )
+        context["inspection_blocks"] = match_block(match)
+        context["inspection_notices"] = (
+            notices_for_league(match.stage.league) if match.status == Match.Status.SCHEDULED else []
+        )
+        context["can_inspect"] = Cap.SOCCER_INSPECT in context["caps"]
+        context["can_clear_conditions"] = Cap.SOCCER_INSPECTION_OVERRIDE in context["caps"]
         context["revocable_app_tokens_text"] = SimpleLazyObject(
             lambda: _revocable_tokens_text(match)
         )
@@ -237,7 +255,10 @@ class MatchEditView(MatchEditAccessMixin, View):
             form = MatchResultForm(request.POST, instance=match, strict_choices=False)
             if not form.is_valid():
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
-            return self._commit(request, match, form)
+            # "Keep mine" keeps my submission's clock (the lost press), not this click's.
+            return self._commit(
+                request, match, form, request.POST.get("my_device_submitted_at", "")
+            )
         if stale:
             return self._render_conflict(request, match, _raw_user_submission(request.POST))
         form = MatchResultForm(request.POST, instance=match)
@@ -260,17 +281,48 @@ class MatchEditView(MatchEditAccessMixin, View):
         form = MatchResultForm(instance=current)
         form.initial.update({**user_submission, "version": current.version})
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
+        # The clock of the press that lost the race goes along with "Keep mine" only.
+        device_time = parse_device_time(request.POST.get("device_submitted_at"))
         context = self.get_context_data(
             match=current,
             form=form,
+            device_time=device_time.isoformat() if device_time else "",
             user_submission=user_submission,
             other_editor=other_editor,
             other_timestamp=other_timestamp,
         )
         return render(request, "soccer/match_edit_conflict.html", context, status=409)
 
-    def _commit(self, request, match, form):
-        payload = self._build_payload(form.cleaned_data, match, request.user)
+    def _commit(self, request, match, form, device_time_raw=None):
+        cleaned = form.cleaned_data
+        completing = cleaned["status"] == Match.Status.COMPLETED
+        warnings = []
+        if completing:
+            warnings = result_warnings(
+                match.stage.league.scoring(),
+                cleaned["home_goals"],
+                cleaned["away_goals"],
+                cleaned.get("home_points"),
+                cleaned.get("away_points"),
+            )
+        if unconfirmed(warnings, request.POST.getlist("confirm")):
+            # Soft checks (#433): show them with a tick box each; the resend carries the ticks.
+            context = self.get_context_data(
+                match=match,
+                form=form,
+                pending_warnings=warnings,
+                confirmed_warnings=request.POST.getlist("confirm"),
+                resolution=request.POST.get("resolution", "manual"),
+                my_device_submitted_at=device_time_raw or "",
+            )
+            return render(request, "soccer/match_edit.html", context)
+        # Informational only: scores are never refused for an inspection (forfeits stay possible).
+        blocks = match_block(match) if completing else []
+        if device_time_raw is None:
+            device_time_raw = request.POST.get("device_submitted_at")
+        payload = self._build_payload(
+            cleaned, match, request.user, parse_device_time(device_time_raw)
+        )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
             for field, errors in model_errors.items():
@@ -282,6 +334,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             payload=payload,
             submitted_version=form.cleaned_data["version"],
             actor=request.user,
+            audit_extra=confirmation_audit([w["code"] for w in warnings]),
         ):
             return self._render_conflict(request, match, form.cleaned_data)
         if not resolve_downstream_placeholders_best_effort(
@@ -295,6 +348,8 @@ class MatchEditView(MatchEditAccessMixin, View):
                 f"bracket after {match.code} was not updated. Ask an organizer to unarchive it."
             )
         messages.success(request, f"Result saved for {match.code}.")
+        if blocks:
+            messages.warning(request, f"Inspection: {block_message(blocks)}")
         if (paired := auto_pair_next_round(match, actor=request.user)) is not None:
             messages.info(
                 request,
@@ -320,12 +375,21 @@ class MatchEditView(MatchEditAccessMixin, View):
         return "another user", match.updated_at
 
     @staticmethod
-    def _build_payload(cleaned, match, user):
+    def _build_payload(cleaned, match, user, device_submitted_at=None):
         """A hand-entered result clears referee-app confirmations, like ``reopen_match``."""
         status = cleaned["status"]
         home, away, comment = cleaned["home_goals"], cleaned["away_goals"], cleaned["comment"]
         if status == Match.Status.COMPLETED:
-            return completion_payload(match, home, away, comment, user)
+            return completion_payload(
+                match,
+                home,
+                away,
+                comment,
+                user,
+                home_points=cleaned.get("home_points"),
+                away_points=cleaned.get("away_points"),
+                device_submitted_at=device_submitted_at,
+            )
         payload = cleared_payload(status, home_goals=home, away_goals=away, comment=comment)
         if status == Match.Status.FORFEITED:
             win = match.stage.league.scoring().points_win
@@ -335,6 +399,7 @@ class MatchEditView(MatchEditAccessMixin, View):
                 away_points=win if home_forfeits else 0,
                 reported_by=user,
                 reported_at=payload["updated_at"],
+                device_submitted_at=device_submitted_at,
             )
         return payload
 
@@ -399,7 +464,7 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
     def change(self, request, match):
         raw_id = (request.POST.get("referee") or "").strip()
         referee = None
-        if raw_id.isdigit():
+        if re.fullmatch("[0-9]+", raw_id):
             referee = Referee.objects.filter(pk=int(raw_id), tournament=self.tournament).first()
         if referee is None:
             messages.error(request, "Choose a referee to assign.")
@@ -567,6 +632,20 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
                     "expires_at": ["None", str(token.expires_at)],
                 },
             )
+        # The referee who opens a match in the app is assigned to it (D-W-3), through the normal
+        # assignment write path. A conflict of interest never blocks: they are added, flagged,
+        # and told the committee will resolve it.
+        added = ensure_user_assigned(match, request.user)
+        if added is not None:
+            label = conflict_label(added.referee, match)
+            if label:
+                messages.warning(
+                    request,
+                    f"You were added as a referee of {match.code}, but you have a {label} "
+                    "there. The conflict is flagged for the organizers to resolve.",
+                )
+            else:
+                messages.info(request, f"You were added as a referee of {match.code}.")
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
@@ -613,4 +692,21 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
             messages.success(request, f"Revoked {len(tokens)} referee app {noun}.")
         else:
             messages.info(request, "No live referee app links to revoke.")
+        return redirect(self.edit_url(match))
+
+
+class MatchInspectionConfirmView(TournamentLockedPostMixin, MatchEditAccessMixin, View):
+    """POST: the match's referee ticks off open inspection conditions before kick-off."""
+
+    def locked_post(self, request, *args, **kwargs):
+        match = self.get_match()
+        ids = [pk for pk in request.POST.getlist("condition") if re.fullmatch("[0-9]+", pk)]
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(request, "Conditions can only be confirmed before the match is played.")
+        elif not ids:
+            messages.error(request, "Tick the conditions that have been met.")
+        else:
+            confirmed = confirm_conditions(match, ids, user=request.user, via="web")
+            noun = "condition" if confirmed == 1 else "conditions"
+            messages.success(request, f"Confirmed {confirmed} {noun}.")
         return redirect(self.edit_url(match))

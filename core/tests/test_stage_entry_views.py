@@ -74,6 +74,7 @@ def frozen_entry(stage):
         ("entry_create", "get", False),
         ("entry_bulk_update", "post", False),
         ("entry_delete", "get", True),
+        ("entry_withdraw", "get", True),
         ("entry_withdraw", "post", True),
         ("entry_activate", "post", True),
         ("entry_populate_from_source", "post", False),
@@ -439,6 +440,30 @@ def test_status_flip(host_client, stage, name, start, end):
     assert host_client.post(_url(name, stage, entry)).status_code == 302
     entry.refresh_from_db()
     assert entry.status == end
+
+
+def test_withdraw_page_lists_open_matches_and_changes_nothing(host_client, stage):
+    home = StageEntryFactory(stage=stage)
+    away = StageEntryFactory(stage=stage)
+    open_match = MatchFactory(stage=stage, home_team=home.team, away_team=away.team)
+    done = MatchFactory(stage=stage, home_team=home.team, away_team=away.team)
+    done.status = Match.Status.CANCELLED
+    done.save()
+    response = host_client.get(_url("entry_withdraw", stage, home))
+    assert response.status_code == 200
+    page = response.content.decode()
+    assert "has 1 open match:" in page
+    assert f"#{open_match.number}" in page and f"#{done.number}" not in page
+    assert "Forfeit each match" in page and "Reschedule the rounds" in page
+    home.refresh_from_db()
+    open_match.refresh_from_db()
+    assert home.status == StageEntry.Status.ACTIVE
+    assert open_match.status == Match.Status.SCHEDULED
+
+
+def test_withdraw_page_for_a_team_without_open_matches_says_so(host_client, entry):
+    page = host_client.get(_url("entry_withdraw", entry.stage, entry)).content.decode()
+    assert "has no open matches" in page
 
 
 def test_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):

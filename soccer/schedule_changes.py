@@ -625,7 +625,7 @@ def _apply_changes(
         overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
         if overlaps:
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
-        if (soft := soft_blocked_overlaps(placement, state)) and slot_changes(placement):
+        if (soft := soft_blocked_overlaps(placement, state)) and moves:
             soft_confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in soft)
     for pk, who in rest_short.items():
         rest_confirmed[pk] = who

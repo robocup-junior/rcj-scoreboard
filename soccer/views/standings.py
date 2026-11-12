@@ -8,6 +8,7 @@ from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin
 from core.models import Stage
 from soccer import run_state
 from soccer.models import Match
+from soccer.scoring import counted_note_context
 
 
 def _selectable_stages(league, current_stage=None):
@@ -32,6 +33,9 @@ def _standings_context(league, stage):
         "stages_for_selector": _selectable_stages(league, stage),
         "last_updated_at": None,
     }
+    context.update(
+        counted_note_context(league.goal_diff_cap if league.league_type == "soccer" else None)
+    )
     if stage is not None:
         state = run_state.get_stage_run_state(stage)
         context["run_state"] = state

@@ -123,13 +123,7 @@ STEPS: tuple[Step, ...] = (
         "inspect",
         "Inspection",
         "How each league's robots are inspected.",
-        pages=(
-            "setup_inspection",
-            "soccer:inspection_profile",
-            "soccer:inspection_items",
-            "soccer:inspection_modules",
-            "soccer:inspection_module_edit",
-        ),
+        pages=("setup_inspection", "soccer:inspection_profile", "soccer:inspection_items"),
         needs=("leagues",),
         side="Leagues",
     ),
@@ -153,6 +147,14 @@ STEPS: tuple[Step, ...] = (
         "What the app reminds people of on its own, and the least a team may be sent.",
         pages=("notification_settings",),
         side="Messages",
+    ),
+    Step(
+        "modules",
+        "Soccer communication modules",
+        "Which communication module (by MAC address) belongs to which robot and team.",
+        pages=("setup_modules", "soccer:inspection_modules", "soccer:inspection_module_edit"),
+        needs=("leagues",),
+        side="Leagues",
     ),
 )
 BY_KEY = {step.key: step for step in STEPS}

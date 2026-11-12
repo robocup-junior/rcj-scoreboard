@@ -32,7 +32,9 @@ from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, 
 from soccer.models import (
     FieldAvailability,
     FieldHoursDay,
-    InspectionCustomItem,
+    InspectionChecklist,
+    InspectionChecklistItem,
+    InspectionPoint,
     LeagueInspectionProfile,
     LeagueScheduleOverrides,
     SoccerStageConfig,
@@ -336,25 +338,40 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
 
 
 def _copy_inspection(source, target, leagues, report) -> None:
+    """Robots per team, inspection points and the checklists the points use (each checklist
+    once, with its items; versions are not copied: the new tournament has recorded nothing)."""
+    copies: dict[int, InspectionChecklist] = {}
     for profile in LeagueInspectionProfile.objects.filter(league__in=list(leagues)):
         LeagueInspectionProfile.objects.create(
-            league=leagues[profile.league_id],
-            category=profile.category,
-            robots_per_team=profile.robots_per_team,
-            switched_off_keys=list(profile.switched_off_keys or []),
+            league=leagues[profile.league_id], robots_per_team=profile.robots_per_team
         )
         report.add("inspection profiles")
-        report.add("switched-off checks", len(profile.switched_off_keys or []))
-    for item in InspectionCustomItem.objects.filter(tournament=source):
-        if item.league_id is not None and item.league_id not in leagues:
-            continue
-        values = _values(item, skip={"tournament", "league"})
-        values.pop("tournament_id", None)
-        values.pop("league_id", None)
-        InspectionCustomItem.objects.create(
-            tournament=target, league=leagues.get(item.league_id), **values
+    for point in InspectionPoint.objects.filter(league__in=list(leagues), active=True).order_by(
+        "league_id", "order", "pk"
+    ):
+        checklist = None
+        if point.checklist_id:
+            if point.checklist_id not in copies:
+                original = point.checklist
+                copy = InspectionChecklist.objects.create(
+                    **_values(original, skip={"tournament"}, tournament_id=target.pk)
+                )
+                for item in original.items.all():
+                    InspectionChecklistItem.objects.create(
+                        **_values(item, skip={"checklist"}, checklist_id=copy.pk)
+                    )
+                copies[point.checklist_id] = copy
+                report.add("checklists")
+            checklist = copies[point.checklist_id]
+        InspectionPoint.objects.create(
+            **_values(
+                point,
+                skip={"league", "checklist"},
+                league_id=leagues[point.league_id].pk,
+                checklist_id=checklist.pk if checklist else None,
+            )
         )
-        report.add("checklist items")
+        report.add("inspection points")
 
 
 def _copy_mail_texts(source, target, report) -> None:

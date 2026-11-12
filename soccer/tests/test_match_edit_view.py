@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -440,3 +441,122 @@ def test_terminal_match_is_never_written(scorer_client, match, resolution):
     assert match.status == Match.Status.CANCELLED
     assert match.version == 1
     assert match.comment == ""
+
+
+def test_form_stores_the_device_time_and_clears_it_on_reopen(scorer_client, scorer, match):
+    _post(scorer_client, match, device_submitted_at="2026-11-03T13:05:09.123Z")
+    match.refresh_from_db()
+    assert match.device_submitted_at is not None
+    assert match.device_submitted_at.year == 2026
+    page = scorer_client.get(_url(match)).content.decode()
+    assert "data-device-time" in page
+
+
+def test_the_conflict_page_carries_the_device_time_through_keep_mine(scorer_client, scorer, match):
+    _write_elsewhere(match, scorer)
+    stale = _post(
+        scorer_client,
+        match,
+        home_goals="6",
+        away_goals="3",
+        device_submitted_at="2026-11-03T13:05:09+01:00",
+    )
+    assert stale.status_code == 409
+    page = stale.content.decode()
+    assert 'name="my_device_submitted_at" value="2026-11-03T12:05:09+00:00"' in page
+    assert 'name="device_submitted_at" value=""' in page
+    match.refresh_from_db()
+    assert match.device_submitted_at is None  # the lost entry stored nothing
+    # "Keep mine" posts the page's form: the first press's clock, not a new one.
+    response = _post(
+        scorer_client,
+        match,
+        home_goals="6",
+        away_goals="3",
+        resolution="keep_mine",
+        my_device_submitted_at="2026-11-03T12:05:09+00:00",
+        device_submitted_at="2026-11-03T12:09:00+00:00",
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert (match.home_goals, match.device_submitted_at.isoformat()) == (
+        6,
+        "2026-11-03T12:05:09+00:00",
+    )
+
+
+def test_conflict_merge_stores_the_merge_saves_own_device_time(scorer_client, scorer, match):
+    _write_elsewhere(match, scorer)
+    stale = _post(scorer_client, match, home_goals="6", away_goals="3")
+    assert stale.status_code == 409
+    response = _post(
+        scorer_client,
+        match,
+        home_goals="5",
+        away_goals="3",
+        resolution="manual",
+        version=Match.objects.get(pk=match.pk).version,
+        my_device_submitted_at="2026-11-03T12:05:09+00:00",
+        device_submitted_at="2026-11-03T12:09:00+00:00",
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.device_submitted_at.isoformat() == "2026-11-03T12:09:00+00:00"
+
+
+def test_conflict_use_theirs_keeps_their_device_time(scorer_client, scorer, match):
+    _write_elsewhere(match, scorer, device_submitted_at=datetime(2026, 11, 3, 11, 0, tzinfo=UTC))
+    response = _post(
+        scorer_client,
+        match,
+        home_goals="6",
+        away_goals="3",
+        resolution="use_theirs",
+        my_device_submitted_at="2026-11-03T12:05:09+00:00",
+        device_submitted_at="2026-11-03T12:09:00+00:00",
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.device_submitted_at.isoformat() == "2026-11-03T11:00:00+00:00"
+
+
+def test_the_conflict_page_drops_a_bad_device_time(scorer_client, scorer, match):
+    _write_elsewhere(match, scorer)
+    page = _post(scorer_client, match, device_submitted_at="junk").content.decode()
+    assert 'name="device_submitted_at" value=""' in page
+
+
+def test_form_ignores_a_bad_device_time(scorer_client, scorer, match):
+    response = _post(scorer_client, match, device_submitted_at="not a time")
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED and match.device_submitted_at is None
+
+
+def test_conflict_page_shows_and_keeps_my_awarded_points(scorer_client, scorer, match):
+    # Another editor awarded 7:1 by hand; my stale entry awards 5:2 by hand.
+    _write_elsewhere(match, scorer, home_points=7, away_points=1)
+    stale = _post(
+        scorer_client, match, home_goals="6", away_goals="3", home_points="5", away_points="2"
+    )
+    assert stale.status_code == 409
+    page = stale.content.decode()
+    assert re.search(r'name="home_points"[^>]*value="5"', page)
+    assert "Home points</th><td>5</td>" in page
+    assert "Away points</th><td>2</td>" in page
+    assert not re.search(r'name="home_points"[^>]*value="7"', page)
+    match.refresh_from_db()
+    # "Keep mine" re-posts the form and must save my awarded points, not the other editor's.
+    response = _post(
+        scorer_client,
+        match,
+        home_goals="6",
+        away_goals="3",
+        home_points="5",
+        away_points="2",
+        resolution="keep_mine",
+        confirm=["points_mismatch"],
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert (match.home_points, match.away_points) == (5, 2)

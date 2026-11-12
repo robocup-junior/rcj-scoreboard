@@ -36,6 +36,8 @@
             <tr><th>Home goals</th><td>{{ user_submission.home_goals|default_if_none:"—" }}</td></tr>
             <tr><th>Away goals</th><td>{{ user_submission.away_goals|default_if_none:"—" }}</td></tr>
             <tr><th>Forfeit side</th><td>{{ user_submission.forfeit_side|default:"—" }}</td></tr>
+            <tr><th>Home points</th><td>{{ user_submission.home_points|default_if_none:"—" }}</td></tr>
+            <tr><th>Away points</th><td>{{ user_submission.away_points|default_if_none:"—" }}</td></tr>
             <tr><th>Comment</th><td>{{ user_submission.comment|default:"—" }}</td></tr>
         </table>
       </div>
@@ -45,6 +47,9 @@
   <form method="post" class="match-edit-form" novalidate>
     {% csrf_token %}
     {{ form.version }}
+    {# "Keep mine" stores my submission's clock; the merge save stamps its own (filled on submit). #}
+    <input type="hidden" name="my_device_submitted_at" value="{{ device_time }}">
+    <input type="hidden" name="device_submitted_at" value="" data-device-time>
 
     <div class="mb-3 d-flex flex-wrap gap-2">
       <button type="submit" name="resolution" value="keep_mine" class="btn btn-warning">Keep mine (overwrite current)</button>

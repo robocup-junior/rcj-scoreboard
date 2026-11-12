@@ -9,7 +9,6 @@ Teams that cannot be separated on sporting criteria share a place (#432);
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass, field
 from itertools import groupby
 
@@ -54,15 +53,9 @@ def stage_ranking(stage: Stage, *, _seen: frozenset[int] = frozenset()) -> list[
     """Ranked rows of any soccer stage: the final ranking of a knockout, else its standings."""
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         return final_ranking(stage, _seen=_seen).rows
-    rows = standings.compute(stage)
-    places = []
-    for index, row in enumerate(rows, start=1):
-        # The fallback marks a row that was level with the row above on every sporting criterion.
-        places.append(places[-1] if row.resolved_by_fallback and places else index)
-    counts = Counter(places)
     return [
-        PlaceRow(place, row.team, f"Rank {row.rank}", shared=counts[place] > 1)
-        for place, row in zip(places, rows, strict=True)
+        PlaceRow(row.place, row.team, f"Rank {row.rank}", shared=row.shared)
+        for row in standings.compute(stage)
     ]
 
 

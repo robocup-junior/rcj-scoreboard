@@ -7,18 +7,17 @@ import pytest
 from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.urls import reverse
 
-from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.inspection import (
+    league_inspection_robots,
     mint_robots,
-    team_inspection_robots,
-    team_inspection_status,
+    team_inspection_statuses,
     tournament_today,
 )
 from soccer.inspection_criteria import NUMBER, Criterion
 from soccer.inspection_forms import (
-    LeagueInspectionProfileForm,
     ModuleForm,
     build_inspection_form_class,
 )
@@ -39,6 +38,16 @@ from soccer.tests.factories import (
 
 DAY = datetime.date(2026, 6, 10)
 MAC = "A1:B2:C3:D4:E5:F6"
+
+
+def team_inspection_status(team, date):
+    profile = getattr(team.league, "inspection_profile", None)
+    return team_inspection_statuses([(team.pk, date)], {team.pk: profile})[(team.pk, date)]
+
+
+def team_inspection_robots(team, date):
+    profile = getattr(team.league, "inspection_profile", None)
+    return league_inspection_robots([team], profile, date)[team.pk]
 
 
 @pytest.mark.parametrize(
@@ -90,7 +99,7 @@ class TestRobotsAndStatus:
         InspectionFactory(robot=three, inspection_date=DAY - datetime.timedelta(days=1))
         InspectionFactory(robot=one, inspection_date=DAY + datetime.timedelta(days=1), notes="x")
         assert team_inspection_robots(team, DAY) == [
-            {"robot": 1, "status": "ok", "note": "loose"},
+            {"robot": 1, "status": "conditional", "note": "loose"},
             {"robot": 2, "status": "failed", "note": "too heavy"},
             {"robot": 3, "status": "missing", "note": ""},
         ]
@@ -108,10 +117,10 @@ class TestRobotsAndStatus:
 class TestModels:
     def test_profile_defaults_and_bounds(self):
         league = LeagueFactory()
-        profile = LeagueInspectionProfile.objects.create(league=league, category="infrared")
+        profile = LeagueInspectionProfile.objects.create(league=league)
         assert profile.robots_per_team == 2
         with pytest.raises(IntegrityError), transaction.atomic():
-            LeagueInspectionProfile.objects.create(league=league, category="vision")
+            LeagueInspectionProfile.objects.create(league=league)
         with pytest.raises(ValidationError) as exc:
             LeagueInspectionProfileFactory.build(robots_per_team=5000).full_clean(
                 exclude=["league"]
@@ -183,20 +192,8 @@ class TestModels:
 
 @pytest.mark.django_db
 class TestForms:
-    @pytest.mark.parametrize("robots, valid", [(2, True)])
-    def test_profile_form_robots_per_team(self, robots, valid):
-        form = LeagueInspectionProfileForm(data={"category": "vision", "robots_per_team": robots})
-        assert form.is_valid() is valid
-
-    @pytest.mark.parametrize("league_type", [League.Type.RESCUE])
-    def test_non_soccer_profile_form_uses_fixed_profile(self, league_type):
-        form = LeagueInspectionProfileForm(data={}, league=LeagueFactory(league_type=league_type))
-        assert form.is_valid(), form.errors
-        profile = form.save(commit=False)
-        assert (profile.category, profile.robots_per_team) == (league_type, 1)
-
     def test_module_form_accepts_unseparated_mac(self):
-        form = ModuleForm(data={"mac_address": "a1b2c3d4e5f6", "module_type": "comm"})
+        form = ModuleForm(data={"mac_address": "a1b2c3d4e5f6"})
         assert form.is_valid(), form.errors
 
     def test_record_form_rejects_blank_result_and_negative_measurement(self):
@@ -204,3 +201,58 @@ class TestForms:
         assert form_class().fields["result"].choices[0][0] == ""
         assert "result" in form_class({"result": ""}).errors
         assert "crit_voltage_v" in form_class({"crit_voltage_v": "-21", "result": "pass"}).errors
+
+
+@pytest.mark.django_db
+class TestConditionalStatus:
+    def _team(self):
+        return TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=2).league)
+
+    def test_rollup_ranks_missing_failed_conditional_ok(self):
+        from soccer.inspection import rollup_status
+
+        row = lambda status: {"robot": 1, "status": status, "note": ""}  # noqa: E731
+        assert rollup_status([row("ok"), row("conditional")]) == "conditional"
+        assert rollup_status([row("conditional"), row("failed")]) == "failed"
+        assert rollup_status([row("conditional"), row("missing")]) == "missing"
+        assert rollup_status([row("ok"), row("ok")]) == "ok"
+
+    def test_open_conditional_is_conditional_and_cleared_is_ok(self):
+        team = self._team()
+        one, two = (RobotFactory(team=team, number=n) for n in (1, 2))
+        InspectionFactory(robot=two, inspection_date=DAY)
+        inspection = InspectionFactory(robot=one, inspection_date=DAY, result="conditional")
+        assert team_inspection_status(team, DAY) == "conditional"
+        inspection.cleared_at = datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC)
+        inspection.cleared_how = "committee"
+        inspection.save()
+        assert team_inspection_status(team, DAY) == "ok"
+
+    def test_only_a_conditional_can_be_cleared(self):
+        inspection = InspectionFactory(result="pass")
+        inspection.cleared_at = datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC)
+        with pytest.raises(IntegrityError), transaction.atomic():
+            inspection.save()
+
+    def test_kicker_choice_criterion(self):
+        from soccer.inspection_criteria import template_for
+
+        for category in ("vision", "entry_ir"):
+            kicker = next(c for c in template_for(category) if c.key == "kicker_compliant")
+            assert [kicker.evaluate(value_choice=v) for v in ("yes", "none", "no", "")] == [
+                True,
+                True,
+                False,
+                None,
+            ]
+
+
+@pytest.mark.django_db
+def test_a_choice_measurement_shows_its_answer_in_str_and_admin(admin_client):
+    inspection = InspectionFactory(inspection_date=DAY)
+    kicker = InspectionMeasurement.objects.create(
+        inspection=inspection, criterion_key="kicker_compliant", value_choice="yes"
+    )
+    assert str(kicker) == "kicker_compliant = yes"
+    page = admin_client.get(reverse("admin:soccer_inspectionmeasurement_changelist")).content
+    assert b'class="field-value_choice">yes<' in page

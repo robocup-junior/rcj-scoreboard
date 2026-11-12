@@ -30,6 +30,13 @@ class MatchResultForm(forms.ModelForm):
         widget=forms.RadioSelect,
     )
     version = forms.IntegerField(widget=forms.HiddenInput, min_value=0)
+    # Only for a result awarded by hand; empty means "from the score" (#433).
+    home_points = forms.IntegerField(
+        required=False, min_value=0, widget=_NumericStepperWidget(), label="Home points"
+    )
+    away_points = forms.IntegerField(
+        required=False, min_value=0, widget=_NumericStepperWidget(), label="Away points"
+    )
 
     class Meta:
         model = Match
@@ -52,6 +59,24 @@ class MatchResultForm(forms.ModelForm):
         self.fields["home_goals"].required = False
         self.fields["away_goals"].required = False
         self.fields["version"].initial = instance.version
+        self._seed_awarded_points(instance)
+
+    def _seed_awarded_points(self, instance):
+        """Show points that were awarded by hand, so a later edit does not reset them (#433)."""
+        if (
+            instance.status != Match.Status.COMPLETED
+            or instance.home_goals is None
+            or instance.away_goals is None
+            or instance.home_points is None
+            or instance.away_points is None
+        ):
+            return
+        auto = Match.auto_points_for(
+            instance.home_goals, instance.away_goals, instance.stage.league.scoring()
+        )
+        if (instance.home_points, instance.away_points) != auto:
+            self.fields["home_points"].initial = instance.home_points
+            self.fields["away_points"].initial = instance.away_points
 
     def _post_clean(self):
         pass
@@ -66,6 +91,10 @@ class MatchResultForm(forms.ModelForm):
             for field in ("home_goals", "away_goals"):
                 if cleaned.get(field) is None:
                     self.add_error(field, "Required for this status.")
+        if (cleaned.get("home_points") is None) != (cleaned.get("away_points") is None):
+            self.add_error("home_points", "Enter both points, or leave both empty.")
+        if status != Match.Status.COMPLETED:
+            cleaned["home_points"] = cleaned["away_points"] = None
         if status == Match.Status.FORFEITED and not cleaned.get("forfeit_side"):
             self.add_error("forfeit_side", "Choose which team forfeited.")
         if status in (Match.Status.SCHEDULED, Match.Status.CANCELLED):

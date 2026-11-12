@@ -77,7 +77,7 @@
   <div class="panel-head">
     <div class="panel-title">
       Matches
-      {% if total_count %}<span class="muted">— {{ total_count }} {{ total_count|pluralize:"match,matches" }}</span>{% endif %}
+      {% if total_count %}<span class="muted">— {% if filter_unscored and rows|length != total_count %}{{ rows|length }} unscored of {{ total_count }}{% else %}{{ total_count }}{% endif %} {{ total_count|pluralize:"match,matches" }}</span>{% endif %}
     </div>
     {% if total_count %}
       {# match_results_entry.js decrements data-remaining on each save. #}

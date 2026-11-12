@@ -43,6 +43,7 @@ from soccer.models import (
     Match,
     ScheduleTemplate,
 )
+from soccer.scoring import counted_note_context
 from soccer.services.advance import advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
@@ -219,6 +220,11 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None
             else:
                 ctx["featured_standings_rows"] = standings.compute(featured)
+                ctx.update(
+                    counted_note_context(
+                        self.league.goal_diff_cap if self.league.league_type == "soccer" else None
+                    )
+                )
 
         upcoming = list(
             Match.objects.filter(

@@ -34,7 +34,7 @@
       {% endif %}
     {% elif "league.configure" in caps %}
       <a class="btn"
-         href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up inspection</a>
+         href="{% url 'tournament:setup_inspection' slug=tournament.slug %}#insp-{{ league.abbrev }}">Set up inspection</a>
     {% endif %}
   {% endif %}
   {% if "league.configure" in caps %}
@@ -360,6 +360,7 @@
       </a>
     </div>
     {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None %}
+    {% include "soccer/standings/_cap_note.html" %}
   </div>
 {% endif %}
 {% endblock %}

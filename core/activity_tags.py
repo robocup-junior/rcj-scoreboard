@@ -180,6 +180,13 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id"}),
         links={"leagues": "league_ids"},
     ),
+    # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
+    "core.VolunteerRequest": Tags(
+        SETUP,
+        leagues=("leagues__id",),
+        on_update=frozenset({"leagues__id"}),
+        links={"leagues": "league_ids"},
+    ),
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
     "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
     "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
@@ -199,13 +206,6 @@ TAGS: dict[str, Tags] = {
             "staff_referees": "referee_ids",
             "fields": "field_ids",
         },
-    ),
-    # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
-    "core.VolunteerRequest": Tags(
-        SETUP,
-        leagues=("leagues__id",),
-        on_update=frozenset({"leagues__id"}),
-        links={"leagues": "league_ids"},
     ),
     # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
@@ -289,6 +289,14 @@ TAGS: dict[str, Tags] = {
         },
     ),
     "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
+    "soccer.InspectionCondition": Tags(
+        GAMEPLAY,
+        leagues=("inspection__robot__team__league_id",),
+        teams=("inspection__robot__team_id",),
+        contextual=True,
+        write_context="soccer.activity_context:condition_context",
+    ),
+    "soccer.InspectionPoint": Tags(SETUP, leagues=("league_id",)),
     "soccer.InspectionChecklist": _none(SETUP, "a checklist is shared by the leagues that pick it"),
     "soccer.InspectionChecklistItem": _none(SETUP, "an item of a shared checklist"),
     "soccer.InspectionChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),

@@ -121,6 +121,9 @@ class Match(models.Model):
         related_name="reported_matches",
     )
     reported_at = models.DateTimeField(null=True, blank=True)
+    # The submitting device's own clock when the result was sent (optional, advisory; the
+    # server time above is the record). Lets staff spot a double press or two scorers.
+    device_submitted_at = models.DateTimeField(null=True, blank=True)
 
     referees = models.ManyToManyField(
         "Referee",
@@ -267,6 +270,16 @@ class Match(models.Model):
         if self.is_pairing_pending:
             return self.PAIRING_PENDING_LABEL
         return self.get_status_display()
+
+    @property
+    def capped_goals(self):
+        """Counted ``(home, away)`` when the league's goal-difference cap cut the game down."""
+        from soccer.scoring import match_counted_goals
+
+        counted = match_counted_goals(self, self.stage.league.goal_diff_cap)
+        if counted is None or counted == (self.home_goals, self.away_goals):
+            return None
+        return counted
 
     @property
     def is_reopenable(self) -> bool:

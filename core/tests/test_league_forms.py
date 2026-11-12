@@ -169,3 +169,36 @@ def test_the_league_page_spells_out_what_a_bye_is_worth(host_client, tournament)
     url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
     html = host_client.get(url).content.decode()
     assert "A bye counts as a" in html and "data-bye-line" in html
+
+
+# -- the cap default and its live example (P-S6, step 6 part) -------------------------------------
+
+
+def test_a_new_league_and_a_superteam_league_start_with_a_ten_goal_cap():
+    from core.league_catalog import BY_KEY
+    from core.league_setup import create_catalog_leagues
+    from core.tests.factories import TournamentFactory
+
+    assert (
+        LeagueForm().initial.get("goal_diff_cap", LeagueForm().fields["goal_diff_cap"].initial)
+        == 10
+    )
+    standard, superteam = create_catalog_leagues(
+        TournamentFactory(), [BY_KEY["soccer_vision"], BY_KEY["soccer_superteam"]]
+    )
+    assert (standard.goal_diff_cap, standard.bye_home_goals) == (10, 10)
+    assert (superteam.goal_diff_cap, superteam.bye_home_goals) == (10, 3)
+
+
+def test_an_existing_league_without_a_cap_keeps_none(host_client, tournament):
+    from core.tests.factories import LeagueFactory
+
+    league = LeagueFactory(tournament=tournament, abbrev="OLD", goal_diff_cap=None)
+    league.refresh_from_db()
+    assert league.goal_diff_cap is None
+
+
+def test_the_league_page_has_the_live_cap_example(host_client, tournament):
+    url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    html = host_client.get(url).content.decode()
+    assert "data-cap-example" in html and 'id="id_goal_diff_cap"' in html

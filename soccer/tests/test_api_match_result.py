@@ -157,6 +157,7 @@ def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
         "away_confirmed": False,
         "version": match.version,
         "propagation_failed": False,
+        "warnings": [],
     }
     assert match.status == Match.Status.COMPLETED
     assert match.reported_by_id == scorer.pk
@@ -928,3 +929,46 @@ class TestRevocationLocks:
         thread.join(timeout=10)
         assert results == [200]
         assert MatchCapabilityToken.objects.filter(match=match).count() == 1
+
+
+def test_score_at_the_goal_cap_saves_with_a_warning(submit, match):
+    # #433: not blocking; the app can ask the referee whether the score was already cut down.
+    resp = submit(home_goals=13, away_goals=3)
+    assert resp.status_code == 200
+    assert [w["code"] for w in resp.json()["warnings"]] == ["at_cap"]
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals) == (13, 3)
+
+
+@pytest.mark.parametrize(
+    ("sent", "stored"),
+    [
+        ("2026-11-03T14:05:09+01:00", dt.datetime(2026, 11, 3, 13, 5, 9, tzinfo=dt.UTC)),
+        ("2026-11-03T13:05:09Z", dt.datetime(2026, 11, 3, 13, 5, 9, tzinfo=dt.UTC)),
+        ("2026-11-03T13:05:09", None),  # no offset
+        ("yesterday", None),
+        (12345, None),
+        ("", None),
+    ],
+)
+def test_device_time_is_stored_when_valid_and_ignored_otherwise(submit, match, sent, stored):
+    resp = submit(device_submitted_at=sent)
+    assert resp.status_code == 200
+    match.refresh_from_db()
+    assert match.device_submitted_at == stored
+    assert match.reported_at is not None
+    entry = LogEntry.objects.filter(object_pk=str(match.pk), changes__has_key="status").first()
+    assert (entry is not None) and (
+        ("device_submitted_at" in entry.changes) == (stored is not None)
+    )
+
+
+def test_result_without_device_time_still_works(submit, match):
+    assert submit().status_code == 200
+    match.refresh_from_db()
+    assert match.device_submitted_at is None
+
+
+def test_a_retry_with_another_device_time_is_the_same_replay(submit, match):
+    assert submit(device_submitted_at="2026-11-03T13:05:09Z").status_code == 200
+    assert submit(device_submitted_at="2026-11-03T13:09:00Z").status_code == 200

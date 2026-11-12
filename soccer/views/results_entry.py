@@ -20,16 +20,25 @@ from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.scopes import leagues_with
 from core.todo import TodoContext, league_todo, tournament_next_step
-from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
+from soccer.inspection import (
+    day_bounds,
+    tournament_today,
+)
+from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.match_numbers import find_match
-from soccer.models import LeagueInspectionProfile, Match
+from soccer.models import Match
+from soccer.scoring import result_text, result_warnings, unconfirmed
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
     completion_payload,
+    confirmation_audit,
     current_state,
     invalid_response,
+    parse_confirmed,
+    parse_device_time,
     parse_json_body,
+    parse_optional_points,
     parse_score_fields,
     resolve_downstream_placeholders_best_effort,
     result_body,
@@ -47,37 +56,37 @@ def annotate_entry_rows(tournament, rows, tz):
     ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
     still a placeholder) or ``scored`` (anything reported).
 
-    Only profiled leagues are flagged, and only up to today: recording is today-only,
-    so a future row could never be cleared.
+    Only profiled leagues are flagged, through the one resolver (``soccer.inspection_rules``).
+    In daily mode a future day is not flagged: recording is today-only, so it could never be
+    cleared ahead of time.
     """
-    profiles = {
-        p.league_id: p
-        for p in LeagueInspectionProfile.objects.filter(league__tournament=tournament)
-    }
     today = tournament_today(tournament)
-    pairs, profile_by_team = set(), {}
     for m in rows:
         scheduled = m.status == Match.Status.SCHEDULED
         m.is_submittable = scheduled and bool(m.home_team_id and m.away_team_id)
         m.row_state = "scored" if not scheduled else "enterable" if m.is_submittable else "waiting"
         has_result = m.home_goals is not None and m.away_goals is not None
-        m.result_label = f"{m.home_goals}{SCORE_SEPARATOR}{m.away_goals}" if has_result else ""
+        m.result_label = (
+            result_text(m, m.stage.league.goal_diff_cap, separator=SCORE_SEPARATOR)
+            if has_result
+            else ""
+        )
         m.status_display = m.get_status_display()
         local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
         m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
-        m.inspection_date = None
-        profile = profiles.get(m.stage.league_id)
-        if profile and local and local.date() <= today and m.is_submittable:
-            m.inspection_date = local.date()
-            for team_id in (m.home_team_id, m.away_team_id):
-                profile_by_team[team_id] = profile
-                pairs.add((team_id, m.inspection_date))
-    statuses = team_inspection_statuses(pairs, profile_by_team) if pairs else {}
+    submittable = [m for m in rows if m.is_submittable]
+    clearances = match_clearances(submittable, today=today)
+    # The pre-kick-off gate, per robot: the marker links to the match page's panel.
     for m in rows:
-        m.home_inspection = m.away_inspection = None
-        if m.inspection_date is not None:
-            m.home_inspection = statuses[(m.home_team_id, m.inspection_date)]
-            m.away_inspection = statuses[(m.away_team_id, m.inspection_date)]
+        m.home_block = m.away_block = None
+        for side in ("home", "away"):
+            clearance = clearances.get((m.pk, side))
+            if clearance is None or clearance.mode is None or not clearance.cant_play:
+                continue
+            # Daily recording is today-only, so a future day can never be cleared ahead of time.
+            if clearance.mode == "daily" and clearance.date > today:
+                continue
+            setattr(m, f"{side}_block", clearance)
 
 
 def parse_match_filters(params, tz):
@@ -154,7 +163,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         filters["unscored"] = request.GET.get("unscored") == "1"
         all_rows = list(
             listed.filter(**lookups)
-            .select_related("home_team", "away_team", "field", "stage__league")
+            .select_related("home_team", "away_team", "field", "stage__league__tournament")
             .order_by("scheduled_start", "stage__order", "sequence", "pk")
         )
         annotate_entry_rows(tournament, all_rows, tz)
@@ -261,10 +270,31 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             return invalid_response({"__all__": ["malformed body"]})
         errors = {}
         home, away, version, comment = parse_score_fields(body, errors)
+        home_points, away_points = parse_optional_points(body, errors)
         if errors:
             return invalid_response(errors)
 
-        payload = completion_payload(match, home, away, comment, request.user)
+        # Soft checks (#433): the client shows the messages and resends with ``confirm``.
+        warnings = result_warnings(
+            match.stage.league.scoring(), home, away, home_points, away_points
+        )
+        confirmed = parse_confirmed(body)
+        if pending := unconfirmed(warnings, confirmed):
+            return JsonResponse({"ok": False, "reason": "confirm", "warnings": pending}, status=409)
+
+        # Informational only: a score is never refused for an inspection (a team that cannot
+        # meet its conditions forfeits instead).
+        blocks = match_block(match)
+        payload = completion_payload(
+            match,
+            home,
+            away,
+            comment,
+            request.user,
+            home_points=home_points,
+            away_points=away_points,
+            device_submitted_at=parse_device_time(body.get("device_submitted_at")),
+        )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
             return invalid_response({f: list(msgs) for f, msgs in model_errors.items()})
@@ -276,6 +306,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             submitted_version=version,
             actor=request.user,
             extra_filters=SCHEDULED_WITH_TEAMS,
+            audit_extra=confirmation_audit([w["code"] for w in warnings]),
         ):
             current = Match.objects.get(pk=match.pk)
             return JsonResponse(
@@ -294,6 +325,8 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         auto_pair_next_round(match, actor=request.user)
         body = result_body(match, propagation_failed)
         body["unlocked"] = self._enterable_codes(request.user, unlocked)
+        if blocks:
+            body["inspection_warning"] = block_message(blocks)
         return JsonResponse(body)
 
     def _enterable_codes(self, user, codes):

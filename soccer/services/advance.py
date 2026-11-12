@@ -224,7 +224,7 @@ def discard_source_planned_rounds(target: Stage, *, actor=None) -> int:
 def ranked_order(target: Stage, entries: list[StageEntry]) -> list[int]:
     """Team ids of ``entries`` in source-ranking order (teams outside the source last)."""
     config = target.soccer_config
-    rows, _ = source_ranking(config.seed_source_stage, target)
+    rows = source_ranking(config.seed_source_stage, target)
     rank = {row.team.pk: row.rank for row in rows}
     return [
         e.team_id

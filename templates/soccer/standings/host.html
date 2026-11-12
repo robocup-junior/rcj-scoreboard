@@ -66,6 +66,7 @@
             {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
           {% endfor %}
           {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut only %}
+          {% include "soccer/standings/_cap_note.html" %}
         {% endif %}
       {% endif %}
     {% else %}
