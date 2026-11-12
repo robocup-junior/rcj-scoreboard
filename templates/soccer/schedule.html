@@ -1,0 +1,120 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz %}
+
+{% block title %}Schedule · {{ tournament.name }}{% endblock %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Schedule</span>
+{% endblock %}
+
+{# The active filters stay in the heading so a printed copy says what it covers. #}
+{% block tournament_heading %}
+  {{ tournament.name }} · Schedule
+  {% if filter_league %}<span class="lg-code">{{ filter_league }}</span>{% endif %}
+  {% if filter_date %}<span class="text-muted">{{ filter_date|date:"D j M" }}</span>{% endif %}
+  {% for f in fields %}{% if f.pk == filter_field %}<span class="text-muted">{{ f.name }}</span>{% endif %}{% endfor %}
+{% endblock %}
+
+{% block tournament_actions %}
+  {% if "tournament.settings" in caps %}
+    <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}?next={{ request.get_full_path|urlencode }}">Schedule settings</a>
+  {% endif %}
+  <button type="button" class="btn" onclick="window.print()">Print</button>
+{% endblock %}
+
+{% block tournament_content %}
+  <form method="get" class="schedule-filters d-print-none" role="search" aria-label="Filter the schedule">
+    <label class="inline-form">
+      <span class="text-muted">League</span>
+      <select name="league" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for lg in leagues %}
+          <option value="{{ lg.abbrev }}"{% if lg.abbrev == filter_league %} selected{% endif %}>{{ lg.abbrev }} · {{ lg.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="inline-form">
+      <span class="text-muted">Day</span>
+      <select name="date" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for d in days %}
+          <option value="{{ d|date:'Y-m-d' }}"{% if d == filter_date %} selected{% endif %}>{{ d|date:"D j M" }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="inline-form">
+      <span class="text-muted">Field</span>
+      <select name="field" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for f in fields %}
+          <option value="{{ f.pk }}"{% if f.pk == filter_field %} selected{% endif %}>{{ f.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <noscript><button type="submit" class="btn btn-sm">Filter</button></noscript>
+    {% if active_filters %}<a class="btn btn-sm btn-link" href="{% url 'soccer:schedule' slug=tournament.slug %}">Clear</a>{% endif %}
+  </form>
+
+  {% timezone display_tz %}
+  {% for day, matches in day_groups %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title schedule-day">
+          {% if day %}{{ day|date:"l j F" }}{% else %}Time to be scheduled{% endif %}
+        </div>
+        <span class="text-muted">{{ matches|length }} match{{ matches|length|pluralize:"es" }}</span>
+      </div>
+      <div class="table-wrap progress-table-wrap">
+        <table class="table table-sm progress-table schedule-table" aria-label="{% if day %}{{ day|date:'l j F' }}{% else %}Unscheduled{% endif %} matches">
+          <thead>
+            <tr>
+              <th scope="col">Kickoff</th><th scope="col">Match</th><th scope="col">League</th>
+              <th scope="col">Teams</th><th scope="col">Field</th><th scope="col">Referees</th>
+              <th scope="col">Status / result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in matches %}
+              <tr>
+                <td class="progress-nowrap mono" data-label="Kickoff">
+                  {% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i T" }}{% else %}<span class="progress-missing">No kickoff</span>{% endif %}
+                </td>
+                <td class="progress-code mono" data-label="Match">
+                  {% if "results.enter" in caps %}<a href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">{{ m.code }}</a>{% else %}{{ m.code }}{% endif %}
+                </td>
+                <td data-label="League"><span><span class="pill mute">{{ m.stage.league.abbrev }}</span> <span class="text-muted">{{ m.stage.name }}</span></span></td>
+                <td class="progress-teams" data-label="Teams">
+                  <span class="progress-team-pair">
+                    <span class="progress-team">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</span>
+                    <span class="progress-vs">vs</span>
+                    <span class="progress-team">{{ m.away_team.name|default:m.away_placeholder|default:"—" }}</span>
+                  </span>
+                </td>
+                <td data-label="Field">
+                  {% if m.field %}<span class="mono">{{ m.field.name }}</span>{% else %}<span class="progress-missing">No field</span>{% endif %}
+                </td>
+                <td data-label="Referees">
+                  {% for mr in m.match_referees.all %}{{ mr.referee.first_name }} {{ mr.referee.last_name }} ({{ mr.get_role_display }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="progress-missing">—</span>{% endfor %}
+                </td>
+                <td data-label="Status / result">
+                  <span class="progress-status-result">
+                    <span class="status-pill status-{{ m.status }}">{{ m.get_status_display }}</span>
+                    {% if m.home_goals is not None and m.away_goals is not None %}<span class="progress-result mono">{{ m.home_goals }}–{{ m.away_goals }}</span>{% endif %}
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% empty %}
+    <div class="panel">
+      <div class="panel-empty">
+        {% if active_filters %}No matches match these filters.{% else %}No matches scheduled yet.{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  {% endtimezone %}
+{% endblock %}
