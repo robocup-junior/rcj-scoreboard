@@ -132,8 +132,8 @@ def team_event_items(tournament) -> list[Item]:
         scopes = []
         if not briefing:
             for team_id in sorted(who.teams):
-                kinds = who.team_kinds.get(team_id) or set(audience_module.DEFAULT_CONTACTS)
-                if kinds >= set(audience_module.DEFAULT_CONTACTS):
+                kinds = who.team_kinds.get(team_id, set(directory.contact_kinds))
+                if kinds >= set(directory.contact_kinds):
                     scopes.append(("team", team_id))
                 else:
                     scopes += [(f"team_{kind}", team_id) for kind in sorted(kinds)]

@@ -17,7 +17,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.default_roles import configured_keys
-from core.models import PendingToast, StaffGrant, VolunteerRequest
+from core.models import JoinLink, PendingToast, StaffGrant, VolunteerRequest
 from core.models_volunteer import Volunteer
 from core.tests.factories import (
     LeagueFactory,
@@ -358,7 +358,7 @@ class TestDecide:
             last_name="Hopper",
         )
 
-    def test_host_only_and_post_only(self, client_for, tournament, req):
+    def test_deciders_only_and_post_only(self, client_for, tournament, req):
         url = _decide_url(req)
         assert_access(
             client_for,
@@ -367,7 +367,7 @@ class TestDecide:
             data={"action": "deny"},
             anon=404,
             viewer=403,
-            referee=403,
+            referee=302,  # Q11: referees decide too
             scorer=403,
             host=302,
             region_admin=302,
@@ -610,7 +610,7 @@ class TestHostSection:
         html = self._html(client_for("host"), tournament)
         assert 'id="volunteer-requests"' in html
         assert "Ada Pending" in html and "pending@example.test" in html
-        assert "Free on Saturday" in html and "<code>IR</code>" in html
+        assert "Free on Saturday" in html and '<code title="wants">IR</code>' in html
         assert f'action="{_decide_url(pending)}"' in html
         assert 'value="approve"' in html and 'value="deny"' in html
         assert "Decided" not in html and "Elsewhere" not in html
@@ -641,6 +641,32 @@ class TestHostSection:
 
     def test_no_section_without_pending_requests(self, client_for, tournament):
         assert 'id="volunteer-requests"' not in self._html(client_for("host"), tournament)
+
+
+class TestApprovalExplainsRoles:
+    def test_role_ticks_are_open_with_a_one_line_explanation(self, client_for, tournament):
+        VolunteerRequestFactory(tournament=tournament, last_name="Pending")
+        html = client_for("host").get(_referee_list(tournament)).content.decode()
+        assert '<details class="text-start mb-1" open>' in html
+        assert "these are extra roles on top. Untick any to leave it out." in html
+
+    def test_an_empty_list_says_hosts_can_add_referees_themselves(self, client_for, tournament):
+        html = client_for("host").get(_referee_list(tournament)).content.decode()
+        assert "Add one yourself" in html and "approve the requests" in html
+
+
+class TestHomeShowsPendingRequest:
+    def test_requester_sees_the_pending_state(self, client):
+        request = VolunteerRequestFactory()
+        client.force_login(request.user)
+        html = client.get(reverse("core:home")).content.decode()
+        assert "Waiting for approval" in html
+        assert request.tournament.name in html
+
+    def test_a_decided_request_is_not_shown(self, client):
+        request = VolunteerRequestFactory(status="denied")
+        client.force_login(request.user)
+        assert "Waiting for approval" not in client.get(reverse("core:home")).content.decode()
 
 
 class TestDashboardCount:
@@ -708,18 +734,18 @@ class TestTournamentPage:
         assert "js/join_link.js" not in html
 
     def test_loads_the_copy_script_once_beside_the_join_link(self, client_for, public_tournament):
-        public_tournament.rotate_join_code()
+        JoinLink.create_for(public_tournament)
         html = self._html(client_for("referee"), public_tournament)
-        assert "Invite referees" in html and "Volunteer as a referee" in html
+        assert "Invite people" in html and "Volunteer as a referee" in html
         assert html.count('class="join-qr-svg"') == 2
         assert html.count("js/join_link.js") == 1
 
     def test_each_qr_code_says_which_link_it_is(self, client_for, public_tournament):
         """Both codes on one page need distinct accessible names for screen readers."""
-        public_tournament.rotate_join_code()
+        JoinLink.create_for(public_tournament)
         html = self._html(client_for("referee"), public_tournament)
         assert re.findall(r"<title>([^<]*)</title>", html.split("</head>", 1)[1]) == [
-            "QR code for the referee join link",
+            "QR code for the join link Referees",
             "QR code for the volunteer request link",
         ]
 
@@ -801,7 +827,7 @@ class TestWhoMayDecide:
             ("rescue.committee", False),
             ("soccer.scorekeeper", False),
             ("viewer", False),
-            ("referee", False),
+            ("referee", True),  # Q11: referees decide while the tournament allows it
         ],
     )
     def test_roles(self, tournament, pending, role, allowed):
@@ -848,9 +874,14 @@ class TestWhoMayDecide:
         assert client.post(_decide_url(pending), {"action": "approve"}).status_code == 403
 
     def test_a_peer_acceptance_follows_the_self_added_setting(self, tournament, pending):
-        self._as(tournament, "soccer.scorekeeper", volunteer=True).post(
-            _decide_url(pending), {"action": "approve"}
+        # The peer holds a role, so there is something to pass on (Q11a).
+        peer = self._as(tournament, volunteer=True)
+        StaffGrant.objects.create(
+            user=Volunteer.objects.get(tournament=tournament).user,
+            tournament=tournament,
+            role="soccer.scorekeeper",
         )
+        peer.post(_decide_url(pending), {"action": "approve"})
         assert pending.user.staff_grants.filter(tournament=tournament).exists()
         other = VolunteerRequestFactory(tournament=tournament, user=UserFactory())
         tournament.default_roles_for_self_added = False

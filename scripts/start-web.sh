@@ -33,6 +33,27 @@ done
 python manage.py migrate --noinput
 # Creates the CACHE_URL table for dbcache:// (rate-limit counters); idempotent, no-op otherwise.
 python manage.py createcachetable
+
+# Catch-up for robot photos, run after migrate in one background job and never blocking
+# startup: a failure is logged and the web server starts anyway. The thumbnail backfill only
+# queries photos with no thumbnail, so it is cheap when there is nothing to do. The
+# metadata strip reads every original, so it runs once: it leaves a marker file in
+# MEDIA_ROOT only after it succeeded, and later starts skip it. Delete the marker (or bump
+# the version in its name) to run it again. Both take long on a first deploy over many
+# photos, hence the background.
+(
+  python manage.py backfill_robot_photo_thumbnails && echo "maintenance: backfill_robot_photo_thumbnails ok" >&2 \
+    || echo "WARNING: maintenance step backfill_robot_photo_thumbnails failed; web server continues" >&2
+
+  # --once: the command keeps its marker in Django's MEDIA_ROOT, skips when it is there, and
+  # writes it only after a run with no failures (a missing file is not a failure).
+  if python manage.py strip_robot_photo_metadata --once; then
+    echo "maintenance: strip_robot_photo_metadata ok" >&2
+  else
+    echo "WARNING: maintenance step strip_robot_photo_metadata failed (no marker, retried on the next start); web server continues" >&2
+  fi
+) &
+
 # --no-control-socket: its default path under /app is not writable by `app`.
 exec gunicorn --bind :8000 --workers "${GUNICORN_WORKERS:-2}" --timeout 120 \
   --no-control-socket rcj_scoreboard.wsgi

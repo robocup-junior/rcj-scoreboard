@@ -40,6 +40,7 @@ The value encoding every tree uses (``from_values`` / ``to_values``)::
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import cached_property
 
@@ -108,7 +109,9 @@ class Recipients:
     teams: set = field(default_factory=set)
     #: ``{team id: {contact kinds told}}``: what the sections that reach a team tell of it.
     team_kinds: dict = field(default_factory=dict)
-    contacts: dict = field(default_factory=lambda: {"member": set(), "mentor": set()})
+    contacts: dict = field(
+        default_factory=lambda: defaultdict(set, {"member": set(), "mentor": set()})
+    )
     referees: set = field(default_factory=set)
     volunteers: set = field(default_factory=set)
     users: set = field(default_factory=set)
@@ -123,6 +126,8 @@ class Recipients:
             "teams": len(self.teams),
             "members": len({e for _, e in self.contacts["member"]}),
             "mentors": len({e for _, e in self.contacts["mentor"]}),
+            #: every kind of contact reached, by key: ``{key: distinct addresses}``
+            "by_kind": {k: len({e for _, e in v}) for k, v in self.contacts.items()},
             "referees": len(self.referees),
             "volunteers": len({self.emails.get(v) or f"#{v}" for v in self.volunteers}),
             "people": len(self.users),
@@ -163,6 +168,20 @@ class Directory:
                 league__tournament=self.tournament
             ).values_list("pk", "league_id", "name")
         }
+
+    @cached_property
+    def contact_kinds(self) -> tuple[str, ...]:
+        """The keys of the tournament's contact kinds, in order (TP-12 b): Member and Mentor
+        and any a host added. What a section without an explicit ``contacts`` list tells."""
+        from core import contact_kinds
+
+        return contact_kinds.keys_of(self.tournament)
+
+    @cached_property
+    def contact_names(self) -> dict[str, str]:
+        from core import contact_kinds
+
+        return contact_kinds.name_map(self.tournament)
 
     @cached_property
     def contacts(self) -> dict:
@@ -302,7 +321,7 @@ def resolve(
                 "kind": "teams",
                 "discipline": discipline,
                 "all": True,
-                "contacts": list(kinds_of.get(discipline, DEFAULT_CONTACTS)),
+                "contacts": list(kinds_of.get(discipline, d.contact_kinds)),
             }
         )
         if not teams_only:
@@ -325,7 +344,7 @@ def resolve(
                 t for t in sec.get("teams", []) if t in d.teams
             }
             out.teams |= teams
-            kinds = [k for k in sec.get("contacts", DEFAULT_CONTACTS) if k in DEFAULT_CONTACTS]
+            kinds = [k for k in sec.get("contacts", d.contact_kinds) if k in d.contact_kinds]
             for team_id in teams:
                 out.team_kinds.setdefault(team_id, set()).update(kinds)
                 for email, ckind in d.contacts.get(team_id, ()):
@@ -354,17 +373,33 @@ def resolve(
             out.volunteers |= vols
     out.users |= set(a.get("people", []))
     out.emails = {v: d.volunteers[v]["email"] for v in out.volunteers}
-    out.lines = describe(tournament, out, a)
+    out.lines = describe(tournament, out, a, lambda: d.contact_names)
     return out
 
 
-def describe(tournament, recipients: Recipients, audience: dict | None = None) -> list[str]:
+def _contact_counts(names_of, counts: dict) -> str:
+    """ "3 members, 2 mentors", then one more part for each other kind that reached someone."""
+    text = f"{counts['members']} members, {counts['mentors']} mentors"
+    for key, number in counts["by_kind"].items():
+        if key in ("member", "mentor") or not number:
+            continue
+        # The names are read only when another kind reached someone: no query otherwise.
+        text += f", {number} {names_of().get(key, key).lower()} contact{'s' if number != 1 else ''}"
+    return text
+
+
+def describe(
+    tournament, recipients: Recipients, audience: dict | None = None, names_of=None
+) -> list[str]:
     """The live list: "This will notify: ..." as one line per kind of recipient."""
+    from core import contact_kinds
+
+    names_of = names_of or (lambda: contact_kinds.name_map(tournament))
     c = recipients.counts
     lines = []
     if c["teams"]:
         lines.append(
-            f"{c['teams']} team{'s' if c['teams'] != 1 else ''} ({c['members']} members, {c['mentors']} mentors)"
+            f"{c['teams']} team{'s' if c['teams'] != 1 else ''} ({_contact_counts(names_of, c)})"
         )
     if c["referees"]:
         lines.append(f"{c['referees']} referee{'s' if c['referees'] != 1 else ''}")
@@ -494,7 +529,7 @@ def to_values(audience: dict | None, disciplines=None) -> list[str]:
         elif kind == "volunteers":
             out += [f"v:{v}" for v in sec.get("people", [])]
     for discipline, kinds in sorted(contacts.items()):
-        out += [f"c:{discipline}:{k}" for k in kinds if k in DEFAULT_CONTACTS]
+        out += [f"c:{discipline}:{k}" for k in kinds]
     out += [f"u:{u}" for u in a.get("people", [])]
     return list(dict.fromkeys(out))
 
@@ -550,7 +585,7 @@ def from_values(
         elif (
             parts[0] == "c"
             and len(parts) == 3
-            and parts[2] in DEFAULT_CONTACTS
+            and parts[2] in d.contact_kinds
             and kind in DISCIPLINES
         ):
             contacts.setdefault(kind, []).append(parts[2])
@@ -564,10 +599,10 @@ def from_values(
     )
     for discipline in set(contacts) | {disc for (kind, disc) in secs if kind == "teams"}:
         # Both kinds unless the tree says otherwise ("no c: values at all" is the default).
-        kinds = [k for k in DEFAULT_CONTACTS if k in contacts.get(discipline, DEFAULT_CONTACTS)]
+        kinds = [k for k in d.contact_kinds if k in contacts.get(discipline, d.contact_kinds)]
         if ("teams", discipline) in secs:
             secs[("teams", discipline)]["contacts"] = kinds
-        if discipline in covered and kinds != list(DEFAULT_CONTACTS):
+        if discipline in covered and kinds != list(d.contact_kinds):
             audience.setdefault("contacts", {})[discipline] = kinds
     out = []
     for key in sorted(secs, key=lambda k: (k[0], k[1] or "")):
@@ -946,17 +981,20 @@ def for_team(audience: dict | None, team_id: int, league_type: str) -> dict:
     slot per team" batch); the referee and volunteer sections and the named people stay."""
     a = audience or empty()
     contact_groups = [
-        sec.get("contacts", DEFAULT_CONTACTS)
+        sec.get("contacts")
         for sec in a.get("sections", ())
         if sec.get("kind") == "teams" and sec.get("discipline") == league_type
     ]
     if a.get("everyone") or league_type in a.get("disciplines", ()):
-        contact_groups.append((a.get("contacts") or {}).get(league_type, DEFAULT_CONTACTS))
-    kinds = (
-        {kind for group in contact_groups for kind in group}
-        if contact_groups
-        else set(DEFAULT_CONTACTS)
-    )
+        contact_groups.append((a.get("contacts") or {}).get(league_type))
+    # Missing contacts means every current kind, as in resolve(); an explicit empty list
+    # or subset stays explicit when narrowing the audience to one team.
+    if not contact_groups:
+        kinds = set(DEFAULT_CONTACTS)
+    elif all(group is not None for group in contact_groups):
+        kinds = {kind for group in contact_groups for kind in group}
+    else:
+        kinds = None
     kept = [dict(sec) for sec in a.get("sections", ()) if sec.get("kind") != "teams"]
     return {
         "everyone": False,
@@ -968,7 +1006,7 @@ def for_team(audience: dict | None, team_id: int, league_type: str) -> dict:
                 "all": False,
                 "leagues": [],
                 "teams": [team_id],
-                "contacts": [kind for kind in DEFAULT_CONTACTS if kind in kinds],
+                **({"contacts": sorted(kinds)} if kinds is not None else {}),
             },
             *kept,
         ],

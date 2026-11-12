@@ -25,6 +25,9 @@
   {% endif %}
   <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
   <a class="btn" href="{% url 'tournament:field_list' slug=tournament.slug abbrev=league.abbrev %}">Fields</a>
+  {% if can_cabinet %}
+    <a class="btn" href="{% url 'rescue:cabinet_league' slug=tournament.slug abbrev=league.abbrev %}">Cabinet</a>
+  {% endif %}
   {# Robot inspection is soccer-only for now. #}
   {% if league.league_type == "soccer" %}
     {% if league.inspection_profile %}

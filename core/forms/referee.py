@@ -6,10 +6,11 @@ from django.contrib.auth import get_user_model
 
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
 from core.csv_import import MAX_ROWS
+from core.default_roles import chosen_role_keys, role_ticks, stored_login_roles
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
 from core.notifications import optin
-from core.widgets import SelectListCheckboxes
+from core.widgets import PickList
 from soccer.assignments import (
     conflicted_assignments,
     settle_affiliation_conflicts,
@@ -44,7 +45,8 @@ UNASSIGN_STEP_FIELD = "unassign_step"
 def conflict_team_choices(tournament, *, exclude=(), reasons=()):
     """The tournament's soccer teams, grouped by league, for a conflict checkbox list.
 
-    Teams in ``reasons`` (conflicts with a reason) say so, without the reason itself.
+    Teams in ``reasons`` (conflicts with a reason) say so, without the reason itself. The
+    team's organizations (schools) follow its name, so the search box finds them too.
     """
     teams = (
         Team.objects.filter(league__tournament=tournament, league__league_type=League.Type.SOCCER)
@@ -54,7 +56,11 @@ def conflict_team_choices(tournament, *, exclude=(), reasons=()):
     )
     groups: dict[str, list[tuple[int, str]]] = {}
     for team in teams:
-        label = f"{team.name} ({REASON_RECORDED})" if team.pk in reasons else team.name
+        label = team.name
+        if team.organizations:
+            label = f"{label} ({'; '.join(team.organizations)})"
+        if team.pk in reasons:
+            label = f"{label} ({REASON_RECORDED})"
         groups.setdefault(team.league.name, []).append((team.pk, label))
     return list(groups.items())
 
@@ -67,7 +73,9 @@ class ConflictTeamsField(forms.TypedMultipleChoiceField):
     """Team checkboxes; ``also_valid`` ids (existing conflicts) pass without being offered."""
 
     def __init__(self, **kwargs):
-        super().__init__(coerce=int, widget=SelectListCheckboxes, **kwargs)
+        super().__init__(
+            coerce=int, widget=PickList(search_label="Find a team or school"), **kwargs
+        )
         self.also_valid: frozenset[str] = frozenset()
 
     def valid_value(self, value):
@@ -115,7 +123,19 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         queryset=League.objects.none(),
         widget=forms.CheckboxSelectMultiple,
         required=False,
+        label="Can referee",
         help_text="Leagues this referee may officiate.",
+    )
+    wanted_leagues = forms.ModelMultipleChoiceField(
+        queryset=League.objects.none(),
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        label="Wants to referee",
+        help_text=(
+            "Leagues they would like to referee, a subset of the ones above (ticking one here "
+            "also ticks it above). The planner prefers these and uses the others only when it "
+            "has to."
+        ),
     )
     email = forms.EmailField(
         required=False,
@@ -180,6 +200,8 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             )
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
         self.fields["leagues"].label_from_instance = lambda league: league.name
+        self.fields["wanted_leagues"].queryset = self.fields["leagues"].queryset
+        self.fields["wanted_leagues"].label_from_instance = lambda league: league.name
         reasons = ()
         if self.instance.pk is not None:
             reasons = set(
@@ -206,6 +228,11 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         for field in ("add_initial_availability", "availability_start", "availability_end"):
             del self.fields[field]
         self.fields["leagues"].initial = list(self._eligible_league_ids())
+        self.fields["wanted_leagues"].initial = list(
+            self.instance.league_eligibilities.filter(wants=True).values_list(
+                "league_id", flat=True
+            )
+        )
         self.fields["conflict_teams"].initial = sorted(self._conflict_team_ids())
         if self.instance.user_id is not None:
             self.fields["email"].initial = self.instance.user.email
@@ -223,6 +250,13 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         if self.instance.pk is None:
             return set()
         return set(self.instance.conflicts.values_list("team_id", flat=True))
+
+    def clean_wanted_leagues(self):
+        """Wanting a league implies being able to: fold it into ``leagues`` (R32)."""
+        wanted = list(self.cleaned_data.get("wanted_leagues") or [])
+        can = list(self.cleaned_data.get("leagues") or [])
+        self.cleaned_data["leagues"] = can + [league for league in wanted if league not in can]
+        return wanted
 
     def clean_conflict_teams(self):
         return set(self.cleaned_data.get("conflict_teams") or ())
@@ -285,6 +319,40 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             notify=notify,
             recorded_by=self.recorded_by,
             note="Agreed to receive schedule emails (ticked on the referee form)",
+        )
+
+    # -- the roles the login link grants (U007) ------------------------------------
+    @property
+    def roles_shown(self) -> bool:
+        """The posted form carried the role tick list (older posts leave the default)."""
+        return self.is_bound and bool(self.data.get("grant_roles_shown"))
+
+    @property
+    def chosen_roles(self) -> list[str] | None:
+        """The ticked roles this actor may give, or None when the tick list was not posted."""
+        if not self.roles_shown or self.recorded_by is None:
+            return None
+        return chosen_role_keys(
+            self.data.getlist("grant_roles"), self._tournament, self.recorded_by
+        )
+
+    @property
+    def role_ticks(self):
+        """The tick list for the template: the stored choice, the posted one, or the default."""
+        if self.is_bound and self.roles_shown:
+            ticked = self.data.getlist("grant_roles")
+        else:
+            ticked = self.instance.login_roles  # None: the tournament's default roles
+        return role_ticks(self._tournament, self.recorded_by, ticked=ticked)
+
+    def _stored_login_roles(self, email):
+        """Store explicit login choices or keep the legacy default path."""
+        return stored_login_roles(
+            self.recorded_by,
+            self._tournament,
+            posted=self.data.getlist("grant_roles") if self.roles_shown else None,
+            previous=self.instance.login_roles,
+            email_changed=(self.instance.login_email or "").lower() != email.lower(),
         )
 
     def clean(self):
@@ -361,7 +429,9 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             conflicted_assignments(referee=self.instance) if self.instance.pk else {}
         )
         email = self.cleaned_data.get("email", "")
+        stored_roles = self._stored_login_roles(email) if email else None
         self.instance.login_email = email
+        self.instance.login_roles = stored_roles
         if not email:
             self.instance.user = None
         else:
@@ -417,12 +487,20 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     def sync_eligibility(self, referee):
         """Diff the selected leagues against the referee's eligibility rows."""
         selected = {league.pk for league in self.cleaned_data["leagues"]}
+        wanted = {league.pk for league in self.cleaned_data.get("wanted_leagues", ())}
         existing = {elig.league_id: elig for elig in referee.league_eligibilities.all()}
         for league_id in selected - set(existing):
             # get_or_create: a concurrent request may have inserted the pair already.
-            RefereeLeagueEligibility.objects.get_or_create(referee=referee, league_id=league_id)
+            RefereeLeagueEligibility.objects.get_or_create(
+                referee=referee, league_id=league_id, defaults={"wants": league_id in wanted}
+            )
         for league_id in set(existing) - selected:
             existing[league_id].delete()
+        for league_id in selected & set(existing):
+            row = existing[league_id]
+            if row.wants != (league_id in wanted):
+                row.wants = league_id in wanted
+                row.save(update_fields=["wants"])
 
 
 def conflict_reason_field(rows):
@@ -508,6 +586,7 @@ class RefereePlanSettingsForm(forms.ModelForm):
             "w_workload",
             "w_lunch",
             "w_long_run",
+            "w_preference",
             "w_stability",
             "time_limit_seconds",
         ]

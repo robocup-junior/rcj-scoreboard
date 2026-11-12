@@ -68,6 +68,7 @@ from core.models import League, StaffGrant, Team
 from core.richtext import sanitize_answer_html
 from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.storage import delete_storage_file_on_commit
+from core.widgets import league_label
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
 
 #: The 7 question types that apply to the team-facing form. ``run`` (an 8th
@@ -1092,17 +1093,9 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
     Promoted from a per-league screen to one tournament-wide table
     (feature request: "team access [should be] a general config that
     shows a screen with all teams at once, including all leagues").
-    Filterable by league and searchable by team name entirely
-    client-side (``static/js/rescue_team_access_filter.js``, live on
-    every keystroke/select change, no server round-trip -- feature
-    request: "I dont want to click the filter button every time"): the
-    view always renders every team, and ``?league=<abbrev>``/``?q=...``
-    only seed the filter controls' *initial* value (for a deep link,
-    e.g. from the per-league Document config page, and as the no-JS
-    fallback -- with JS disabled the ``<form method="get">`` still
-    round-trips and the empty-state text still reads correctly, since
-    every team is always in the response regardless; only the pre-
-    filled control values differ from a bare visit)."""
+    League and name filters update live with JavaScript. Without it, the GET form
+    marks matching rows visible on the server. Every row remains in the response
+    so the live filter can widen the selection after JavaScript loads."""
 
     required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.RESCUE
@@ -1166,7 +1159,9 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         leagues = list(
             self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
         )
-        selected_league = (self.request.GET.get("league") or "").strip()
+        selected_leagues = [x.strip() for x in self.request.GET.getlist("league") if x.strip()]
+        # One league keeps the single-value key the no-JS fallback always had.
+        selected_league = selected_leagues[0] if len(selected_leagues) == 1 else ""
         q = (self.request.GET.get("q") or "").strip()
 
         teams = (
@@ -1181,7 +1176,8 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
                 profile__team__league__in=leagues, config__kind=DocumentConfig.Kind.DOCUMENT
             ).select_related("profile")
         }
-        # Archived: link only existing portals; minting a profile here would write.
+        # Keep all rows for the live JavaScript filter. Selected filters mark
+        # matching rows visible server-side without removing the others.
         archived = self.tournament.is_archived
         rows = []
         for team in teams:
@@ -1196,6 +1192,10 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
                     "league": team.league,
                     "document": document,
                     "form": form,
+                    "visible": (
+                        (not selected_leagues or team.league.abbrev in selected_leagues)
+                        and (not q or q.lower() in team.name.lower())
+                    ),
                     "portal_url": (
                         None
                         if archived and not hasattr(team, "rescue_profile")
@@ -1208,8 +1208,11 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
             "error_form": error_form,
             "leagues": leagues,
             "selected_league": selected_league,
+            "selected_leagues": selected_leagues,
+            "league_pick": [(lg.abbrev, league_label(lg)) for lg in leagues],
             "q": q,
             "rows": rows,
+            "visible_count": sum(row["visible"] for row in rows),
         }
 
 

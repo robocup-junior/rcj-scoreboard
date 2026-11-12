@@ -98,7 +98,6 @@ class TeamFactory(factory.django.DjangoModelFactory):
 
     league = factory.SubFactory(LeagueFactory)
     name = factory.Sequence(lambda n: f"Team {n}")
-    country = "SK"
 
 
 class FieldFactory(factory.django.DjangoModelFactory):

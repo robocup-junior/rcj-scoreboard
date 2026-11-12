@@ -93,18 +93,20 @@ def test_preferences_are_free_text_and_assignments_are_saved(tournament, vocabul
 
 
 def test_league_type_can_be_left_unset_but_not_made_up(tournament):
-    form = VolunteerForm(_payload(league_type="onstage"), tournament=tournament)
+    form = VolunteerForm(_payload(disciplines=["onstage"]), tournament=tournament)
     assert form.is_valid(), form.errors
     volunteer = _save(form)
     assert volunteer.league_type == "onstage"
 
-    form = VolunteerForm(_payload(league_type=""), tournament=tournament, instance=volunteer)
+    form = VolunteerForm(_payload(disciplines=[]), tournament=tournament, instance=volunteer)
     assert form.is_valid(), form.errors
     assert _save(form).league_type == ""
 
-    form = VolunteerForm(_payload(league_type="curling"), tournament=tournament, instance=volunteer)
+    form = VolunteerForm(
+        _payload(disciplines=["curling"]), tournament=tournament, instance=volunteer
+    )
     assert not form.is_valid()
-    assert form.errors["league_type"]
+    assert form.errors["disciplines"]
 
 
 def test_a_staff_role_needs_a_login_account(tournament):
@@ -263,3 +265,20 @@ def test_role_create_rejects_bad_input(tournament, vocabulary, name, leagues, fi
 
     assert not form.is_valid()
     assert field in form.errors
+
+
+def test_two_disciplines_save_and_warn(tournament):
+    form = VolunteerForm(_payload(disciplines=["soccer", "rescue"]), tournament=tournament)
+    assert form.is_valid(), form.errors
+    volunteer = _save(form)
+    assert volunteer.discipline_list == ["soccer", "rescue"]
+    assert volunteer.league_type == "soccer"
+    assert "more than one of Soccer, Rescue and OnStage" in form.discipline_warning()
+
+
+def test_one_discipline_has_no_warning_and_no_list(tournament):
+    form = VolunteerForm(_payload(disciplines=["rescue"]), tournament=tournament)
+    assert form.is_valid(), form.errors
+    volunteer = _save(form)
+    assert volunteer.disciplines == "" and volunteer.discipline_list == ["rescue"]
+    assert form.discipline_warning() == ""

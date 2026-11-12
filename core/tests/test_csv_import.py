@@ -18,7 +18,7 @@ def _csv(*rows: str) -> io.BytesIO:
 @pytest.fixture
 def league():
     league = LeagueFactory()
-    TeamFactory(league=league, name="Robonauts", country="SK")
+    TeamFactory(league=league, name="Robonauts")
     TeamFactory(league=LeagueFactory(), name="Elsewhere")
     return league
 
@@ -62,7 +62,7 @@ def test_valid_rows_normalise_and_number_from_two(league):
     assert alice.action == bob.action == "create"
     assert alice.data == {
         "name": "Alice",
-        "country": "SK",
+        "regions": ["slovakia"],
         "seed": None,
         "start_number": None,
         "mentor_name": "Bob Mentor",
@@ -78,8 +78,6 @@ def test_valid_rows_normalise_and_number_from_two(league):
     [
         (",SK,,,,,", "name"),
         (f"{'x' * 121},SK,,,,,", "name"),
-        ("Alice,,,,,,", "country"),
-        ("Alice,GRM,,,,,", "country"),
         ("Alice,SK,xyz,,,,", "seed"),
         ("Alice,SK,,abc,,,", "start_number"),
         ("Alice,SK,,-1,,,", "start_number"),
@@ -87,7 +85,7 @@ def test_valid_rows_normalise_and_number_from_two(league):
         ("Alice,SK,,,,not-an-email,", "mentor_email"),
         (f"Alice,SK,,,,,{'x' * 4001}", "members"),
         ("Alice,SK,,,,,,OVERFLOW", "__all__"),
-        ("Robonauts,GRM,,,,,", "country"),  # field errors beat update classification
+        ("Robonauts,SK,xyz,,,,", "seed"),  # field errors beat update classification
     ],
 )
 def test_row_errors(league, row, field):
@@ -117,7 +115,7 @@ def test_upsert_classification_is_per_league(league):
 def test_update_rows_allow_blank_required_cells(league, row, data):
     parsed = _parse(league, row).rows[0]
     assert (parsed.action, parsed.errors) == ("update", {})
-    assert "country" not in parsed.data
+    assert "country" not in parsed.data and "regions" not in parsed.data
     assert parsed.data["mentor_email"] == data["mentor_email"]
 
 
@@ -242,6 +240,44 @@ def test_old_region_header_next_to_regions_is_a_duplicate(league):
     assert "Duplicate" in " ".join(parse_teams_csv(io.BytesIO(body), league).file_errors)
 
 
+# --- the old country column (Q-COUNTRY): read as a region, never stored -----------------------
+
+
+def test_country_column_maps_to_the_region_when_regions_is_blank(league):
+    row = _parse(league, "Alice,de,,,,,").rows[0]
+    assert (row.action, row.errors, row.warnings) == ("create", {}, {})
+    assert row.data["regions"] == ["germany"]
+    assert "country" not in row.data
+
+
+def test_country_without_a_region_is_ignored_with_a_warning(league):
+    row = _parse(league, "Alice,CZ,,,,,").rows[0]
+    assert row.action == "create"
+    assert "regions" not in row.data
+    assert "CZ" in row.warnings["country"] and "ignored" in row.warnings["country"]
+
+
+def test_a_nonsense_country_is_ignored_with_a_warning_not_an_error(league):
+    row = _parse(league, "Alice,GRM,,,,,").rows[0]
+    assert (row.action, row.errors) == ("create", {})
+    assert "country" in row.warnings
+
+
+def test_country_is_optional_and_the_file_needs_no_country_column(league):
+    header = "name,seed,start_number,mentor_name,mentor_email,members"
+    parsed = parse_teams_csv(io.BytesIO(f"{header}\nAlice,,,,,\n".encode()), league)
+    assert parsed.file_errors == []
+    assert parsed.rows[0].warnings == {}
+
+
+def test_the_regions_column_wins_over_country(league):
+    header = HEADER + ",regions"
+    parsed = parse_teams_csv(io.BytesIO(f"{header}\nAlice,DE,,,,,,austria\n".encode()), league)
+    row = parsed.rows[0]
+    assert row.data["regions"] == ["austria"]
+    assert "regions column decides" in row.warnings["country"]
+
+
 def test_minimal_file_with_organization_alias_and_unknown_columns_is_accepted():
     league = LeagueFactory(tournament__region="germany")
     body = b"Team Name,organization,city\nAlice,Gymnasium Nord,Berlin\n"
@@ -253,16 +289,8 @@ def test_minimal_file_with_organization_alias_and_unknown_columns_is_accepted():
     assert result.summary == {"create": 1, "update": 0, "error": 0}
     row = result.rows[0]
     assert row.data["organizations"] == ["Gymnasium Nord"]
-    assert row.data["country"] == "DE"  # the region has one country
-    assert "country" in row.warnings
+    assert "country" not in row.data
     assert "city" in result.file_warnings[0]
-
-
-def test_name_only_file_without_a_single_country_region_asks_for_country():
-    league = LeagueFactory(tournament__region="global")
-    result = parse_teams_csv(io.BytesIO(b"name\nAlice\n"), league)
-    assert result.rows[0].action == "error"
-    assert "country" in result.rows[0].errors
 
 
 def test_unknown_column_does_not_turn_a_contact_line_into_a_team():

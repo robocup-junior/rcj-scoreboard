@@ -1,0 +1,20 @@
+{# Discord / phone / consent for one contact row (#384). Staff only, consent recorded. #}
+<div class="team-contact-messaging">
+  {% include "team/_contact_field.html" with field=contact.discord_handle label="Discord handle (optional)" %}
+  {% include "team/_contact_field.html" with field=contact.phone label="Phone / WhatsApp (optional, with country code)" %}
+  <div class="team-contact-field team-contact-field-consent">
+    <label for="{{ contact.consent.id_for_label }}">{{ contact.consent }} The contact agreed that staff may store these</label>
+    {% if contact.consent.errors %}<span id="{{ contact.consent.id_for_label }}_errors" class="team-field-error">{% for error in contact.consent.errors %}{{ error }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+  </div>
+  {% if contact.needs_clear_confirmation %}
+  <div class="alert alert-danger team-contact-clear-confirm" role="alert" data-clear-old-confirm>
+    <p class="mb-1"><strong>Clear the old person's consent, Discord handle and phone?</strong></p>
+    <p class="mb-2">The name or email on this row changed, so the consent given for the old person no longer counts, and their Discord handle and phone are removed with it. Tick the consent box instead if the new person agreed.</p>
+    <button type="submit" class="btn btn-sm btn-danger" name="{{ contact.prefix }}-confirm_clear_old" value="on">Yes, clear them and save</button>
+  </div>
+  {% endif %}
+  <div class="team-contact-field team-contact-field-keep">
+    <label for="{{ contact.keep_after_archive.id_for_label }}">{{ contact.keep_after_archive }} Also keep them after the tournament is archived</label>
+    {% if contact.keep_after_archive.errors %}<span id="{{ contact.keep_after_archive.id_for_label }}_errors" class="team-field-error">{% for error in contact.keep_after_archive.errors %}{{ error }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+  </div>
+</div>

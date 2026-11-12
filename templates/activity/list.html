@@ -9,38 +9,17 @@
 {% endblock %}
 
 {% block tournament_content %}
-<form method="get" class="filterbar">
-  <div>
-    <label class="form-label small mb-0" for="filter-who">Who</label>
-    <select id="filter-who" name="who" class="form-select form-select-sm">
-      <option value="">Anyone</option>
-      {% for actor in choices.actors %}
-        <option value="{{ actor.pk }}"{% if actor.pk == filter.actor_id %} selected{% endif %}>{{ actor.email }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div>
-    <label class="form-label small mb-0" for="filter-what">What</label>
-    <select id="filter-what" name="what" class="form-select form-select-sm">
-      <option value="">Everything</option>
-      {% for pk, name in choices.kinds %}
-        <option value="{{ pk }}"{% if pk == filter.kind %} selected{% endif %}>{{ name|capfirst }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div>
-    <label class="form-label small mb-0" for="filter-from">From</label>
-    <input id="filter-from" name="from" type="date" class="form-control form-control-sm"
-           value="{{ filter.date_from|date:'Y-m-d' }}">
-  </div>
-  <div>
-    <label class="form-label small mb-0" for="filter-to">To</label>
-    <input id="filter-to" name="to" type="date" class="form-control form-control-sm"
-           value="{{ filter.date_to|date:'Y-m-d' }}">
-  </div>
-  <button class="btn btn-sm btn-primary" type="submit">Filter</button>
-  <a class="small" href="{% url 'tournament:activity' slug=tournament.slug %}">Clear</a>
-</form>
+<p class="activity-quick">
+  <a class="btn btn-sm {% if gameplay_only %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+     href="?cat=gameplay">Gameplay only</a>
+</p>
+{% if filter.category_ignored %}
+  <p class="small text-muted">Showing every line about the chosen team, referee or match, whatever its category.</p>
+{% endif %}
+{% if unindexed %}
+  <p class="small text-muted" role="note">Some older entries are not yet indexed, so the league, team, referee, field, match and category filters may miss them. An organizer with server access runs <code>manage.py backfill_activity_tags --apply</code>.</p>
+{% endif %}
+{% include "_saved_filter_bar.html" with controls="activity/_filter_controls.html" %}
 
 {% if rows %}
   <div class="table-wrap">

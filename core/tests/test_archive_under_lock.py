@@ -828,7 +828,7 @@ def test_team_import_confirm_rechecks_the_archive_under_the_lock(
     upload = reverse(
         "tournament:team_import", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
     )
-    body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nLate,SK,,,,,\n"
+    body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nLate,,,,,,\n"
     csv_file = SimpleUploadedFile("teams.csv", body, content_type="text/csv")
     assert host_client.post(upload, {"csv_file": csv_file}).status_code == 200
     _settle(league.tournament, archived)

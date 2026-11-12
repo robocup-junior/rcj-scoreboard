@@ -317,20 +317,21 @@ def test_delete_pages_warn_that_a_multi_league_field_is_shared(host_client, leag
     )
 
 
-def test_form_lists_same_sport_leagues_and_hides_others_behind_a_disclosure(
+def test_form_lists_same_sport_leagues_and_groups_others_under_their_discipline(
     host_client, tournament, league, vis
 ):
     rescue = LeagueFactory(tournament=tournament, abbrev="RSC", league_type="rescue")
     html = host_client.get(_url("field_create", league)).content.decode()
-    before, _, after = html.partition("<details")
+    before, _, after = html.partition('class="pl-title">Rescue')
     assert "(VIS)" in before and "(RSC)" not in before
-    assert "Other leagues" in after and "(RSC)" in after
-    assert '<details class="mt-1" open' not in html
+    assert "(RSC)" in after
     # Another sport's league is still assignable.
     response = host_client.post(_url("field_create", league), _data(league, rescue))
     assert response.status_code == 302
     table = Field.objects.get(name="Table 1")
     assert set(table.leagues.all()) == {league, rescue}
-    # Saved other-sport selections are visible and editable: the disclosure opens.
+    # Saved other-sport selections are visible and editable: ticked in their own group.
     html = host_client.get(_url("field_detail", league, table)).content.decode()
-    assert '<details class="mt-1" open>' in html
+    assert f'value="{rescue.pk}" class="form-check-input" id="id_leagues_1" checked' in html or (
+        "(RSC)" in html and "checked" in html.split("(RSC)")[0].rsplit("<input", 1)[1]
+    )

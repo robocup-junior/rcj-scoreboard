@@ -3,6 +3,7 @@ from django import forms
 from core import field_types
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Field, League, tournament_tz
+from core.widgets import PickGroup, PickList, league_label
 from soccer.models import Match
 
 ANY_LEAGUE = "any"
@@ -12,31 +13,23 @@ LISTED_LEAGUES = "listed"
 BLOCKING_MATCHES_SHOWN = 10
 
 
-class SportSplitCheckboxes(forms.CheckboxSelectMultiple):
-    """League checkboxes: the opening league's sport first, other sports behind a disclosure.
+class FieldLeaguePicker(PickList):
+    """League pick list for the field form, grouped by discipline.
 
-    Every league stays a valid choice. The disclosure opens when one of its boxes is ticked,
-    so a saved selection of another sport's league is visible and editable.
+    ``first_group`` (the opening league's discipline) is listed first. Every league stays a valid
+    choice. The checkboxes of the chosen table type are ticked by ``static/js/field_leagues.js``
+    (create only), which reads ``data-table-type`` from each box.
     """
-
-    template_name = "field/_league_boxes.html"
-    sport = None
 
     def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
         option = super().create_option(name, value, label, selected, index, subindex, attrs)
-        # The form's script ticks the leagues of the chosen table type (create only).
         table_type = getattr(getattr(value, "instance", None), "table_type", "")
         option["attrs"]["data-table-type"] = table_type
         return option
 
-    def get_context(self, name, value, attrs):
-        context = super().get_context(name, value, attrs)
-        options = [o for _, group, _ in context["widget"]["optgroups"] for o in group]
-        other = [o for o in options if o["value"].instance.league_type != self.sport]
-        context["widget"]["main_options"] = [o for o in options if o not in other]
-        context["widget"]["other_options"] = other
-        context["widget"]["other_open"] = any(o["selected"] for o in other)
-        return context
+
+def _discipline_group(league) -> PickGroup:
+    return PickGroup(League.Type(league.league_type).label)
 
 
 class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
@@ -67,7 +60,7 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
     leagues = forms.ModelMultipleChoiceField(
         label="Leagues",
         queryset=League.objects.none(),
-        widget=SportSplitCheckboxes,
+        widget=FieldLeaguePicker(group_by=_discipline_group, noun="leagues selected"),
         required=False,
     )
 
@@ -75,6 +68,21 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         model = Field
         fields = ["name", "short_name", "table_type", "feature_table", "is_test"]
         widgets = {"table_type": forms.RadioSelect}
+        labels = {
+            "table_type": "Field type",
+            "feature_table": "Feature field",
+            "is_test": "Test field",
+        }
+        help_texts = {
+            "feature_table": (
+                "The feature field: when a Swiss round is paired, its top match is "
+                "scheduled here (if it has a slot), before the other matches."
+            ),
+            "is_test": (
+                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
+                "organizer can still put a match on it by hand, after a warning."
+            ),
+        }
         labels = {
             "table_type": "Field type",
             "feature_table": "Feature field",
@@ -221,17 +229,18 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         self.fields["leagues"].queryset = League.objects.filter(
             pk__in=[lg.pk for lg in offered]
         ).order_by("order", "name")
-        self.fields["leagues"].label_from_instance = lambda lg: f"{lg.name} ({lg.abbrev})"
+        self.fields["leagues"].label_from_instance = league_label
         # Without an opening league, the sport of the first league the caller may use goes
         # first (the tournament's first league when there is none).
         sport_leagues = list(offered) or leagues
-        self.fields["leagues"].widget.sport = (
+        sport = (
             league.league_type
             if league
             else sport_leagues[0].league_type
             if sport_leagues
             else League.Type.SOCCER
         )
+        self.fields["leagues"].widget.first_group = League.Type(sport).label
         self.fields["scope"].initial = LISTED_LEAGUES if current else ANY_LEAGUE
         self.fields["leagues"].initial = current
         if self.instance.pk is not None and league is not None:

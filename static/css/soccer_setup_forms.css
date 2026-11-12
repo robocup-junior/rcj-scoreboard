@@ -68,6 +68,8 @@
   cursor: pointer;
 }
 .soccer-setup .setup-conflicts { max-height: 24rem; overflow-y: auto; }
+.soccer-setup .setup-conflict-search { margin-bottom: 8px; }
+.soccer-setup .setup-conflict-search .setup-note { margin: 4px 0 0; }
 .soccer-setup .setup-conflicts .form-label { margin: 8px 0 0; font-weight: 600; }
 .soccer-setup .setup-window[hidden] { display: none; }
 .soccer-setup .referee-setup-grid .setup-leagues > div { grid-template-columns: 1fr; }

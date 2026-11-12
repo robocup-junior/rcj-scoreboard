@@ -91,9 +91,9 @@
     if (!saved || saved.path !== window.location.pathname) return;
     window.scrollTo(0, saved.y || 0);
     var match = Array.prototype.find.call(
-      document.querySelectorAll('#fixture-roster input[name="bench"], #bring-select'),
+      document.querySelectorAll('#fixture-roster input[name="bench"], #bring-select input[name="bring"]'),
       function (control) {
-        return control.tagName === "SELECT" ? saved.key === "bring" : controlKey(control) === saved.key;
+        return controlKey(control) === saved.key;
       }
     );
     if (match) match.focus({ preventScroll: true });
@@ -106,7 +106,7 @@
         JSON.stringify({
           path: window.location.pathname,
           y: window.scrollY,
-          key: control.tagName === "SELECT" ? "bring" : controlKey(control),
+          key: controlKey(control),
         })
       );
     } catch (e) {
@@ -116,7 +116,7 @@
     if (update && update.form) update.form.requestSubmit(update);
   }
   restore();
-  document.querySelectorAll('#fixture-roster input[name="bench"], #bring-select').forEach(
+  document.querySelectorAll('#fixture-roster input[name="bench"], #bring-select input[name="bring"]').forEach(
     function (control) {
       control.addEventListener("change", function () {
         resubmit(control);

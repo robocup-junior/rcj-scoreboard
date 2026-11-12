@@ -88,25 +88,25 @@
   <div class="panel" id="fixture-roster">
     <div class="panel-head"><div class="panel-title">Teams in this {% if stage.stage_type == "swiss" %}round{% else %}stage{% endif %}</div></div>
     <div style="padding:0 18px 14px">
-      <fieldset data-select-list>
+      <fieldset data-picklist data-noun="benched">
         <legend class="form-actions-help">Bench (tick to leave a team out)</legend>
         {% for team, benched in preview.bench_rows %}
-          <label style="display:inline-block;margin:0 14px 4px 0">
+          <label data-pl-row style="display:inline-block;margin:0 14px 4px 0">
             <input type="checkbox" name="bench" value="{{ team.pk }}" form="action-confirm-form"
                    {% if benched %}checked{% endif %}> {{ team.name }}
           </label>
         {% endfor %}
       </fieldset>
       {% if preview.bring_candidates %}
-        <label for="bring-select" class="form-actions-help" style="display:block;margin-top:10px">
-          Bring in from {{ league.abbrev }} (hold Ctrl or Cmd to pick several)
-        </label>
-        <select id="bring-select" name="bring" multiple size="6" data-select-list
-                form="action-confirm-form" style="min-width:16em;max-height:11em">
-          {% for team in preview.bring_candidates %}
-            <option value="{{ team.pk }}" {% if team in preview.review.brought %}selected{% endif %}>{{ team.name }}</option>
-          {% endfor %}
-        </select>
+        <div class="form-actions-help" style="margin-top:10px">Bring in from {{ league.abbrev }} (tick any number)</div>
+        <div id="bring-select" class="picklist" data-picklist data-noun="brought in" style="--pl-rows:6">
+          <div class="pl-scroll" data-pl-scroll>
+            {% for team in preview.bring_candidates %}
+              <label class="form-check pl-row" data-pl-row><input type="checkbox" class="form-check-input" name="bring" value="{{ team.pk }}"
+                     form="action-confirm-form" {% if team in preview.review.brought %}checked{% endif %}> <span class="form-check-label">{{ team.name }}</span></label>
+            {% endfor %}
+          </div>
+        </div>
       {% endif %}
       {% if stage.stage_type == "swiss" and plan.current_round_index %}
         <p class="form-actions-help">Benching a team in a running Swiss stage withdraws it; a team brought in starts from zero points.</p>

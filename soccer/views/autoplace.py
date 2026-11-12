@@ -86,7 +86,14 @@ def _time_label(start: datetime.datetime, tz_name: str) -> str:
     return dateformat.format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), TIME_FORMAT)
 
 
-def _proposed_row(placement, tz_name: str, ctx: ImportanceContext) -> _ProposedRow:
+def _no_referees_yet(tournament) -> bool:
+    """No active referee in the whole tournament: staffing is not started, not short."""
+    return not Referee.objects.filter(tournament=tournament, active=True).exists()
+
+
+def _proposed_row(
+    placement, tz_name: str, ctx: ImportanceContext, *, quiet_staffing: bool = False
+) -> _ProposedRow:
     importance = match_importance(placement.match, ctx)
     return _ProposedRow(
         match_code=placement.match.code,
@@ -99,7 +106,7 @@ def _proposed_row(placement, tz_name: str, ctx: ImportanceContext) -> _ProposedR
         time_label=_time_label(placement.start, tz_name),
         staffing_label=(
             f"{len(placement.assignments)} of {placement.required} referees"
-            if placement.understaffed
+            if placement.understaffed and not quiet_staffing
             else ""
         ),
         match_pk=placement.match.pk,
@@ -478,7 +485,16 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     required = plan.required_referee_count
-    if referees >= required:
+    quiet_staffing = _no_referees_yet(tournament)
+    if quiet_staffing and required:
+        # One hint for the whole tournament, not a warning on every match (W-26).
+        plan.understaffed_warning = (
+            "No referees have been added to this tournament yet, so the matches are scheduled "
+            "without referees. Add referees (or approve join requests) and run the referee "
+            "plan afterwards."
+        )
+        checks.warn("Referee availability present", plan.understaffed_warning)
+    elif referees >= required:
         checks.ok(
             "Referee availability present", f"{referees} eligible referee{pluralize(referees)}."
         )
@@ -497,7 +513,10 @@ def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
     # drift should 500 loudly rather than show a green button that fails on POST.
     preview = predict_autoplace(stage, round_index=round_index)
     ctx = ImportanceContext()
-    plan.proposed_placed = [_proposed_row(p, tournament.timezone, ctx) for p in preview.placed]
+    plan.proposed_placed = [
+        _proposed_row(p, tournament.timezone, ctx, quiet_staffing=quiet_staffing)
+        for p in preview.placed
+    ]
     plan.proposed_unplaced = [_unplaced_row(u) for u in preview.unplaced]
     return plan
 
@@ -592,6 +611,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
             return self.render_error(str(exc))
         tz_name = self.stage.league.tournament.timezone
         ctx = ImportanceContext()
+        quiet = _no_referees_yet(self.stage.league.tournament)
         self.stash_report(
             _AutoplaceReport(
                 placed_count=result.placed_count,
@@ -603,7 +623,10 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                     }
                     for u in result.unplaced
                 ],
-                placed=[_proposed_row(p, tz_name, ctx)._asdict() for p in result.placed],
+                placed=[
+                    _proposed_row(p, tz_name, ctx, quiet_staffing=quiet)._asdict()
+                    for p in result.placed
+                ],
                 reset=reset,
                 lunch_missed=list(result.lunch_missed),
                 event_notes=list(result.event_notes),

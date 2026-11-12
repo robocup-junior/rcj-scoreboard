@@ -135,6 +135,62 @@ def apply_host_choice(tournament, email: str, *, notify: bool, recorded_by, note
         opt_out(existing)
 
 
+def unactivated_referee_emails(tournament) -> list[str]:
+    """Login emails of active referees with no account yet, who may be emailed (D-W2b-1).
+
+    Never a disabled referee, nor one whose volunteer request was rejected.
+    """
+    from core.models import VolunteerRequest
+    from soccer.models import Referee
+
+    emails = (
+        Referee.objects.filter(tournament=tournament, active=True, user__isnull=True)
+        .exclude(login_email="")
+        .values_list("login_email", flat=True)
+    )
+    rejected = {
+        e.lower()
+        for e in VolunteerRequest.objects.filter(
+            tournament=tournament, status=VolunteerRequest.Status.DENIED
+        ).values_list("user__email", flat=True)
+    }
+    return sorted({e.lower() for e in emails} - rejected)
+
+
+def new_unactivated_referee_emails(tournament) -> list[str]:
+    """The addresses :func:`enroll_unactivated_referees` would add now (for the confirm page)."""
+    return [
+        email
+        for email in unactivated_referee_emails(tournament)
+        if not (has_active_optin(tournament, email) or has_opted_out(tournament, email))
+    ]
+
+
+def enroll_unactivated_referees(tournament, *, recorded_by=None) -> int:
+    """With the tournament's setting on, opt the not-yet-activated referees in as a host would.
+
+    An address that opted out stays out (it is not re-activated here); one that is in already
+    is left as it is. Each new one gets the one welcome mail. Returns how many were added.
+    """
+    if not NotificationSettings.for_tournament(tournament).email_unactivated_referees:
+        return 0
+    added = 0
+    for email in unactivated_referee_emails(tournament):
+        if has_active_optin(tournament, email) or has_opted_out(tournament, email):
+            continue
+        row, _ = record_optin(
+            tournament,
+            email,
+            source=Source.HOST,
+            recorded_by=recorded_by,
+            note="Referee without an account yet: tournament setting 'Also email referees who "
+            "haven't activated their account yet'",
+        )
+        queue_welcome(row)
+        added += 1
+    return added
+
+
 def _is_team_contact(optin: NotificationOptIn) -> bool:
     return TeamContact.objects.filter(
         team__league__tournament_id=optin.tournament_id, email__iexact=optin.email

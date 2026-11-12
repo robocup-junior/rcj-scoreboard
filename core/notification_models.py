@@ -43,6 +43,15 @@ class NotificationSettings(models.Model):
             "reverted inside the window sends nothing (0-60)."
         ),
     )
+    email_unactivated_referees = models.BooleanField(
+        default=False,
+        verbose_name="Also email referees who haven't activated their account yet",
+        help_text=(
+            "Active referees with a login email but no account yet get the schedule emails "
+            "too, after one welcome mail with an opt-out link. Disabled referees and "
+            "referees whose request was rejected are never emailed. Off by default."
+        ),
+    )
     public_follow_enabled = models.BooleanField(
         default=False,
         verbose_name="Let visitors follow a team by email",

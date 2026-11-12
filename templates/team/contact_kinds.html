@@ -1,0 +1,38 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block page_title %}Contact Kinds · {% endblock %}
+{% block tournament_heading %}Contact kinds{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">The kinds of team contact: what each contact on a team is (Member and Mentor to begin with). Messages and calendar items can be sent to one kind of contact or to all of them: every kind here is a tick under a team group when you choose who it is for. Member and Mentor are built in; you can rename them but not delete them.</p>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+<form method="post">
+  {% csrf_token %}
+  <div class="table-responsive">
+  <table class="table table-sm align-middle" aria-label="Contact kinds">
+    <thead><tr><th>Name</th><th class="text-end">Contacts</th><th></th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        {% with k=row.kind %}
+        <tr id="kind-{{ k.key }}">
+          <td>
+            {% if can_edit %}<input class="form-control form-control-sm" name="name_{{ k.pk }}" value="{{ k.name }}" maxlength="60" aria-label="Name of {{ k.name }}">{% else %}{{ k.name }}{% endif %}
+            {% if k.built_in %}<span class="pill mute">built in</span>{% endif %}
+          </td>
+          <td class="text-end">{{ row.count }}</td>
+          <td>{% if can_edit and not k.built_in %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:contact_kind_delete' slug=tournament.slug pk=k.pk %}">Delete</a>{% endif %}</td>
+        </tr>
+        {% endwith %}
+      {% endfor %}
+      {% if can_edit %}
+        <tr class="table-light">
+          <td><input class="form-control form-control-sm" name="new_name" value="{{ new_name }}" maxlength="60" placeholder="Add a kind, for example Coach" aria-label="New contact kind"></td>
+          <td></td><td></td>
+        </tr>
+      {% endif %}
+    </tbody>
+  </table>
+  </div>
+  {% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">Back to the teams</a>
+</form>
+{% endblock %}

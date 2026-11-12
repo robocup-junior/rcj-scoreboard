@@ -52,7 +52,7 @@
   };
   const prepare = row => {
     const checkbox = row.querySelector('[name$="-DELETE"]');
-    const fields = row.querySelector('.team-contact-fields');
+    const fields = row.querySelectorAll('.team-contact-fields, .team-contact-messaging');
     const removed = row.querySelector('[data-contact-removed]');
     const removeButton = row.querySelector('[data-remove-contact]');
     const undo = row.querySelector('[data-undo-contact]');
@@ -62,7 +62,7 @@
     row.querySelector('.team-contact-native-delete').hidden = true;
     removeButton.hidden = false;
     const sync = () => {
-      fields.hidden = checkbox.checked;
+      fields.forEach(part => { part.hidden = checkbox.checked; });
       removed.hidden = !checkbox.checked;
       row.classList.toggle('is-removed', checkbox.checked);
       row.querySelector('[data-removed-contact-name]').textContent = email.value.trim() || name.value.trim() || 'New contact';
@@ -83,6 +83,23 @@
       removeButton.focus();
     });
     row.addEventListener('input', updateCount);
+    // A different person is a new consent: editing the name or email of a saved contact
+    // unticks consent and keep once, so an old tick cannot carry over by accident. The host
+    // can tick them again for the new person in the same save.
+    const consent = row.querySelector('[name$="-consent"]');
+    const keep = row.querySelector('[name$="-keep_after_archive"]');
+    const people = [name, email];
+    const saved = people.map(field => field.defaultValue);
+    // A new row has no saved person yet: its first keystrokes must not undo ticks the host made.
+    const id = row.querySelector('[name$="-id"]');
+    const isSaved = !!(id && id.value);
+    let reset = !isSaved;
+    people.forEach(field => field.addEventListener('input', () => {
+      if (reset || !people.some((f, i) => f.value.trim().toLowerCase() !== saved[i].trim().toLowerCase())) return;
+      reset = true;
+      if (consent) consent.checked = false;
+      if (keep) keep.checked = false;
+    }));
     sync();
   };
   contacts.querySelectorAll('[data-contact-row]').forEach(row => {

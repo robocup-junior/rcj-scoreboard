@@ -26,6 +26,7 @@ from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
 from core.models_volunteer import next_external_id
 from core.roles import ROLES
+from core.widgets import PickList
 
 
 class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
@@ -167,6 +168,15 @@ class VolunteerEventForm(_TournamentPinnedForm):
 
 
 class VolunteerForm(_TournamentPinnedForm):
+    disciplines = forms.MultipleChoiceField(
+        required=False,
+        label="Which of Soccer, Rescue and OnStage do they help with?",
+        widget=PickList(rows=4),
+        help_text=(
+            "Soccer, Rescue and OnStage: the volunteer list sorts and filters by them. Most "
+            "volunteers help with one."
+        ),
+    )
     experience = forms.ModelMultipleChoiceField(
         queryset=VolunteerEvent.objects.none(),
         widget=forms.CheckboxSelectMultiple,
@@ -205,7 +215,6 @@ class VolunteerForm(_TournamentPinnedForm):
             "english_proficiency",
             "notes",
             "preferences",
-            "league_type",
         ]
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 3}),
@@ -219,7 +228,8 @@ class VolunteerForm(_TournamentPinnedForm):
         self.options = role_options(tournament)
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.fields["assigned_roles"].choices = [(o.token, o.label) for o in self.options]
-        self.fields["league_type"].choices = [("", "— not set —"), *League.Type.ordered_choices()]
+        self.fields["disciplines"].choices = list(League.Type.ordered_choices())
+        self.fields["disciplines"].initial = self.instance.discipline_list
         self._shown = set()
         self._unlink = False
 
@@ -253,14 +263,21 @@ class VolunteerForm(_TournamentPinnedForm):
                 "system this person came from, or clear it."
             )
 
+    def discipline_warning(self) -> str:
+        """Said after saving when more than one discipline is ticked (it still saves)."""
+        if len(self.cleaned_data.get("disciplines") or []) > 1:
+            return (
+                "Saved with more than one of Soccer, Rescue and OnStage. A volunteer rarely helps with more than "
+                "one: check that this is right."
+            )
+        return ""
+
     def profile_fields(self):
         """The model's own columns, rendered as a plain block above the grouped extras.
 
-        ``preferences`` and ``league_type`` sit under their own heading instead.
+        ``preferences`` and ``disciplines`` sit under their own heading instead.
         """
-        return [
-            self[name] for name in self._meta.fields if name not in ("preferences", "league_type")
-        ]
+        return [self[name] for name in self._meta.fields if name != "preferences"]
 
     def assigned_role_groups(self):
         """Role checkboxes grouped: built-in roles, general roles, then each league's."""
@@ -330,6 +347,7 @@ class VolunteerForm(_TournamentPinnedForm):
     def save(self, commit=True):
         # Unlinking waits for sync_related: the staff roles shown are revoked from the
         # account still linked, which needs the link to exist until then.
+        self.instance.set_disciplines(self.cleaned_data.get("disciplines") or [])
         self._unlink = not self.cleaned_data.get("link_account")
         if not self._unlink and self.instance.user_id is None:
             # Looked up again: the address may have signed up since clean() ran. A linked

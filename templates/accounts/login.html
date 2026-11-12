@@ -1,11 +1,11 @@
 {% extends "accounts/_auth_page.html" %}
 
 {% block title %}Sign in · RCJ Scoreboard{% endblock %}
-{% block topbar_crumbs %}<span class="cur">Sign in</span>{% endblock %}
-{% block auth_heading %}Sign in{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% if joining_as_referee %}Sign in or register{% else %}Sign in{% endif %}</span>{% endblock %}
+{% block auth_heading %}{% if joining_as_referee %}Sign in or register{% else %}Sign in{% endif %}{% endblock %}
 {% block auth_sub %}
   {% if joining_as_referee %}
-    Sign in to join a tournament as a referee. Enter your email — we'll send
+    Sign in or register to join a tournament as a referee. Enter your email — we'll send
     you a one-time sign-in link that brings you back to the join form.
   {% else %}
     Enter your email — we'll send you a one-time sign-in link.

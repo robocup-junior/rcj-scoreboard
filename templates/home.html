@@ -97,13 +97,20 @@
           results, see your matches and manage your tournaments.
         </p>
       {% endif %}
+      {% for pending in pending_requests %}
+        <p class="mb-2" data-pending-request>
+          <span class="pill warn">Waiting for approval</span>
+          Your request to join <strong>{{ pending.tournament.name }}</strong> is waiting for
+          an organizer. You get an email as soon as it is decided.
+        </p>
+      {% endfor %}
       {% if not request.user.is_authenticated %}
         <a class="btn btn-primary" href="{{ login_url }}">Sign in</a>
       {% elif my_upcoming %}
         <a class="btn" href="#upcoming">Your upcoming matches ↓</a>
       {% else %}
         <a class="btn btn-primary" href="#tournaments">Open your tournaments ↓</a>
-        <p class="text-muted mt-2 mb-0">You have no upcoming referee duties.</p>
+        <p class="text-muted mt-2 mb-0">You have no upcoming referee duties{% if pending_requests %} yet{% endif %}.</p>
       {% endif %}
     </div>
   </section>
@@ -172,6 +179,7 @@
               {% if t.is_archived %}
                 <span class="pill mute" title="Archived">archived</span>
               {% endif %}
+              {% if t.pk in pending_tournament_ids %}<span class="pill warn" title="Your request to join is waiting for an organizer">request pending</span>{% endif %}
             </td>
           </tr>
         {% endfor %}

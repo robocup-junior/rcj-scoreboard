@@ -60,18 +60,20 @@
   </div>
 {% endif %}
 
-{% if decidable_requests %}
+{% if decidable_requests or peer_rows %}
   <div class="panel" aria-labelledby="decide-title">
-    <div class="panel-head"><div class="panel-title" id="decide-title">Volunteer requests <span class="muted">· {{ decidable_requests|length }}</span></div></div>
+    <div class="panel-head"><div class="panel-title" id="decide-title">Waiting for approval <span class="muted">· {{ decidable_requests|length }}</span></div></div>
     <div class="panel-body">
+      {% if not decidable_requests %}<p class="muted mb-2">Nobody is waiting for approval.</p>{% endif %}
       {% for req in decidable_requests %}
         {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
         <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-          <span><strong>{{ req.full_name }}</strong>{% if req.referee %} · referee{% endif %}{% for league in req.leagues.all %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.note %} · {{ req.note|truncatechars:80 }}{% endif %}</span>
-          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button></form>
+          <span><strong>{{ req.full_name }}</strong>{% if req.referee %} · referee{% endif %}{% for league in req.leagues.all %} <code title="wants">{{ league.abbrev }}</code>{% endfor %}{% for league in req.can_leagues.all %} <code class="text-muted" title="can, does not especially want">{{ league.abbrev }}</code>{% endfor %}{% if req.note %} · {{ req.note|truncatechars:80 }}{% endif %}</span>
+          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<details class="mb-1"><summary>Roles they get</summary>{% include "_role_ticks.html" with ticks=req.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp=req.role_idp legend="Roles they get when accepted" %}</details><button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button></form>
           <form method="post" action="{{ decide_action }}" class="d-inline" data-confirm="Decline the request from {{ req.full_name }}? They get an email and can ask again later.">{% csrf_token %}<button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button></form>
         </div>
       {% endfor %}
+      {% if peer_rows %}{% include "tournament/_volunteer_panel.html" %}{% endif %}
     </div>
   </div>
 {% endif %}
@@ -150,17 +152,17 @@
   </div>
 {% endif %}
 
-{% if join_link %}
+{% if join_links %}
   <div class="panel" aria-labelledby="invite-title">
     <div class="panel-head">
-      <div class="panel-title" id="invite-title">Invite referees</div>
+      <div class="panel-title" id="invite-title">Invite people</div>
     </div>
     <div class="panel-body">
       <p class="mb-2">
-        Share this link or QR code with volunteers who want to referee. They
-        sign in and add themselves to the referee list.
+        Share a link or QR code with volunteers who want to help. They sign in and send a
+        request, and the people who may decide requests approve it.
       </p>
-      {% include "join/_join_link.html" %}
+      {% for entry in join_links %}{% include "join/_join_link.html" %}{% endfor %}
     </div>
   </div>
 {% endif %}
@@ -294,7 +296,7 @@
   </div>
 {% endif %}
 
-{% if join_link or volunteer_link %}
+{% if join_links or volunteer_link %}
   <script src="{% static 'js/join_link.js' %}" defer></script>
 {% endif %}
 {% endblock %}

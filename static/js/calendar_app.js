@@ -1239,6 +1239,7 @@
     S.chips = {}; S.teams.clear(); S.hideOthers = false;
     if (includeDay === true) { S.day = 'tour'; syncDayTabs(); }
     $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
+    const tl = $('.cal2-teambox [data-picklist]'); if (tl && tl.picklist) tl.picklist.refresh();
     renderAll();
   }
 
@@ -1251,17 +1252,12 @@
       if (n === 'show') delete S.chips[k]; else S.chips[k] = n;
       renderAll();
     }));
-    $$('[data-team]').forEach((b) => b.addEventListener('change', () => {
-      const id = +b.value; b.checked ? S.teams.add(id) : S.teams.delete(id);
-      const list = $('[data-team-list]');
-      [...$$('[data-team-row]', list)].sort((a, c) => ($('input', c).checked - $('input', a).checked) || a.dataset.name.localeCompare(c.dataset.name)).forEach((r) => list.append(r));
+    const teamList = $('.cal2-teambox [data-picklist]');
+    if (teamList) teamList.addEventListener('picklist:change', (e) => {
+      S.teams.clear(); e.detail.values.forEach((v) => S.teams.add(+v));
       renderAll();
-    }));
-    $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; renderAll(); });
-    $('[data-team-search]').addEventListener('input', (e) => {
-      const q = e.target.value.toLowerCase();
-      $$('[data-team-row]').forEach((r) => { r.hidden = !!q && !r.dataset.name.includes(q) && !$('input', r).checked; });
     });
+    $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; renderAll(); });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
     $('[data-select-all]').addEventListener('click', () => {
       const keys = selectable();

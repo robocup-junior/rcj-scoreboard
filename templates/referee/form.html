@@ -2,6 +2,17 @@
 {% load static form_extras %}
 {% block tournament_heading %}{{ form_title }}{% endblock %}
 
+{% block tournament_actions %}
+  {% if referee and "referees.manage" in caps %}
+    <a class="btn btn-outline-danger btn-sm"
+       href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
+  {% endif %}
+  {% if referee %}
+    <a class="btn btn-outline-secondary btn-sm ms-2"
+       href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
+  {% endif %}
+{% endblock %}
+
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/soccer_setup_forms.css' %}">
 <div class="soccer-setup">{{ block.super }}</div>
@@ -18,6 +29,7 @@
       {% include "soccer/_setup_field.html" with field=form.last_name %}
     </div>
     {% include "soccer/_setup_field.html" with field=form.email %}
+    {% include "_role_ticks.html" with ticks=form.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="referee-role" legend="Roles this person gets when linked" intro="Given when the login email links to an account: now if the account exists, otherwise at their first login. Untick any to leave it out." %}
     <div class="setup-choice">
       {{ form.notify|render_with_error_aria }}
       <label for="{{ form.notify.id_for_label }}">Schedule emails</label>
@@ -36,9 +48,15 @@
     {% if form.active.errors %}<div id="{{ form.active.id_for_label }}_errors" class="invalid-feedback d-block">{{ form.active.errors }}</div>{% endif %}
   </fieldset>
   <fieldset class="setup-section" aria-describedby="referee-leagues-help{% if form.leagues.errors %} referee-leagues-errors{% endif %}">
-    <legend>Eligible leagues</legend>
-    <p id="referee-leagues-help" class="setup-intro">Choose the leagues this referee may officiate.</p>
-    <div class="setup-leagues">{{ form.leagues }}</div>
+    <legend>Leagues</legend>
+    <p id="referee-leagues-help" class="setup-intro">Separate what they <strong>can</strong> referee from what they <strong>want</strong> to. The planner prefers the leagues they want and uses the others only when it has to.</p>
+    <div class="setup-leagues">
+      <div class="form-label">Can referee</div>
+      {{ form.leagues }}
+      <div class="form-label mt-2">Wants to referee</div>
+      {{ form.wanted_leagues }}
+      <div class="form-text">{{ form.wanted_leagues.help_text }}</div>
+    </div>
     {% if not form.leagues.field.queryset %}<p class="setup-note">This tournament has no leagues yet. Eligibility can be added later.</p>{% endif %}
     {% if form.leagues.errors %}<div id="referee-leagues-errors" class="invalid-feedback d-block">{{ form.leagues.errors }}</div>{% endif %}
   </fieldset>
@@ -54,7 +72,7 @@
     <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Organizers and admins can record why on the referee's page.{% endif %}</p>
     {% include "referee/_unassign_confirm.html" %}
     {% if form.conflict_teams.field.choices %}
-      <div class="setup-leagues setup-conflicts">{{ form.conflict_teams }}</div>
+      <div class="setup-leagues setup-conflicts" data-conflict-list>{{ form.conflict_teams }}</div>
     {% else %}
       <p class="setup-note">This tournament has no soccer teams yet. Conflicts can be added later.</p>
     {% endif %}
@@ -90,5 +108,6 @@
 {% endblock %}
 
 {% block form_after %}
+{% if referee %}{% include "referee/_page_extras.html" %}{% endif %}
 <script src="{% static 'js/referee_setup.js' %}" defer></script>
 {% endblock %}

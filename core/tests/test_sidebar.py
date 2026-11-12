@@ -80,6 +80,17 @@ def test_tournament_role_label_outranks_account_label(
     assert nav_for(user, dashboard(public_tournament))["role_label"] == label
 
 
+def test_a_referee_with_a_staff_role_is_labelled_a_referee_too(public_tournament):
+    """W-25: the banner says referee, so the chip must not say only the staff role."""
+    from soccer.tests.factories import RefereeFactory
+
+    user = UserFactory()
+    RefereeFactory(tournament=public_tournament, user=user)
+    assert nav_for(user, dashboard(public_tournament)).get("role_label") == "Referee"
+    StaffGrant.objects.create(user=user, tournament=public_tournament, role="soccer.scorekeeper")
+    assert nav_for(user, dashboard(public_tournament))["role_label"] == "Referee, Scorekeeper"
+
+
 def test_unscoped_or_unknown_slug_leaves_tournament_keys_empty(public_tournament):
     LeagueFactory(tournament=public_tournament)
     user = UserFactory()

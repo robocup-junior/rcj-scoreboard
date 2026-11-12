@@ -338,7 +338,7 @@ def test_events_for_team_follow_the_scope_and_visibility(tournament, soccer_leag
 # --- the form: scope picker ---------------------------------------------------------------
 
 
-def test_the_form_has_the_scope_picker_with_select_lists(host_client, tournament, world):
+def test_the_form_has_the_scope_picker_with_pick_lists(host_client, tournament, world):
     html = host_client.get(url("team_event_create", tournament)).content.decode()
     for name in ("audience", "scheduling"):
         assert f'name="{name}"' in html

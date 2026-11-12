@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static tz %}
+{% load static tz picklist_tags %}
 
 {% block title %}Enter Results · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -26,25 +26,15 @@
 
 <div class="mre-toolbar">
   <form method="get" class="mre-toolbar-group" role="search" aria-label="Filter matches" style="display:contents" data-auto-submit>
-    <label class="mre-toolbar-group">
+    <div class="mre-toolbar-group">
       <span class="mre-toolbar-label">League</span>
-      <select name="league" class="form-select form-select-sm" onchange="this.form.submit()">
-        <option value="">All</option>
-        {% for lg in leagues %}
-          <option value="{{ lg.abbrev }}" {% if lg.abbrev == filter_league %}selected{% endif %}>{{ lg.abbrev }} — {{ lg.name }}</option>
-        {% endfor %}
-      </select>
-    </label>
+      {% picklist "league" league_pick selected=filter_leagues popover="Leagues" id="mre-league" %}
+    </div>
 
-    <label class="mre-toolbar-group">
+    <div class="mre-toolbar-group">
       <span class="mre-toolbar-label">Field</span>
-      <select name="field" class="form-select form-select-sm" onchange="this.form.submit()">
-        <option value="">All</option>
-        {% for v in fields %}
-          <option value="{{ v.id }}" {% if v.id == filter_field %}selected{% endif %}>{{ v.name }}</option>
-        {% endfor %}
-      </select>
-    </label>
+      {% picklist "field" field_pick selected=filter_field_ids popover="Fields" id="mre-field" %}
+    </div>
 
     <label class="mre-toolbar-group mre-unscored-toggle">
       <input type="checkbox" name="unscored" value="1" {% if filter_unscored %}checked{% endif %}>
@@ -102,7 +92,7 @@
         {% if next_match_day and next_match_day != effective_date %}
           No matches scheduled for {{ effective_date|date:"D j M" }}.
           Next scheduled match day:
-          <a href="?date={{ next_match_day|date:'Y-m-d' }}{% if filter_league %}&amp;league={{ filter_league }}{% endif %}{% if filter_field %}&amp;field={{ filter_field }}{% endif %}">
+          <a href="?date={{ next_match_day|date:'Y-m-d' }}{% if filter_query %}&amp;{{ filter_query }}{% endif %}">
             {{ next_match_day|date:"D j M Y" }}
           </a>.
         {% elif total_count %}

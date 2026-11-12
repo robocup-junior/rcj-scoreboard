@@ -1,4 +1,4 @@
-{% load static %}
+{% load static picklist_tags %}
 <link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
 {# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
 <div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}"{% endif %}{% if compact %} data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
@@ -35,13 +35,7 @@
     <details class="cal2-teams">
       <summary data-team-summary>Teams: all</summary>
       <div class="cal2-teambox">
-        <label class="visually-hidden" for="cal2-team-search">Search teams</label>
-        <input id="cal2-team-search" type="search" placeholder="Search teams" autocomplete="off" data-team-search>
-        <div class="cal2-teamlist" data-team-list>
-          {% for t in team_chips %}
-            <label data-team-row data-name="{{ t.name|lower }}"><input type="checkbox" value="{{ t.id }}" data-team{% if t.id in filters.teams %} checked{% endif %}> {{ t.name }}</label>
-          {% empty %}<p class="cal2-muted">No teams yet.</p>{% endfor %}
-        </div>
+        {% picklist "teams" team_groups selected=team_picked group="all" option_attrs=team_attrs noun="teams highlighted" id="cal2-teams" rows=9 %}
         <label class="cal2-small"><input type="checkbox" data-hide-others{% if filters.hide_others %} checked{% endif %}> Hide the others (otherwise they are greyed)</label>
       </div>
     </details>

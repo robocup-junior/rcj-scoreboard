@@ -661,42 +661,72 @@ class RescueReviewAssignmentView(
         if not form.is_valid():
             messages.error(request, "; ".join(e for errs in form.errors.values() for e in errs))
             return self._redirect(league)
-        reviewer, team = form.cleaned_data["reviewer"], form.cleaned_data["team"]
-        confirmed = False
-        if team is not None:
-            reasons = _conflicts(reviewer.user, league, [team]).get(team.pk, [])
-            confirmed = bool(reasons) and request.POST.get("confirm_conflict") == "1"
-            if reasons and not confirmed:
-                messages.warning(
-                    request,
-                    f"{reviewer.user.email} has a conflict of interest with {team.name} "
-                    f"({'; '.join(reasons)}). Tick the confirmation to assign them anyway.",
-                )
-                return self._redirect(league)
-        # The confirmation is in the activity log with the assignment it allowed.
-        with audit_context(
-            additional_data={"conflict_confirmed": {"reviewer": reviewer.user.email}}
-            if confirmed
-            else None
-        ):
-            assignment, created = ReviewAssignment.objects.get_or_create(
-                review_block=form.cleaned_data["review_block"],
-                reviewer=reviewer,
-                team=team,
-                defaults={"conflict_confirmed": confirmed},
+        blocks = list(form.cleaned_data["review_block"])
+        reviewers = list(form.cleaned_data["reviewer"])
+        teams = list(form.cleaned_data["team"]) or [None]
+        # Conflicts of interest first, for the whole batch: one unconfirmed pair stops it.
+        confirmed_pairs = set()
+        unconfirmed = []
+        for reviewer in reviewers:
+            real_teams = [t for t in teams if t is not None]
+            found = _conflicts(reviewer.user, league, real_teams) if real_teams else {}
+            for team in real_teams:
+                reasons = found.get(team.pk, [])
+                if not reasons:
+                    continue
+                if request.POST.get("confirm_conflict") == "1":
+                    confirmed_pairs.add((reviewer.pk, team.pk))
+                else:
+                    unconfirmed.append(
+                        f"{reviewer.user.email} has a conflict of interest with {team.name} "
+                        f"({'; '.join(reasons)})"
+                    )
+        if unconfirmed:
+            messages.warning(
+                request,
+                "; ".join(unconfirmed) + ". Tick the confirmation to assign them anyway.",
             )
-            confirmation_added = confirmed and not created and not assignment.conflict_confirmed
-            if confirmation_added:
-                assignment.conflict_confirmed = True
-                assignment.save(update_fields=["conflict_confirmed"])
-        if created:
+            return self._redirect(league)
+        created_count = existing = confirmations_added = 0
+        for reviewer in reviewers:
+            for team in teams:
+                confirmed = team is not None and (reviewer.pk, team.pk) in confirmed_pairs
+                # The confirmation is in the activity log with the assignment it allowed.
+                with audit_context(
+                    additional_data={"conflict_confirmed": {"reviewer": reviewer.user.email}}
+                    if confirmed
+                    else None
+                ):
+                    for block in blocks:
+                        assignment, created = ReviewAssignment.objects.get_or_create(
+                            review_block=block,
+                            reviewer=reviewer,
+                            team=team,
+                            defaults={"conflict_confirmed": confirmed},
+                        )
+                        confirmation_added = (
+                            confirmed and not created and not assignment.conflict_confirmed
+                        )
+                        if confirmation_added:
+                            assignment.conflict_confirmed = True
+                            assignment.save(update_fields=["conflict_confirmed"])
+                            confirmations_added += 1
+                        created_count += created
+                        existing += not created
+        if created_count == 1 and not existing:
+            assignment = ReviewAssignment.objects.filter(
+                review_block=blocks[0], reviewer=reviewers[0], team=teams[0]
+            ).first()
             team = assignment.team
             messages.success(
                 request,
                 f'Assigned {assignment.reviewer.user.email} to "{assignment.review_block.title}"'
                 + (f" for {team.name}." if team else " (all teams)."),
             )
-            if team is None:
+        elif created_count:
+            messages.success(request, f"Added {created_count} assignment(s).")
+        if created_count and teams == [None]:
+            for reviewer in reviewers:
                 skipped = len(_conflicts(reviewer.user, league))
                 if skipped:
                     messages.info(
@@ -704,10 +734,18 @@ class RescueReviewAssignmentView(
                         f"{skipped} team(s) are left out for {reviewer.user.email} because of "
                         "a conflict of interest.",
                     )
-        elif confirmation_added:
-            messages.success(request, "Conflict confirmed for the existing assignment.")
-        else:
+        if confirmations_added:
+            messages.success(
+                request,
+                "Conflict confirmed for the existing assignment."
+                if confirmations_added == 1
+                else f"Conflicts confirmed for {confirmations_added} existing assignments.",
+            )
+        unchanged = existing - confirmations_added
+        if unchanged == 1 and not created_count:
             messages.info(request, "That assignment already exists.")
+        elif unchanged:
+            messages.info(request, f"{unchanged} assignment(s) already existed.")
         return self._redirect(league)
 
     def _remove(self, request, league):

@@ -115,9 +115,31 @@ House style matches `rcj-slot-manager`.
      the thumbnails. Files above `FILE_UPLOAD_MAX_MEMORY_SIZE` (set
      explicitly since #407) are spooled to a temp file by Django, which is
      fine. Plan the `MEDIA_ROOT` volume and its backups for 3-12 MB per
-     photo. After deploying the thumbnail feature, run
-     `python manage.py backfill_robot_photo_thumbnails` once (`--dry-run`
-     first to count); it is idempotent.
+     photo. Thumbnails for photos uploaded before the thumbnail feature
+     are made automatically on each start (`backfill_robot_photo_thumbnails`
+     in `scripts/start-web.sh`, backgrounded); no manual step is needed.
+
+     Robot photo originals uploaded before EXIF/GPS stripping existed are
+     cleaned once, in the background, by `python manage.py
+     strip_robot_photo_metadata` from `scripts/start-web.sh`. It reads every
+     original, so it is guarded by a marker file on the media volume,
+     `$MEDIA_ROOT/.photo-metadata-stripped-v1`. The marker is written only
+     after the run succeeded (no failed photos); while it exists the step is
+     skipped. A failure is logged (`WARNING: maintenance step
+     strip_robot_photo_metadata failed`) and never blocks startup; with no
+     marker it is retried on the next start. The command is idempotent. To
+     run it again, delete the marker, or run it by hand (`--dry-run` first to
+     count).
+
+     After a deploy that raises the Activity tag version (`TAG_VERSION` in
+     `core/activity_tags.py`; #399), run
+     `python manage.py backfill_activity_tags` (a dry run that counts), then
+     `python manage.py backfill_activity_tags --apply` once. It can run in
+     the background, for example `docker exec -d <web> python manage.py
+     backfill_activity_tags --apply`, and the site keeps working while it
+     runs. It re-tags older Activity entries in batches
+     (`--batch`, `--tournament <slug>`), is safe to re-run, and works on
+     archived tournaments (it rewrites log entries only).
 
      Leave nginx request buffering on (the default,
      `proxy_request_buffering on`): the proxy receives the whole upload
@@ -137,10 +159,37 @@ House style matches `rcj-slot-manager`.
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
 - `scripts/start-web.sh` waits for Postgres, runs
-  `manage.py migrate --noinput`, then execs gunicorn.
+  `manage.py migrate --noinput` and `createcachetable`, starts
+  `backfill_robot_photo_thumbnails` and then, once, `strip_robot_photo_metadata --once`
+  (skipped when `$MEDIA_ROOT/.photo-metadata-stripped-v1` exists) in one
+  background job (a failure is logged as a `WARNING` and never stops startup),
+  then execs gunicorn.
+  Other one-off commands are not run on start; see the manual list below.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
+
+## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
+
+- **Join links:** core `0060` drops `Tournament.join_code`. Printed QR codes and shared
+  join links of the old kind stop working at deploy; hosts create new links on the referee
+  list and re-share them.
+- **Team country:** core `0061` copies `Team.country` into `Team.regions` (teams with no
+  regions only) and drops the column; the reverse does nothing. Countries with no RCJ
+  region are lost and appear once each in the migrate log at `WARNING`
+  ("Team.country dropped without a region"). The write is not audited. Referee conflicts
+  follow team regions, so after deploy check each tournament's referee conflicts.
+- **Activity index:** core `0058` builds a GIN index concurrently on PostgreSQL, inside
+  `migrate`, so inside startup. It never makes a start hang: it waits at most 5 s for a lock
+  and builds for at most 180 s. If either runs out, the migration logs a warning
+  ("the core_logentry_involves_gin index was not built"), drops the half-built index and the
+  start goes on without it. The Activity filters then work, only slower on a large log.
+  Build it later, on a quiet day, by hand (no timeout, the table stays writable):
+  `CREATE INDEX CONCURRENTLY IF NOT EXISTS core_logentry_involves_gin ON auditlog_logentry
+  USING gin ((additional_data -> 'involves') jsonb_path_ops);` If a restart cut a manual build
+  short, drop the invalid leftover first (`DROP INDEX CONCURRENTLY core_logentry_involves_gin;`).
+  Expected build time is seconds for tens of thousands of entries. After deploy run
+  `python manage.py backfill_activity_tags --apply` to tag old entries.
 
 ## Operational notes
 

@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
 from django_countries import Countries
 
+from core import contact_kinds
 from core.affiliation import (
     parse_regions,
     split_organizations,
@@ -19,15 +20,22 @@ from core.affiliation import (
     validate_regions,
 )
 from core.models import League
-from core.regions import REGIONS
+from core.regions import region_for_country
 from core.team_contacts import MAX_CONTACTS, clean_contact, parse_contact_lines
 
-CONTACT_COLUMNS = ("contact_kind", "contact_name", "contact_email")
+CONTACT_COLUMNS = (
+    "contact_kind",
+    "contact_name",
+    "contact_email",
+    "contact_discord",
+    "contact_phone",
+    "contact_consent",
+    "contact_keep",
+)
 AFFILIATION_COLUMNS = ("organizations", "regions")
 # Header order of the example file. Only the contact and affiliation columns are optional.
 COLUMNS = (
     "name",
-    "country",
     "seed",
     "start_number",
     "mentor_name",
@@ -45,8 +53,9 @@ HEADER_ALIASES = {
     "team": "name",
     "team_name": "name",
 }
-# Older files may put all of a team's contacts in one quoted ``contacts`` cell instead.
-_ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts"}
+# Older files may put all of a team's contacts in one quoted ``contacts`` cell instead, and
+# many still have a ``country`` column: it is read as a region (Q-COUNTRY), never stored.
+_ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts", "country"}
 
 # Lines of the file, so a team with several contact lines counts once per line.
 MAX_ROWS = 2000
@@ -55,7 +64,8 @@ MAX_ROWS = 2000
 _EXTRA_CELLS_KEY = "__extra__"
 
 _email_validator = EmailValidator()
-_COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))
+
+_COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))  # volunteers still have a country
 
 
 @dataclass
@@ -74,6 +84,9 @@ class ParsedRow:
     warnings: dict[str, str] = field(default_factory=dict)
     # Contacts read from this line, for the preview; ``data["contacts"]`` holds the team's.
     contacts: list[dict] = field(default_factory=list)
+    # Update rows with a contact list: stored contacts that would lose consent, each with the
+    # host's options (see ``core.team_contacts.import_decisions``).
+    decisions: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -218,7 +231,7 @@ def _optional_non_negative_int(value: str, field_name: str, errors: dict, data: 
         data[field_name] = parsed
 
 
-def _parse_row(raw: dict, row_number: int) -> ParsedRow:
+def _parse_row(raw: dict, row_number: int, kinds=None) -> ParsedRow:
     """Shape checks shared by create and update rows; create-only requirements come later."""
     errors: dict[str, str] = {}
 
@@ -239,10 +252,7 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
     _check_length(data["name"], "name", 120, errors)
 
     country = cell("country")
-    if country and country.upper() not in _COUNTRY_CODES:
-        errors["country"] = f"Not a valid ISO-2 country code: {country!r}"
-    elif country:
-        data["country"] = country.upper()
+    country_region = region_for_country(country) if country else None
 
     # Like the other optional cells, blank leaves an existing team's value alone.
     if cell("organizations"):
@@ -278,15 +288,28 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
     _check_length(data["members"], "members", 4000, errors)
     if cell("contacts"):
         try:
-            data["contacts"] = parse_contact_lines(cell("contacts"))
+            data["contacts"] = parse_contact_lines(cell("contacts"), kinds)
         except ValidationError as exc:
             errors["contacts"] = "; ".join(exc.messages)
+
+    warnings = {}
+    if country:
+        if "regions" in data:
+            warnings["country"] = f"Country {country!r} ignored: the regions column decides."
+        elif country_region is not None:
+            data["regions"] = [country_region]
+        else:
+            warnings["country"] = (
+                f"Country {country!r} is not in any RCJ region and was ignored. "
+                "Add the team's regions in the regions column."
+            )
 
     return ParsedRow(
         row_number=row_number,
         action="error" if errors else "create",
         data=data,
         errors=errors,
+        warnings=warnings,
         contacts=list(data.get("contacts", [])),
     )
 
@@ -314,10 +337,10 @@ def _is_blank(value) -> bool:
     return not (value or "").strip()
 
 
-def _add_line_contact(row: ParsedRow, entered: dict, team_contacts: list[dict]) -> None:
+def _add_line_contact(row: ParsedRow, entered: dict, team_contacts: list[dict], kinds=None) -> None:
     """Add the contact on ``row`` to its team's list, or record why it can't be added."""
     try:
-        contact = clean_contact(**entered)
+        contact = clean_contact(**entered, kinds=kinds)
     except ValidationError as exc:
         row.contacts.append(entered)
         row.errors["contact"] = exc.messages[0]
@@ -331,7 +354,7 @@ def _add_line_contact(row: ParsedRow, entered: dict, team_contacts: list[dict]) 
         row.action = "error"
 
 
-def _parse_lines(data_rows) -> list[ParsedRow]:
+def _parse_lines(data_rows, kinds=None) -> list[ParsedRow]:
     """A line with blank team columns adds its contact to the nearest team row above it.
 
     A team's contact lines replace its contacts, like a filled ``contacts`` cell.
@@ -343,7 +366,7 @@ def _parse_lines(data_rows) -> list[ParsedRow]:
             key.removeprefix("contact_"): (raw.get(key) or "").strip() for key in CONTACT_COLUMNS
         }
         if not all(_is_blank(value) for key, value in raw.items() if key not in CONTACT_COLUMNS):
-            row = _parse_row(raw, row_number)
+            row = _parse_row(raw, row_number, kinds)
             teams.append((row, []))
         elif not any(entered.values()):
             row = ParsedRow(row_number, "error", {"name": ""})
@@ -356,7 +379,7 @@ def _parse_lines(data_rows) -> list[ParsedRow]:
             row = ParsedRow(row_number, "contact", {"team": teams[-1][0].data["name"]})
         rows.append(row)
         if any(entered.values()) and teams:
-            _add_line_contact(row, entered, teams[-1][1])
+            _add_line_contact(row, entered, teams[-1][1], kinds)
 
     for team, contacts in teams:
         if not contacts:
@@ -372,15 +395,9 @@ def _parse_lines(data_rows) -> list[ParsedRow]:
     return rows
 
 
-def _default_country(league) -> str:
-    """The tournament region's country when it has exactly one, else "" (country is then required)."""
-    region = REGIONS.get(league.tournament.region)
-    return region.country_codes[0] if region and len(region.country_codes) == 1 else ""
-
-
 def _validate_and_classify(data_rows, league):
     """Order matters: classify before create-only checks so blank cells mean "leave alone"."""
-    rows = _parse_lines(data_rows)
+    rows = _parse_lines(data_rows, contact_kinds.keys_of(league.tournament))
 
     # Rows with non-name shape errors still get classified (and keep the pk).
     classifiable = [r for r in rows if r.data.get("name") and "name" not in r.errors]
@@ -391,16 +408,6 @@ def _validate_and_classify(data_rows, league):
             row.existing_pk = existing.get(row.data["name"])
             if row.existing_pk is not None and row.action == "create":
                 row.action = "update"
-
-    default_country = _default_country(league)
-    for row in rows:
-        if row.action == "create" and not row.data.get("country"):
-            if default_country:
-                row.data["country"] = default_country
-                row.warnings["country"] = f"No country given, using {default_country}."
-            else:
-                row.errors.setdefault("country", "Required.")
-                row.action = "error"
 
     _flag_duplicates(rows, "name", lambda _, others: f"Duplicate of row(s) {others} in this file.")
     _flag_duplicates(

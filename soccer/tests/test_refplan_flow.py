@@ -643,6 +643,39 @@ def test_the_plan_page_links_to_the_planning_settings(host_client, world):
     )
 
 
+def _only_can(referee):
+    for row in referee.league_eligibilities.all():
+        row.wants = False
+        row.save()
+
+
+def test_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can(world):
+    match = world.match(0)
+    only_can = world.referee(3)
+    wants = world.referee(3)
+    _only_can(only_can)
+    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [wants.pk]
+
+
+def test_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
+    match = world.match(0)
+    only_can = world.referee(3)
+    _only_can(only_can)
+    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [only_can.pk]
+
+
+def test_the_snapshot_marks_can_only_pairs_as_unwanted(world):
+    match = world.match(0)
+    only_can = world.referee(3)
+    wants = world.referee(3)
+    _only_can(only_can)
+    snap = build_snapshot(world.tournament, world.scope, FILL)
+    assert snap.input.unwanted == {(only_can.pk, match.pk)}
+    assert (wants.pk, match.pk) in snap.input.allowed
+
+
 def test_v1_11_a_plan_with_moves_offers_only_the_anyway_buttons(host_client, world):
     match = world.match(0)
     gone = world.referee(3)

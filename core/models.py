@@ -16,7 +16,6 @@ from django.db.models.functions import Lower, Upper
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils.timezone import now
-from django_countries.fields import CountryField
 
 from core.affiliation import home_region, validate_organizations, validate_regions
 from core.audit import audit_register, audit_register_site, audit_scope
@@ -257,14 +256,6 @@ class Tournament(models.Model):
     day_ends_at = models.TimeField(
         null=True, blank=True, help_text="When play ends each day. Set both times or neither."
     )
-    join_code = models.CharField(
-        max_length=JOIN_CODE_LENGTH,
-        unique=True,
-        null=True,
-        blank=True,
-        editable=False,
-        help_text="Referee self-join code for /join/<code>/. Empty means joining is off.",
-    )
     show_join_link_to_members = models.BooleanField(
         "Show the referee join link to members",
         default=True,
@@ -289,6 +280,15 @@ class Tournament(models.Model):
         help_text=(
             "Besides hosts and the committees of the requested leagues' sports, the "
             "tournament's other volunteers may accept or decline a volunteer request."
+        ),
+    )
+    referees_may_decide_requests = models.BooleanField(
+        "Referees may decide volunteer requests",
+        default=True,
+        help_text=(
+            "Every referee of the tournament may accept or decline a volunteer request, so "
+            "people can be added as they show up. Like any approver who is not a host, a "
+            "referee can only give the roles they hold themselves."
         ),
     )
     external_ref = models.JSONField(default=dict, blank=True)
@@ -340,23 +340,6 @@ class Tournament(models.Model):
             self.archived_at = now()
         elif not self.is_archived and self.archived_at:
             self.archived_at = None
-
-    def rotate_join_code(self) -> str:
-        """Turn joining on with a fresh code; any earlier code stops working."""
-        for _ in range(_JOIN_CODE_ATTEMPTS):
-            self.join_code = generate_join_code()
-            try:
-                # Savepoint: a clash must not break a caller's surrounding transaction.
-                with transaction.atomic():
-                    self.save(update_fields=["join_code", "updated_at"])
-            except IntegrityError:
-                continue
-            return self.join_code
-        raise IntegrityError("Could not draw an unused join code.")
-
-    def disable_join(self) -> None:
-        self.join_code = None
-        self.save(update_fields=["join_code", "updated_at"])
 
     @property
     def accepts_volunteer_requests(self) -> bool:
@@ -490,6 +473,134 @@ class OrganizerRequest(models.Model):
             raise ValidationError({"end_date": "End date cannot be before start date."})
 
 
+class JoinLink(models.Model):
+    """One of a tournament's join links (R16): a code for ``/join/<code>/``, a label, preset roles.
+
+    Joining through a link makes a volunteer request that people who may decide requests approve
+    (the approver's grant cap applies, Q11a). ``role_keys`` only pre-ticks the roles on that
+    request. Only a link a host marked ``auto_approve`` skips the approval: the joiner becomes a
+    referee and gets the preset roles at once, which is why it is off by default.
+    """
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="join_links")
+    label = models.CharField(
+        max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Helpers Saturday".'
+    )
+    code = models.CharField(max_length=JOIN_CODE_LENGTH, unique=True, editable=False)
+    role_keys = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="The roles pre-ticked when the request is approved. Never includes host.",
+    )
+    seed_discipline = models.CharField(max_length=16, blank=True, default="", editable=False)
+    auto_approve = models.BooleanField(
+        "Auto-approve",
+        default=False,
+        help_text=(
+            "Risky: anyone who opens this link is added at once, with the roles above and no "
+            "approval, so anyone the link reaches gets them. Leave it off unless the link is "
+            "only shared with people you already trust."
+        ),
+    )
+    active = models.BooleanField(
+        default=True, help_text="Off: the link and its QR code stop working."
+    )
+    revoked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Set when the code was deactivated for good; the code is kept for the audit.",
+    )
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"{self.label} ({self.tournament})"
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    @property
+    def approves_at_once(self) -> bool:
+        """Auto-approve counts only for a link that gives roles: one with no roles always waits."""
+        return bool(self.auto_approve and self.role_keys)
+
+    @property
+    def join_disciplines(self) -> list[str]:
+        """Disciplines represented by preset roles or a roleless default link."""
+        from core.join_links import discipline_label
+
+        sports = {ROLES[key].sport.value for key in self.role_keys if key in ROLES}
+        if not self.role_keys:
+            if self.seed_discipline:
+                sports = {self.seed_discipline}
+            else:
+                sports = {
+                    value
+                    for value, _ in League.Type.choices
+                    if self.label == discipline_label(value)
+                }
+        return [value for value, _ in League.Type.choices if value in sports]
+
+    @property
+    def enlists_referee(self) -> bool:
+        """Whether joining through this link makes a Referee row (VA-04). Referees are a Soccer
+        model, so a link for another kind of league does not: one whose roles are all Rescue or
+        OnStage roles, or a roleless Rescue or OnStage default link. Roles take precedence;
+        otherwise use the saved default discipline, then the legacy label fallback."""
+        from core.join_links import discipline_label
+
+        if self.role_keys:
+            return any(
+                ROLES[k].sport.value == League.Type.SOCCER for k in self.role_keys if k in ROLES
+            )
+        if self.seed_discipline:
+            return self.seed_discipline == League.Type.SOCCER
+        others = (v for v, _ in League.Type.choices if v != League.Type.SOCCER)
+        return self.label not in {discipline_label(v) for v in others}
+
+    @classmethod
+    def create_for(cls, tournament, **fields) -> JoinLink:
+        """A new link with a fresh unused code."""
+        fields.setdefault("label", "Referees")
+        for _ in range(_JOIN_CODE_ATTEMPTS):
+            try:
+                # Savepoint: a clash must not break a caller's surrounding transaction.
+                with transaction.atomic():
+                    return cls.objects.create(
+                        tournament=tournament, code=generate_join_code(), **fields
+                    )
+            except IntegrityError:
+                continue
+        raise IntegrityError("Could not draw an unused join code.")
+
+    def deactivate(self) -> None:
+        """Stop the link and its QR code for good (the code is kept for the audit). Only
+        :meth:`recreate` makes a link of this label work again, under a fresh code."""
+        self.active = False
+        self.revoked_at = now()
+        self.save(update_fields=["active", "revoked_at"])
+
+    def recreate(self) -> str:
+        """A fresh code on a deactivated link; the link is on again."""
+        for _ in range(_JOIN_CODE_ATTEMPTS):
+            self.code = generate_join_code()
+            self.active = True
+            self.revoked_at = None
+            try:
+                with transaction.atomic():
+                    self.save(update_fields=["code", "active", "revoked_at"])
+            except IntegrityError:
+                continue
+            return self.code
+        raise IntegrityError("Could not draw an unused join code.")
+
+
 class VolunteerRequest(models.Model):
     """A user's request to volunteer at a tournament, decided by one of its hosts.
 
@@ -511,9 +622,23 @@ class VolunteerRequest(models.Model):
     leagues = models.ManyToManyField(
         "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
     )
+    can_leagues = models.ManyToManyField(
+        "League",
+        blank=True,
+        related_name="+",
+        help_text="Leagues they can referee but do not especially want to (R32).",
+    )
     referee = models.BooleanField(
         default=True,
         help_text="They can referee: accepting the request also makes them a referee.",
+    )
+    join_link = models.ForeignKey(
+        JoinLink,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="volunteer_requests",
+        help_text="The join link they came through, if any.",
     )
     note = models.TextField(
         blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
@@ -765,8 +890,8 @@ class League(models.Model):
                 self.points_loss if self.points_loss is not None else SOCCER_POINTS_LOSS_DEFAULT
             ),
             bye_home_goals=self.bye_home_goals,
-            tiebreak_order=tuple(self.tiebreak_order),
             goal_diff_cap=self.goal_diff_cap,
+            tiebreak_order=tuple(self.tiebreak_order),
         )
 
 
@@ -808,12 +933,16 @@ class Stage(models.Model):
         return f"{self.name} ({self.league.name})"
 
 
+def new_portal_token() -> str:
+    """A fresh private-link token for a team's portal (the bearer secret of that link)."""
+    return secrets.token_urlsafe(32)
+
+
 class Team(models.Model):
     """Mentor/members fields are PII about minors; never expose them publicly."""
 
     league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="teams")
     name = models.CharField(max_length=120)
-    country = CountryField()
     seed = models.PositiveIntegerField(null=True, blank=True)
     start_number = models.PositiveIntegerField(null=True, blank=True)
     mentor_name = models.CharField(max_length=200, blank=True, default="")
@@ -839,6 +968,12 @@ class Team(models.Model):
             "shown publicly."
         ),
     )
+    #: The team's private portal link exists as soon as the team does (TM-01). Minted here, by
+    #: the default, in the POST or import that creates the team and never on a GET; regenerated
+    #: by a host. A bearer secret: the audit log masks it.
+    portal_token = models.CharField(
+        max_length=43, unique=True, default=new_portal_token, editable=False
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -861,25 +996,111 @@ class Team(models.Model):
         return home_region(self.regions)
 
 
+_DISCORD_RE = re.compile(r"^(?:[a-z0-9_.]{2,32}|[a-z0-9_.]{2,32}#\d{4})$")
+_PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")
+
+
+def normalize_discord(value: str, *, strict: bool = False) -> str:
+    """Strip, drop a leading ``@``, lowercase; ``strict`` also validates (ValidationError)."""
+    value = (value or "").strip().removeprefix("@").lower()
+    if strict and value and not _DISCORD_RE.fullmatch(value):
+        raise ValidationError(
+            "Enter a Discord username: 2 to 32 letters, digits, underscores or dots."
+        )
+    return value
+
+
+def normalize_phone(value: str, *, strict: bool = False) -> str:
+    """Drop spaces, dashes, dots and brackets; a leading ``00`` becomes ``+``."""
+    value = re.sub(r"[\s\-.()\[\]]", "", value or "")
+    if value.startswith("00"):
+        value = "+" + value[2:]
+    if strict and value and not _PHONE_RE.fullmatch(value):
+        raise ValidationError("Enter the number with its country code, e.g. +49 151 2345678.")
+    return value
+
+
+class ContactKind(models.Model):
+    """One kind of team contact of a tournament (TP-12 b): Member and Mentor to begin with, and
+    any a host adds (Coach, Parent ...). ``TeamContact.kind`` holds the ``key``, the way a
+    calendar item holds the keys of its categories; audiences and mails name a kind by it, so
+    a rename changes only ``name``. Member and Mentor are built in: the sending code speaks of
+    mentors, so they can be renamed but not deleted."""
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="contact_kinds"
+    )
+    key = models.SlugField(max_length=40)
+    name = models.CharField(max_length=60)
+    order = models.PositiveSmallIntegerField(default=0)
+    built_in = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["order", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "key"], name="core_contactkind_tournament_key_uniq"
+            ),
+            models.UniqueConstraint(
+                "tournament", Lower("name"), name="core_contactkind_tournament_name_ci_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class TeamContact(models.Model):
     """Private roster addresses. Contacts grant team access, never staff rights."""
 
     class Kind(models.TextChoices):
+        """The two kinds every tournament starts with (their keys); a host may add more
+        (``ContactKind``), so this is no longer the list of valid kinds."""
+
         MENTOR = "mentor", "Mentor"
         MEMBER = "member", "Member"
+
+    class ConsentSource(models.TextChoices):
+        REGISTRATION = "registration", "Registration"
+        CSV_IMPORT = "csv_import", "CSV import"
+        IN_PERSON = "in_person", "In person"
 
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="contacts")
     email = models.EmailField()
     name = models.CharField(max_length=200, blank=True)
-    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.MEMBER)
+    #: The ``key`` of one of the tournament's ``ContactKind`` rows (checked in ``clean``).
+    kind = models.CharField(max_length=40, default=Kind.MEMBER.value)
+    # Staff-only messaging details (#384), stored only with the contact's consent. Masked
+    # in the audit log; purged on archive unless ``keep_after_archive``.
+    discord_handle = models.CharField(max_length=40, blank=True, default="")
+    phone = models.CharField(
+        "Phone / WhatsApp", max_length=20, blank=True, default="", help_text="With country code."
+    )
+    consent_at = models.DateTimeField(null=True, blank=True)
+    consent_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    consent_source = models.CharField(
+        max_length=12, choices=ConsentSource.choices, blank=True, default=""
+    )
+    keep_after_archive = models.BooleanField(
+        default=False,
+        help_text="Keep the Discord handle and phone after the tournament is archived.",
+    )
 
     class Meta:
         ordering = ["kind", "name", "email", "pk"]
         constraints = [
             models.UniqueConstraint("team", Lower("email"), name="core_teamcontact_email_ci_uniq"),
             models.CheckConstraint(
-                condition=models.Q(kind__in=["mentor", "member"]),
-                name="core_teamcontact_kind_valid",
+                condition=(
+                    models.Q(discord_handle="", phone="") | models.Q(consent_at__isnull=False)
+                ),
+                name="core_teamcontact_messaging_needs_consent",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(keep_after_archive=False) | models.Q(consent_at__isnull=False),
+                name="core_teamcontact_keep_needs_consent",
             ),
         ]
 
@@ -888,11 +1109,54 @@ class TeamContact(models.Model):
 
     def save(self, *args, **kwargs):
         self.email = self.email.strip().lower()
+        self.discord_handle = normalize_discord(self.discord_handle)
+        self.phone = normalize_phone(self.phone)
         super().save(*args, **kwargs)
 
     def clean(self):
         super().clean()
         self.email = self.email.strip().lower()
+        errors = {}
+        for name, normalize in (("discord_handle", normalize_discord), ("phone", normalize_phone)):
+            try:
+                setattr(self, name, normalize(getattr(self, name), strict=True))
+            except ValidationError as exc:
+                errors[name] = exc
+        if errors:
+            raise ValidationError(errors)
+        if self.has_messaging and not self.consent_at:
+            raise ValidationError(
+                {"consent_at": "Tick the consent box to store a Discord handle or phone."}
+            )
+        if self.team_id and not self.kind_exists():
+            raise ValidationError({"kind": "Choose one of the contact kinds of this tournament."})
+
+    def kind_exists(self) -> bool:
+        """Whether ``kind`` is a kind of the team's tournament (the two built-in ones always)."""
+        if self.kind in (self.Kind.MEMBER.value, self.Kind.MENTOR.value):
+            return True
+        return ContactKind.objects.filter(
+            tournament_id=self.team.league.tournament_id, key=self.kind
+        ).exists()
+
+    def get_kind_display(self) -> str:
+        """The kind's name in the team's tournament (one query; lists pass names in instead)."""
+        names = getattr(self, "_kind_names", None)
+        if names is None:
+            names = dict(
+                ContactKind.objects.filter(
+                    tournament_id=self.team.league.tournament_id
+                ).values_list("key", "name")
+            )
+        if self.kind in names:
+            return names[self.kind]
+        if self.kind in self.Kind.values:
+            return self.Kind(self.kind).label
+        return self.kind.replace("_", " ").capitalize()
+
+    @property
+    def has_messaging(self) -> bool:
+        return bool(self.discord_handle or self.phone)
 
 
 def _names_outside(rows, tournament_id) -> str:
@@ -1176,8 +1440,6 @@ for _model, _path in (
     (Tournament, "self"),
     (League, "tournament"),
     (Stage, "league__tournament"),
-    (Team, "league__tournament"),
-    (TeamContact, "team__league__tournament"),
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
     (StaffGrant, "tournament"),
@@ -1185,8 +1447,22 @@ for _model, _path in (
     (TodoDismissal, "tournament"),
 ):
     audit_register(_model, tournament=_path)
+# A team's portal token is a bearer secret: the log says it was regenerated (by hand, in
+# ``rescue.portal``), never what it was, and a new team's creation does not list it.
+audit_register(Team, tournament="league__tournament", exclude_fields=["portal_token"])
+audit_register(ContactKind, tournament="tournament")
+# A contact's Discord handle and phone are masked: the trail says they were set, changed or
+# cleared, never what they were (#384). The email stays readable, for tracing.
+audit_register(
+    TeamContact,
+    tournament="team__league__tournament",
+    mask_fields=["discord_handle", "phone"],
+    mask_callable="core.audit.redact_for_audit",
+)
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
-audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues"})
+audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues", "can_leagues"})
+# The code is a credential, so it never reaches the log.
+audit_register(JoinLink, tournament="tournament", exclude_fields=["code"])
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.
@@ -1226,15 +1502,15 @@ audit_scope(OutboundEmail, tournament="tournament")
 audit_register(ReminderRule, tournament="tournament")
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
-# The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
-# rotating (``rotated_at``) and revoking are logged.
-audit_register(
-    CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
-)
 audit_register(
     TeamEvent,
     tournament="tournament",
     m2m_fields={"leagues", "teams", "staff_referees", "staff_users", "fields"},
+)
+# The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
+# rotating (``rotated_at``) and revoking are logged.
+audit_register(
+    CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(EventCategory, tournament="tournament")
 audit_register(FieldType, tournament="tournament")

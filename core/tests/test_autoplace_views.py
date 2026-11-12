@@ -495,7 +495,9 @@ class TestRefereeRule:
     def test_failing_referee_check_offers_placing_without_referees(self, host_client, ready_stage):
         _drop_referees(ready_stage)
         body = host_client.get(_url(ready_stage)).content.decode()
-        assert "0 active league-eligible referees with availability; each match needs 1." in body
+        # No referee exists yet: one tournament-level hint, no warning on every match (W-26).
+        assert "No referees have been added to this tournament yet" in body
+        assert "will be understaffed" not in body
         # A warning, not a blocker: the matches are still placed, understaffed.
         plan = host_client.get(_url(ready_stage)).context["plan"]
         assert plan.can_run
@@ -826,11 +828,14 @@ class TestNothingLeftToPlace:
         assert resp.status_code in (200, 302)
         match = Match.objects.get(stage=ready_stage)
         # Re-placed after the deactivation committed: with nobody left it is understaffed, and
-        # the report says so (or the reset refused and kept the schedule).
+        # W-26 words it once on the plan page (or the reset refused and kept the schedule).
         if resp.status_code == 302:
             body = host_client.get(resp.url).content.decode()
             assert not match.match_referees.exists()
-            assert "Understaffed" in body
+            # With no active referee left, W-26 drops the per-match "understaffed" line: the
+            # match is re-placed and simply has nobody yet (the plan page carries the hint).
+            assert match.scheduled_start is not None
+            assert "Understaffed" not in body
         else:
             assert match.scheduled_start is not None
 

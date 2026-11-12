@@ -9,11 +9,13 @@ the same rule in ``static/js/calendar_app.js`` (``matchState``): keep the two in
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from django.template.loader import render_to_string
 
 from core.calendar_filters import event_state, match_state, parse
 from core.calendar_page import build_calendar_data, list_days
+from core.widgets import league_group
 
 
 def list_html(context, request=None) -> str:
@@ -131,9 +133,19 @@ def app_page_context(
             {**lg, "chip": f"l:{lg['id']}", "state": state.chip(f"l:{lg['id']}")}
             for lg in data["leagues"]
         ],
-        "team_chips": sorted(
-            data["teams"], key=lambda t: (t["id"] not in state.teams, t["name"].casefold())
-        ),
+        "team_groups": [
+            (
+                league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),
+                [
+                    (t["id"], t["name"])
+                    for t in sorted(data["teams"], key=lambda t: t["name"].casefold())
+                    if t["league"] == lg["id"]
+                ],
+            )
+            for lg in data["leagues"]
+        ],
+        "team_picked": sorted(state.teams),
+        "team_attrs": {"data-team": ""},
         "return_to": return_to,
         "total_rows": sum(len(d["rows"]) for d in rows),
     }

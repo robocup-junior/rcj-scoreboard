@@ -11,6 +11,7 @@ class NotificationSettingsForm(forms.ModelForm):
             "reminders_enabled",
             "changes_enabled",
             "batch_minutes",
+            "email_unactivated_referees",
             "public_follow_enabled",
             "reply_to",
         ]

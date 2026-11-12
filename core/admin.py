@@ -2,8 +2,11 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.core.exceptions import ValidationError
 
-from core.archive import lock_tournament
+from core.archive import TournamentArchived, lock_tournament
+from core.contact_retention import purge_unconsented_messaging
+from core.forms.team import TeamContactForm, check_unique_contact_emails
 from core.forms.tournament import (
     TiebreakOrderField,
     clean_league_type_scoring,
@@ -88,6 +91,15 @@ class TournamentModelAdmin(admin.ModelAdmin):
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
 
+    def save_model(self, request, obj, form, change):
+        # Archiving from here purges contacts' Discord/phone like the Archive page does
+        # (#384), under the same tournament lock; the admin changeform is one transaction.
+        if change and "is_archived" in form.changed_data and obj.is_archived:
+            locked = lock_tournament(obj.pk, refuse_archived=False)
+            if not locked.is_archived:
+                purge_unconsented_messaging(locked, request.user)
+        super().save_model(request, obj, form, change)
+
 
 @admin.register(TournamentMembership)
 class TournamentMembershipModelAdmin(admin.ModelAdmin):
@@ -118,8 +130,8 @@ class _LeagueAdminForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
-            "tiebreak_order",
             "goal_diff_cap",
+            "tiebreak_order",
         )
 
     def clean(self):
@@ -160,8 +172,8 @@ class LeagueModelAdmin(admin.ModelAdmin):
                     "points_draw",
                     "points_loss",
                     "bye_home_goals",
-                    "tiebreak_order",
                     "goal_diff_cap",
+                    "tiebreak_order",
                 )
             },
         ),
@@ -201,22 +213,80 @@ class StageModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+MESSAGING_CONTACT_FIELDS = frozenset({"discord_handle", "phone", "consent", "keep_after_archive"})
+PERSON_CONTACT_FIELDS = frozenset({"name", "email"})
+ARCHIVED_MESSAGING_MESSAGE = (
+    "This tournament is archived, so team contacts' Discord handles, phone numbers and consent "
+    "cannot be added or changed. Nothing was saved."
+)
+
+
 class TeamContactInline(admin.TabularInline):
     model = TeamContact
+    form = TeamContactForm
     extra = 1
+    fields = (
+        "email",
+        "name",
+        "kind",
+        "discord_handle",
+        "phone",
+        "consent",
+        "keep_after_archive",
+        "consent_at",
+        "consent_by",
+        "consent_source",
+    )
+    readonly_fields = ("consent_at", "consent_by", "consent_source")
+
+    def get_formset(self, request, obj=None, **kwargs):
+        formset = super().get_formset(request, obj, **kwargs)
+
+        class UserFormSet(formset):
+            def get_form_kwargs(self, index):
+                return {**super().get_form_kwargs(index), "user": request.user}
+
+            def clean(self):
+                super().clean()
+                check_unique_contact_emails(self)
+                if not self._writes_messaging() or not self.instance.league_id:
+                    return
+                # The admin changeform is one transaction, so the lock lasts until the save.
+                # refuse_archived is left at its default: archived tournaments are refused here.
+                try:
+                    lock_tournament(self.instance.league.tournament_id)
+                except TournamentArchived as exc:
+                    raise ValidationError(ARCHIVED_MESSAGING_MESSAGE) from exc
+
+            def _writes_messaging(self):
+                # A new name or email on a saved row is a new person: the form resets their
+                # consent and records a fresh one from the ticked box, so it counts too.
+                return any(
+                    not form.cleaned_data.get("DELETE")
+                    and (
+                        MESSAGING_CONTACT_FIELDS.intersection(form.changed_data)
+                        or (
+                            form.instance.pk
+                            and PERSON_CONTACT_FIELDS.intersection(form.changed_data)
+                        )
+                    )
+                    for form in self.forms
+                )
+
+        return UserFormSet
 
 
 @admin.register(Team)
 class TeamModelAdmin(admin.ModelAdmin):
     inlines = [TeamContactInline]
-    list_display = ("name", "league", "country", "seed", "start_number")
-    list_filter = ("league__tournament", "league", "country")
+    list_display = ("name", "league", "seed", "start_number")
+    list_filter = ("league__tournament", "league")
     list_select_related = ("league__tournament",)
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
     readonly_fields = ("created_at", "mentor_name", "mentor_email", "members")
     fieldsets = (
-        (None, {"fields": ("league", "name", "country", "created_at")}),
+        (None, {"fields": ("league", "name", "created_at")}),
         ("Seeding", {"fields": ("seed", "start_number")}),
         ("Affiliation (staff only)", {"fields": ("organizations", "regions")}),
         ("Mentor / members (member-only)", {"fields": ("mentor_name", "mentor_email", "members")}),

@@ -1,12 +1,21 @@
 {% extends "tournament/_base_tournament.html" %}
 {% block tournament_content %}
-<h2 class="h4 mb-3">{% if turning_on %}Switch on notifications?{% else %}Save these notification settings?{% endif %}</h2>
-{% if turning_on %}
+{% with only_referees=counts.only_referees %}
+<h2 class="h4 mb-3">{% if turning_on %}Switch on notifications?{% elif only_referees %}Email referees who haven't activated yet?{% else %}Save these notification settings?{% endif %}</h2>
+{% if only_referees %}
+<div class="alert alert-warning">
+  <strong>{{ counts.unactivated }} referee{{ counts.unactivated|pluralize }} without an account yet</strong>
+  {{ counts.unactivated|pluralize:"gets,get" }} a welcome email now, with a one-click opt-out. From then on
+  they get reminders and change notices. Referees who opted out, were disabled or whose volunteer request was declined are left out.
+  Emails are tracked for sending and opening, and say so.
+</div>
+{% elif turning_on %}
 <div class="alert alert-warning">
   <strong>{{ counts.addresses }} {{ counts.addresses|pluralize:"person has,people have" }} opted in</strong>
   ({{ counts.contacts }} team contact{{ counts.contacts|pluralize }} of {{ counts.teams }} team{{ counts.teams|pluralize }}, {{ counts.referees }} referee{{ counts.referees|pluralize }}).
   {{ counts.followers }} visitor{{ counts.followers|pluralize }} follow{{ counts.followers|pluralize:"s," }} teams by email.
   {{ counts.welcomes }} {{ counts.welcomes|pluralize:"was,were" }} signed up by an organizer and get a welcome email now, with a one-click opt-out.
+  {% if counts.unactivated %}{{ counts.unactivated }} referee{{ counts.unactivated|pluralize }} without an account yet {{ counts.unactivated|pluralize:"is,are" }} added too, and get a welcome email now.{% endif %}
   From then on they get reminders and change notices. Emails are tracked for sending and opening, and say so.
 </div>
 {% endif %}
@@ -40,11 +49,12 @@
 <form method="post" novalidate>
   {% csrf_token %}
   {% for key, value in hidden_fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-  {% if turning_on %}<input type="hidden" name="{{ confirm_field }}" value="{{ counts.addresses }}">{% endif %}
+  {% if counts %}<input type="hidden" name="{{ confirm_field }}" value="{{ counts.token }}">{% endif %}
   {% if ahead %}<input type="hidden" name="{{ due_field }}" value="{{ ahead.due_now|length }}">{% endif %}
   <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
+    <button type="submit" class="btn btn-primary">{% if turning_on %}Switch on and send welcome emails{% if ahead %}, and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}{% elif only_referees %}Email these referees{% if ahead %}, and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}{% else %}Save and send the {{ ahead.due_now|length }} message{{ ahead.due_now|length|pluralize }} now{% endif %}</button>
     <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Cancel</a>
   </div>
 </form>
+{% endwith %}
 {% endblock %}

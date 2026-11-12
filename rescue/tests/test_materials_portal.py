@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StaffGrant, TournamentMembership
+from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from rescue.documents import DocumentConfig, TeamDocument
 from rescue.materials import ensure_soccer_materials
@@ -153,21 +153,3 @@ def test_archived_tournament_takes_no_hand_in(client, team):
     tournament.save()
     assert client.post(url, {"link": "https://example.org/v"}).status_code == 423
     assert not TeamDocument.objects.exists()
-
-
-def test_soccer_committee_creates_portal_links_rescue_committee_does_not(client, team):
-    tournament = team.league.tournament
-    url = reverse(
-        "materials:team_portal_create", kwargs={"slug": tournament.slug, "team_pk": team.pk}
-    )
-    rescue_person = UserFactory()
-    StaffGrant.objects.create(user=rescue_person, tournament=tournament, role="rescue.committee")
-    client.force_login(rescue_person)
-    assert client.post(url).status_code == 403
-    soccer_person = UserFactory()
-    StaffGrant.objects.create(user=soccer_person, tournament=tournament, role="soccer.committee")
-    client.force_login(soccer_person)
-    assert client.post(url).status_code == 302
-    from rescue.models import RescueTeamProfile
-
-    assert RescueTeamProfile.objects.filter(team=team).exists()

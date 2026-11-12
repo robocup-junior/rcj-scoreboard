@@ -12,6 +12,7 @@ from django.views.generic.edit import FormView, UpdateView
 from core import setup_checklist, setup_templates, wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
+from core.contact_retention import archive_tournament, contacts_to_purge
 from core.crud import (
     ConfirmDeleteView,
     FailedSaveStatusMixin,
@@ -44,8 +45,9 @@ from core.setup_apply import apply_template
 from core.setup_copy import copy_setup
 from core.team_contacts import linked_teams
 from core.todo import TodoContext, build_panel, tournament_todo
-from core.views.join import join_link
+from core.views.join import join_links
 from core.views.volunteer_request import volunteer_link
+from core.volunteer_peers import may_manage_peers, peer_rows, viewer_columns
 from core.volunteer_requests import decidable_requests
 
 
@@ -65,8 +67,16 @@ class HomeView(TemplateView):
             else:
                 ctx["has_organizer_requests"] = user.organizer_requests.exists()
         ctx["my_upcoming"] = []
+        ctx["pending_requests"] = []
         ctx["has_my_teams"] = linked_teams(user).exists()
         if user.is_authenticated:
+            # A request someone has not decided yet stays visible here (W-24).
+            ctx["pending_requests"] = list(
+                user.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+                .select_related("tournament", "join_link")
+                .order_by("-created_at")
+            )
+            ctx["pending_tournament_ids"] = {r.tournament_id for r in ctx["pending_requests"]}
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
             if referee_ids:
                 upcoming, _unscheduled, _past = partition_assignments(
@@ -106,10 +116,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             .select_related("league")
             .order_by("league__order", "name")
         )
+        ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
         from core.team_events import public_events
 
         ctx["other_events"] = list(public_events(self.tournament))
-        ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -137,23 +147,25 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             ctx["decidable_requests"] = decidable_requests(
                 self.request.user, self.tournament, self.staff
             )
-        ctx["join_link"] = self._member_join_link()
+            if may_manage_peers(self.request.user, self.tournament, self.staff):
+                ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
+                ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
+        ctx["join_links"] = self._member_join_links()
         ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         ctx["notify"] = self.staff_notify_toggle()
         return ctx
 
-    def _member_join_link(self):
+    def _member_join_links(self):
         """Any staff member or referee may recruit referees, if the hosts allow it; never public."""
         tournament, user = self.tournament, self.request.user
         if (
             not tournament.show_join_link_to_members
             or tournament.is_archived
-            or not tournament.join_code
             or not user.is_authenticated
             or not self.has_staff_role
         ):
-            return None
-        return join_link(self.request, tournament)
+            return []
+        return join_links(self.request, tournament)
 
     def _todo_groups(self):
         """Per league: what is left, what is done and what was dismissed (#386).
@@ -327,6 +339,15 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
     def get_object(self, queryset=None):
         return self.tournament.schedule_template
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if any(name in form.changed_data for name in form.CONFLICT_RULE_FIELDS):
+            # Switching a conflict rule on can put assigned referees in conflict (D-V1-14).
+            from soccer.conflict_alerts import notify_new_conflicts
+
+            notify_new_conflicts(self.tournament)
+        return response
+
     def get_form_title(self):
         return "Schedule settings"
 
@@ -380,21 +401,26 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
     template_name = "tournament/archive_confirm.html"
     allow_when_archived = True  # the unarchive switch must stay reachable
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["purge_count"] = contacts_to_purge(self.tournament).count()
+        return ctx
+
     def post(self, request, *args, **kwargs):
         target = {"1": True, "0": False}.get(request.POST.get("archive"))
         if target is None:
             return HttpResponseBadRequest("Missing archive direction.")
         with transaction.atomic():
-            tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
-            if tournament.is_archived != target:
-                tournament.is_archived = target
-                tournament.save(update_fields=["is_archived", "updated_at"])
-                if target:
-                    purge_notifications_for_archive(tournament)
-        messages.success(
-            request,
-            "Tournament archived; it is now read-only."
-            if target
-            else "Tournament unarchived; editing is enabled again.",
-        )
+            tournament, purged = archive_tournament(
+                self.tournament.pk, actor=request.user, archived=target
+            )
+            if target and tournament.archive_changed:
+                purge_notifications_for_archive(tournament)
+        if target:
+            message = "Tournament archived; it is now read-only."
+            if purged:
+                message += f" Deleted the Discord handles and phone numbers of {purged} contacts."
+        else:
+            message = "Tournament unarchived; editing is enabled again."
+        messages.success(request, message)
         return redirect(self.url("tournament:dashboard"))

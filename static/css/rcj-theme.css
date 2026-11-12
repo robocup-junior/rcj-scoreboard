@@ -1671,6 +1671,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 
 /* Upload row and module combobox */
 .photo-upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.photo-source { font-size: 12px; }
 .photo-upload-row .form-control { width: auto; flex: 1 1 200px; max-width: 320px; }
 .module-combobox { position: relative; flex: 1 1 200px; max-width: 320px; }
 .module-combobox .form-control { width: 100%; max-width: none; }
@@ -2613,6 +2614,10 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
 .fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
 .fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
+.fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
+.fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+.fbar-cats label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0; }
+.activity-quick { margin: 0 0 10px; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; background: #fff;
   border: 1px solid rgba(242, 98, 35, .35); padding: 0 8px; font-size: 12px; color: var(--ink); text-decoration: none;
@@ -2669,10 +2674,12 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .seat-chip.is-selected { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
 .seat-chip { min-height: 32px; }
 
-/* Select lists (static/js/select-list.js): search box and "N selected" count. */
-.select-list-tools { margin-bottom: 0.5rem; }
-.select-list-search { max-width: 22rem; }
-.select-list-count { margin-top: 0.25rem; }
+/* "Reach team": staff-only Discord / phone of a team's contacts (#384). */
+.team-reach { font-size: 0.85rem; margin-top: 4px; text-align: left; }
+.team-reach > summary { cursor: pointer; }
+.team-reach-name { color: var(--bs-secondary-color, #6c757d); }
+.team-reach-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.team-reach-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 
 /* Fields page: the league chips of the "Add fields" form (static/js/field_rows.js). */
 .field-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
@@ -2683,6 +2690,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .field-chip.is-suggested { border: 1px dashed #198754; color: #198754; }
 .field-chip.is-ticked { border-style: solid; border-color: currentColor; font-weight: 600; }
 .field-will { font-size: .9rem; min-height: 1.3em; }
+
 /* The pick list (core.widgets.PickList, static/js/picklist.js): search, sticky headings, count. */
 .pl-tools { margin-bottom: 0.4rem; }
 .pl-search { max-width: 22rem; }
@@ -2713,9 +2721,12 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .pl-pop { position: relative; display: inline-block; }
 .pl-pop-btn { text-align: left; white-space: nowrap; }
 .pl-pop-panel {
-  position: absolute; z-index: 40; top: calc(100% + 2px); left: 0; width: 22rem; max-width: 90vw;
+  width: 22rem; max-width: 90vw;
   padding: 0.5rem; background: var(--bs-body-bg, #fff); border: 1px solid var(--bs-border-color, #dee2e6);
   border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+}
+.pl-pop[data-pl-pop-ready] .pl-pop-panel {
+  position: absolute; z-index: 40; top: calc(100% + 2px); left: 0;
 }
 .pl-pop-panel[hidden] { display: none; }
 .pl-pop-panel .pl-search { max-width: none; }

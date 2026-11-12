@@ -107,8 +107,8 @@ def test_team_portal_url_builds_absolute_link(rf):
     request.META["HTTP_HOST"] = "testserver"
 
     url = team_portal_url(request, team)
-    profile = RescueTeamProfile.objects.get(team=team)
-    assert profile.access_token in url
+    assert team.portal_token in url
+    assert not RescueTeamProfile.objects.filter(team=team).exists()  # the link needs no profile
     assert tournament.slug in url
 
 
@@ -119,7 +119,7 @@ def test_regenerate_logs_link_issued_without_tokens(client):
     client.force_login(actor)
     profile = get_or_create_team_profile(team)
     old_token = profile.access_token
-    entries = LogEntry.objects.get_for_object(profile)
+    entries = LogEntry.objects.get_for_object(team)
     watermark = entries.latest("pk").pk
 
     response = client.post(

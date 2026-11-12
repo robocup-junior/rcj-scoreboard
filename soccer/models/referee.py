@@ -100,6 +100,15 @@ class Referee(models.Model):
             "they first log in with it; an existing account is linked at once."
         ),
     )
+    login_roles = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text=(
+            "Staff role keys the host ticked for this person; granted when the login email "
+            "links to an account. Empty (null) means the tournament's default roles."
+        ),
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -218,11 +227,21 @@ def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
 
 
 class RefereeLeagueEligibility(models.Model):
+    """A league the referee *can* referee; ``wants`` marks the ones they also *want* (R32).
+
+    A row without ``wants`` is "can, but only if needed": the referee planner uses it at a
+    lower preference. Rows made before the split, and paths that do not ask, count as both.
+    """
+
     referee = models.ForeignKey(
         Referee, on_delete=models.CASCADE, related_name="league_eligibilities"
     )
     league = models.ForeignKey(
         "core.League", on_delete=models.CASCADE, related_name="referee_eligibilities"
+    )
+    wants = models.BooleanField(
+        default=True,
+        help_text="They want to referee this league, not only can. The planner prefers these.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 

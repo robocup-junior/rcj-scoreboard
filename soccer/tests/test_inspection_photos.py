@@ -450,6 +450,18 @@ class TestThumbnailCleanupAndBackfill:
         call_command("strip_robot_photo_metadata", stdout=out)
         assert "Stripped 0" in out.getvalue()
 
+    def test_strip_once_ignores_a_missing_file_and_leaves_a_marker(self, settings):
+        photo = RobotPhotoFactory()
+        pathlib.Path(photo.image.path).unlink()
+        out = io.StringIO()
+        call_command("strip_robot_photo_metadata", "--once", stdout=out)
+        assert "1 missing" in out.getvalue()
+        marker = pathlib.Path(settings.MEDIA_ROOT) / ".photo-metadata-stripped-v1"
+        assert marker.exists()
+        out = io.StringIO()
+        call_command("strip_robot_photo_metadata", "--once", stdout=out)
+        assert "skipping" in out.getvalue()
+
     def test_backfill_reports_unreadable_originals(self):
         photo = RobotPhotoFactory()
         pathlib.Path(photo.image.path).write_bytes(b"broken")
@@ -502,3 +514,10 @@ class TestStorageCleanup:
             photo.delete()
         assert not RobotPhoto.objects.exists()
         assert "Failed to delete robot photo file" in caplog.text
+
+
+def test_photo_forms_offer_a_camera_field_and_a_plain_file_field(inspector_client, team):
+    page = inspector_client.get(_url(team, "robot_inspection")).content.decode()
+    # Three slots and "other": each form has a camera field and a plain file field.
+    assert page.count('capture="environment"') == 4
+    assert page.count("data-robot-photo-input") == 8

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Join {{ join_tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -9,7 +10,7 @@
 {% block content %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">join as referee</div>
+    <div class="eyebrow">{% if link.enlists_referee %}join as referee{% else %}Join{% endif %}</div>
     <h1>{{ join_tournament.name }}</h1>
     <div class="sub">
       {{ join_tournament.start_date|date:"Y-m-d" }} → {{ join_tournament.end_date|date:"Y-m-d" }}
@@ -20,8 +21,16 @@
 
 <div class="page" style="max-width:720px">
   <p>
-    You are joining as <strong>{{ request.user.email }}</strong>. The organizers
-    will see you in their referee list and can assign you to matches.
+    You are joining as <strong>{{ request.user.email }}</strong>{% if link.label %} through
+    the link <strong>{{ link.label }}</strong>{% endif %}.
+    {% if not link.enlists_referee %}
+      {% if link.approves_at_once %}You join with the roles on this link.{% else %}This sends a request for approval.{% endif %}
+    {% elif link.approves_at_once %}
+      You are added to the referee list at once and can be assigned to matches.
+    {% else %}
+      This sends a request. Once someone approves it you are on the referee list and can be
+      assigned to matches, and you get an email.
+    {% endif %}
   </p>
   <form method="post" novalidate>
     {% csrf_token %}
@@ -35,9 +44,10 @@
     {% endfor %}
 
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Join as referee</button>
+      <button type="submit" class="btn btn-primary">{% if not link.enlists_referee %}{% if link.approves_at_once %}Join{% else %}Send request{% endif %}{% elif link.approves_at_once %}Join as referee{% else %}Send request{% endif %}</button>
       <a href="/" class="btn btn-outline-secondary">Cancel</a>
     </div>
   </form>
 </div>
+<script src="{% static 'js/join_leagues.js' %}" defer></script>
 {% endblock %}

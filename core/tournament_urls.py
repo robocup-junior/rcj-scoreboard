@@ -11,6 +11,7 @@ from core.views import (
     calendar,
     calendar_api,
     catigoal_import,
+    contact_kinds,
     field,
     field_types,
     join,
@@ -34,6 +35,7 @@ from core.views import (
     todo,
     tournament,
     volunteer,
+    volunteer_peers,
     volunteer_request,
 )
 from soccer.views import autoplace, fixtures, inspection_settings, swiss
@@ -161,7 +163,8 @@ referee_patterns = [
         referee.RefereePlanSettingsView.as_view(),
         name="referee_plan_settings",
     ),
-    path("join-code/", join.JoinCodeActionView.as_view(), name="referee_join_code"),
+    path("join-links/", join.JoinLinkActionView.as_view(), name="join_link_create"),
+    path("join-links/<int:pk>/", join.JoinLinkActionView.as_view(), name="join_link_action"),
     path(
         "requests/<int:pk>/",
         volunteer_request.VolunteerRequestDecideView.as_view(),
@@ -207,7 +210,6 @@ referee_patterns = [
 volunteer_patterns = [
     path("", volunteer.VolunteerListView.as_view(), name="volunteer_list"),
     path("new/", volunteer.VolunteerCreateView.as_view(), name="volunteer_create"),
-    path("<int:pk>/", volunteer.VolunteerDetailView.as_view(), name="volunteer_detail"),
     path("<int:pk>/edit/", volunteer.VolunteerUpdateView.as_view(), name="volunteer_edit"),
     path("<int:pk>/delete/", volunteer.VolunteerDeleteView.as_view(), name="volunteer_delete"),
     path("import/", volunteer.VolunteerImportUploadView.as_view(), name="volunteer_import"),
@@ -368,6 +370,16 @@ urlpatterns = [
         team_event.EventCategoryDeleteView.as_view(),
         name="event_category_delete",
     ),
+    path(
+        "contact-kinds/",
+        contact_kinds.ContactKindsView.as_view(),
+        name="contact_kinds",
+    ),
+    path(
+        "contact-kinds/<int:pk>/delete/",
+        contact_kinds.ContactKindDeleteView.as_view(),
+        name="contact_kind_delete",
+    ),
     path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
     path(
@@ -405,6 +417,16 @@ urlpatterns = [
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("staff/join-settings/", staff.JoinSettingsView.as_view(), name="join_settings"),
+    path(
+        "volunteers/roles/",
+        volunteer_peers.VolunteerPeerRolesView.as_view(),
+        name="volunteer_peer_roles",
+    ),
+    path(
+        "staff/join-warning-done/",
+        staff.JoinWarningDoneView.as_view(),
+        name="join_warning_done",
+    ),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(

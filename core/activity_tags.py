@@ -183,10 +183,11 @@ TAGS: dict[str, Tags] = {
     # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
     "core.VolunteerRequest": Tags(
         SETUP,
-        leagues=("leagues__id",),
-        on_update=frozenset({"leagues__id"}),
-        links={"leagues": "league_ids"},
+        leagues=("leagues__id", "can_leagues__id"),
+        on_update=frozenset({"leagues__id", "can_leagues__id"}),
+        links={"leagues": "league_ids", "can_leagues": "league_ids"},
     ),
+    "core.JoinLink": _none(ACCESS, "a join link is tournament-wide"),
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
     "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
     "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
@@ -209,6 +210,7 @@ TAGS: dict[str, Tags] = {
     ),
     # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
+    "core.ContactKind": _none(SETUP, "a kind of team contact is tournament-wide"),
     "core.EventCategory": _none(SETUP, "a category of calendar items is tournament-wide"),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
@@ -499,8 +501,9 @@ def _token_event(action: int, changes: Mapping, state: Mapping) -> str | None:
 
 
 def _portal_link_event(action: int, changes: Mapping, state: Mapping) -> str | None:
-    """A team portal link is issued with the profile and re-issued when its token changes."""
-    if action == CREATE or (action == UPDATE and "access_token" in changes):
+    """A team portal link is issued with the team (not an event of its own) and re-issued when
+    a host regenerates its token."""
+    if action == UPDATE and "portal_token" in changes:
         return "link_issued"
     return None
 
@@ -509,7 +512,7 @@ _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.Match": _match_event,
     "soccer.MatchReferee": _on_create_delete("referee_assigned", "referee_removed"),
     "soccer.MatchCapabilityToken": _token_event,
-    "rescue.RescueTeamProfile": _portal_link_event,
+    "core.Team": _portal_link_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
     "core.StaffGrant": _on_create_delete("role_granted", "role_revoked"),

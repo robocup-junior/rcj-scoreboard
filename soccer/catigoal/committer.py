@@ -27,6 +27,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
+from core.regions import region_for_country
 from core.team_events import write_imported_event
 from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
@@ -326,7 +327,7 @@ def commit_plan(plan, params, *, actor):
             external_ref__catigoal__id=pt.catigoal_id,
             defaults=dict(
                 name=pt.name,
-                country=pt.country,
+                regions=[region] if (region := region_for_country(pt.country)) else [],
                 external_ref={
                     "catigoal": {"id": pt.catigoal_id, "affiliation_raw": pt.affiliation_raw}
                 },

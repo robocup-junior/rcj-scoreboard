@@ -14,6 +14,14 @@
   <div class="alert alert-warning" role="status">{{ note }}</div>
 {% endfor %}
 
+{% if consent_losses %}
+  <div class="alert alert-warning" role="status">
+    <strong>{{ consent_losses }} contact{{ consent_losses|pluralize }} lose{{ consent_losses|pluralize:"s," }} consent</strong>
+    if you confirm as is: the names are compared exactly, so a changed name or address, or a contact
+    missing from the file, counts as another person. Choose per contact below what should happen.
+  </div>
+{% endif %}
+
 {% if has_errors %}
   <div class="alert alert-danger" role="alert">
     Fix the errors in your CSV and re-upload. You cannot confirm
@@ -28,7 +36,6 @@
       <th scope="col">Row</th>
       <th scope="col">Action</th>
       <th scope="col">Name</th>
-      <th scope="col">Country</th>
       <th scope="col" class="text-end">Start #</th>
       <th scope="col" class="text-end">Seed</th>
       <th scope="col">School / region</th>
@@ -55,10 +62,9 @@
           {% endif %}
         </td>
         {% if "team" in r.data %}
-          <td colspan="7" class="text-muted ps-4">&#8627; {{ r.data.team }}</td>
+          <td colspan="6" class="text-muted ps-4">&#8627; {{ r.data.team }}</td>
         {% else %}
           <td>{{ r.data.name }}</td>
-          <td>{{ r.data.country }}</td>
           <td class="text-end">{{ r.data.start_number|default:"—" }}</td>
           <td class="text-end">{{ r.data.seed|default:"—" }}</td>
           <td>{% for org in r.data.organizations %}<div>{{ org }}</div>{% endfor %}{% if r.data.regions %}<small class="text-muted">{{ r.data.regions|region_names }}</small>{% endif %}{% if not r.data.organizations and not r.data.regions %}—{% endif %}</td>
@@ -70,22 +76,41 @@
         {% endif %}
         <td>
           {% for contact in r.contacts %}
-            <div>{{ contact.kind }}: {{ contact.name }} <small class="text-muted">{{ contact.email }}</small></div>
+            <div>{{ contact.kind }}: {{ contact.name }} <small class="text-muted">{{ contact.email }}</small>{% if contact.discord_handle or contact.phone %}<br><small>{% if contact.discord_handle %}Discord {{ contact.discord_handle }}{% endif %}{% if contact.discord_handle and contact.phone %}, {% endif %}{% if contact.phone %}{{ contact.phone }}{% endif %}{% if contact.keep_after_archive %} (kept after archive){% else %} (deleted on archive){% endif %}</small>{% endif %}</div>
           {% endfor %}
         </td>
       </tr>
+      {% if r.decisions %}
+        <tr class="table-warning">
+          <td colspan="9">
+            <strong class="small">Contacts of {{ r.data.name }} that would lose their consent</strong>
+            {% for d in r.decisions %}
+              <div class="small mt-1">
+                <label class="d-flex gap-2 align-items-center flex-wrap">
+                  <span>{{ d.stored_name|default:d.stored_email }} &lt;{{ d.stored_email }}&gt;{% if d.incoming_email %} &rarr; {{ d.incoming_name|default:d.incoming_email }} &lt;{{ d.incoming_email }}&gt;{% else %}: not in the file{% endif %}</span>
+                  <select name="decision-{{ r.row_number }}-{{ forloop.counter0 }}" form="import-confirm-form" class="form-select form-select-sm w-auto mw-100">
+                    {% for o in d.options %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}
+                  </select>
+                </label>
+              </div>
+            {% endfor %}
+          </td>
+        </tr>
+      {% endif %}
       {% if r.warnings and not r.errors %}
-        <tr>
-          <td colspan="10">
-            <small class="text-muted">
-              {% for field, msg in r.warnings.items %}<strong>{{ field }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}{% endfor %}
+        <tr class="table-warning">
+          <td colspan="9">
+            <small>
+              {% for field, msg in r.warnings.items %}
+                &#9888; <strong>{{ field }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
+              {% endfor %}
             </small>
           </td>
         </tr>
       {% endif %}
       {% if r.errors %}
         <tr class="table-danger">
-          <td colspan="10">
+          <td colspan="9">
             <small>
               {% for field, msg in r.errors.items %}
                 <strong>{{ field }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
@@ -103,7 +128,7 @@
   {% if not has_errors and summary.create|add:summary.update > 0 %}
     <form method="post"
           action="{% url 'tournament:team_import_confirm' slug=tournament.slug abbrev=league.abbrev %}"
-          class="d-inline">
+          class="d-inline" id="import-confirm-form">
       {% csrf_token %}
       {% if affiliation_conflicts %}
         <div class="confirm-box mb-3" role="alert">

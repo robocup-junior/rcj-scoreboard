@@ -1,5 +1,7 @@
 from django import forms
+from django.utils.timezone import now
 
+from core import contact_kinds
 from core.affiliation import (
     ORGANIZATIONS_HELP,
     OrganizationsField,
@@ -7,7 +9,7 @@ from core.affiliation import (
     clean_regions_fields,
 )
 from core.csv_import import MAX_ROWS
-from core.models import Team, TeamContact
+from core.models import ContactKind, Team, TeamContact, normalize_discord, normalize_phone
 from core.notifications import optin
 
 
@@ -43,7 +45,6 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
         model = Team
         fields = [
             "name",
-            "country",
             "start_number",
             "seed",
             "organizations",
@@ -77,10 +78,22 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
         self.affiliation_retry = bool(self.data.get("unassign_step"))
 
 
-class TeamContactForm(forms.ModelForm):
-    """The contact row. "Schedule emails" records the contact's consent to notifications
-    (#184); ticking it needs the second box, which says who agreed (a guardian, for a minor)."""
+#: Name of the button that confirms a person change that clears the old person's contact
+#: details (TM-02); the form prefix goes in front.
+CONFIRM_CLEAR_OLD = "confirm_clear_old"
 
+
+class TeamContactForm(forms.ModelForm):
+    """One contact row. Discord/phone need ``consent``, recorded once by ``user`` (#384).
+
+    "Schedule emails" records the contact's consent to notifications (#184); ticking it needs
+    the second box, which says who agreed (a guardian, for a minor)."""
+
+    consent = forms.BooleanField(
+        required=False,
+        label="Consent to store",
+        help_text="The contact agreed that staff may store this Discord handle and phone.",
+    )
     notify = forms.BooleanField(required=False, label="Schedule emails")
     notify_consent = forms.BooleanField(
         required=False,
@@ -89,31 +102,51 @@ class TeamContactForm(forms.ModelForm):
 
     class Meta:
         model = TeamContact
-        fields = ["kind", "name", "email"]
+        fields = ["kind", "name", "email", "discord_handle", "phone", "keep_after_archive"]
+        labels = {
+            "discord_handle": "Discord handle (optional)",
+            "phone": "Phone / WhatsApp (optional)",
+            "keep_after_archive": "Keep after the tournament is archived",
+        }
+        widgets = {
+            "phone": forms.TextInput(
+                attrs={"type": "tel", "autocomplete": "tel", "inputmode": "tel"}
+            ),
+            "discord_handle": forms.TextInput(attrs={"autocomplete": "off", "spellcheck": "false"}),
+        }
 
-    def __init__(self, *args, recorded_by=None, **kwargs):
+    def __init__(self, *args, user=None, recorded_by=None, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
+        self.fields["kind"] = forms.ChoiceField(
+            label="Role", choices=self._kind_choices(tournament), initial=TeamContact.Kind.MEMBER
+        )
+        self.needs_clear_confirmation = False
+        self.fields["consent"].initial = bool(self.instance.consent_at)
         self.recorded_by = recorded_by
         self._had_optin = False
+        if recorded_by is None:
+            # No host to attribute a choice to (the admin inline): the fields are not rendered,
+            # so an absent post must not read as "switched off".
+            del self.fields["notify"], self.fields["notify_consent"]
         if self.instance.pk:
             self._had_optin = optin.has_active_optin(
                 self.instance.team.league.tournament_id, self.instance.email
             )
-            self.initial["notify"] = self._had_optin
+            if "notify" in self.fields:
+                self.initial["notify"] = self._had_optin
 
-    def clean(self):
-        cleaned = super().clean()
-        if self.instance.pk and cleaned.get("email"):
-            # Consent belongs to the address being saved, not to the one it replaces.
-            self._had_optin = optin.has_active_optin(
-                self.instance.team.league.tournament_id, cleaned["email"]
-            )
-        if cleaned.get("notify") and not self._had_optin and not cleaned.get("notify_consent"):
-            self.add_error(
-                "notify_consent",
-                "Tick that the contact agreed before switching schedule emails on.",
-            )
-        return cleaned
+    def _kind_choices(self, tournament):
+        """The kinds of the team's tournament (TP-12 b). Without one (a new team in the admin)
+        every kind any tournament has, the two built-in ones first."""
+        if tournament is None and self.instance.team_id:
+            tournament = self.instance.team.league.tournament
+        if tournament is not None:
+            return [(k.key, k.name) for k in contact_kinds.kinds_of(tournament)]
+        seen = {s.key: s.name for s in contact_kinds.SEED}
+        for key, name in ContactKind.objects.order_by("order", "id").values_list("key", "name"):
+            seen.setdefault(key, name)
+        return list(seen.items())
 
     def save(self, commit=True):
         contact = super().save(commit=commit)
@@ -147,6 +180,95 @@ class TeamContactForm(forms.ModelForm):
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()
 
+    def clean_discord_handle(self):
+        return normalize_discord(self.cleaned_data["discord_handle"], strict=True)
+
+    def clean_phone(self):
+        return normalize_phone(self.cleaned_data["phone"], strict=True)
+
+    def _person_changed(self, cleaned):
+        # Runs inside clean(), before ModelForm copies cleaned values onto the instance.
+        if self.instance.pk is None or "name" not in cleaned or "email" not in cleaned:
+            return False
+        return cleaned["name"] != self.instance.name or cleaned["email"] != self.instance.email
+
+    def clean(self):
+        cleaned = super().clean()
+        instance = self.instance
+        if self._person_changed(cleaned):
+            # Consent and keep-after-archive belonged to the saved person; none of it carries
+            # over. What the host ticks in this same save is recorded below as the new
+            # person's own consent (who, when, source), including a Discord handle or phone.
+            instance.consent_at = None
+            instance.consent_by = None
+            instance.consent_source = ""
+            instance.keep_after_archive = False
+        if instance.pk and cleaned.get("email"):
+            # Consent belongs to the address being saved, not to the one it replaces.
+            self._had_optin = optin.has_active_optin(
+                instance.team.league.tournament_id, cleaned["email"]
+            )
+        consent = cleaned.get("consent")
+        has_values = bool(cleaned.get("discord_handle") or cleaned.get("phone"))
+        if self._person_changed(cleaned) and has_values and not consent:
+            # TM-02: a new person on a row that still carries a Discord handle or phone. A red
+            # confirmation first; its button posts ``<prefix>-confirm_clear_old``, and the save
+            # then goes through with the consent cleared and the old person's handle and phone
+            # gone with it (stored contact details always need consent, so they cannot stay).
+            if self.data.get(self.add_prefix(CONFIRM_CLEAR_OLD)):
+                cleaned["discord_handle"] = ""
+                cleaned["phone"] = ""
+                has_values = False
+            else:
+                self.needs_clear_confirmation = True
+                self.add_error(
+                    "consent",
+                    "This row has a new person. Saving clears the consent given for the old "
+                    "person, and their Discord handle and phone with it.",
+                )
+        if consent and not instance.consent_at:
+            instance.consent_at = now()
+            instance.consent_by = self.user
+            instance.consent_source = TeamContact.ConsentSource.REGISTRATION
+        elif not consent and instance.consent_at:
+            if has_values:
+                self.add_error(
+                    "consent",
+                    "Remove the Discord handle and phone before withdrawing consent.",
+                )
+            else:
+                instance.consent_at = None
+                instance.consent_by = None
+                instance.consent_source = ""
+        if cleaned.get("keep_after_archive") and not consent:
+            self.add_error("keep_after_archive", "Keeping needs the contact's consent to store.")
+        if cleaned.get("notify") and not self._had_optin and not cleaned.get("notify_consent"):
+            self.add_error(
+                "notify_consent",
+                "Tick that the contact agreed before switching schedule emails on.",
+            )
+        return cleaned
+
+    def full_clean(self):
+        super().full_clean()
+        # The row template prints these errors in ``<id>_errors`` spans: tie them to the boxes.
+        for name in ("consent", "keep_after_archive"):
+            if name in self._errors:
+                self.fields[name].widget.attrs["aria-describedby"] = (
+                    f"{self[name].id_for_label}_errors"
+                )
+
+    def _update_errors(self, errors):
+        # The model's consent rule is on ``consent_at``; the form shows it on the checkbox.
+        if hasattr(errors, "error_dict") and "consent_at" in errors.error_dict:
+            errors = forms.ValidationError(
+                {
+                    ("consent" if key == "consent_at" else key): value
+                    for key, value in errors.error_dict.items()
+                }
+            )
+        super()._update_errors(errors)
+
     def validate_constraints(self):
         # The formset checks the final addresses after excluding deleted rows.
         # Checking email uniqueness here would reject valid replacements.
@@ -158,17 +280,22 @@ class TeamContactForm(forms.ModelForm):
             self._update_errors(error)
 
 
+def check_unique_contact_emails(formset) -> None:
+    """Refuse the same email on two kept rows; shared by the team form and the admin inline."""
+    seen = set()
+    for form in formset.forms:
+        if not form.cleaned_data or form.cleaned_data.get("DELETE"):
+            continue
+        email = form.cleaned_data.get("email", "")
+        if email in seen:
+            raise forms.ValidationError("Each contact email may appear only once per team.")
+        seen.add(email)
+
+
 class ContactFormSet(forms.BaseInlineFormSet):
     def clean(self):
         super().clean()
-        seen = set()
-        for form in self.forms:
-            if not form.cleaned_data or form.cleaned_data.get("DELETE"):
-                continue
-            email = form.cleaned_data.get("email", "")
-            if email in seen:
-                raise forms.ValidationError("Each contact email may appear only once per team.")
-            seen.add(email)
+        check_unique_contact_emails(self)
 
     def save(self, commit=True):
         instances = super().save(commit=False)

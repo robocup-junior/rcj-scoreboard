@@ -1,24 +1,24 @@
-"""Team and region pickers that opt in to ``static/js/select-list.js``, and the pick list.
+"""The pick list: the one multi-select of the app (``static/js/picklist.js``).
 
-The script adds a search box, keeps ticked items on top and shows an "N selected" count.
-Without JavaScript the plain list is unchanged.
+Server side it is a ``CheckboxSelectMultiple`` with groups, so the POST shape stays
+``name=1&name=2`` and every view keeps ``getlist`` / ``cleaned_data``. Groups may nest two
+levels deep (discipline, league). Ticking never reorders: the order is the order of the
+choices. The script adds search, sticky headings with "n of m", the count and Clear; without
+it the grouped checkbox list still works.
+
+Choices
+    flat ``[(value, label), ...]``; grouped ``[(PickGroup("Soccer Entry (SE)"), [(value, label),
+    ...]), ...]`` (a plain string works as a group label too); nested groups are a group whose
+    list holds further ``(PickGroup, [...])`` pairs. A model field's choices can be grouped
+    without touching the queryset by passing ``group_by`` (see :class:`PickList`).
+
+Group modes (one per widget)
+    ``group="all"``    the heading tick ticks every shown row of its group (filters).
+    ``group="value"``  the heading is itself a value: a checkbox named like the widget with
+                       ``PickGroup.value``; its rows are greyed "via <heading>" and stay stored.
 """
 
 from django import forms
-
-
-class SelectListCheckboxes(forms.CheckboxSelectMultiple):
-    """Checkbox group whose wrapper carries ``data-select-list``."""
-
-    template_name = "widgets/select_list_checkboxes.html"
-
-
-class SelectListMultiple(forms.SelectMultiple):
-    """``<select multiple>`` that carries ``data-select-list``."""
-
-    def __init__(self, attrs=None, choices=()):
-        super().__init__(attrs={**(attrs or {}), "data-select-list": True}, choices=choices)
-
 
 GROUP_ALL = "all"
 GROUP_VALUE = "value"

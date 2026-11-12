@@ -14,6 +14,7 @@ from django.utils import timezone
 from core.archive import TournamentArchived, lock_tournament
 from core.models import (
     Field,
+    JoinLink,
     League,
     OrganizerRequest,
     StaffGrant,
@@ -23,6 +24,7 @@ from core.models import (
     User,
     VolunteerRequest,
 )
+from core.regions import region_for_country
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
 
@@ -157,8 +159,12 @@ class Command(BaseCommand):
         for abbrev, rows in TEAMS.items():
             # One save() each, so every row reaches the change log.
             for i, (name, country) in enumerate(rows, start=1):
+                team_region = region_for_country(country)
                 Team.objects.create(
-                    league=leagues[abbrev], name=name, country=country, start_number=i
+                    league=leagues[abbrev],
+                    name=name,
+                    regions=[team_region] if team_region else [],
+                    start_number=i,
                 )
 
         def referee(first, last, chosen, *, account=None):
@@ -178,7 +184,7 @@ class Command(BaseCommand):
         referee("Ana", "Silva", [lw])
         referee("Pieter", "de Vries", [open_, lw])
 
-        a.rotate_join_code()
+        self.join_link = JoinLink.create_for(a, label="Referees")
 
         def volunteer(email, chosen, note, status=VolunteerRequest.Status.PENDING):
             u = users[email]
@@ -240,7 +246,7 @@ class Command(BaseCommand):
     def _report(self, a, b):
         w = self.stdout.write
         w(self.style.SUCCESS(f"Seeded {a.name} (/t/{a.slug}/) and {b.name} (/t/{b.slug}/)."))
-        w(f"Join code: {a.join_code}  (/join/{a.join_code}/)")
+        w(f"Join code: {self.join_link.code}  (/join/{self.join_link.code}/)")
         w(f"Log in at /admin/login/ with any of these; the password is {PASSWORD}:")
         for email, _, _, purpose in USERS:
             w(f"  {email:<20} {purpose}")

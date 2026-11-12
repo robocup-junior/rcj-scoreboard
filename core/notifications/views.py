@@ -80,13 +80,33 @@ class NotificationSettingsView(
         conf.tournament = self.tournament
         post = self.request.POST
         turning_on = conf.enabled and "enabled" in form.changed_data
-        counts = enable_counts(self.tournament, conf=conf) if turning_on else None
+        # Switching on "email referees who haven't activated yet" mails people too (D-W2b-1):
+        # the same count-confirm page, with how many referees it reaches.
+        referees_on = (
+            conf.enabled
+            and conf.email_unactivated_referees
+            and (turning_on or "email_unactivated_referees" in form.changed_data)
+        )
+        counts = None
+        if turning_on or referees_on:
+            counts = enable_counts(self.tournament, conf=conf)
+            counts["unactivated"] = (
+                len(optins.new_unactivated_referee_emails(self.tournament)) if referees_on else 0
+            )
+            counts["only_referees"] = not turning_on and bool(counts["unactivated"])
+            counts["token"] = (
+                counts["addresses"] + counts["unactivated"] if turning_on else counts["unactivated"]
+            )
         # Mail that would go out at once because of this save (S17 a, MAIL-25 a, MAIL-26 b).
         ahead = preview(self.tournament, conf) if conf.enabled else Preview()
         # Switching on mails people, and a change can make mail due now: show who and what
         # first (every mass mail is confirmed). Both are re-read here, so a stale confirm is
         # shown again.
-        need_enable = turning_on and post.get(CONFIRM_FIELD) != str(counts["addresses"])
+        need_enable = (
+            counts is not None
+            and (turning_on or counts["unactivated"])
+            and post.get(CONFIRM_FIELD) != str(counts["token"])
+        )
         need_due = bool(ahead) and post.get(DUE_FIELD) != str(len(ahead.due_now))
         if need_enable or need_due:
             return render(
@@ -115,6 +135,16 @@ class NotificationSettingsView(
         response = super().form_valid(form)
         if turning_on:
             optins.queue_pending_welcomes(self.tournament)
+        if referees_on:
+            added = optins.enroll_unactivated_referees(
+                self.tournament, recorded_by=self.request.user
+            )
+            if added:
+                messages.info(
+                    self.request,
+                    f"{added} referee{'s' if added != 1 else ''} without an account yet will get "
+                    "a welcome message and then the schedule emails.",
+                )
         return response
 
     def get_context_data(self, **kwargs):

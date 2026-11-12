@@ -223,7 +223,7 @@ def test_full_import_creates_expected_rows(mongo_fixture):
 
     assert Team.objects.filter(league=line_league).count() == 2
     line_alpha = Team.objects.get(league=line_league, name="Line Alpha")
-    assert line_alpha.country == "DE"
+    assert line_alpha.regions == ["germany"]
     assert line_alpha.external_ref["cms_team_code"] == "LA1"
 
     assert RescueRound.objects.filter(tournament=tournament, name="R1").exists()

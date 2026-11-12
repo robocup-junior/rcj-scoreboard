@@ -18,15 +18,18 @@ from django.views.generic import TemplateView, View
 
 from core.archive import TournamentArchived, lock_tournament
 from core.builtin_roles import add_grant, notify_grant, remove_grant
-from core.default_roles import default_role_keys_for
+from core.default_roles import assignable_keys, default_role_keys_for
+from core.join_links import ensure_default_join_links
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import RegionAdmin, StaffGrant, TournamentMembership
+from core.models import RegionAdmin, StaffGrant, TodoDismissal, TournamentMembership
 from core.nav import safe_next_url
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, Cap, Role, Sport
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
-from core.views.join import join_link
+from core.views.join import join_links, link_role_ticks
 from core.views.volunteer_request import volunteer_link
+from core.volunteer_requests import SENTENCES, _role_names, join_summary
+from core.widgets import PickGroup
 
 HOST_OPTION = "host"
 
@@ -139,31 +142,48 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         for sport in Sport:
             roles = [r for r in self.grantable.values() if r.sport == sport]
             if roles:
-                option_groups.append((sport.value.title(), [(r.key, r.label) for r in roles]))
+                option_groups.append(
+                    (sport.value.title(), [(r.key, r.display_label) for r in roles])
+                )
 
-        advanced = self.request.GET.get("view") == "people"
         role_groups = [
             {"sport": sport.value.title(), "roles": [r for r in ROLES.values() if r.sport == sport]}
             for sport in Sport
         ]
+        # One table: a row per person, a column per role (the old list is this table).
         people_rows = []
-        if advanced:
-            held: dict[int, dict] = {}
-            for grant in grants.order_by("user__email"):
-                if grant.role in ROLES:
-                    entry = held.setdefault(grant.user_id, {"user": grant.user, "roles": set()})
-                    entry["roles"].add(grant.role)
-            role_columns = [role for group in role_groups for role in group["roles"]]
-            for entry in held.values():
-                entry["cells"] = [
-                    {
-                        "role": role,
-                        "checked": role.key in entry["roles"],
-                        "disabled": role.key not in self.grantable,
-                    }
-                    for role in role_columns
-                ]
-                people_rows.append(entry)
+        held: dict[int, dict] = {}
+        for grant in grants.order_by("user__email"):
+            if grant.role in ROLES:
+                entry = held.setdefault(
+                    grant.user_id, {"user": grant.user, "roles": set(), "by": {}}
+                )
+                entry["roles"].add(grant.role)
+                entry["by"][grant.role] = grant.granted_by
+        role_columns = [role for group in role_groups for role in group["roles"]]
+        for entry in held.values():
+            entry["cells"] = [
+                {
+                    "role": role,
+                    "checked": role.key in entry["roles"],
+                    "disabled": role.key not in self.grantable,
+                    "granted_by": entry["by"].get(role.key),
+                }
+                for role in role_columns
+            ]
+            entry["sports"] = sorted({ROLES[k].sport.value for k in entry["roles"]})
+            people_rows.append(entry)
+        defaults = set(default_role_keys_for(tournament, self.request.user))
+        # Only the roles the caller may give get a box; the others stay blank, so the columns
+        # still line up with the table above.
+        invite_cells = [
+            {
+                "role": role,
+                "offered": role.key in self.grantable,
+                "checked": role.key in self.grantable and role.key in defaults,
+            }
+            for role in role_columns
+        ]
         known_accounts = _known_accounts(tournament)
         ctx.update(
             {
@@ -189,19 +209,60 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 "join_panel": self._join_panel()
                 if Cap.TOURNAMENT_SETTINGS in self.staff.caps()
                 else None,
-                "advanced": advanced,
                 "people_rows": people_rows,
+                "invite_cells": invite_cells,
+                "reviewer_rows": [r for r in grant_rows if r["kind"] == "reviewer"],
+                "sport_pick": [(sport.value, sport.value.title()) for sport in Sport],
+                "role_pick": [
+                    (PickGroup(group["sport"]), [(r.key, r.label) for r in group["roles"]])
+                    for group in role_groups
+                ],
                 "role_groups": role_groups,
             }
         )
         return ctx
 
     def _join_panel(self) -> dict:
-        """How people join (hosts only): the referee join link, the volunteer request link
+        """How people join (hosts only): the join links, the volunteer request link
         and who approves. The wizard's "Participants" step is this page."""
         tournament = self.tournament
+        # First visit: one link per discipline (P-V1). Idempotent by label.
+        if not tournament.is_archived:
+            ensure_default_join_links(tournament, self.request.user)
+        links = join_links(self.request, tournament, only_active=False)
+        allowed = assignable_keys(self.request.user, tournament)
+        for entry in links:
+            entry["ticks"] = link_role_ticks(
+                tournament, self.request.user, entry["link"], allowed=allowed
+            )
+        raw_links = list(tournament.join_links.all())
+        summary = join_summary(tournament, raw_links)
+        dismissed = (
+            bool(summary["warning"])
+            and TodoDismissal.objects.filter(
+                tournament=tournament, key=summary["dismissed_key"]
+            ).exists()
+        )
+        model = {
+            "sentences": SENTENCES,
+            "is_public": tournament.is_public,
+            "is_archived": tournament.is_archived,
+            "links": [
+                {
+                    "label": lk.label,
+                    "live": lk.active and not lk.is_revoked,
+                    "at_once": lk.approves_at_once,
+                    "has_roles": bool(lk.role_keys),
+                    "roles": _role_names(lk),
+                }
+                for lk in raw_links
+            ],
+        }
         return {
-            "join_link": join_link(self.request, tournament),
+            "summary": summary,
+            "summary_dismissed": dismissed,
+            "join_model": model,
+            "join_links": links,
             "volunteer_link": volunteer_link(self.request, tournament),
             "tournament": tournament,
             "pending_requests": tournament.volunteer_requests.filter(status="pending").count(),
@@ -377,12 +438,12 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             messages.error(request, message)
         elif message:
             messages.success(request, message)
-        return redirect(self.url("tournament:staff_roles") + "?view=people")
+        return redirect(self.url("tournament:staff_roles"))
 
 
 class JoinSettingsView(CapabilityRequiredMixin, View):
     """POST of the "How people join" panel on Users & roles: who sees the referee join link,
-    whether volunteer requests are taken, and whether volunteers may decide them. The three
+    whether volunteer requests are taken, and whether volunteers may decide them. The four
     boxes are always sent together (``panel=join``), so an unticked box means off."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
@@ -391,6 +452,7 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
     FIELDS = (
         "accept_volunteer_requests",
         "volunteers_may_decide_requests",
+        "referees_may_decide_requests",
         "show_join_link_to_members",
     )
 
@@ -404,4 +466,31 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         messages.success(request, "Saved how people join.")
+        return redirect(safe_next_url(request) or self.url("tournament:staff_roles"))
+
+
+class JoinWarningDoneView(CapabilityRequiredMixin, View):
+    """POST: mark the "volunteers cannot pass the link on" warning as done, like a to-do.
+
+    The key names the exact state (switches and links), so the warning comes back when any of
+    them changes.
+    """
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        summary = join_summary(tournament, list(tournament.join_links.all()))
+        if request.POST.get("key") != summary["dismissed_key"] or not summary["warning"]:
+            messages.info(request, "That warning has changed. Check it again.")
+        else:
+            TodoDismissal.objects.get_or_create(
+                tournament=tournament,
+                key=summary["dismissed_key"],
+                defaults={"dismissed_by": request.user},
+            )
+            messages.success(
+                request, "Marked as done. It comes back if the switches or links change."
+            )
         return redirect(safe_next_url(request) or self.url("tournament:staff_roles"))

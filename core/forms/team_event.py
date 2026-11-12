@@ -14,7 +14,7 @@ from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
 from core.team_event_models import AVOID, VENUE_KINDS, TeamEvent
-from core.widgets import SelectListMultiple
+from core.widgets import PickList
 
 
 def staff_users_for(tournament):
@@ -116,7 +116,7 @@ class _EventFields(_EventFormBase):
         queryset=Field.objects.none(),
         required=False,
         label="Fields",
-        widget=SelectListMultiple,
+        widget=PickList(noun="fields selected"),
         help_text="Only when the calendar item holds fields that matches use: each is then busy. Calendar items "
         "rarely span fields.",
     )

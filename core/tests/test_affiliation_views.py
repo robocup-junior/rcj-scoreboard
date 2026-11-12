@@ -141,7 +141,6 @@ def test_host_edits_a_team_affiliation_through_the_form(host_client, league, tea
         _team_url("team_edit", league, pk=team.pk),
         {
             "name": "Blue Comets",
-            "country": "SK",
             "organizations": f" {SCHOOL} ; New School ;{SCHOOL.lower()}",
             "home_region": "usa",
             "other_regions": ["canada", "usa"],
@@ -160,8 +159,10 @@ def test_team_form_shows_the_stored_values(host_client, league, team):
     body = host_client.get(_team_url("team_edit", league, pk=team.pk)).content.decode()
     assert f"{SCHOOL}; {OTHER_SCHOOL}" in body
     assert re.search(r'<option value="germany"\s+selected>', body)  # the home region
-    assert re.search(r'<option value="austria"\s+selected>', body)  # in "Other regions"
-    assert 'for="id_home_region"' in body and 'for="id_other_regions"' in body
+    assert re.search(
+        r'name="other_regions" value="austria"[^>]*checked', body
+    )  # in "Other regions"
+    assert 'for="id_home_region"' in body and "Other regions" in body
 
 
 def test_host_edits_a_referee_affiliation_through_the_form(host_client, tournament):
@@ -205,7 +206,6 @@ def test_team_import_creates_with_several_organizations_and_regions(host_client,
         league,
         {
             "name": "Robo Wölfe",
-            "country": "DE",
             "organizations": f" {SCHOOL} ;{OTHER_SCHOOL}; {SCHOOL.upper()}",
             "regions": "New Zealand; germany; new-zealand",
         },
@@ -240,7 +240,7 @@ def test_team_import_update_replaces_and_blank_cells_leave_alone(host_client, le
 def test_team_import_refuses_an_unknown_region(host_client, league, cell):
     response = host_client.post(
         _team_url("team_import", league),
-        {"csv_file": _team_csv({"name": "X", "country": "DE", "regions": cell})},
+        {"csv_file": _team_csv({"name": "X", "regions": cell})},
     )
     html = response.content.decode()
     assert "Not an RCJ region" in html
@@ -251,7 +251,7 @@ def test_team_import_refuses_more_than_five_regions(host_client, league):
     cell = "; ".join(["germany", "austria", "japan", "usa", "india", "france"])
     response = host_client.post(
         _team_url("team_import", league),
-        {"csv_file": _team_csv({"name": "X", "country": "DE", "regions": cell})},
+        {"csv_file": _team_csv({"name": "X", "regions": cell})},
     )
     assert "At most 5 regions" in response.content.decode()
     assert not Team.objects.filter(name="X").exists()
@@ -272,10 +272,10 @@ def test_team_import_template_carries_the_new_columns_and_uploads_unchanged(host
 
 
 def test_team_import_works_without_the_affiliation_columns(host_client, league):
-    header = "name,country,seed,start_number,mentor_name,mentor_email,members"
+    header = "name,seed,start_number,mentor_name,mentor_email,members"
     host_client.post(
         _team_url("team_import", league),
-        {"csv_file": SimpleUploadedFile("t.csv", f"{header}\nPlain,DE,,,,,\n".encode())},
+        {"csv_file": SimpleUploadedFile("t.csv", f"{header}\nPlain,,,,,\n".encode())},
     )
     host_client.post(_team_url("team_import_confirm", league))
     team = Team.objects.get(name="Plain")
@@ -384,7 +384,7 @@ def test_referee_import_template_has_the_columns(host_client, tournament):
 def test_team_import_preview_shows_the_region_name_not_its_code(host_client, league):
     response = host_client.post(
         _team_url("team_import", league),
-        {"csv_file": _team_csv({"name": "X", "country": "NZ", "regions": "new-zealand; germany"})},
+        {"csv_file": _team_csv({"name": "X", "regions": "new-zealand; germany"})},
     )
     html = response.content.decode()
     assert "New Zealand, Germany" in html

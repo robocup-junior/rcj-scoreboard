@@ -199,7 +199,11 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
     elif labels := snapshot.role_labels():
-        ctx["role_label"] = ", ".join(labels)
+        # A referee who also holds a staff role is named as a referee too (W-25): the banner
+        # says "referee", so the account chip must not say only "Scorekeeper".
+        ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)
+    elif is_referee and not ctx.get("role_label"):
+        ctx["role_label"] = "Referee"
     return ctx, current_league
 
 

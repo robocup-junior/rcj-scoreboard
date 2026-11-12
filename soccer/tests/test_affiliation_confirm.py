@@ -40,7 +40,6 @@ def _team_post(match, **extra):
     team = match.home_team
     return {
         "name": team.name,
-        "country": team.country or "SK",
         "start_number": team.start_number or "",
         "seed": team.seed or "",
         "organizations": "Ada School",
@@ -204,7 +203,6 @@ def test_v1_14_a_rescue_team_edit_takes_no_tournament_lock(host_client, monkeypa
         ),
         {
             "name": team.name,
-            "country": team.country or "SK",
             "start_number": team.start_number or "",
             "seed": team.seed or "",
             "contacts-TOTAL_FORMS": 0,

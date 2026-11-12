@@ -328,9 +328,14 @@ def test_committee_staff_panel_only_offers_and_ticks_roles_it_can_grant(
 ):
     client.force_login(soccer_chair)
     html = client.get(_url("staff_roles", tournament)).content.decode()
-    boxes = [line for line in html.splitlines() if 'name="roles"' in line]
+    # The invite row (its boxes belong to the invite form); the people rows above are other forms.
+    boxes = [
+        line
+        for line in html.splitlines()
+        if 'form="invite-form"' in line and 'name="roles"' in line
+    ]
     assert len(boxes) == len(SOCCER_PEER)
-    assert all("checked" in line for line in boxes)
+    assert all("checked" in line for line in boxes)  # the invite row: only what it may give
 
 
 def test_granting_the_ticked_roles_makes_one_mail_and_never_a_host(host_client, tournament):
@@ -393,7 +398,7 @@ def test_linking_a_referee_login_grants_the_default_set_without_committee_roles(
     request = client.get("/").wsgi_request
     request.user = user
     assert link_referees(user, request) == 1
-    assert _held(tournament, "ref@example.test") == NON_COMMITTEE  # never committee, never host
+    assert _held(tournament, "ref@example.test") == NON_COMMITTEE  # no implicit committee grants
     assert not TournamentMembership.objects.filter(user=user).exists()
     assert len(mail.outbox) == 1
     assert "You were made" in mail.outbox[0].body  # not "ref@example.test made you"
@@ -457,7 +462,9 @@ def test_linking_in_an_archived_tournament_grants_nothing():
     assert not StaffGrant.objects.filter(user=user).exists()
 
 
-def test_a_login_link_never_grants_committee_roles_even_with_no_exclusions(tournament, host):
+def test_legacy_login_defaults_do_not_grant_committee_roles_even_with_no_exclusions(
+    tournament, host
+):
     assert tournament.default_roles_excluded == []
     with audit_context(actor=host):
         RefereeFactory(tournament=tournament, login_email="ref@example.test")
@@ -486,12 +493,12 @@ def _referee_post(client, tournament, **extra):
     return client.post(_url("referee_create", tournament), data)
 
 
-def test_referee_form_with_an_existing_account_grants_only_non_committee_defaults(
+def test_referee_form_without_posted_ticks_grants_only_non_committee_defaults(
     host_client, tournament
 ):
     person = UserFactory(email="ref@example.test")
     html = host_client.get(_url("referee_create", tournament)).content.decode()
-    assert not any(f'value="{key}"' in html for key in ROLES)
+    assert all(f'value="{key}"' in html for key in ROLES)  # PR532 now offers explicit ticks
     response = _referee_post(host_client, tournament, email="ref@example.test")
     assert response.status_code == 302
     assert tournament.referees.get().user_id == person.pk
@@ -509,6 +516,18 @@ def test_referee_form_by_a_committee_member_grants_only_what_it_may(
     response = _referee_post(client, tournament, email="ref@example.test")
     assert response.status_code == 302
     assert _held(tournament, "ref@example.test") == SOCCER_PEER
+
+
+def test_a_login_link_typed_by_a_committee_member_grants_no_committee_role(
+    client, tournament, soccer_chair
+):
+    client.force_login(soccer_chair)
+    assert _referee_post(client, tournament, email="later@example.test").status_code == 302
+    user = UserFactory(email="later@example.test")
+    assert link_referees(user) == 1
+    held = _held(tournament, "later@example.test")
+    assert held == SOCCER_PEER
+    assert not {"soccer.committee", "rescue.committee"} & held
 
 
 def test_referee_form_with_an_unknown_email_grants_nothing_yet(host_client, tournament):

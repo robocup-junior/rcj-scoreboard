@@ -92,10 +92,16 @@
 .team-details-grid > div { min-width: 0; }
 .team-contact-count { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .team-contact-row { border: 0; padding: 14px 20px; margin: 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.team-contact-messaging { display: grid; grid-template-columns: minmax(160px,1fr) minmax(160px,1fr); gap: 8px 12px; align-items: start; margin-top: 8px; }
+.team-contact-messaging[hidden] { display: none; }
+.team-contact-field-consent, .team-contact-field-keep { grid-column: 1 / -1; }
+.team-contact-field-consent label, .team-contact-field-keep label { display: flex; gap: 8px; align-items: center; font-weight: normal; }
+.team-contact-field-consent input[type=checkbox], .team-contact-field-keep input[type=checkbox] { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--team-action); }
+@media (max-width: 640px) { .team-contact-messaging { grid-template-columns: minmax(0,1fr); } }
 .team-contact-fields { display: grid; grid-template-columns: minmax(160px,1.65fr) minmax(110px,1fr) 100px 66px; gap: 12px; align-items: start; }
 .team-contact-field { min-width: 0; }
 .team-contact-field label { display: block; font-size: 11.5px; color: var(--ink-2); margin-bottom: 5px; }
-.team-contact-field :is(input,select) { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 8px 10px; }
+.team-contact-field :is(input:not([type=checkbox]),select) { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 8px 10px; }
 .team-contact-field-email input { font-weight: 500; }
 .team-contact-field [aria-invalid=true] { border-color: var(--danger); }
 .team-field-error { display: block; font-size: 12px; color: var(--danger); margin-top: 6px; }

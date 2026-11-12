@@ -19,9 +19,9 @@
                 <th scope="col">Note</th>
               </tr>
             </thead>
-            <tbody data-select-list data-select-list-keep-order>
+            <tbody data-picklist data-noun="advancing">
               {% for choice in choices|default:plan.choices %}
-                <tr>
+                <tr data-pl-row>
                   <td>
                     <input type="checkbox" name="advance" value="{{ choice.team.pk }}"
                            id="advance-{{ choice.team.pk }}"

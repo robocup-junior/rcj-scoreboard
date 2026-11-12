@@ -11,9 +11,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
-from django_countries import countries
 
-from core import reminders
+from core import contact_kinds, reminders
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
@@ -21,12 +20,13 @@ from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, ReminderRule, Team
 from core.notifications.audience import follows_on
+from core.regions import REGIONS
 from core.roles import Cap
 from core.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
-    league_cleaner,
+    leagues_cleaner,
     resolve_filters,
 )
 from core.team_schedule import team_schedule
@@ -51,6 +51,10 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
+        names = contact_kinds.name_map(self.league.tournament)
+        for team in ctx["teams"]:
+            for contact in team.contacts.all():
+                contact._kind_names = names
         return ctx
 
 
@@ -73,15 +77,25 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
     template_name = "team/list_all.html"
 
     @cached_property
-    def country_codes(self) -> list[str]:
-        return sorted(
-            set(
-                Team.objects.filter(league__tournament=self.tournament).values_list(
-                    "country", flat=True
-                )
-            )
-            - {""}
-        )
+    def affiliation_league_ids(self) -> set[int]:
+        """The leagues whose teams' regions this user may see (they are not public)."""
+        return {
+            league.pk
+            for league in self.tournament.leagues.all()
+            if Cap.TEAMS_AFFILIATION_VIEW in self.staff.caps(league)
+        }
+
+    @cached_property
+    def region_slugs(self) -> list[str]:
+        """The regions the teams in ``affiliation_league_ids`` carry, in the fixed region order."""
+        used = {
+            slug
+            for regions in Team.objects.filter(
+                league_id__in=self.affiliation_league_ids
+            ).values_list("regions", flat=True)
+            for slug in regions
+        }
+        return [slug for slug in REGIONS if slug in used]
 
     def inspection_applies(self, league) -> bool:
         """The inspection filter is for inspectors, on one soccer league with an inspection profile."""
@@ -98,17 +112,18 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         # cleaned, so it must stay after it. The spec is built per request, so ``chosen``
         # starts empty each time.
         chosen = {}
-        league_clean = league_cleaner(self.tournament)
+        league_clean = leagues_cleaner(self.tournament)
 
         def league(raw):
             chosen["league"] = league_clean(raw)
             return chosen["league"]
 
-        def country(raw):
-            return raw.upper() if raw.upper() in self.country_codes else None
+        def region(raw):
+            return raw if raw in self.region_slugs else None
 
         def inspection(raw):
-            applies = self.inspection_applies(chosen.get("league"))
+            picked = chosen.get("league") or []
+            applies = self.inspection_applies(picked[0] if len(picked) == 1 else None)
             return raw if applies and raw in INSPECTION_LABELS else None
 
         return FilterSpec(
@@ -116,9 +131,10 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             fields={
                 "league": league,
                 "q": clean_text,
-                "country": country,
+                "region": region,
                 "inspection": inspection,
             },
+            multi=frozenset({"league"}),
         )
 
     def get_context_data(self, **kwargs):
@@ -133,15 +149,24 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             .order_by("league__order", "league__abbrev", "name", "id")
         )
         if "league" in values:
-            teams = teams.filter(league=values["league"])
+            teams = teams.filter(league__in=values["league"])
         if "q" in values:
             teams = teams.filter(name__icontains=values["q"])
-        if "country" in values:
-            teams = teams.filter(country=values["country"])
         teams = list(teams)
+        names = contact_kinds.name_map(self.tournament)
+        for team in teams:
+            for contact in team.contacts.all():
+                contact._kind_names = names
+        if "region" in values:
+            teams = [
+                t
+                for t in teams
+                if t.league_id in self.affiliation_league_ids and values["region"] in t.regions
+            ]
 
         # The inspection control and column exist only where the filter applies.
-        picked = values.get("league")
+        # The inspection filter and column need exactly one league.
+        picked = values["league"][0] if len(values.get("league", ())) == 1 else None
         show_inspection = self.inspection_applies(picked)
         if show_inspection:
             tz = zoneinfo.ZoneInfo(self.tournament.timezone)
@@ -162,9 +187,21 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         groups: dict = {}
         for team in teams:
             groups.setdefault(team.league, []).append(team)
+        # An empty league sits next to the filled ones with its own New team button (TM-03),
+        # unless a filter other than the league one is narrowing the list.
+        addable = [
+            league
+            for league in self.tournament.leagues.order_by("order", "abbrev")
+            if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+        ]
+        if not (set(values) - {"league"}):
+            for league in addable:
+                if league not in groups and ("league" not in values or league in values["league"]):
+                    groups[league] = []
+            groups = dict(sorted(groups.items(), key=lambda kv: (kv[0].order, kv[0].abbrev)))
 
         total = all_teams.count()
-        country_names = {code: countries.name(code) for code in self.country_codes}
+        region_names = {slug: REGIONS[slug].name for slug in self.region_slugs}
         ctx.update(
             filter_bar_context(
                 self.filter_spec,
@@ -173,7 +210,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                 total=total,
                 noun="team",
                 choices=(
-                    ("country", "Country", country_names),
+                    ("region", "Region", region_names),
                     ("inspection", "Inspection", INSPECTION_LABELS),
                 ),
             ),
@@ -183,19 +220,11 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             ],
             total_count=total,
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
-            country_choices=list(country_names.items()),
+            region_choices=list(region_names.items()),
             inspection_choices=list(INSPECTION_LABELS.items()),
             show_inspection=show_inspection,
-            # Empty roster: the leagues this user can add a team to (none: create one).
-            addable_leagues=(
-                []
-                if total
-                else [
-                    league
-                    for league in self.tournament.leagues.all()
-                    if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
-                ]
-            ),
+            # The leagues this user can add a team to: the page-level New team picker.
+            addable_leagues=addable,
         )
         return ctx
 
@@ -229,7 +258,11 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
                 data=data,
                 instance=self.object,
                 prefix="contacts",
-                form_kwargs={"recorded_by": self.request.user},
+                form_kwargs={
+                    "user": self.request.user,
+                    "recorded_by": self.request.user,
+                    "tournament": self.tournament,
+                },
             )
         return self.contact_formset
 
@@ -386,14 +419,14 @@ class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
         return redirect(edit)
 
 
-class TeamCreateView(_TeamFormMixin, CreateView):
+class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
     submit_label = "Create"
 
     def get_form_title(self):
-        return f"New team in {self.league.abbrev}"
+        return f"New team in {self.league.name}"
 
 
-class TeamUpdateView(_TeamFormMixin, UpdateView):
+class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict.
 

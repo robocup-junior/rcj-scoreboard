@@ -5,6 +5,7 @@ from django.views.generic import TemplateView
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import StageEntry
 from core.roles import Cap
+from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, next_step
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
@@ -75,6 +76,8 @@ def _row(match, cap=None):
     has_result = match.home_goals is not None and match.away_goals is not None
     return {
         "code": match.code,
+        "home_team": match.home_team if match.home_team_id else None,
+        "away_team": match.away_team if match.away_team_id else None,
         "number": match.number,
         "status": match.status,
         "status_display": match.status_label,
@@ -88,14 +91,19 @@ def _row(match, cap=None):
     }
 
 
-def stage_match_sections(stage):
-    """``(matches, [(title, rows)])`` for the stage's non-bye matches, in sequence order."""
+def stage_match_sections(stage, *, with_reach=False):
+    """``(matches, [(title, rows)])`` for the stage's non-bye matches, in sequence order.
+
+    ``with_reach`` also loads the teams' Discord/phone contacts in one query (#384).
+    """
     matches = list(
         Match.objects.filter(stage=stage, is_bye=False)
         .select_related("stage_round", "home_team", "away_team", "field")
         .prefetch_related("match_referees__referee")
         .order_by("sequence", "id")
     )
+    if with_reach:
+        attach_reach(t for m in matches for t in (m.home_team, m.away_team) if t is not None)
     cap = stage.league.goal_diff_cap
     return matches, [(title, [_row(m, cap) for m in ms]) for title, ms in _sections(stage, matches)]
 
@@ -133,8 +141,9 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
     def get_context_data(self, **kwargs):
         stage = self.stage
         state = run_state.get_stage_run_state(stage)
-        matches, sections = stage_match_sections(stage)
-        can_schedule = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
+        caps = self.staff.caps(self.league)
+        matches, sections = stage_match_sections(stage, with_reach=Cap.TEAMS_REACH_VIEW in caps)
+        can_schedule = Cap.SCHEDULE_EDIT in caps
         # Auto-place lands here (#376): its one-shot report sits above the match list.
         # Only a GET consumes it: a HEAD (link preview, uptime check) must not eat the report.
         report = (

@@ -7,6 +7,7 @@ Mutations need ``referees.manage``; a conflict's ``reason`` is host-only
 from functools import cached_property
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.http import Http404
@@ -17,7 +18,7 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
-from core.default_roles import grant_default_roles
+from core.default_roles import assignable_keys, grant_default_roles
 from core.forms.referee import (
     RefereeConflictAddForm,
     RefereeConflictReasonForm,
@@ -39,12 +40,14 @@ from core.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
-    league_cleaner,
+    leagues_cleaner,
     resolve_filters,
 )
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.views.join import join_link
+from core.views.join import join_links, link_role_ticks
+from core.volunteer_requests import add_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
+from soccer.conflict_alerts import notify_new_conflicts, referee_notices
 from soccer.conflicts import KIND_NOTE, conflict_map
 from soccer.models import Referee, RefereePlanSettings
 from soccer.past_events import counts_for
@@ -83,10 +86,11 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         return FilterSpec(
             key="referees",
             fields={
-                "league": league_cleaner(self.tournament),
+                "league": leagues_cleaner(self.tournament),
                 "q": clean_text,
                 "status": lambda raw: raw if raw in STATUS_LABELS else None,
             },
+            multi=frozenset({"league"}),
         )
 
     @cached_property
@@ -112,7 +116,7 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             referees = referees.order_by("last_name", "first_name", "id")
         values = self.filter_state.values
         if "league" in values:
-            referees = referees.filter(league_eligibilities__league=values["league"])
+            referees = referees.filter(league_eligibilities__league__in=values["league"]).distinct()
         if "q" in values:
             # Every word must appear in the first or last name, so "Mia Schulz" and
             # "Schulz, Mia" both find her.
@@ -141,21 +145,34 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         )
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
             ctx["host_join_panel"] = True
-            ctx["join_link"] = join_link(self.request, self.tournament)
+            ctx["join_links"] = join_links(self.request, self.tournament, only_active=False)
+            allowed = assignable_keys(self.request.user, self.tournament)
+            ctx["new_link_ticks"] = link_role_ticks(
+                self.tournament, self.request.user, allowed=allowed
+            )
+            for entry in ctx["join_links"]:
+                entry["ticks"] = link_role_ticks(
+                    self.tournament, self.request.user, entry["link"], allowed=allowed
+                )
             # A requester may have joined meanwhile (join link, a host linking them).
             already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
-            ctx["volunteer_requests"] = (
+            ctx["volunteer_requests"] = add_role_ticks(
+                self.request.user,
+                self.tournament,
+                self.staff,
                 self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
                 .annotate(already_referee=already_referee)
-                .select_related("user")
-                .prefetch_related("leagues")
-                .order_by("created_at", "id")
+                .select_related("user", "join_link")
+                .prefetch_related("leagues", "can_leagues")
+                .order_by("created_at", "id"),
             )
         return ctx
 
 
-class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
-    template_name = "referee/detail.html"
+class RefereeReadonlyPage(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
+    """What anyone without ``referees.manage`` sees on a referee's page."""
+
+    template_name = "referee/readonly.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -165,31 +182,27 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
             elig.league for elig in referee.league_eligibilities.select_related("league")
         ]
         # Availability is private: roster managers and the referee themself only (#198).
-        manages = Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
-        ctx["can_see_availability"] = manages or (
+        ctx["can_see_availability"] = (
             self.request.user.is_authenticated and referee.user_id == self.request.user.pk
         )
-        if ctx["can_see_availability"]:
-            ctx["availability"] = referee.availability.order_by("starts_at")
-        if manages:
-            ctx["past_events"] = counts = counts_for(referee)
-            # A stored number that differs from our records: ask which to take, never replace.
-            ctx["past_events_choices"] = (
-                [counts.suggested]
-                if referee.past_events is not None
-                and counts.suggested is not None
-                and counts.suggested != referee.past_events
-                else []
-            )
-            ctx["derived_conflicts"] = derived_conflicts(self.tournament, referee)
-            ctx["can_see_reasons"] = can_see_reasons = self.staff_sees_reasons()
-            ctx["conflicts"] = referee.conflicts.select_related("team__league").order_by(
-                "team__league__order", "team__league__abbrev", "team__name", "id"
-            )
-            ctx["conflict_form"] = RefereeConflictAddForm(
-                referee=referee, can_see_reasons=can_see_reasons
-            )
         return ctx
+
+
+class RefereeDetailView(PublicOrMemberMixin, _RefereeScopedMixin, View):
+    """The one page of a referee (DET-1): the edit form, with everything the old detail page held
+    (past events, conflicts, hours, schedule), for whoever may manage referees; the read-only
+    rendering for anyone else who may see the tournament."""
+
+    def check_write_permission(self):
+        if Cap.REFEREES_MANAGE not in self.staff.caps(None, Sport.SOCCER):
+            raise PermissionDenied
+
+    def _page(self, request, *args, **kwargs):
+        if Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER):
+            return RefereeEditPage.as_view()(request, *args, **kwargs)
+        return RefereeReadonlyPage.as_view()(request, *args, **kwargs)
+
+    get = post = _page
 
 
 class RefereePastEventsView(
@@ -288,6 +301,7 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx["conflict_notices"] = referee_notices(ctx["referee"])
         ctx["notify"] = own_toggle(self.request.user, self.tournament)
         ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
         ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
@@ -324,8 +338,8 @@ class _RefereeFormMixin(
                 form.save_initial_availability(self.object)
                 form.record_notification_choice(self.object)
                 if self.object.user_id not in (None, before):
-                    # An existing account was linked just now: it gets the non-committee
-                    # defaults the person saving may grant; this form offers no role choice.
+                    # An existing account gets the chosen roles the saving actor may grant,
+                    # or non-committee defaults when the role tick list was not posted.
                     # Grant after conflict sync so a confirm-only post grants nothing, and
                     # inside the block so a failed save leaves neither link nor grants.
                     grant_default_roles(
@@ -334,12 +348,14 @@ class _RefereeFormMixin(
                         self.object.user,
                         actor=self.request.user,
                         granted_by=self.request.user,
-                        skip_committee=True,
+                        keys=form.chosen_roles,
+                        skip_committee=form.chosen_roles is None,
                     )
         except UnassignNeedsConfirmation as exc:
             # Nothing was saved: show the matches and ask before unassigning.
             form.ask_unassign(exc)
             return self.render_to_response(self.get_context_data(form=form))
+        notify_new_conflicts(self.tournament)
         return redirect(self.get_success_url())
 
     def get_success_url(self):
@@ -357,12 +373,44 @@ class RefereeCreateView(_RefereeFormMixin, CreateView):
         return "New referee"
 
 
-class RefereeUpdateView(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
+class RefereeEditPage(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
+    """The manager's rendering of a referee's page (see ``RefereeDetailView``)."""
+
     def get_object(self, queryset=None):
         return self.referee
 
     def get_form_title(self):
-        return f"Edit referee: {_full_name(self.object)}"
+        return _full_name(self.object)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        referee = self.object
+        ctx["referee"] = referee
+        ctx["past_events"] = counts = counts_for(referee)
+        # A stored number that differs from our records: ask which to take, never replace.
+        ctx["past_events_choices"] = (
+            [counts.suggested]
+            if referee.past_events is not None
+            and counts.suggested is not None
+            and counts.suggested != referee.past_events
+            else []
+        )
+        ctx["derived_conflicts"] = derived_conflicts(self.tournament, referee)
+        ctx["can_see_reasons"] = can_see_reasons = self.staff_sees_reasons()
+        ctx["conflicts"] = referee.conflicts.select_related("team__league").order_by(
+            "team__league__order", "team__league__abbrev", "team__name", "id"
+        )
+        ctx["conflict_form"] = RefereeConflictAddForm(
+            referee=referee, can_see_reasons=can_see_reasons
+        )
+        return ctx
+
+
+class RefereeUpdateView(RefereeEditPage):
+    """The old edit URL: a visit goes to the referee's one page; a post still saves."""
+
+    def get(self, request, *args, **kwargs):
+        return redirect(self.with_next(self.referee_detail_url()))
 
 
 class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):

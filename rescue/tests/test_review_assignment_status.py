@@ -1068,3 +1068,18 @@ def test_file_serve_reviewer_of_other_league_or_judge_denied(client, settings, t
 
     client.logout()
     assert client.get(url).status_code == 404
+
+
+def test_several_blocks_and_reviewers_give_one_assignment_each(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    blocks = [RescueReviewBlockFactory(league=league) for _ in range(2)]
+    reviewers = [RescueDocumentReviewerFactory(league=league) for _ in range(2)]
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    payload = {
+        "action": "add",
+        "review_block": [b.pk for b in blocks],
+        "reviewer": [r.pk for r in reviewers],
+    }
+    client.post(_assignments_url(tournament, league), payload)
+    assert ReviewAssignment.objects.filter(team__isnull=True).count() == 4

@@ -5,6 +5,7 @@ from django.urls import URLResolver, get_resolver, reverse
 from core import mixins
 from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
+from core.views.volunteer_peers import _PeerRolesGate
 from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from rescue.portal import TeamPortalMixin
 from rescue.review import _ReviewerOrHostRequiredMixin
@@ -35,6 +36,7 @@ GATES = (
     MatchEditAccessMixin,
     _ReviewerOrHostRequiredMixin,
     _VolunteerRequestDeciderMixin,
+    _PeerRolesGate,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -135,7 +137,6 @@ EXPECTED_GATES = {
         "materials:use_standard",
         "materials:import_teams",
         "materials:submissions",
-        "materials:team_portal_create",
         "materials:config",
         "materials:config_wide",
         "materials:delete",
@@ -167,7 +168,6 @@ EXPECTED_GATES = {
         "rescue:reservation_list",
         "rescue:reservation_slot_delete",
         "rescue:reservation_slots",
-        "rescue:team_portal_create",
     },
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
         "materials:cabinet_browse",
@@ -304,7 +304,6 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
         "tournament:volunteer_create",
         "tournament:volunteer_delete",
-        "tournament:volunteer_detail",
         "tournament:volunteer_edit",
         "tournament:volunteer_event_create",
         "tournament:volunteer_event_delete",
@@ -351,6 +350,8 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:contact_kinds",
+        "tournament:contact_kind_delete",
         "materials:results",
         "rescue:team_portal_regenerate",
         "tournament:archive",
@@ -359,7 +360,8 @@ EXPECTED_GATES = {
         "tournament:ical_link_revoke",
         "tournament:ical_link_rotate",
         "tournament:schedule_settings",
-        "tournament:referee_join_code",
+        "tournament:join_link_action",
+        "tournament:join_link_create",
         "tournament:setup",
         "tournament:setup_checklist_toggle",
         "tournament:setup_days",
@@ -373,12 +375,16 @@ EXPECTED_GATES = {
         "tournament:setup_move",
         "tournament:stage_series",
         "tournament:join_settings",
+        "tournament:join_warning_done",
         "tournament:setup_breaks_add",
         "tournament:notification_reminders",
         "tournament:setup_reminders",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",
+    },
+    "_PeerRolesGate": {
+        "tournament:volunteer_peer_roles",
     },
     "LoginRequiredMixin": {
         "core:my_team_calendar",

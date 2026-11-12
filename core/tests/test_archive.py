@@ -490,6 +490,10 @@ COMMANDS = {
         "allowed: reads archive state itself: it plans nothing for an archived tournament and "
         "drops its queued mail (core/tests/test_notifications_outbox.py)"
     ),
+    "backfill_activity_tags": (
+        "allowed: only rewrites tags on log entries, no tournament row changes "
+        "(core/tests/test_activity_backfill.py)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"

@@ -98,6 +98,7 @@ _SETTINGS_SECTIONS = (
             "show_join_link_to_members",
             "accept_volunteer_requests",
             "volunteers_may_decide_requests",
+            "referees_may_decide_requests",
             "default_roles",
             "default_roles_for_self_added",
         ),
@@ -116,6 +117,7 @@ _SETTINGS_FIELDS = [
     "show_join_link_to_members",
     "accept_volunteer_requests",
     "volunteers_may_decide_requests",
+    "referees_may_decide_requests",
     "default_roles_for_self_added",
 ]
 
@@ -139,6 +141,11 @@ class TournamentSettingsForm(forms.ModelForm):
         labels = {
             **_DAY_WINDOW_LABELS,
             "accept_volunteer_requests": "Show volunteer application on tournament page",
+            "volunteers_may_decide_requests": (
+                "Other volunteers may accept or decline volunteer requests"
+            ),
+            "referees_may_decide_requests": "Referees may accept or decline volunteer requests",
+            "show_join_link_to_members": "Show the referee join link to members",
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
@@ -164,7 +171,7 @@ class TournamentSettingsForm(forms.ModelForm):
         choices=[
             (
                 sport.value.title(),
-                [(key, role.label) for key, role in ROLES.items() if role.sport == sport],
+                [(key, role.display_label) for key, role in ROLES.items() if role.sport == sport],
             )
             for sport in Sport
             if any(role.sport == sport for role in ROLES.values())

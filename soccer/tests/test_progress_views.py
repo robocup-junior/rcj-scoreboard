@@ -248,11 +248,15 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     for sequence in range(1, 11):
         MatchFactory(stage=stage, group=1, sequence=sequence)
     scorer_client.get(progress_url(stage))
-    # Includes reviewer rows (#402), the to-do engine's fixed load (#386) and one query for
-    # the hand-in links to-do (R52), one for the team-overlap to-do (warning registry), one
-    # for the items without a rubric (P-M11), one for the items without a deadline (P-M6') and
-    # one for withdrawn teams (P-D4).
-    with django_assert_max_num_queries(43):
+    # 32 plus the to-do engine's fixed load (stage steps only) for the Next button (#386),
+    # plus 1: the shell looks up reviewer rows whenever the tournament has a soccer league (#402),
+    # plus 1: the teams' Discord/phone for "Reach team" (#384),
+    # plus 1: the hand-in links to-do (R52),
+    # plus 1: the team-overlap to-do (warning registry),
+    # plus 1: the items without a rubric (P-M11),
+    # plus 1: the items without a deadline (P-M6'),
+    # plus 1: withdrawn teams with open matches (P-D4).
+    with django_assert_max_num_queries(45):
         scorer_client.get(progress_url(stage))
 
 

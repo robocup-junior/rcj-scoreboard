@@ -1,4 +1,4 @@
-{% load tz %}
+{% load tz reach_tags %}
 <h1 class="h3 mb-3">
   <span class="lg-code">{{ match.long_label }}</span>
   {{ match.stage.league.name }} · {{ match.stage.name }}
@@ -12,3 +12,4 @@
   <span class="mx-2 text-muted">vs</span>
   <span class="fw-semibold">{{ match.away_label }}</span>
 </div>
+{% team_reach match.home_team %}{% team_reach match.away_team %}

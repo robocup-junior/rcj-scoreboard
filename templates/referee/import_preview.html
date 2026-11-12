@@ -36,6 +36,9 @@
 <form id="import-form" method="post" action="{% url 'tournament:referee_import_confirm' slug=tournament.slug %}">
   {% csrf_token %}
   <input type="hidden" name="preview_id" value="{{ preview_id }}">
+  {% if not has_errors and importable %}
+    {% include "_role_ticks.html" with ticks=role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="import-role" legend="Roles for referees with a login email" intro="Given to each referee whose login email links to an account, now or at their first login. The default is every role except host. Untick any to leave it out." %}
+  {% endif %}
   {% if overwrites %}
     <div class="confirm-box">
       <h3>&#9888; {{ overwrites|length }} referee{{ overwrites|length|pluralize }} already exist{{ overwrites|length|pluralize:"s," }} and will be overwritten</h3>

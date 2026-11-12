@@ -1,0 +1,20 @@
+{% if contacts %}
+<details class="team-reach">
+  <summary>Reach team <span class="team-reach-name">{{ team.name }}</span></summary>
+  <ul class="team-reach-list">
+    {% for c in contacts %}
+      <li>
+        <span class="team-reach-who">{{ c.name|default:c.get_kind_display }} <span class="text-muted">({{ c.get_kind_display|lower }})</span></span>
+        {% if c.phone %}
+          <a href="tel:{{ c.phone }}" aria-label="Call {{ team.name }} {{ c.kind }} {{ c.name }}">{{ c.phone }}</a>
+          <a href="https://wa.me/{{ c.phone|slice:'1:' }}" rel="noopener noreferrer" target="_blank" aria-label="WhatsApp {{ team.name }} {{ c.kind }} {{ c.name }} (opens in a new tab)">WhatsApp</a>
+        {% endif %}
+        {% if c.discord_handle %}
+          <span class="team-reach-discord">Discord <code>{{ c.discord_handle }}</code></span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-copy="{{ c.discord_handle }}" aria-label="Copy Discord handle of {{ team.name }} {{ c.kind }} {{ c.name }}">Copy</button>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}

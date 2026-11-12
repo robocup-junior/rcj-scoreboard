@@ -139,7 +139,7 @@ def test_field_round_trips_a_list_through_the_text_box():
 
 
 def _team_data(**overrides):
-    return {"name": "Robo Wölfe", "country": "DE", "start_number": "", "seed": "", **overrides}
+    return {"name": "Robo Wölfe", "start_number": "", "seed": "", **overrides}
 
 
 @pytest.fixture
@@ -213,7 +213,7 @@ def test_team_form_shows_stored_regions_home_first_and_others_selected(league):
     assert form["other_regions"].value() == ["germany", "japan"]
     html = str(form["home_region"]) + str(form["other_regions"])
     assert "Home region" in form["home_region"].label
-    assert "<select" in html and "multiple" in html
+    assert "data-picklist" in html and 'name="other_regions"' in html
 
 
 def test_team_form_edit_replaces_the_stored_list(league):

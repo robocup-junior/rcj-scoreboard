@@ -11,7 +11,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from core.regions import REGIONS, region_choices
-from core.widgets import SelectListMultiple
+from core.widgets import PickList
 
 MAX_ORGANIZATIONS = 10
 ORGANIZATION_MAX_LENGTH = 120
@@ -173,10 +173,8 @@ def add_regions_fields(form, instance_regions) -> None:
         label="Other regions",
         choices=choices,
         initial=list(instance_regions[1:]),
-        widget=SelectListMultiple(attrs={"size": 6}),
-        help_text=(
-            f"Optional. Hold Ctrl or Cmd to pick several; at most {MAX_REGIONS} regions in all."
-        ),
+        widget=PickList(rows=6),
+        help_text=(f"Optional. Tick any number; at most {MAX_REGIONS} regions in all."),
     )
 
 

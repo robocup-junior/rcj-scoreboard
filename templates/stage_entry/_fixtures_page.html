@@ -32,9 +32,9 @@
         from outside to bring it in, or drag a team to a slot.{% else %}The teams of this stage.{% endif %}
       </p>
       {% if fx.teams %}
-        <div data-select-list id="fx-team-list" class="fx2-teamlist">
+        <div data-picklist data-pl-no-clear id="fx-team-list" class="fx2-teamlist">
           {% for t in fx.teams %}
-            <div class="fx2-team" data-team="{{ t.team.pk }}" data-state="{{ t.state }}" data-base="{% if t.base %}1{% endif %}"
+            <div class="fx2-team" data-pl-row data-team="{{ t.team.pk }}" data-state="{{ t.state }}" data-base="{% if t.base %}1{% endif %}"
                  {% if fx.editable %}draggable="true"{% endif %}>
               <input type="checkbox" id="fx-team-{{ t.team.pk }}" {% if t.checked %}checked{% endif %}
                      {% if not fx.editable %}disabled{% endif %} aria-label="{{ t.team.name }} plays in this stage">

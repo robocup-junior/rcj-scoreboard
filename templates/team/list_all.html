@@ -18,13 +18,27 @@
       <strong>CSV import:</strong> one row per team. Only <code>name</code> is required; a school or
       club (<code>organizations</code>) and contacts are optional, and other columns are ignored.
       {% for league, teams, league_caps in teams_by_league %}{% if "league.configure" in league_caps %}
-        {% if forloop.first %}<a href="{% url 'tournament:team_import_example' slug=tournament.slug abbrev=league.abbrev %}">See an example to copy</a>. Import into:{% endif %}
-        <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+        {% if forloop.first %}<a href="{% url 'tournament:team_import_example' slug=tournament.slug abbrev=league.abbrev %}">See an example to copy</a>.<br>{% endif %}
+        <a class="btn btn-outline-secondary btn-sm mt-1" href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV into {{ league.abbrev }}</a>
       {% endif %}{% endfor %}
     </div>
   </div>
 {% endif %}
 {% include "_saved_filter_bar.html" with controls="team/_filter_controls.html" %}
+{% if "tournament.settings" in caps %}<a class="btn btn-outline-secondary btn-sm mb-3 me-2" href="{% url 'tournament:contact_kinds' slug=tournament.slug %}">Contact kinds</a>{% endif %}
+{% if addable_leagues %}
+  <details class="mb-3 d-inline-block" data-new-team-picker>
+    <summary class="btn btn-primary btn-sm" style="list-style:none">New team</summary>
+    <div class="panel mt-2" role="group" aria-label="Pick the league of the new team">
+      <div class="panel-body">
+        <p class="mb-2">Which league is the new team in?</p>
+        <ul class="list-unstyled mb-0">
+          {% for lg in addable_leagues %}<li><a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}">{{ lg.abbrev }} · {{ lg.name }}</a></li>{% endfor %}
+        </ul>
+      </div>
+    </div>
+  </details>
+{% endif %}
 {% if teams_by_league %}
   {% for league, teams, league_caps in teams_by_league %}
     <div class="panel mb-3">
@@ -44,12 +58,12 @@
           </div>
         {% endif %}
       </div>
+      {% if not teams %}<div class="panel-empty">No teams in this league yet.</div>{% else %}
       <div class="table-wrap">
       <table class="table table-sm align-middle mb-0 stack">
         <thead>
           <tr>
             <th scope="col">Name</th>
-            <th scope="col">Country</th>
             <th scope="col" class="text-end">Start #</th>
             <th scope="col" class="text-end">Seed</th>
             {% if "teams.affiliation.view" in league_caps %}<th scope="col">School / region</th>{% endif %}
@@ -64,11 +78,6 @@
           {% for team in teams %}
             <tr>
               <td class="stack-title"><a href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">{{ team.name }}</a></td>
-              <td data-label="Country">
-                {% if team.country %}
-                  <span title="{{ team.country.name }}">{{ team.country.code }}</span>
-                {% endif %}
-              </td>
               <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
               <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
               {% if "teams.affiliation.view" in league_caps %}<td data-label="School / region">{% for org in team.organizations %}<div>{{ org }}</div>{% endfor %}{% if team.regions %}<small class="text-muted">{{ team.regions|region_names }}</small>{% endif %}{% if not team.organizations and not team.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
@@ -110,6 +119,7 @@
         </tbody>
       </table>
       </div>
+      {% endif %}
     </div>
   {% endfor %}
 {% elif chips %}
@@ -120,12 +130,7 @@
   <div class="panel">
     <div class="panel-empty">
       No teams yet.
-      {% if addable_leagues %}
-        Add one to a league:
-        {% for lg in addable_leagues %}
-          <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}">New {{ lg.abbrev }} team</a>{% if not forloop.last %} ·{% endif %}
-        {% endfor %}
-      {% elif "tournament.leagues.manage" in caps %}
+      {% if "tournament.leagues.manage" in caps %}
         <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create a league</a>
         first, then add teams to it from the league page.
       {% endif %}

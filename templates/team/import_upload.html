@@ -25,7 +25,7 @@
   <table class="table table-sm small mb-2">
     <tbody>
       <tr><td style="width: 34%"><strong>name</strong></td><td>Required. The team name.</td></tr>
-      <tr><td><strong>country</strong></td><td>Optional. Two-letter country code, e.g. <code>DE</code>, <code>SK</code>, <code>JP</code>. New teams without one get the country of the tournament's region, if it has just one; otherwise it is required.</td></tr>
+      <tr><td><strong>country</strong></td><td>Optional, old files only. A two-letter country code that matches an RCJ region (e.g. <code>DE</code> for Germany) becomes the team's region when the <code>regions</code> column is blank; any other code is ignored with a warning. Teams have no Country field any more.</td></tr>
       <tr><td><strong>seed</strong>, <strong>start_number</strong></td><td>Optional whole numbers. Start numbers must be unique in the league.</td></tr>
       <tr><td><strong>organizations</strong> (or <strong>organization</strong>)</td><td>Optional. Schools or clubs, separated by a semicolon. Blank leaves an existing team's list alone. Staff only, never shown publicly.</td></tr>
       <tr><td><strong>regions</strong></td><td>Optional. RCJ regions by name or code, separated by <code>;</code>, e.g. <code>Germany; new-zealand</code>. The first is the home region. Anything not on the region list is an error. Blank leaves an existing team's regions alone.</td></tr>
@@ -34,6 +34,10 @@
       <tr><td><strong>contact_kind</strong></td><td><code>mentor</code> or <code>member</code>.</td></tr>
       <tr><td><strong>contact_name</strong></td><td>Optional.</td></tr>
       <tr><td><strong>contact_email</strong></td><td>Required for a contact. Each address once per team.</td></tr>
+      <tr><td><strong>contact_discord</strong></td><td>Optional Discord username, e.g. <code>juergen.m</code>. Needs <code>contact_consent</code> = <code>yes</code>. Staff only (organizers, committees, admins, scorekeepers). Blank keeps the stored value on re-import.</td></tr>
+      <tr><td><strong>contact_phone</strong></td><td>Optional phone / WhatsApp number with country code, e.g. <code>+49 151 2345678</code> (<code>0049</code> also works). Needs <code>contact_consent</code> = <code>yes</code>. Blank keeps the stored value on re-import.</td></tr>
+      <tr><td><strong>contact_consent</strong></td><td><code>yes</code> if the contact agreed that staff may store their Discord handle and phone. Required for either. <code>no</code> removes a stored handle, phone and consent. Recorded as given by this import.</td></tr>
+      <tr><td><strong>contact_keep</strong></td><td><code>yes</code> if the contact also agreed to keep them after the tournament is archived; otherwise they are deleted on archive. Needs <code>contact_consent</code> = <code>yes</code>.</td></tr>
     </tbody>
   </table>
   <p class="small mb-1">

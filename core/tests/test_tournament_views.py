@@ -328,7 +328,7 @@ class TestTournamentCreateView:
         kwargs = {"slug": created.slug, "abbrev": league.abbrev}
         urls = [
             reverse("tournament:field_create", kwargs=kwargs),
-            reverse("tournament:referee_edit", kwargs={"slug": created.slug, "pk": referee.pk}),
+            reverse("tournament:referee_detail", kwargs={"slug": created.slug, "pk": referee.pk}),
             reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
         ]
         for url in urls:
@@ -512,7 +512,7 @@ class TestTournamentUpdateView:
             == 302
         )
         tournament.refresh_from_db()
-        assert tournament.join_code is None
+        assert not tournament.join_links.exists()
 
     def test_crafted_region_is_ignored(self, host_client, tournament, url):
         original_region = tournament.region

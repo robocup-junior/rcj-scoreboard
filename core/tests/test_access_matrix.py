@@ -36,11 +36,12 @@ from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
+from core.contact_kinds import add_kind
 from core.event_categories import add_category
 from core.field_types import add_type as add_field_type
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, Mailing, TeamEvent
+from core.models import JoinLink, League, Mailing, TeamEvent
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -202,7 +203,6 @@ SOCCER_ONLY = frozenset(
         "materials:reset_item",
         "materials:item_files",
         "materials:item_files_wide",
-        "materials:team_portal_create",
         "materials:review_config",
         "materials:review_assignments",
         "materials:review_status",
@@ -263,6 +263,8 @@ CAPABILITIES = {
         Cap.SCHEDULE_VIEW, None, post=Cap.TOURNAMENT_SETTINGS
     ),
     "tournament:event_category_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:contact_kinds": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:contact_kind_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:event_plan": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:event_probe": CapabilityRule(Cap.SCHEDULE_EDIT, None),
@@ -291,7 +293,8 @@ CAPABILITIES = {
     "tournament:notification_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_reminders": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_reminders": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:referee_join_code": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_link_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_link_action": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:todo_dismiss": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:todo_restore": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
@@ -335,6 +338,7 @@ CAPABILITIES = {
     "tournament:field_names_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:stage_series": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:join_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_warning_done": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:field_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
@@ -377,7 +381,6 @@ CAPABILITIES = {
         for name in (
             "list",
             "create",
-            "detail",
             "edit",
             "delete",
             "import",
@@ -461,7 +464,6 @@ CAPABILITIES = {
     "materials:item_files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:item_files_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
-    "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:config_wide": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
@@ -483,7 +485,6 @@ CAPABILITIES = {
     "rescue:cabinet_everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:cabinet_sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "materials:cabinet_browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
-    "rescue:team_portal_create": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:cabinet_file": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:document_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:survey_list": CapabilityRule(Cap.TEAM_RESOURCES, None),
@@ -544,9 +545,12 @@ PUBLIC = frozenset(
 )
 
 # Public pages whose POST is gated inline on a capability in the page's league (they do not use
-# ``required_caps``). Anyone lacking it, a visitor included, gets a 403.
+# ``required_caps``). Anyone lacking it, a visitor included, gets a 403. A value may be
+# ``(cap, sport)`` when the cap is read in one sport.
 PUBLIC_POST = {
     "rescue:stage_ranking": Cap.LEAGUE_CONFIGURE,
+    # The referee page is the edit form for whoever holds referees.manage (DET-1).
+    "tournament:referee_detail": (Cap.REFEREES_MANAGE, SOCCER),
     # One page per field (DET-1): everyone who may see the tournament reads it, a save needs this.
     "tournament:field_detail": Cap.TOURNAMENT_FIELDS_MANAGE,
     "tournament:field_detail_all": Cap.TOURNAMENT_FIELDS_MANAGE,
@@ -695,12 +699,27 @@ EXCEPTIONS: dict[str, Rule] = {
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:volunteer_request_decide": Rule(
-        lambda c, w: any(
-            {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
-            for sport in (SOCCER, RESCUE)
+        lambda c, w: (
+            c.referee_linked
+            or any(
+                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
+                for sport in (SOCCER, RESCUE)
+            )
         ),
-        "organizers, or a committee (the world's request names no league); other volunteers are "
+        "organizers, a committee (the world's request names no league), or a referee of the "
+        "tournament (Q11, referees_may_decide_requests is on by default); other volunteers are "
         "tested in test_volunteer_request_views.py",
+    ),
+    "tournament:volunteer_peer_roles": Rule(
+        lambda c, w: (
+            c.referee_linked
+            or any(
+                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
+                for sport in (SOCCER, RESCUE)
+            )
+        ),
+        "organizers, a committee, or a referee of the tournament (referees_may_decide_requests is on "
+        "by default); other volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_request": Rule(
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
@@ -894,6 +913,7 @@ class World:
     inspection_checklist: object
     event_category: object  # a custom (deletable) event category
     field_type: object  # a custom (deletable) field type
+    contact_kind: object  # a custom (deletable) contact kind
 
 
 def _team_event(tournament, league, team):
@@ -927,7 +947,7 @@ def _material_file(league, team):
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     tournament = TournamentFactory(is_public=public)
-    tournament.rotate_join_code()  # for the root-mounted /join/<code>/ route
+    JoinLink.create_for(tournament)  # for the root-mounted /join/<code>/ route
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
 
@@ -1034,6 +1054,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         inspection_checklist=InspectionChecklistFactory(tournament=tournament),
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
+        contact_kind=add_kind(tournament, "Coach"),
     )
 
 
@@ -1045,8 +1066,10 @@ _PK_KINDS = [
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
     ("/referees/requests/<int:pk>/", "volunteer_request"),
+    ("/referees/join-links/<int:pk>/", "join_link"),
     ("/event-categories/<int:pk>/", "event_category"),
     ("/field-types/<int:pk>/", "field_type"),
+    ("/contact-kinds/<int:pk>/", "contact_kind"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -1105,6 +1128,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
             "volunteer_request": world.volunteer_request,
+            "join_link": world.tournament.join_links.get(),
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
             "item": world.material_file.document.config,
@@ -1112,6 +1136,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "event_category": world.event_category,
             "field_type": world.field_type,
             "inspection_checklist": world.inspection_checklist,
+            "contact_kind": world.contact_kind,
         }[kind].pk
 
     def file_pk():
@@ -1269,6 +1294,8 @@ def _gate_outcome(
         return Outcome.NOT_FOUND
     if klass == "public":
         inline = PUBLIC_POST.get(route.name) if method != "GET" else None
+        if isinstance(inline, tuple):  # (cap, the sport it is read in)
+            inline, sport = inline
         if inline and inline not in caller.caps(sport):
             return Outcome.FORBIDDEN
         return Outcome.ALLOW
@@ -1659,7 +1686,9 @@ def _global_kwargs(route: Route, world: World) -> dict:
     values = {
         "kind": "blank",
         "pk": world.shortlink.pk,
-        "code": world.tournament.join_code if "join" in route.pattern else world.shortlink.code,
+        "code": world.tournament.join_links.get().code
+        if "join" in route.pattern
+        else world.shortlink.code,
         "token": world.email.tracking_token,
         "link_key": "none",
         "object_id": 1,

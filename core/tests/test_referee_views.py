@@ -80,11 +80,14 @@ def assigned_league(tour, referee):
 def test_mutation_views_are_host_only(client_for, tour, referee, window, name, kind):
     kwargs = {"referee": {"pk": referee.pk}, "window": {"pk": referee.pk, "aid": window.pk}}
     url = _url(name, tour, **kwargs.get(kind, {}))
-    assert_access(client_for, url, anon="login", scorer=403, host=200)
+    # The edit URL only forwards to the referee's one page (DET-1).
+    assert_access(
+        client_for, url, anon="login", scorer=403, host=302 if name == "referee_edit" else 200
+    )
     assert_access(client_for, url, method="post", data=_window_data(tour), scorer=403)
     assert RefereeAvailability.objects.filter(pk=window.pk).exists()
     if name in ("referee_edit", "referee_delete"):
-        assert b"Lovelace" in client_for("host").get(url).content
+        assert b"Lovelace" in client_for("host").get(url, follow=True).content
 
 
 @pytest.mark.parametrize("next_value", [BACK, "https://evil.com"])
@@ -303,3 +306,45 @@ def test_referee_create_saves_optional_availability_atomically(host_client, tour
     assert response.status_code == 302
     referee = tournament.referees.get(first_name="New")
     assert referee.availability.get().starts_at == _local(tournament, day, 9)
+
+
+def test_the_edit_url_forwards_to_the_one_page_and_keeps_next(host_client, tour, referee):
+    response = host_client.get(_url("referee_edit", tour, pk=referee.pk), {"next": BACK})
+    assert response.status_code == 302
+    assert response.url == f"{_url('referee_detail', tour, pk=referee.pk)}?{BACK_ENCODED}"
+
+
+def test_the_one_page_holds_every_link_the_old_detail_page_had(host_client, tour, window):
+    referee = window.referee
+    page = host_client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    assert 'name="first_name"' in page  # the edit form is the page
+    assert _url("referee_delete", tour, pk=referee.pk) in page
+    assert _url("referee_matches", tour, pk=referee.pk) in page
+    assert "Show on the referee calendar" in page
+    assert 'id="conflicts"' in page
+
+
+def test_the_one_page_saves_on_post(host_client, tour, referee):
+    response = host_client.post(
+        _url("referee_detail", tour, pk=referee.pk),
+        {"first_name": "Renamed", "last_name": "Person", "active": "on"},
+    )
+    assert response.status_code == 302
+    referee.refresh_from_db()
+    assert referee.first_name == "Renamed"
+
+
+@pytest.mark.parametrize("who", ["anon", "viewer", "scorer"])
+def test_without_the_capability_the_page_is_read_only(client_for, tour, referee, who):
+    client = client_for(who)
+    page = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    assert "Lovelace" in page
+    assert 'name="first_name"' not in page and "Delete" not in page
+    assert _url("referee_matches", tour, pk=referee.pk) in page
+    response = client.post(
+        _url("referee_detail", tour, pk=referee.pk),
+        {"first_name": "X", "last_name": "Y", "active": "on"},
+    )
+    assert response.status_code in (302, 403, 404)  # never a save
+    referee.refresh_from_db()
+    assert referee.first_name != "X"

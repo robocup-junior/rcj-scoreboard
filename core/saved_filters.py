@@ -23,6 +23,8 @@ class FilterSpec:
 
     key: str
     fields: dict[str, Callable[[str], object | None]]
+    #: Fields that take several values (``?cat=a&cat=b``); they are joined with commas.
+    multi: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -37,7 +39,10 @@ def _clean(spec: FilterSpec, raw_values) -> tuple[dict, dict]:
     """Return ``(cleaned values, the raw strings they came from)``; invalid or empty ones drop."""
     values, raws = {}, {}
     for name, cleaner in spec.fields.items():
-        raw = raw_values.get(name)
+        if name in spec.multi and hasattr(raw_values, "getlist"):
+            raw = ",".join(v.strip() for v in raw_values.getlist(name) if isinstance(v, str))
+        else:
+            raw = raw_values.get(name)
         if not isinstance(raw, str):
             continue
         raw = raw.strip()
@@ -114,6 +119,56 @@ def league_cleaner(tournament) -> Callable[[str], League | None]:
     return clean
 
 
+def leagues_cleaner(tournament) -> Callable[[str], list[League] | None]:
+    """Cleaner for a comma list of league ids (a ``multi`` field); ids outside ``tournament``
+    drop, and none left cleans to None. The value is the leagues in tournament order."""
+
+    def clean(raw: str) -> list[League] | None:
+        ids = [int(t) for t in raw.split(",") if t.strip().isdigit() and len(t.strip()) < 19]
+        if not ids:
+            return None
+        leagues = list(
+            League.objects.filter(tournament=tournament, pk__in=ids)
+            .select_related("inspection_profile")
+            .order_by("order", "abbrev")
+        )
+        return leagues or None
+
+    return clean
+
+
+def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) -> list[dict]:
+    """One chip per active field, ``active`` mapping field -> ``(label, text, raw GET value)``.
+
+    A ``multi`` field's ``text`` is a list of ``(value, text)`` pairs and its raw value the
+    comma list: it gets one chip per value, and a chip's remove link drops just that value.
+
+    A chip's remove link carries every other active value and the emptied field, so the request
+    still names all of the spec's fields (a request carrying any of them is a full choice).
+    ``next_url`` (the validated Back target) rides along so the Back link survives filtering.
+    """
+
+    def link(overrides: dict) -> str:
+        params = {
+            other: overrides.get(other, active[other][2] if other in active else "")
+            for other in spec.fields
+        }
+        if next_url:
+            params["next"] = next_url
+        return "?" + urlencode(params)
+
+    chips = []
+    for name, (label, text, _raw) in active.items():
+        if name in spec.multi:
+            values = [value for value, _ in text]
+            for value, value_text in text:
+                rest = ",".join(v for v in values if v != value)
+                chips.append({"label": label, "text": value_text, "remove_url": link({name: rest})})
+        else:
+            chips.append({"label": label, "text": text, "remove_url": link({name: ""})})
+    return chips
+
+
 def filter_bar_context(
     spec: FilterSpec,
     state: FilterState,
@@ -127,35 +182,32 @@ def filter_bar_context(
     """What ``_saved_filter_bar.html`` needs: ``state``, ``chips`` and ``count_label``.
 
     ``league`` and ``q`` are the fields every list shares; ``choices`` adds one chip per further
-    field, as ``(field, label, {value: text})``, after them. A chip's remove link carries every
-    other active value and the emptied field, so the request still names all of the spec's
-    fields (a request carrying any of them is a full choice). ``next_url`` (the validated Back
-    target) rides along so the Back link survives filtering.
+    field, as ``(field, label, {value: text})``, after them. The chips come from
+    ``filter_chips``: a chip's remove link carries every other active value and the emptied
+    field. ``next_url`` (the validated Back target) rides along so the Back link survives
+    filtering.
     """
     values = state.values
     active = {}  # field -> (label, text, raw GET value)
     if "league" in values:
-        active["league"] = ("League", values["league"].abbrev, str(values["league"].pk))
+        leagues = values["league"]
+        if not isinstance(leagues, (list, tuple)):  # a spec whose league field is single
+            leagues = [leagues]
+        active["league"] = (
+            "League",
+            [(str(lg.pk), lg.abbrev) for lg in leagues],
+            ",".join(str(lg.pk) for lg in leagues),
+        )
     if "q" in values:
         active["q"] = ("Name", values["q"], values["q"])
     for name, label, texts in choices:
         if name in values:
             active[name] = (label, texts[values[name]], values[name])
 
-    chips = []
-    for name, (label, text, _) in active.items():
-        params = {
-            other: active[other][2] if other in active and other != name else ""
-            for other in spec.fields
-        }
-        if next_url:
-            params["next"] = next_url
-        chips.append({"label": label, "text": text, "remove_url": "?" + urlencode(params)})
-
     # "30 referees" unfiltered, "12 of 30 referees" when a filter is active.
     unit = noun if total == 1 else f"{noun}s"
     return {
         "state": state,
-        "chips": chips,
+        "chips": filter_chips(spec, active, next_url),
         "count_label": f"{shown} of {total} {unit}" if values else f"{total} {unit}",
     }

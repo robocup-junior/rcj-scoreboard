@@ -5,12 +5,12 @@
   grouped checkbox list.
 {% endcomment %}
 {% if widget.popover %}<div class="pl-pop" data-pl-popover data-label="{{ widget.popover }}">
-  <button type="button" class="btn btn-sm pl-pop-btn" aria-haspopup="true" aria-expanded="false" data-pl-pop-btn>{{ widget.popover }}: all</button>
-  <div class="pl-pop-panel" data-pl-pop-panel hidden>
+  <button type="button" class="btn btn-sm pl-pop-btn" aria-haspopup="true" aria-expanded="false" data-pl-pop-btn hidden>{{ widget.popover }}: all</button>
+  <div class="pl-pop-panel" data-pl-pop-panel>
 {% endif %}<div{% if widget.attrs.id %} id="{{ widget.attrs.id }}"{% endif %} class="picklist" data-picklist data-group="{{ widget.group_mode }}" data-noun="{{ widget.noun }}" data-search-label="{{ widget.search_label }}" style="--pl-rows:{{ widget.rows }}">
   <div class="pl-scroll" data-pl-scroll>{% for node in widget.tree %}{% include "widgets/_picklist_node.html" with group_mode=widget.group_mode group_name=widget.name %}{% endfor %}
   </div>
 </div>{% if widget.popover %}
-    <div class="pl-pop-foot"><a href="#" data-pl-apply>Apply</a></div>
+    <div class="pl-pop-foot"><button type="submit" class="btn btn-link btn-sm" data-pl-apply>Apply</button></div>
   </div>
 </div>{% endif %}

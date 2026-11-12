@@ -103,11 +103,6 @@ urlpatterns = [
     ),
     # The team portal for every sport. Rescue's own ``rescue/team/...`` links keep working.
     path(
-        "team-portal-access/<int:team_pk>/create/",
-        portal.SoccerTeamPortalCreateView.as_view(),
-        name="team_portal_create",
-    ),
-    path(
         "team/<int:team_pk>/<str:token>/",
         portal.TeamPortalHomeView.as_view(),
         name="team_portal_home",

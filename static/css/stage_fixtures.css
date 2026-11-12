@@ -23,7 +23,7 @@
 @media (max-width: 1000px) { .fx2-boxes { grid-template-columns: 1fr; } }
 .fx2-box .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
 .fx2-box .panel-title { font-size: 1rem; margin: 0; }
-.fx2-box .select-list-tools { padding: 0 1rem; }
+.fx2-box .pl-tools { padding: 0 1rem; }
 
 .fx2-teamlist { max-height: 26rem; overflow: auto; padding: .2rem .6rem .6rem; }
 .fx2-team { display: flex; gap: .45rem; align-items: center; padding: .15rem .4rem; margin: .15rem 0; border-radius: 5px; border: 1px solid var(--line); background: var(--surface); }

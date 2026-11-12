@@ -32,6 +32,7 @@ from core.notifications import upcoming
 from core.notifications.audience import audience
 from core.notifications.outbox import _expand
 from core.notifications.planner import plan_tournament
+from core.picklists import league_options, team_groups
 
 LOG_LIMIT = 300
 Status = OutboundEmail.Status
@@ -161,6 +162,17 @@ class Filters:
 class OutgoingMailsView(_OutgoingScope, TemplateView):
     template_name = "mail/outgoing.html"
 
+    def _teams_by_league(self):
+        """``[(league, [team, ...])]`` of the teams the caller may see, in league order."""
+        grouped = {}
+        for team in (
+            self.mail_teams()
+            .select_related("league")
+            .order_by("league__order", "league__name", "name")
+        ):
+            grouped.setdefault(team.league, []).append(team)
+        return list(grouped.items())
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         now = timezone.now()
@@ -224,17 +236,19 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
             limit=LOG_LIMIT,
             now=now,
             f=f,
-            teams=self.mail_teams().order_by("name"),
-            leagues=self.mail_leagues().order_by("name"),
-            categories=sorted((c, upcoming.category_label(c)) for c in categories),
-            mail_types=OutboundEmail.Kind.choices,
-            statuses=OutboundEmail.Status.choices,
+            pick={
+                "teams": team_groups(self._teams_by_league()),
+                "leagues": league_options(self.mail_leagues().order_by("order", "name")),
+                "categories": sorted((c, upcoming.category_label(c)) for c in categories),
+                "types": list(OutboundEmail.Kind.choices),
+                "statuses": list(OutboundEmail.Status.choices),
+            },
             selected={
-                "team": {str(i) for i in f.team},
-                "league": {str(i) for i in f.league},
-                "category": f.category,
-                "type": f.mail_type,
-                "status": f.status,
+                "team": sorted(f.team),
+                "league": sorted(f.league),
+                "category": sorted(f.category),
+                "type": sorted(f.mail_type),
+                "status": sorted(f.status),
             },
             notifications_off=conf is None or not conf.enabled,
             tz_name=str(tz),
@@ -510,7 +524,11 @@ class OutgoingRedirectView(_MailScopeMixin, View):
 
     def get(self, request, *args, **kwargs):
         url = reverse("tournament:mail_outgoing", kwargs={"slug": self.tournament.slug})
-        query = request.META.get("QUERY_STRING", "")
+        # The old sent-mail log called the mail type ``kind``; here it is ``type``.
+        params = request.GET.copy()
+        if "kind" in params:
+            params.setlist("type", [*params.getlist("type"), *params.pop("kind")])
+        query = params.urlencode()
         return redirect(f"{url}?{query}" if query else url)
 
 

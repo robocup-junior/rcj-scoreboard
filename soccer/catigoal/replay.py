@@ -41,6 +41,7 @@ from core.models import (
     TournamentMembership,
     default_tiebreak_order,
 )
+from core.regions import region_for_country
 from soccer import ranking, standings
 from soccer.catigoal.replay_input import FORMAT
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
@@ -262,7 +263,9 @@ class Replay:
                 lg.teams[team["key"]] = Team.objects.create(
                     league=league,
                     name=team["name"][:120],
-                    country=self.default_country,
+                    regions=(
+                        [region] if (region := region_for_country(self.default_country)) else []
+                    ),
                     seed=team["seed"],
                     external_ref={REPLAY_MARKER: team["key"]},
                 )

@@ -35,7 +35,7 @@
         <tr>
           <th scope="col">Name</th>
           <th scope="col">Email</th>
-          <th scope="col">Preferred leagues</th>
+          <th scope="col">Leagues <span class="muted">(wants, can)</span></th>
           <th scope="col">Note</th>
           <th scope="col">Sent</th>
           <th scope="col" class="text-end">Decision</th>
@@ -51,7 +51,8 @@
             </td>
             <td data-label="Email">{{ req.user.email }}</td>
             <td data-label="Preferred leagues">
-              {% for league in req.leagues.all %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
+              {% for league in req.leagues.all %}<code title="wants">{{ league.abbrev }}</code> {% endfor %}{% for league in req.can_leagues.all %}<code class="text-muted" title="can, does not especially want">{{ league.abbrev }}</code> {% endfor %}{% if not req.leagues.all and not req.can_leagues.all %}<span class="text-muted">—</span>{% endif %}
+              {% if req.join_link %}<div><small class="text-muted">via {{ req.join_link.label }}</small></div>{% endif %}
             </td>
             <td data-label="Note">{% if req.note %}{{ req.note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
             <td data-label="Sent" class="mono">{% timezone tournament.timezone %}{{ req.created_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
@@ -59,10 +60,14 @@
               <span class="row-actions">
                 <form method="post" action="{{ decide_action }}" class="d-inline">
                   {% csrf_token %}
+                  <details class="text-start mb-1" open>
+                    <summary>Roles they get</summary>
+                    {% include "_role_ticks.html" with ticks=req.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp=req.role_idp legend="Roles they get when accepted" intro="Everyone approved here becomes a referee; these are extra roles on top. Untick any to leave it out." %}
+                  </details>
                   <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
                 </form>
                 <form method="post" action="{{ decide_action }}" class="d-inline"
-                      data-confirm="{% if req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Decline the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
+                      data-confirm="{% if req.referee and req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Decline the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
                   {% csrf_token %}
                   <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button>
                 </form>
@@ -83,58 +88,89 @@
 {% endif %}
 
 {% if host_join_panel %}
-  {% url 'tournament:referee_join_code' slug=tournament.slug as join_action %}
+  {% url 'tournament:join_link_create' slug=tournament.slug as create_action %}
   <div class="panel mb-3" aria-labelledby="join-title">
     <div class="panel-head">
       <div class="panel-title" id="join-title">
-        Join link
-        <span class="muted">· {% if join_link %}on{% else %}off{% endif %}</span>
-      </div>
-      <div class="d-flex gap-2">
-        {% if join_link %}
-          <form method="post" action="{{ join_action }}"
-                data-confirm="Create a new join link? The current link and any printed QR codes stop working.">
-            {% csrf_token %}
-            <button type="submit" name="action" value="rotate" class="btn btn-sm">New link</button>
-          </form>
-          <form method="post" action="{{ join_action }}"
-                data-confirm="Turn the join link off? The link and any printed QR codes stop working.">
-            {% csrf_token %}
-            <button type="submit" name="action" value="disable" class="btn btn-sm btn-outline-danger">Turn off</button>
-          </form>
-        {% else %}
-          <form method="post" action="{{ join_action }}">
-            {% csrf_token %}
-            <button type="submit" name="action" value="enable" class="btn btn-sm btn-primary">Turn on</button>
-          </form>
-        {% endif %}
+        Join links
+        <span class="muted">· {{ join_links|length }}</span>
       </div>
     </div>
     <div class="panel-body">
-      {% if join_link %}
-        {% include "join/_join_link.html" %}
-        <p class="form-text mb-0 mt-2">
-          Volunteers who open the link sign in, enter their name and leagues,
-          and appear here as active referees. You can deactivate or delete them.
-          {% if tournament.is_archived %}<strong>Joining is closed while the tournament is archived.</strong>{% endif %}
-        </p>
-      {% else %}
-        <p class="mb-0">
-          Turn the join link on to get a link and QR code that volunteers can
-          use to add themselves as referees.
-        </p>
-      {% endif %}
-      <p class="form-text mb-0 mt-2">
+      <p class="form-text mt-0">
+        Each link has its own label and preset roles, e.g. one for referees and one for
+        Saturday's helpers. Whoever opens a link signs in, enters their name and leagues, and
+        sends a request. The people who may decide requests (see below) approve it, and each can
+        only give the roles they hold themselves.
+        {% if tournament.is_archived %}<strong>Joining is closed while the tournament is archived.</strong>{% endif %}
+      </p>
+      {% for entry in join_links %}
+        {% url 'tournament:join_link_action' slug=tournament.slug pk=entry.link.pk as link_action %}
+        <div class="join-link-item border-top pt-3 mt-3">
+          <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <strong>{{ entry.link.label }}</strong>
+            {% if entry.link.is_revoked %}<span class="pill mute">deactivated {{ entry.link.revoked_at|date:"j M" }}</span>{% elif entry.link.active %}<span class="pill ok">on</span>{% else %}<span class="pill mute">off</span>{% endif %}
+            {% if entry.link.auto_approve %}<span class="pill warn">auto-approve</span>{% endif %}
+            <span class="muted">
+              {% if entry.roles %}Roles: {{ entry.roles|join:", " }}{% else %}No preset roles{% endif %}
+            </span>
+            <div class="d-flex gap-2 ms-auto">
+              {% if entry.link.is_revoked %}
+                <form method="post" action="{{ link_action }}">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="recreate" class="btn btn-sm btn-primary">Create new code</button>
+                </form>
+              {% else %}
+                <form method="post" action="{{ link_action }}"
+                      data-confirm="The link and QR code of {{ entry.link.label }} stop working for good. People who already joined keep their roles.">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="deactivate" class="btn btn-sm btn-outline-danger">Deactivate code</button>
+                </form>
+              {% endif %}
+              {% if entry.link.is_revoked %}
+              {% elif entry.link.active %}
+                <form method="post" action="{{ link_action }}"
+                      data-confirm="Turn this link off? The link and any printed QR codes stop working.">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="disable" class="btn btn-sm btn-outline-danger">Turn off</button>
+                </form>
+              {% else %}
+                <form method="post" action="{{ link_action }}">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="enable" class="btn btn-sm btn-primary">Turn on</button>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+          {% if entry.link.active %}{% include "join/_join_link.html" %}{% endif %}
+          <details class="mt-2">
+            <summary class="form-text">Edit label, roles and approval</summary>
+            <form method="post" action="{{ link_action }}" id="link-form-{{ entry.link.pk }}" class="mt-2">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="save">
+              {% include "join/_link_fields.html" with label=entry.link.label ticks=entry.ticks auto_approve=entry.link.auto_approve idp=entry.link.pk|stringformat:"s" %}
+              <button type="submit" class="btn btn-sm btn-primary">Save link</button>
+            </form>
+          </details>
+        </div>
+      {% endfor %}
+      <details class="border-top pt-3 mt-3"{% if not join_links %} open{% endif %}>
+        <summary><strong>New join link</strong></summary>
+        <form method="post" action="{{ create_action }}" class="mt-2">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="create">
+          {% include "join/_link_fields.html" with label="" ticks=new_link_ticks auto_approve=False idp="new" %}
+          <button type="submit" class="btn btn-sm btn-primary">Create link</button>
+        </form>
+      </details>
+      <p class="form-text mb-0 mt-3">
         {% if not tournament.show_join_link_to_members %}
-          Only organizers see the link, on this page.
-        {% elif join_link %}
-          Organizers, editors and referees of this tournament also see it on its main
-          page, even referees you deactivate or delete.
+          Only organizers see the links, on this page.
         {% else %}
-          Once it is on, organizers, editors and referees of this tournament also see
-          it on its main page.
+          Organizers, editors and referees of this tournament also see the links that are on, on its
+          main page, even referees you deactivate or delete.
         {% endif %}
-        <a href="{% url 'tournament:edit' slug=tournament.slug %}">Change who sees it</a>.
+        <a href="{% url 'tournament:edit' slug=tournament.slug %}">Change who sees them</a>.
       </p>
     </div>
   </div>
@@ -166,7 +202,7 @@
           {% if "referees.manage" in caps %}<td data-label="Experience">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
           {% if "referees.manage" in caps %}<td data-label="Organization / region">{% for org in referee.organizations %}<div>{{ org }}</div>{% endfor %}{% if referee.regions %}<small class="text-muted">{{ referee.regions|region_names }}</small>{% endif %}{% if not referee.organizations and not referee.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
           <td data-label="Eligible leagues">
-            {% for elig in referee.league_eligibilities.all %}<code>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
+            {% for elig in referee.league_eligibilities.all %}<code{% if not elig.wants %} class="text-muted" title="can referee, does not especially want to"{% endif %}>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>
           {% if "referees.manage" in caps %}<td class="text-end" data-label="Windows">{{ referee.availability_count }}</td>{% endif %}
           {% if "referees.manage" in caps %}<td class="text-end" data-label="Conflicts">{% if referee.conflict_count %}<a href="{% url 'tournament:referee_detail' slug=tournament.slug pk=referee.pk %}#conflicts">{{ referee.conflict_count }}</a>{% else %}<span class="text-muted">0</span>{% endif %}</td>{% endif %}
@@ -191,7 +227,9 @@
   <p class="text-muted">
     No referees yet.
     {% if "referees.manage" in caps %}
-      <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one.</a>
+      <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one yourself</a>
+      (you tick their roles on the form), or share a join link above and approve the requests
+      here. Matches can be scheduled first and staffed later.
     {% endif %}
   </p>
 {% endif %}
