@@ -64,6 +64,7 @@ def test_stay_keeps_dirty_reminders_on_the_page(host_page, smoke):
     assert wizard.status(smoke.tournament, "remind") != wizard.DONE
 
 
+@pytest.mark.console_errors_ok("the stubbed 400 save logs a failed resource load")
 def test_failed_api_save_keeps_continue_from_advancing(host_page, smoke):
     page = reminders_page(host_page, smoke)
     page.route(
