@@ -171,7 +171,8 @@ class TestDashboard:
         assert public_tournament.name.encode() in body
         assert (f"/t/{slug}/edit/".encode() in body) is admin_links
         assert (f"/t/{slug}/delete/".encode() in body) is admin_links
-        assert (f"/t/{slug}/schedule/edit/".encode() in body) is admin_links
+        # Schedule settings live on the soccer schedule page, not the dashboard.
+        assert f"/t/{slug}/schedule/edit/".encode() not in body
         results_url = reverse("soccer:results_entry", kwargs={"slug": slug})
         assert (results_url.encode() in body) is results_cta
 

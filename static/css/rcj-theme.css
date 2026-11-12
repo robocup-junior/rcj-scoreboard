@@ -144,7 +144,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   background: rgba(44, 26, 16, 0.32);
   z-index: 25;
 }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
   .main { grid-column: 1; }
   .topbar .crumbs, .topbar .kbar { display: none; }
@@ -865,7 +865,7 @@ main .table:not(.table-borderless) {
   .main-head { position: static; }
   :root { --head-h: 60px; --bar-h: 100px; }
 }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   :root { --head-h: 72px; --bar-h: 144px; }
   .page-actions { padding-left: 14px; padding-right: 14px; flex-wrap: wrap; }
   .page-actions .page-actions-status { flex: 0 0 100%; order: -1; text-align: left; }
@@ -1088,7 +1088,7 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   color: var(--ink-2);
   margin-right: 4px;
 }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .main-head, .meta-row, .panel { padding-left: 16px; padding-right: 16px; }
   .panel { margin-left: 14px; margin-right: 14px; }
   dl.kv { grid-template-columns: 110px 1fr; }
@@ -1167,7 +1167,7 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 .status-scheduled { color: var(--warn); border-color: rgba(138, 90, 0, 0.28); background: var(--warn-soft); }
 .status-cancelled { color: var(--mute); border-color: var(--line-2); background: var(--surface-2); }
 .status-withdrawn_forfeit { color: var(--danger); border-color: rgba(77, 11, 24, 0.28); background: var(--danger-soft); }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .progress-team { white-space: normal; overflow-wrap: anywhere; }
   .progress-table-wrap { overflow-x: visible; }
   .progress-table { min-width: 0; }
@@ -1203,6 +1203,21 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   .progress-table .progress-action { text-align: left; }
   .progress-table .progress-action .btn { justify-self: start; }
   .progress-section-head { padding-top: 12px; }
+}
+
+/* Public schedule: the progress table's card layout with its own columns. */
+.schedule-table th:nth-child(1), .schedule-table td:nth-child(1) { width: 64px; }
+.schedule-table th:nth-child(2), .schedule-table td:nth-child(2) { width: 110px; }
+.schedule-table th:nth-child(3), .schedule-table td:nth-child(3) { width: 170px; }
+.schedule-table th:nth-child(4), .schedule-table td:nth-child(4) { width: auto; }
+.schedule-table th:nth-child(5), .schedule-table td:nth-child(5) { width: 96px; }
+.schedule-table th:nth-child(6), .schedule-table td:nth-child(6) { width: 20%; }
+.schedule-table th:nth-child(7), .schedule-table td:nth-child(7) { width: 150px; }
+.schedule-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 28px 16px; }
+@media screen and (max-width: 760px) {
+  .schedule-filters { margin-left: 14px; margin-right: 14px; }
+  /* The cards wrap long team names instead of the wide-table nowrap fallback. */
+  .table-wrap .table.progress-table.schedule-table td { white-space: normal; }
 }
 
 /* Up-next fixture queue */
@@ -1537,7 +1552,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 }
 .mre-status .mre-warn { color: var(--warn); font-weight: 500; }
 .mre-empty { padding: 32px 18px; text-align: center; color: var(--mute); font-size: 13px; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .mre-row { grid-template-columns: 1fr; row-gap: 8px; padding: 14px 14px 12px; }
   .mre-team-home, .mre-team-away { text-align: left; padding: 0; }
   .mre-score { justify-content: center; }
@@ -1617,7 +1632,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* Wide tables: horizontal-scroll fallback for tables not converted to .stack cards. */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-wrap > .table { margin-bottom: 0; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .table-wrap .table:not(.stack) th, .table-wrap .table:not(.stack) td { white-space: nowrap; }
   /* Scoped .table.stack > tbody > tr > td so it beats Bootstrap's table rule without !important. */
   .table.stack thead, .progress-table thead {
@@ -1705,7 +1720,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 
 /* Standings mobile card */
 .table.standings .st-meta { display: none; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .table.standings thead { display: none; }
   .table.standings > tbody > tr {
     display: flex;
@@ -1768,7 +1783,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .row-disclosure > summary:hover { background: var(--surface-2); color: var(--ink); }
 .row-disclosure-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
 .row-disclosure-body form { display: block; margin: 0; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .table.stack .row-disclosure, .table.stack .row-disclosure > summary { width: 100%; }
   .table.stack .row-disclosure > summary { justify-content: center; min-height: 40px; }
   .table.stack .row-disclosure-body .btn { width: 100%; justify-content: center; min-height: 40px; }
@@ -1792,7 +1807,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .record-fields > .record-changed { background: var(--accent-soft); }
 .record-fields > .record-changed dt { color: var(--ink); font-weight: 600; }
 .record-unknown { color: var(--mute); font-style: italic; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   /* On a card: two collapsed sections at the bottom, full width. */
   /* :not(.hide-sm): a side the entry has no record for stays hidden on a card. */
   .table.stack > tbody > tr > td.record-cell:not(.hide-sm) { display: block; text-align: left; }
@@ -2460,7 +2475,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 }
 .referee-import-table .ri-window { white-space: nowrap; }
 .table-wrap .table.referee-import-table td.ri-note { white-space: normal; overflow-wrap: anywhere; }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .referee-import-table .ri-wrap { max-width: 10rem; }
   /* The table scrolls sideways on phones; wrap each error / warning line to the visible
      width (page gutters + cell padding) so it reads without scrolling. */
@@ -2595,3 +2610,23 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .audience-tree .aud-contacts[data-inactive] { opacity: 0.45; }
 .audience-tree.aud-everyone [data-aud-main] .pl-group { opacity: 0.6; }
 .audience-tree .aud-live ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+/* Print: schedule and standings as plain tables without the app chrome. The phone
+   layouts above are screen-only because a portrait page is narrower than 760px. */
+@media print {
+  @page { margin: 12mm; }
+  html, body, .main { background: #fff; }
+  .app { display: block; min-height: 0; }
+  .topbar, .sidebar, .nav-scrim, .site-footer, .main-head-actions, .messages-wrap { display: none !important; }
+  .main-head { padding: 0 0 10px; }
+  .page { padding: 0; max-width: none; }
+  .panel { margin: 0 0 14px; border-color: var(--line-2); overflow: visible; }
+  .table-wrap, .progress-table-wrap { overflow: visible; }
+  /* Fixed screen column widths overflow a portrait page; let the content size them. */
+  .progress-table { min-width: 0; table-layout: auto; }
+  .progress-table th, .progress-table td { width: auto !important; }
+  td.progress-status-result { display: table-cell; }
+  .table thead { display: table-header-group; }
+  .table tr { break-inside: avoid; page-break-inside: avoid; }
+  .panel-head, .panel-subhead { break-after: avoid; page-break-after: avoid; }
+  a { color: inherit; }
+}
