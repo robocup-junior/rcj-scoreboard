@@ -61,7 +61,7 @@
   {% block after_preconditions %}{% endblock %}
 
   {# The submit button lives in the sticky bar below and points at this form. #}
-  <form id="action-confirm-form" method="{{ form_method|default:'post' }}" action="{{ post_url }}">{% if form_method != "get" %}{% csrf_token %}{% endif %}</form>
+  <form id="action-confirm-form" method="{{ form_method|default:'post' }}" action="{{ post_url }}">{% if form_method != "get" %}{% csrf_token %}{% endif %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}</form>
   {% block after_actions %}{% endblock %}
 {% endblock %}
 

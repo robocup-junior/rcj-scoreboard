@@ -3,23 +3,32 @@
 from django.urls import include, path
 
 from core import mail_views
+from core.ical import views as ical_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
+    audience,
+    calendar,
+    calendar_api,
     catigoal_import,
-    event_block,
     field,
     league,
     outgoing_mails,
     referee,
+    referee_calendar,
     referee_import,
     staff,
     stage,
     stage_entry,
     team,
+    team_event,
+    team_event_people,
     team_import,
     tournament,
     volunteer,
+)
+from core.views import (
+    field_hours as field_hours_views,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -49,6 +58,11 @@ stage_patterns = [
     path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
+    path(
+        "fixtures/checks/",
+        stage_entry.StageContinueChecksView.as_view(),
+        name="stage_continue_checks",
+    ),
     path(
         "fixtures/new/",
         fixtures.StageGenerateFixturesView.as_view(),
@@ -194,21 +208,6 @@ referee_patterns = [
         referee.RefereeConflictDeleteView.as_view(),
         name="referee_conflict_delete",
     ),
-    path(
-        "<int:pk>/availability/new/",
-        referee.RefereeAvailabilityCreateView.as_view(),
-        name="referee_availability_create",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/edit/",
-        referee.RefereeAvailabilityUpdateView.as_view(),
-        name="referee_availability_edit",
-    ),
-    path(
-        "<int:pk>/availability/<int:aid>/delete/",
-        referee.RefereeAvailabilityDeleteView.as_view(),
-        name="referee_availability_delete",
-    ),
 ]
 
 volunteer_patterns = [
@@ -281,22 +280,107 @@ urlpatterns = [
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
-    path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),
-    path("blocks/new/", event_block.EventBlockCreateView.as_view(), name="event_block_create"),
+    path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
+    path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
     path(
-        "blocks/<int:pk>/edit/", event_block.EventBlockUpdateView.as_view(), name="event_block_edit"
+        "calendar/referees/",
+        referee_calendar.RefereeCalendarView.as_view(),
+        name="calendar_referees",
     ),
     path(
-        "blocks/<int:pk>/delete/",
-        event_block.EventBlockDeleteView.as_view(),
-        name="event_block_delete",
+        "calendar/referees/paint/",
+        referee_calendar.RefereePaintView.as_view(),
+        name="calendar_referees_paint",
+    ),
+    path("calendar/data/", calendar_api.CalendarDataView.as_view(), name="calendar_data"),
+    path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
+    path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
+    path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
+    path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
+    path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
+    path(
+        "calendar/event-move/",
+        calendar_api.CalendarEventMoveView.as_view(),
+        name="calendar_event_move",
+    ),
+    path("calendar/events/plan/", calendar_api.EventPlanView.as_view(), name="event_plan"),
+    path(
+        "calendar/events/probe/",
+        calendar_api.EventProbeMarksView.as_view(),
+        name="event_probe",
+    ),
+    path(
+        "calendar/reminders/",
+        calendar_api.CalendarRemindersView.as_view(),
+        name="calendar_reminders",
+    ),
+    path("audience/preview/", audience.AudiencePreviewView.as_view(), name="audience_preview"),
+    path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
+    path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
+    path(
+        "calendar/links/<int:pk>/rotate/",
+        ical_views.ICalLinkRotateView.as_view(),
+        name="ical_link_rotate",
+    ),
+    path(
+        "calendar/links/<int:pk>/revoke/",
+        ical_views.ICalLinkRevokeView.as_view(),
+        name="ical_link_revoke",
+    ),
+    path(
+        "event-categories/",
+        team_event.EventCategoriesView.as_view(),
+        name="event_categories",
+    ),
+    path(
+        "event-categories/<int:pk>/delete/",
+        team_event.EventCategoryDeleteView.as_view(),
+        name="event_category_delete",
+    ),
+    path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
+    path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),
+    path(
+        "team-events/publish/",
+        team_event.TeamEventPublishView.as_view(),
+        name="team_event_publish",
+    ),
+    path(
+        "team-events/<int:pk>/discard/",
+        team_event.TeamEventDiscardView.as_view(),
+        name="team_event_discard",
+    ),
+    path(
+        "team-events/<int:pk>/edit/",
+        team_event.TeamEventUpdateView.as_view(),
+        name="team_event_edit",
+    ),
+    path(
+        "team-events/<int:pk>/cancel/",
+        team_event.TeamEventCancelView.as_view(),
+        name="team_event_cancel",
+    ),
+    path(
+        "team-events/<int:pk>/delete/",
+        team_event.TeamEventDeleteView.as_view(),
+        name="team_event_delete",
+    ),
+    path(
+        "team-events/people/",
+        team_event_people.TeamEventPeopleView.as_view(),
+        name="team_event_people",
     ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
+    path("fields/hours/", field_hours_views.FieldHoursView.as_view(), name="field_hours"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path(
+        "my-matches/calendar/",
+        ical_views.MyMatchesCalendarView.as_view(),
+        name="my_matches_calendar",
+    ),
     path("activity/", activity.ActivityListView.as_view(), name="activity"),
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(

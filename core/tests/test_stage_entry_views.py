@@ -120,8 +120,14 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
 
     body = client.get(_url("entry_list", stage)).content.decode()
 
-    action = "stage_autoplace_confirm" if frozen else "stage_generate_fixtures_confirm"
-    assert (_url(action, stage) in body) is (app == "soccer")
+    if frozen:
+        assert (_url("stage_autoplace_confirm", stage) in body) is (app == "soccer")
+    else:
+        # Rescue has no Generate (the soccer page, with matches here, offers none either: its
+        # box says "generated"; the Generate button itself is tested below).
+        if app == "rescue":
+            assert 'id="fx-generate-btn"' not in body
+            assert _url("stage_generate_fixtures_confirm", stage) not in body
 
 
 def test_list_empty_state_uses_team_wording(client, public_tournament, stage):
@@ -630,18 +636,17 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "View fixtures" not in body
     assert "Fixtures \u2014 " in body
-    # Frozen: the fixtures panel comes first, the team list is collapsed.
-    assert body.index('id="fixtures"') < body.index("Teams \u00b7 4 (team list locked)")
+    # Frozen: the fixtures box holds the matches, the groups-and-seeds table is collapsed.
+    assert body.index('id="fx-fixtures"') < body.index("Groups and seeds")
     assert "<details" in body
-    assert "Fixtures · 2 matches" in body
-    assert "<span>Round 1</span>" in body
+    assert "2 generated" in body
+    assert '<h3 class="fx2-section">Round 1</h3>' in body
     for match in Match.objects.filter(stage=swiss_stage).select_related("home_team"):
         assert match.code in body
         assert match.home_team.name in body
-    assert "Generating fixtures only pairs the teams" in body
     autoplace = _url("stage_autoplace_confirm", swiss_stage)
-    assert f'Not scheduled; <a href="{autoplace}">run Schedule automatically</a>' in body
-    assert body.count(">Not scheduled</span>") == 2  # the status pill of each match
+    assert f'href="{autoplace}?next=' in body
+    assert body.count("is-unplaced") == 2  # a dashed card for each unplaced match
     kwargs = {"slug": swiss_stage.league.tournament.slug, "abbrev": swiss_stage.league.abbrev}
     assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
 
@@ -663,7 +668,7 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
         Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
-    assert "Not scheduled" not in body
+    assert "is-unplaced" not in body
     assert "Generating fixtures only pairs the teams" not in body
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
     assert not re.search(r">\s*Schedule automatically\s*</a>", body)

@@ -7,7 +7,7 @@ from .plan import SUMMARY_ROWS
 
 # Feed rows that cannot be imported whatever the host decides. Every other
 # kind is "needs resolution", so a new warning kind is surfaced, not hidden.
-_CANNOT_KINDS = {"placeholder_dropped", "unknown_stage", "score_not_imported"}
+_CANNOT_KINDS = {"placeholder_dropped", "unknown_stage", "score_not_imported", "event_no_time"}
 
 _KIND_LABELS = {
     "timezone_missing": "Timezone required (CatiGoal published none)",
@@ -17,6 +17,8 @@ _KIND_LABELS = {
     "placeholder_dropped": "Dropped — fixtures with no teams assigned yet",
     "unknown_stage": "Skipped — stage type could not be recognized",
     "score_not_imported": "Score not imported (tied knockout)",
+    "event_no_time": "Skipped — an interview entry with no start time",
+    "event_team_unmatched": "Interview imported without its team (no single team of that name)",
     "field_not_usable": "Field not open to the match's league (imported without a field)",
 }
 
@@ -117,6 +119,7 @@ def plan_to_context(plan):
         "timezone_offset": _utc_offset_label(timezone, plan.tournament_start_date),
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
+        "event_count": summary["events"]["create"] + summary["events"]["update"],
         "replace_confirm": replace_confirm_text(plan),
         "scored_count": sum(1 for m in plan.matches if m.status == "completed" and not m.is_bye),
         "warning_sections": [

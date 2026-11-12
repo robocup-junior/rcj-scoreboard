@@ -11,9 +11,12 @@ from auditlog.models import LogEntry
 from django.contrib import messages
 from django.db import connection, transaction
 from django.db.models import Q
+from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
+from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.safestring import mark_safe
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView
@@ -21,6 +24,7 @@ from django.views.generic.edit import CreateView
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk, not_yet_logged
+from core.calendar_component import app_page_context
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from core.mixins import (
@@ -46,6 +50,9 @@ from soccer.services.stage_source import (
     source_status,
     stage_reset_diff,
 )
+from soccer.stage_fixtures_page import build_page, continue_checks, next_destination
+from soccer.views.fixture_preview import parse_edits
+from soccer.views.fixtures import build_plan
 from soccer.views.progress import rerunnable_count, stage_match_sections, unplaced_count
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
 
@@ -105,6 +112,32 @@ class _FixturesPageMixin:
             _stage_has_frozen_entries(self.stage)
         )
 
+    def fixtures_page(self):
+        """The interactive page of a soccer stage (``soccer.stage_fixtures_page``): None for
+        anyone who may not see the schedule, and for other sports, which keep the plain lists."""
+        stage = self.stage
+        if stage.league_app != "soccer" or Cap.SCHEDULE_VIEW not in self.staff.caps(self.league):
+            return None
+        params = self.request.GET if self.request.method == "GET" else QueryDict()
+        edits, edit_error = parse_edits(params)
+        plan = build_plan(stage, edits, edit_error)
+        calendar = app_page_context(
+            self.tournament,
+            self.staff,
+            QueryDict(),
+            self.request.get_full_path(),
+            stage=stage,
+        )
+        page = build_page(self, plan, calendar)
+        page.calendar_html = mark_safe(
+            render_to_string(
+                "calendar/_component.html",
+                {**calendar, "tournament": self.tournament},
+                request=self.request,
+            )
+        )
+        return page
+
     def bulk_queryset(self):
         return self.stage.entries.select_related("team").exclude(status__in=_PIPELINE_STATUSES)
 
@@ -124,6 +157,7 @@ class _FixturesPageMixin:
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         if self.can_edit_inline():
             ctx["source_status"] = source_status(self.stage)
+        ctx["fx"] = self.fixtures_page()
         if self.can_edit_inline():
             formset = bulk_formset or self.build_bulk_formset()
             by_pk = {form.instance.pk: form for form in formset}
@@ -648,3 +682,21 @@ class StageUnfreezeView(_EntryPageMixin, View):
                 f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Fixtures.",
             )
         return redirect(self.list_url())
+
+
+class StageContinueChecksView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """What Continue lists before leaving the fixtures page, as of now (``schedule.view``): the
+    page asks when the host presses Continue, after any number of moves it did not reload for."""
+
+    required_caps = Cap.SCHEDULE_VIEW
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, *args, **kwargs):
+        if self.stage.league_app != "soccer":  # other sports keep their plain pages
+            return JsonResponse({"checks": [], "next": {"label": "", "url": ""}})
+        label, url = next_destination(self.stage)
+        response = JsonResponse(
+            {"checks": continue_checks(self.stage), "next": {"label": label, "url": url}}
+        )
+        response["Cache-Control"] = "no-store"
+        return response

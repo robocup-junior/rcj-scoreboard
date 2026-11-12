@@ -19,7 +19,7 @@ from soccer import ripple
 from soccer import warnings as registry
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule_forms import BatchShiftForm
+from soccer.schedule_forms import ShiftMinutesForm
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import stage_schedule_url
 
@@ -29,7 +29,10 @@ def _kind_lines(result) -> list[str]:
     counts: dict[str, int] = {}
     for collision in result.collisions:
         counts[collision.kind] = counts.get(collision.kind, 0) + 1
-    return [f"{registry.name(kind)}: {n}" for kind, n in counts.items()]
+    return [
+        registry.sentence(kind) if kind == registry.PLAYED_MATCH else f"{registry.name(kind)}: {n}"
+        for kind, n in counts.items()
+    ]
 
 
 class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
@@ -71,6 +74,7 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                 minutes=minutes,
                 ripple=result,
                 ripple_level=result.level,
+                ripple_kinds=sorted({c.kind for c in result.collisions}),
                 ripple_lines=_kind_lines(result),
                 rows=rows,
                 preview_errors=[*result.errors, *errors],
@@ -85,7 +89,7 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
         action = request.POST.get("action", "preview")
         if action == "apply":
             return self.apply(request)
-        form = BatchShiftForm(request.POST)
+        form = ShiftMinutesForm(request.POST)
         selection = self.selection()
         if not form.is_valid() or selection is None:
             messages.error(
@@ -123,13 +127,14 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                     stage__league__tournament=self.tournament,
                 ).select_related("stage__league__tournament__schedule_template", "field")
             }
-            if any(kind == registry.TEAM_OVERLAP for _pk, kind in data["accepted"]) and (
-                request.POST.get("confirm_red") != "1"
-            ):
-                # A team in two places at once is the red level: only its own button applies it.
-                raise ScheduleChangeError(
-                    ["A team would play two matches at once. Preview the shift again to confirm."]
-                )
+            red = {
+                registry.TEAM_OVERLAP: "A team would play two matches at once.",
+                registry.PLAYED_MATCH: registry.sentence(registry.PLAYED_MATCH),
+            }
+            for _pk, kind in data["accepted"]:
+                if kind in red and request.POST.get("confirm_red") != "1":
+                    # The red level: only its own button applies it.
+                    raise ScheduleChangeError([f"{red[kind]} Preview the shift again to confirm."])
             if data["accepted"] and "1" not in (
                 request.POST.get("confirm_blocked"),
                 request.POST.get("confirm_red"),

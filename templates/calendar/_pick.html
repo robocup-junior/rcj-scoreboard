@@ -1,0 +1,26 @@
+<section class="cal-pick" aria-label="Scheduling a match">
+  <div>
+    <strong>Scheduling {{ pick.code }}</strong>
+    <span class="text-muted">{{ pick.home_team|default:pick.home_placeholder|default:"To be decided" }} v {{ pick.away_team|default:pick.away_placeholder|default:"To be decided" }} · {{ pick.stage.league.abbrev }}</span>
+    <p class="cal-tz mb-0">Choose a slot. It opens the match's schedule form with that time and field filled in. A warning is confirmed there with Schedule it anyway. Nothing changes until you save.{% if pick_conflicts %} {{ pick_conflicts }} slot{{ pick_conflicts|pluralize }} {{ pick_conflicts|pluralize:"is,are" }} not offered because of a clash.{% endif %}</p>
+    <p class="cal-tz mb-0">{% include 'soccer/_warning_confirm.html' with part='legend' %}</p>
+  </div>
+  <a class="btn btn-sm" href="{{ pick_cancel_url }}">Cancel</a>
+</section>
+{% if view_name == "week" %}
+  <section class="panel" aria-label="Free slots">
+    <div class="panel-head"><div class="panel-title">Slots for {{ pick.code }}</div></div>
+    {% for day, rows in pick_slots %}
+      <div class="cal-slotday">
+        <h3>{{ day|date:"l j M" }}</h3>
+        {% if rows %}
+          <ul class="cal-slotlist">
+            {% for slot, link in rows %}
+              <li class="cal-candidate is-{{ slot.state }}"><a href="{{ link }}" aria-label="{{ slot.field.name }}, {{ slot.start|time:'H:i' }}, {% if slot.state == 'free' %}free{% else %}warning: {{ slot.reasons|join:'. ' }}{% endif %}">{{ slot.start|time:"H:i" }} · {{ slot.field.name }}{% if slot.state == "warn" %} <span class="cal-flag" aria-hidden="true">&#9888;</span>{% endif %}</a>{% if slot.state == "warn" %} <span class="text-muted small">{{ slot.reasons|join:". " }}</span>{% endif %}</li>
+            {% endfor %}
+          </ul>
+        {% else %}<p class="text-muted small mb-0">No free slots.</p>{% endif %}
+      </div>
+    {% endfor %}
+  </section>
+{% endif %}

@@ -14,7 +14,7 @@
         <tbody>
           {% for row in report.placed %}
             <tr>
-              <td class="mono">{{ row.match_code }}</td>
+              <td class="mono">{{ row.match_code }}{% if row.warning_label %} <span class="pill warn" title="{{ row.warning_label }}">try to avoid</span>{% endif %}</td>
               <td class="mono progress-nowrap"><time datetime="{{ row.start_iso }}">{{ row.time_label }}</time></td>
               <td class="mono">{{ row.field_name }}</td>
               <td>{{ row.referee_names|default:"No referees" }}{% if row.staffing_label %} <span class="pill warn">{{ row.staffing_label }}</span>{% endif %}</td>
@@ -48,9 +48,24 @@
     </div>
   {% endif %}
 
+  {% if report.soft_placed %}
+    <div class="panel-subhead">Scheduled in a Try to avoid time · {{ report.soft_placed|length }} match{{ report.soft_placed|length|pluralize:"es" }}</div>
+    <p class="muted" style="padding:0 18px 4px">Nothing else fit, so these are in a Try to avoid time (one the calendar asks you to avoid). Move them by hand if you do not want that.</p>
+    <ul style="padding:0 18px 12px 34px">
+      {% for row in report.soft_placed %}<li><span class="mono">{{ row.match_code }}</span>: {{ row.warning_label }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
   {% if report.referee_loads %}
     <div class="panel-subhead">Referee workload (matches in the tournament)</div>
     <p class="muted" style="padding:0 18px 8px">{% for name, count in report.referee_loads %}{{ name }}: {{ count }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+  {% endif %}
+
+  {% if report.event_notes %}
+    <div class="panel-subhead">Calendar items · {{ report.event_notes|length }}</div>
+    <ul style="padding:0 18px 12px 34px" data-event-notes>
+      {% for line in report.event_notes %}<li>{{ line }}</li>{% endfor %}
+    </ul>
   {% endif %}
 
   {% if report.lunch_missed %}

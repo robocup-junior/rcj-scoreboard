@@ -1,0 +1,12 @@
+{% comment %}
+  One list of reminders "at" a fixed time ("Sat 07:30"), with Add and remove. The same markup the
+  tournament's one-off events use; handled by static/js/reminder_rows.js (data-once-list,
+  data-once-add, data-once-remove). Parameters: name (the posted field name; every row posts
+  under it), times (datetime-local strings, "2026-11-07T07:30"), label (what the list is for).
+{% endcomment %}
+<div class="reminder-at-rows" data-reminder-at-rows data-name="{{ name }}">
+  <ul class="list-unstyled mb-1" data-once-list>
+    {% for value in times %}<li class="mb-1"><input type="datetime-local" class="form-control form-control-sm d-inline-block" style="width: 14rem" name="{{ name }}" value="{{ value }}" aria-label="{{ label }}, reminder at, {{ forloop.counter }}"> <button type="button" class="btn btn-sm btn-outline-secondary" data-once-remove aria-label="Remove {{ label }}, reminder at, {{ forloop.counter }}">Remove</button></li>{% endfor %}
+  </ul>
+  <button type="button" class="btn btn-sm" data-once-add data-name="{{ name }}" aria-label="Add a reminder at a time to {{ label }}">Add at…</button>
+</div>

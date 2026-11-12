@@ -41,7 +41,7 @@ CONTEXTS = (GAMEPLAY, SETUP)
 #: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
 #: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
 #: sets it yet.
-SOURCES = ("web", "referee_app", "import", "cli", "portal", "system")
+SOURCES = ("web", "referee_app", "import", "cli", "portal", "system", "ical")
 
 #: Named events. A marker may name one (``match_reopen`` does); otherwise ``classify``
 #: derives it from the entry's changes.
@@ -170,9 +170,8 @@ TAGS: dict[str, Tags] = {
     "core.StageEntry": Tags(SETUP, leagues=("stage__league_id",), teams=("team_id",)),
     "core.Team": Tags(SETUP, leagues=("league_id",), teams=("pk",)),
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    # One query for the current leagues, on update entries only: a new field has no leagues
-    # yet (they are set after the insert, by a link entry that names them).
-    "core.EventBlock": Tags(SETUP, leagues=("league_id",)),
+    # Rotating or revoking a team link concerns that team; the whole-event link has neither.
+    "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
         leagues=("leagues__id",),
@@ -184,8 +183,25 @@ TAGS: dict[str, Tags] = {
     "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
     "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
     "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
+    # Planning rows (#435). Their links are set after the insert, so a new event names its
+    # leagues, teams and staff through the link entries, as a field does.
+    "core.TeamEvent": Tags(
+        SETUP,
+        leagues=("leagues__id",),
+        teams=("teams__id",),
+        referees=("staff_referees__id",),
+        fields=("fields__id",),
+        on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id", "fields__id"}),
+        links={
+            "leagues": "league_ids",
+            "teams": "team_ids",
+            "staff_referees": "referee_ids",
+            "fields": "field_ids",
+        },
+    ),
     # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
     "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
+    "core.EventCategory": _none(SETUP, "a category of calendar items is tournament-wide"),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),

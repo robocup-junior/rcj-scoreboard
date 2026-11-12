@@ -21,6 +21,14 @@
     </tbody>
   </table>
   <p>Stage entries to create: {{ summary.stage_entries }}</p>
+  {% if event_count %}
+    <p>
+      <strong>{{ event_count }} non-match calendar item{{ event_count|pluralize }}</strong>
+      (interviews) will be created or updated as <em>internal draft</em> calendar items. Nobody is told
+      until an organizer checks them, attaches the teams and publishes them. A calendar item you edited by
+      hand is never overwritten by a refresh.
+    </p>
+  {% endif %}
   {% if scored_count %}
     <p class="text-success">
       Importing results: {{ scored_count }} match(es) will be marked completed

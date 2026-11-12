@@ -47,72 +47,8 @@
 {% if "referees.manage" in caps and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 
 {% if can_see_availability %}
-<h3 class="h5 mt-4 mb-2">Availability</h3>
-{% if availability %}
-  <div class="table-wrap">
-  <table class="table table-sm align-middle">
-    <thead>
-      <tr>
-        <th scope="col">Date</th>
-        <th scope="col">Starts</th>
-        <th scope="col">Ends</th>
-        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
-      </tr>
-    </thead>
-    <tbody>
-      {% timezone tournament.timezone %}
-      {% for window in availability %}
-        <tr>
-          <td>{{ window.starts_at|date:"Y-m-d" }}</td>
-          <td>{{ window.starts_at|time:"H:i" }}</td>
-          <td>
-            {{ window.ends_at|time:"H:i" }}{% if window.ends_at|date:"Y-m-d" != window.starts_at|date:"Y-m-d" %} <span class="text-muted">({{ window.ends_at|date:"M j" }})</span>{% endif %}
-          </td>
-          {% if "referees.manage" in caps %}
-            <td class="text-end">
-              <span class="btn-group btn-group-sm">
-                <a class="btn btn-outline-secondary"
-                   href="{% url 'tournament:referee_availability_edit' slug=tournament.slug pk=referee.pk aid=window.pk %}">Edit</a>
-                <a class="btn btn-outline-danger"
-                   href="{% url 'tournament:referee_availability_delete' slug=tournament.slug pk=referee.pk aid=window.pk %}">Delete</a>
-              </span>
-            </td>
-          {% endif %}
-        </tr>
-      {% endfor %}
-      {% endtimezone %}
-    </tbody>
-  </table>
-  </div>
-{% else %}
-  <p class="text-muted">No availability yet. Add at least one window so this referee can be scheduled.</p>
-{% endif %}
-{% endif %}
-
-{% if "referees.manage" in caps %}
-  <div class="card mt-3">
-    <div class="card-body">
-      <h4 class="h6 mb-3">Add a window</h4>
-      <form method="post"
-            action="{% url 'tournament:referee_availability_create' slug=tournament.slug pk=referee.pk %}"
-            novalidate>
-        {% csrf_token %}
-        {% include "_next_field.html" %}
-        <div class="row g-2 align-items-end">
-          {% for field in availability_form %}
-            <div class="col-auto">
-              <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>
-              {{ field }}
-            </div>
-          {% endfor %}
-          <div class="col-auto">
-            <button type="submit" class="btn btn-primary">Add</button>
-          </div>
-        </div>
-        <div class="form-text">Times are in the tournament timezone ({{ tournament.timezone }}).</div>
-      </form>
-    </div>
-  </div>
+<p class="mt-4">Hours: on the referee calendar &rarr;
+  <a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:calendar_referees' slug=tournament.slug %}?referee={{ referee.pk }}">Show on the referee calendar</a></p>
 {% endif %}
 
 {% if "referees.manage" in caps %}

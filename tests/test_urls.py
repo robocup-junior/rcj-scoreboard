@@ -43,15 +43,25 @@ GATES = (
 )
 
 EXPECTED_GATES = {
+    "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=TOURNAMENT_SETTINGS)": {
+        "tournament:event_categories",
+    },
+    "CapabilityRequiredMixin(GET=TOURNAMENT_SETTINGS, POST=TOURNAMENT_SETTINGS)": {
+        "tournament:event_category_delete",
+    },
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=SCHEDULE_EDIT)": {
         "rescue:stage_runs",
         "rescue:stage_schedule",
-        "tournament:event_block_list",
+        "tournament:team_event_list",
+        "tournament:calendar_reminders",
     },
-    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {
-        "tournament:event_block_delete",
-        "tournament:event_block_edit",
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
+        "tournament:team_event_cancel",
+        "tournament:team_event_discard",
+        "tournament:team_event_delete",
+        "tournament:team_event_edit",
     },
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {},
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "rescue:stage_create",
         "rescue:stage_map_delete",
@@ -88,9 +98,7 @@ EXPECTED_GATES = {
         "rescue:rounds",
     },
     "CapabilityRequiredMixin(REFEREES_MANAGE; sport=soccer)": {
-        "tournament:referee_availability_create",
-        "tournament:referee_availability_delete",
-        "tournament:referee_availability_edit",
+        "tournament:calendar_referees_paint",
         "tournament:referee_conflict_create",
         "tournament:referee_conflict_delete",
         "tournament:referee_create",
@@ -156,7 +164,16 @@ EXPECTED_GATES = {
         "soccer:match_schedule",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
-        "tournament:event_block_create",
+        "tournament:calendar_marks",
+        "tournament:calendar_move",
+        "tournament:calendar_swap",
+        "tournament:calendar_shift",
+        "tournament:calendar_unplace",
+        "tournament:calendar_event_move",
+        "tournament:team_event_create",
+        "tournament:team_event_publish",
+        "tournament:event_plan",
+        "tournament:event_probe",
         "soccer:advance_confirm",
         "soccer:advance_preview",
         "soccer:advance_report",
@@ -176,7 +193,14 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:audience_preview",
+        "tournament:calendar_referees",
+        "tournament:calendar",
+        "tournament:calendar_data",
+        "tournament:ical_link_create",
+        "tournament:ical_links",
         "soccer:stage_progress",
+        "tournament:stage_continue_checks",
     },
     "CapabilityRequiredMixin(SOCCER_INSPECT)": {
         "soccer:inspection_dashboard",
@@ -246,6 +270,8 @@ EXPECTED_GATES = {
         "tournament:catigoal_refresh",
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
+        "tournament:calendar_paint",
+        "tournament:field_hours",
         "tournament:availability_create",
         "tournament:availability_delete",
         "tournament:availability_edit",
@@ -279,10 +305,14 @@ EXPECTED_GATES = {
         "tournament:archive",
         "tournament:delete",
         "tournament:edit",
+        "tournament:ical_link_revoke",
+        "tournament:ical_link_rotate",
         "tournament:schedule_settings",
         "tournament:notification_settings",
+        "tournament:team_event_people",
     },
     "LoginRequiredMixin": {
+        "core:my_team_calendar",
         "core:my_teams",
         "core:sport_order",
     },
@@ -291,6 +321,9 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
         "tournament:my_notifications",
+    },
+    "LoginRequiredVisibleMixin(has_required_role=MyMatchesCalendarView)": {
+        "tournament:my_matches_calendar",
     },
     "MatchEditAccessMixin": {
         "soccer:match_edit",
@@ -366,6 +399,7 @@ EXPECTED_GATES = {
         "accounts:verify",
         "android_assetlinks",
         "apple_app_site_association",
+        "core:ical_feed",  # the export token in the URL is the whole credential
         "core:home",
         "core:mail_click",
         "core:mail_open",

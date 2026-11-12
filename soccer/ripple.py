@@ -14,6 +14,7 @@ changed in between.
 from __future__ import annotations
 
 import datetime
+import zoneinfo
 from dataclasses import dataclass, field
 
 from django.core import signing
@@ -24,6 +25,7 @@ from soccer.models import Match
 from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
+    _block_label,
     _fresh_changes,
     blocked_overlaps,
     off_grid_label,
@@ -31,6 +33,8 @@ from soccer.schedule_changes import (
     rest_shortfalls,
     short_notice,
     short_notice_minutes,
+    soft_blocked_overlaps,
+    team_event_overlaps,
 )
 from soccer.scheduling import _build_preload, effective_match_duration, rest_gap
 
@@ -46,6 +50,11 @@ class Collision:
     kind: str
     message: str
     other: Match | None = None  # the match that is not moving, when there is one
+
+    @property
+    def warning(self) -> bool:
+        """Amber, not red: events and soft blocks warn the way the schedule scan does."""
+        return self.kind in kinds.WARNING_KINDS
 
 
 @dataclass(frozen=True)
@@ -82,7 +91,17 @@ class Ripple:
         return list(seen.values())
 
 
+def shiftable(match) -> bool:
+    """A match the host may select for a shift: one still to play or, with the red confirmation,
+    a played one (W-3). It needs a kickoff and a table to shift from."""
+    return (
+        match.is_reschedulable and match.scheduled_start is not None and match.field_id is not None
+    )
+
+
 def movable(match) -> bool:
+    """A match a shift may pull along when it is in the way: only one still to play. A played
+    match is never moved just because a shift lands on it; the host adds it by hand."""
     return (
         match.status == Match.Status.SCHEDULED
         and not match.is_bye
@@ -146,6 +165,7 @@ def _dump(ripple, tournament_pk):
                 for m in ripple.moves
             ],
             "accepted": accepted,
+            "warnings": sorted({(c.match.pk, c.kind, c.message) for c in ripple.collisions}),
             "confirm_grid": ripple.has_off_grid,
             "watched": sorted(watched.items()),
         },
@@ -169,9 +189,10 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         match = rows.get(pk)
         if match is None:
             ripple.errors.append("All matches must belong to this tournament.")
-        elif not movable(match):
+        elif not shiftable(match):
             ripple.errors.append(
-                f"{match.code}: only scheduled matches with a kickoff and field can be shifted."
+                f"{match.code}: only scheduled or played matches with a kickoff and field can "
+                "be shifted."
             )
         else:
             changes.append(
@@ -186,6 +207,7 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         return ripple
     state = _build_preload(stage, exclude_match_ids=list(selection), include_all_fields=True)
     others = _others(tournament, set(selection))
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
     old = {m.pk: m.scheduled_start for m in rows.values()}
     for placement in placements:
         match = placement.match
@@ -203,6 +225,26 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         for kind in sorted(problems | set(by_kind)):
             for other in by_kind.get(kind) or [None]:
                 ripple.collisions.append(Collision(match, kind, _label(kind, other), other))
+        for label in team_event_overlaps(placement, state, tz):
+            ripple.collisions.append(
+                Collision(
+                    match,
+                    kinds.TEAM_EVENT_OVERLAP,
+                    registry.sentence(kinds.TEAM_EVENT_OVERLAP, what=label),
+                )
+            )
+        for block in soft_blocked_overlaps(placement, state):
+            ripple.collisions.append(
+                Collision(
+                    match,
+                    registry.SOFT_BLOCK,
+                    registry.sentence(registry.SOFT_BLOCK, label=_block_label(block, tz)),
+                )
+            )
+        if match.is_played:
+            ripple.collisions.append(
+                Collision(match, registry.PLAYED_MATCH, registry.sentence(registry.PLAYED_MATCH))
+            )
         if short_notice(placement):
             # change_schedule asks about it too: without it here the token could never apply it.
             notice = registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(match))

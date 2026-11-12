@@ -1,0 +1,88 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block title %}Calendar · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block tournament_heading %}Calendar{% endblock %}
+{% block tournament_actions %}
+  {% if block_add_url %}<a class="btn" href="{{ block_add_url }}">Add a calendar item</a>{% endif %}
+  <a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>
+{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/calendar.css' %}">
+<div class="cal-page" data-calendar>
+  <div class="cal-bar">
+    <div class="cal-views" role="group" aria-label="View">
+      {% for key, label, link in view_links %}
+        <a class="cal-view{% if key == view_name %} on{% endif %}" href="{{ link }}"{% if key == view_name %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
+    {% if view_name != "week" or shown_days|length < event_day_count %}
+      <div class="cal-nav" role="group" aria-label="Days">
+        {% if can_prev %}<a class="btn btn-sm" href="{{ prev_url }}" rel="prev">&larr; Earlier</a>{% else %}<span class="btn btn-sm disabled" aria-disabled="true">&larr; Earlier</span>{% endif %}
+        {% if can_next %}<a class="btn btn-sm" href="{{ next_url }}" rel="next">Later &rarr;</a>{% else %}<span class="btn btn-sm disabled" aria-disabled="true">Later &rarr;</span>{% endif %}
+      </div>
+    {% endif %}
+    <form class="cal-filters" method="get" data-auto-submit>
+      <input type="hidden" name="view" value="{{ view_name }}">
+      <input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
+      <label class="visually-hidden" for="cal-league">League</label>
+      <select id="cal-league" name="league" class="form-select form-select-sm">
+        <option value="">All leagues</option>
+        {% for league in leagues %}<option value="{{ league.pk }}"{% if league_filter and league_filter.pk == league.pk %} selected{% endif %}>{{ league.abbrev }}</option>{% endfor %}
+      </select>
+      <label class="visually-hidden" for="cal-stage">Stage</label>
+      <select id="cal-stage" name="stage" class="form-select form-select-sm">
+        <option value="">All stages</option>
+        {% for stage in stages %}<option value="{{ stage.pk }}"{% if stage_filter and stage_filter.pk == stage.pk %} selected{% endif %}>{{ stage.league.abbrev }} · {{ stage.name }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>Filter</button>
+      {% if filter_state.restored or league_filter or stage_filter %}<a class="cal-clear" href="{{ filter_state.clear_url }}">Clear filters</a>{% endif %}
+    </form>
+  </div>
+
+  {% if filter_state.restored %}
+    <p class="cal-saved" role="status">Showing your saved calendar view.</p>
+  {% endif %}
+
+  {% if pick %}
+    {% include "calendar/_pick.html" %}
+  {% elif pick_missing %}
+    <p class="cal-note" role="status">That match can't be scheduled from here (it is not yours to schedule, or it is no longer waiting for a slot).</p>
+  {% endif %}
+
+  <nav class="cal-days" aria-label="Jump to a day">
+    {% for d, link in day_links %}
+      <a href="{{ link }}" class="cal-daylink{% if view_name != 'week' and d == day %} on{% endif %}"{% if view_name != 'week' and d == day %} aria-current="date"{% endif %}>{{ d|date:"D j M" }}</a>
+    {% endfor %}
+  </nav>
+
+  {% for text, link in grid.notes %}
+    <p class="cal-note" role="status">{% if link %}<a href="{{ link }}">{{ text }}</a>{% else %}{{ text }}{% endif %}</p>
+  {% endfor %}
+
+  {% if view_name == "list" %}
+    {% include "calendar/_list.html" %}
+  {% else %}
+    {% include "calendar/_grid.html" %}
+  {% endif %}
+
+  {% if unplaced and not pick %}
+    <section class="panel" aria-label="Matches without a time">
+      <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
+      <ul class="cal-tray">
+        {% for match, link in unplaced %}
+          <li><a href="{{ link }}">{{ match.code }}</a> <span class="text-muted">{{ match.home_team|default:match.home_placeholder|default:"To be decided" }} v {{ match.away_team|default:match.away_placeholder|default:"To be decided" }}</span></li>
+        {% endfor %}
+      </ul>
+      <p class="cal-tz px-3 pb-2">Choose one to see the free slots.</p>
+    </section>
+  {% endif %}
+
+  {% include "calendar/_legend.html" %}
+  {% if block_add_url %}<p class="cal-tz">To add a calendar item, choose an hour on the time column, or use Add a calendar item. Choose a calendar item's name to change it.</p>{% endif %}
+  <p class="cal-tz">All times in <strong>{{ tournament.timezone }}</strong>.{% if view_name == "week" %} Choose a band to open that league's day.{% endif %}</p>
+</div>
+<script src="{% static 'js/auto-submit.js' %}" defer></script>
+<script src="{% static 'js/calendar.js' %}" defer></script>
+{% endblock %}

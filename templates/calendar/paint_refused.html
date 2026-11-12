@@ -1,0 +1,9 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block page_title %}Hours Not Changed · {% endblock %}
+{% block tournament_heading %}Hours not changed{% endblock %}
+{% block tournament_content %}
+<div class="alert alert-warning" role="alert">
+  <ul class="mb-2">{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  <a class="btn btn-primary" href="{{ back }}">Back to the calendar</a>
+</div>
+{% endblock %}

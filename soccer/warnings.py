@@ -33,8 +33,24 @@ BEFORE_FEEDERS = "before_feeders"
 OUTSIDE_WINDOW = "outside_window"
 # The grid warning is not a stored schedule problem, only a placement warning.
 OFF_GRID = "off_grid"
+# Calendar events (step 3): a team event or a soft block in the way of a placement.
+TEAM_EVENT_OVERLAP = "team_event_overlap"
+SOFT_BLOCK = "soft_block"
+# Only a stored problem: a match on a table an event holds (not a placement kind).
+FIELD_EVENT_OVERLAP = "field_event_overlap"
 # The referee plan is not a placement: applying it can move referees that are not pinned.
 REFEREE_MOVES = "referee_moves"
+# A played match moved or given referees (W-3): never blocked, always the red confirmation.
+PLAYED_MATCH = "played_match"
+# Decision Q3 (2026-11-05): what the server used to refuse is now a red, strong confirmation.
+WRONG_LEAGUE_TABLE = "wrong_league_table"
+OUTSIDE_TOURNAMENT_DATES = "outside_tournament_dates"
+REFEREE_CONFLICT = "referee_conflict"
+
+
+PLAYED_MATCH_SENTENCE = (
+    "This match has already been played. Its result stays; only the schedule record changes."
+)
 
 
 @dataclass(frozen=True)
@@ -56,6 +72,8 @@ class WarningKind:
     refused: bool = False
     #: A kind of a proposed match placement (the confirm kinds posted back); False for others.
     placement: bool = True
+    #: The reason after "... anyway" on the red button (red kinds only).
+    button_reason: str = ""
 
 
 REGISTRY: dict[str, WarningKind] = {
@@ -78,26 +96,26 @@ REGISTRY: dict[str, WarningKind] = {
             "The {side} team already plays at this time.",
             detail="a team plays in both matches at the same time",
             collision="has a team that also plays in",
+            button_reason="a team is in two places at once",
         ),
         WarningKind(
             REFEREE_OVERLAP,
             "Referee is on two matches at once",
             RED,
             "{referee} cannot take this match at this time (inactive, unavailable, ineligible "
-            "or already assigned). Choose another referee or time.",
+            "or already assigned).",
             detail="a referee is on both matches at the same time",
             collision="has a referee who is on",
-            refused=True,
+            button_reason="a referee cannot take this match then",
         ),
         WarningKind(
             OUTSIDE_WINDOW,
             "Outside the field's hours",
             RED,
-            "The whole match must fit inside one field hours window. "
-            "Choose a time when the field is open.",
+            "The match does not fit inside one of the field's Hours.",
             detail="the match is outside the hours the field is open",
             collision="ends outside the field's hours",
-            refused=True,
+            button_reason="the field is closed then",
         ),
         WarningKind(
             TEAM_REST,
@@ -141,6 +159,68 @@ REGISTRY: dict[str, WarningKind] = {
             collision="starts off the schedule grid",
         ),
         WarningKind(
+            TEAM_EVENT_OVERLAP,
+            "Overlaps a calendar item",
+            AMBER,
+            "this overlaps a calendar item: {what}.",
+            detail="{label}",
+            collision="overlaps a calendar item with",
+            unplaced="Would overlap a calendar item",
+        ),
+        WarningKind(
+            SOFT_BLOCK,
+            "During a Try to avoid calendar item",
+            AMBER,
+            "this is during a Try to avoid calendar item (a time the calendar asks you to try to avoid): {label}.",
+            detail="{label}",
+            collision="is during a Try to avoid calendar item",
+        ),
+        WarningKind(
+            FIELD_EVENT_OVERLAP,
+            "Field held by a calendar item",
+            AMBER,
+            "the field is held by a calendar item: {label}.",
+            detail="{label}",
+            collision="is on a field a calendar item holds",
+            placement=False,
+        ),
+        WarningKind(
+            PLAYED_MATCH,
+            "Match already played",
+            RED,
+            PLAYED_MATCH_SENTENCE,
+            detail=PLAYED_MATCH_SENTENCE,
+            collision="has already been played, and is",
+        ),
+        WarningKind(
+            WRONG_LEAGUE_TABLE,
+            "Field does not serve this league",
+            RED,
+            "{table} is not set up for {league} matches (it serves {serves}). The match would "
+            "be played on a field meant for other leagues.",
+            detail="the match is on a field that does not serve its league",
+            collision="is on a field that does not serve the league of",
+            button_reason="the field does not serve this league",
+        ),
+        WarningKind(
+            OUTSIDE_TOURNAMENT_DATES,
+            "Outside the tournament dates",
+            RED,
+            "The match would not fit inside the tournament dates ({first} to {last}, {zone}).",
+            detail="the match is outside the tournament dates",
+            collision="is outside the tournament dates, like",
+            button_reason="the match is outside the tournament dates",
+        ),
+        WarningKind(
+            REFEREE_CONFLICT,
+            "Referee has a conflict of interest",
+            RED,
+            "{referee}: {conflict}.",
+            detail="a referee has a conflict of interest with this match",
+            collision="has a referee with a conflict of interest in",
+            button_reason="a referee has a conflict of interest",
+        ),
+        WarningKind(
             REFEREE_MOVES,
             "Assigned referees will be moved",
             AMBER,
@@ -181,6 +261,22 @@ HEADINGS = {
 }
 #: The red button says why it is stronger.
 RED_BUTTON_SUFFIX = ": a team is in two places at once"
+PLAYED_BUTTON_SUFFIX = ": the match was already played"
+
+
+def button_suffix(level, kinds=()) -> str:
+    """The red button's reason: the one red kind shown says its own reason; several say so."""
+    if level != RED:
+        return ""
+    red = {k for k in kinds if k in REGISTRY and REGISTRY[k].level == RED}
+    if red == {PLAYED_MATCH}:
+        return PLAYED_BUTTON_SUFFIX
+    if len(red) > 1:
+        return ": more than one clash with the schedule"
+    reason = REGISTRY[next(iter(red))].button_reason if red else ""
+    return f": {reason}" if reason else RED_BUTTON_SUFFIX
+
+
 LOGGED_NOTE = "the confirmation is logged"
 
 

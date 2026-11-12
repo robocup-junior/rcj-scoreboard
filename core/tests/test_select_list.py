@@ -135,6 +135,18 @@ def test_rescue_team_lists_opt_in(tour):
     assert "Rescuers" in str(generator["teams"])
 
 
+def test_team_event_and_series_forms_offer_the_audience_tree(tour):
+    from core.forms.team_event import AddEventsForm, EditEventForm
+
+    league = LeagueFactory(tournament=tour)
+    TeamFactory(league=league, name="Alpha")
+    event = EditEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
+    series = AddEventsForm(tournament=tour, leagues=[league], can_global=True)
+    for form in (event, series):
+        html = str(form["audience"])
+        assert "data-audience-tree" in html and "Alpha" in html and "data-select-list" not in html
+
+
 def test_checkbox_widget_renders_like_the_project_checkbox_group(tour):
     """Same Bootstrap rows as the default group; only the wrapper marker is added."""
     choices = [(1, "Alpha"), (2, "Beta")]

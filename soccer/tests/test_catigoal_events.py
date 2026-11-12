@@ -1,0 +1,158 @@
+"""CatiGoal interview entries become draft team events (#435 E4)."""
+
+import pytest
+
+from core.models import League, Team, TeamEvent
+from core.tests.factories import UserFactory
+from soccer.catigoal.committer import commit_plan
+from soccer.catigoal.params import ImportParams
+from soccer.catigoal.plan import Action
+from soccer.catigoal.planner import build_plan
+from soccer.catigoal.snapshot import load_snapshot
+from soccer.models import Match
+from soccer.tests.catigoal_fixtures import feed
+
+pytestmark = pytest.mark.django_db
+
+SLUG = "RCJI25"
+
+
+def plan_for(**edits):
+    params = ImportParams(region_slug="germany", slug=SLUG, default_country="BR")
+    return build_plan(feed(SLUG, **edits), params, load_snapshot(SLUG)), params
+
+
+def run(**edits):
+    plan, params = plan_for(**edits)
+    return commit_plan(plan, params, actor=UserFactory())
+
+
+def republish(number, **fields):
+    def edit(payload):
+        for row in payload["matches"]:
+            if row["number"] == number:
+                row.update(fields, last_published="2099-01-01T10:00:00")
+
+    return edit
+
+
+def interview_numbers():
+    payload = feed(SLUG)
+    return sorted(
+        m.number
+        for m in payload.matches
+        if m.league_stage.lower().startswith("interview") and m.start
+    )
+
+
+def test_the_planner_lists_interview_entries_as_events_and_no_matches():
+    plan, _ = plan_for()
+    numbers = interview_numbers()
+    assert numbers and sorted(e.number for e in plan.events) == numbers
+    assert all(e.action == Action.CREATE for e in plan.events)
+    assert not {m.sequence for m in plan.matches} & set(numbers)
+    sample = next(e for e in plan.events if e.number == 216)
+    assert sample.name == "Interview 1: > AIR <" and sample.place == "Interview"
+    assert plan.summary()["events"]["create"] == len(numbers)
+
+
+def test_a_friendly_match_is_still_not_an_event():
+    plan, _ = plan_for()
+    friendly = [m.number for m in feed(SLUG).matches if "friendly" in m.league_stage.lower()]
+    assert friendly and not {e.number for e in plan.events} & set(friendly)
+
+
+def test_a_bracket_placeholder_is_still_dropped():
+    plan, _ = plan_for()
+    assert any(w.kind == "placeholder_dropped" for w in plan.warnings)
+    assert not any(e.number in {m.sequence for m in plan.matches} for e in plan.events)
+
+
+def test_an_entry_without_a_start_is_reported_not_imported():
+    plan, _ = plan_for(edit_matches=republish(216, start=None))
+    assert 216 not in {e.number for e in plan.events}
+    assert any(w.kind == "event_no_time" for w in plan.warnings)
+
+
+def test_import_creates_team_less_or_linked_drafts_with_no_field_and_no_notice():
+    result = run()
+    events = TeamEvent.objects.all()
+    assert result.created["events"] == len(interview_numbers()) == events.count()
+    assert all(e.is_draft for e in events) and not any(e.fields.all() for e in events)
+    sample = events.get(external_ref__catigoal__number=216)
+    assert sample.place == "Interview" and sample.name == "Interview 1: > AIR <"
+    # The interview "league" is not a competitive league: no league, and no table was made.
+    assert not sample.leagues.exists()
+    assert not League.objects.filter(name__icontains="interview").exists()
+    from core.models import Field
+
+    assert not Field.objects.filter(name__istartswith="interview").exists()
+    assert sample.ends_at - sample.starts_at == __import__("datetime").timedelta(minutes=40)
+    assert Match.objects.exclude(external_ref={}).count() > 0
+    assert Team.objects.exists()
+
+
+def test_reimport_changes_nothing_and_duplicates_nothing():
+    run()
+    count = TeamEvent.objects.count()
+    result = run()
+    assert TeamEvent.objects.count() == count
+    assert result.created["events"] == 0 and result.updated["events"] == 0
+    plan, _ = plan_for()
+    assert {e.action for e in plan.events} == {Action.SKIP}
+
+
+def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams():
+    run()
+    event = TeamEvent.objects.get(external_ref__catigoal__number=216)
+    team = Team.objects.exclude(name="AIR").first()
+    event.teams.add(team)
+    result = run(edit_matches=republish(216, pitch="Room 9"))
+    assert result.updated["events"] == 1
+    event.refresh_from_db()
+    assert event.place == "Room 9"
+    assert {t.name for t in event.teams.all()} == {team.name, "AIR"}
+
+
+def test_a_hand_edited_event_is_never_overwritten_and_is_listed():
+    run()
+    event = TeamEvent.objects.get(external_ref__catigoal__number=216)
+    event.place = "Room Z"
+    event.save()
+    result = run(edit_matches=republish(216, pitch="Room 9"))
+    event.refresh_from_db()
+    assert event.place == "Room Z"
+    assert result.updated["events"] == 0
+    assert any(w.kind == "event_hand_edited" for w in result.warnings)
+
+
+def test_an_imported_interview_attaches_the_real_team_it_names():
+    run()
+    sample = TeamEvent.objects.get(external_ref__catigoal__number=216)
+    (attached,) = sample.teams.all()
+    assert attached.name == "AIR"
+    # The real team in its competitive league, not a copy in the interview pseudo-league.
+    assert attached.league.name == "Lightweight"
+    assert not League.objects.filter(name__icontains="interview").exists()
+    assert attached.external_ref["catigoal"]["id"] == 2134
+
+
+def test_interviews_of_teams_from_different_leagues_each_attach_their_own_team():
+    run()
+    attached = [(e, t) for e in TeamEvent.objects.all() for t in e.teams.all()]
+    assert len({t.league_id for _e, t in attached}) > 1 or len(attached) > 1
+    for event, team in attached:
+        assert team.name.lower() in event.name.lower()
+        assert team.league.tournament_id == event.tournament_id
+
+
+def test_an_interview_whose_team_is_not_found_is_listed_and_left_without_one():
+    def rename(payload):
+        for row in payload["matches"]:
+            if row["number"] == 216:
+                row["team1"] = {**row["team1"], "name": "Nobody Known"}
+
+    plan, _ = plan_for(edit_matches=rename)
+    assert any(w.kind == "event_team_unmatched" for w in plan.warnings)
+    event = next(e for e in plan.events if e.number == 216)
+    assert event.team_cids == ()

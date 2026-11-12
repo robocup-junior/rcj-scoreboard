@@ -44,8 +44,8 @@
               {% for row in rows %}
                 <tr data-collision="{{ row.collision.kind }}">
                   <td class="mono">{{ row.collision.match.code }}</td>
-                  <td>{{ row.label }}: {{ row.collision.message }}</td>
-                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its committee</span>{% elif row.collision.kind == "off_grid" %}<span class="muted">Confirm with Shift anyway</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
+                  <td>{% if row.collision.warning %}<span class="pill warn" data-severity="warning">{{ row.label }}</span> {{ row.collision.message }}{% else %}{{ row.label }}: {{ row.collision.message }}{% endif %}</td>
+                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its committee</span>{% elif row.collision.kind == "off_grid" or row.collision.warning %}<span class="muted">Confirm with Shift anyway</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -67,7 +67,7 @@
       <input type="hidden" name="token" value="{{ ripple.token }}">
       {% if ripple_level %}
         {% include "soccer/_warning_confirm.html" with part="banner" errors=ripple_lines needs_confirm=True level=ripple_level verb_phrase="shift" change_phrase="Pull the other matches in or change the shift" kept="Whatever you leave flagged is applied as it is and shows under schedule problems." %}
-        {% include "soccer/_warning_confirm.html" with part="buttons" level=ripple_level verb="Shift" primary=True %}
+        {% include "soccer/_warning_confirm.html" with part="buttons" level=ripple_level kinds=ripple_kinds verb="Shift" primary=True %}
       {% else %}
         <button class="btn btn-primary" type="submit">Apply the shift</button>
       {% endif %}

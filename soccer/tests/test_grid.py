@@ -12,7 +12,7 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, Tour
 from soccer.grid import Grid, is_five_minute_mark, resolve_anchor
 from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule_forms import BatchShiftForm, MatchScheduleForm
+from soccer.schedule_forms import MatchScheduleForm, ShiftMinutesForm
 from soccer.scheduling import autoplace_stage
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
@@ -253,9 +253,9 @@ def test_an_existing_off_grid_match_stays_editable_on_other_fields(stage):
     assert not _form(match, other_field, f"{day}T10:33").is_valid()
 
 
-@pytest.mark.parametrize(("minutes", "valid"), [(7, False), (15, True), (-10, True), (1, False)])
-def test_batch_shift_is_in_steps_of_five(minutes, valid):
-    assert BatchShiftForm({"minutes": minutes}).is_valid() is valid
+@pytest.mark.parametrize(("minutes", "valid"), [(7, True), (15, True), (-10, True), (0, False)])
+def test_batch_shift_takes_any_nonzero_number_of_minutes(minutes, valid):
+    assert ShiftMinutesForm({"minutes": minutes}).is_valid() is valid
 
 
 # --- per-match slot length ----------------------------------------------------------

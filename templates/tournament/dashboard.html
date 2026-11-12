@@ -4,9 +4,9 @@
 {% block tournament_actions %}
   <a class="btn" href="{% url 'soccer:schedule' slug=tournament.slug %}">Schedule</a>
   <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
+  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
-    <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Calendar item blocks</a>
   {% endif %}
   {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
     <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
@@ -43,6 +43,26 @@
   </form>
 </div>
 {% endif %}
+{% if other_events %}
+<div class="panel" id="other-events">
+  <div class="panel-head"><div class="panel-title">Other calendar items <span class="muted">· {{ other_events|length }}</span></div></div>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Other calendar items">
+      <thead><tr><th>When</th><th>Calendar item</th><th>Where</th><th>For</th></tr></thead>
+      <tbody>
+        {% for event in other_events %}
+          <tr>
+            <td class="mono">{% timezone tournament.timezone %}{{ event.starts_at|date:"D j M H:i" }}&ndash;{{ event.ends_at|date:"H:i" }}{% endtimezone %}</td>
+            <td class="stack-title">{{ event.name }} <span class="pill mute">{{ event.get_kind_display }}</span></td>
+            <td>{{ event.place_label|default:"–" }}</td>
+            <td>{% for league in event.leagues.all %}{{ league.abbrev }}{% if not forloop.last or event.teams.all %}, {% endif %}{% endfor %}{% for team in event.teams.all %}{{ team.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 {% if "results.enter" in nav_soccer_caps %}
   <div class="mb-3">
     <a class="btn btn-primary"
@@ -52,6 +72,7 @@
   </div>
 {% endif %}
 
+{% if notify %}{% include "notifications/_toggle.html" %}{% endif %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Properties</div>

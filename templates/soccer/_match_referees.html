@@ -1,6 +1,12 @@
 <section class="card mb-3">
   <div class="card-header">Referees</div>
   <div class="card-body">
+    {% if match.is_played %}
+      <p class="alert alert-danger py-2 mb-3" data-played-note>
+        <strong>Match already played.</strong>
+        Its result stays; only the record of who officiated changes. Changing referees here asks for a stronger confirmation.
+      </p>
+    {% endif %}
     {% if referee_section.needs_referee %}
       <p class="alert alert-warning py-2 mb-3" data-needs-referee>
         <strong>Needs a referee.</strong>

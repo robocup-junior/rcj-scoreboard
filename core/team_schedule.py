@@ -2,7 +2,7 @@
 
 import zoneinfo
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.db.models import Q
 from django.utils import timezone
@@ -22,6 +22,11 @@ class TeamAppointment:
     status: str
     finished: bool
     result: str = ""
+    # For the calendar export (#411): when it ends and a stable id; the pages ignore both.
+    ends: datetime | None = None
+    key: str = ""
+    # "match", "run" or "event": the template shows a badge for the last.
+    kind: str = "match"
 
 
 def team_schedule(team, *, include_results=False, public=False):
@@ -64,8 +69,11 @@ def team_schedule(team, *, include_results=False, public=False):
                 if public
                 else match.status in Match.TERMINAL_STATUSES,
                 result=result,
+                ends=_match_end(match),
+                key=f"match-{match.pk}",
             )
         )
+    rows.extend(_event_rows(team, public=public))
     rows.extend(_planned_rounds(team, public=public, include_results=include_results))
     runs = RescueRun.objects.filter(team=team, stage__league=team.league).select_related(
         "field", "round", "stage"
@@ -93,6 +101,8 @@ def team_schedule(team, *, include_results=False, public=False):
                 status=run.get_status_display() if include_results else "",
                 finished=finished,
                 result=result,
+                ends=_run_end(run),
+                key=f"run-{run.pk}",
             )
         )
     upcoming = sorted((r for r in rows if not r.finished and r.when), key=lambda r: r.when)
@@ -101,6 +111,53 @@ def team_schedule(team, *, include_results=False, public=False):
         (r for r in rows if r.finished), key=lambda r: (r.when is not None, r.when), reverse=True
     )
     return {"upcoming": upcoming, "unscheduled": unscheduled, "past": past}
+
+
+def _match_end(match):
+    if match.scheduled_start is None:
+        return None
+    from django.core.exceptions import ObjectDoesNotExist
+
+    from soccer.scheduling import effective_match_duration
+
+    try:
+        return match.scheduled_start + effective_match_duration(match)
+    except ObjectDoesNotExist:
+        return None
+
+
+def _run_end(run):
+    if run.start_time is None:
+        return None
+    # The round's slot length is the appointment; the map's duration and ``run.time_seconds``
+    # describe the scored attempt. A run without a round keeps the 480-second fallback.
+    seconds = run.round.slot_minutes * 60 if run.round_id else 480
+    return run.start_time + timedelta(seconds=seconds)
+
+
+def _event_rows(team, *, public):
+    """Interviews, presentations and the like. Never the staff line or the linked staff."""
+    from core.team_events import events_for_team
+
+    now = timezone.now()
+    rows = []
+    from core.event_categories import attach_labels
+
+    for event in attach_labels(team.league.tournament, events_for_team(team, public=public)):
+        cancelled = event.is_cancelled
+        rows.append(
+            TeamAppointment(
+                when=event.starts_at,
+                title=event.name,
+                venue=event.place_label or "Location to be confirmed",
+                stage=event.get_kind_display(),
+                round="",
+                status="Cancelled" if cancelled else "",
+                finished=cancelled or event.ends_at < now,
+                kind="event",
+            )
+        )
+    return rows
 
 
 def _planned_rounds(team, *, public, include_results):
@@ -156,6 +213,8 @@ def _planned_rounds(team, *, public, include_results):
                 ),
                 status="Pairing pending" if include_results else "",
                 finished=public and last < timezone.now(),
+                ends=last,
+                key=f"round-{round_.pk}",
             )
         )
     return appointments

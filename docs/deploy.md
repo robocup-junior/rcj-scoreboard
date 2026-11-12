@@ -194,3 +194,13 @@ House style matches `rcj-slot-manager`.
   projects deploy the same way. Revisit if/when something needs ASGI.
 - **Metrics** (`/metrics/`, issue #44) and **Sentry** are Phase 2 /
   opt-in items, not included here.
+
+- **iCal export** (issue #411). Team, referee, league and event calendars are served from
+  private bearer URLs (`/ical/<token>.ics`); the app fetches nothing from outside. Setting:
+  `ICAL_EXPORT_MAX_EVENTS` (5000). Set `PUBLIC_BASE_URL` so exported event ids carry the site's
+  host name. The app's own logs redact the links (`/ical/[redacted]`); keep the reverse proxy's
+  access log private or have it drop that path, because it records full request paths. The
+  per-token rate limit needs the shared cache (`CACHE_URL`), as the other rate limits do.
+  Subscribing a tournament to outside calendars (import) is not built; it is on the backlog.
+
+- **Licences of the iCal libraries.** `icalendar` is BSD.

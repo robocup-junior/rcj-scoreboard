@@ -391,24 +391,6 @@ def test_preview_never_writes_and_names_overlapping_matches(stage, host_client):
     assert match.scheduled_start is None and match.version == 0
 
 
-def test_quick_edit_and_batch_routes_work(stage, host_client):
-    tournament = stage.league.tournament
-    field = FieldFactory(tournament=tournament)
-    match = pending_match(stage)
-    assert host_client.get(stage_url(stage)).status_code == 200
-    assert host_client.get(url(match)).status_code == 200
-    response = host_client.post(url(match), data(match, field))
-    assert response.status_code == 302
-    match.refresh_from_db()
-    response = host_client.post(
-        stage_url(stage),
-        {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": -15},
-    )
-    assert response.status_code == 302
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 45)
-
-
 def test_stale_http_submission_is_409(stage, host_client):
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
@@ -956,45 +938,6 @@ def test_league_form_preserves_short_stored_slots(league, seconds):
     )
 
 
-def test_rejected_batch_keeps_selection_and_shift(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 9, 30))
-    response = host_client.post(
-        stage_url(stage),
-        {
-            "matches": [match.pk],
-            f"version_{match.pk}": match.version,
-            "minutes": "15",
-        },
-    )
-    assert response.status_code == 400
-    assert response.context["batch_form"]["minutes"].value() == "15"
-    assert response.context["selected_count"] == 1
-    assert next(row for row in response.context["rows"] if row["match"].pk == match.pk)["selected"]
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9)
-
-
-def test_stale_batch_keeps_old_versions_until_explicit_reload(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    Match.objects.filter(pk=match.pk).update(version=1)
-    payload = {"matches": [match.pk], f"version_{match.pk}": 0, "minutes": "15"}
-    response = host_client.post(stage_url(stage), payload)
-    assert response.status_code == 409
-    assert response.context["schedule_stale"]
-    row = next(row for row in response.context["rows"] if row["match"].pk == match.pk)
-    assert row["selected"]
-    assert str(row["submitted_version"]) == "0"
-    assert response.context["batch_form"]["minutes"].value() == "15"
-    assert host_client.post(stage_url(stage), payload).status_code == 409
-    match.refresh_from_db()
-    assert match.version == 1 and match.scheduled_start == at(tournament, 9)
-
-
 def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
@@ -1006,53 +949,6 @@ def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
     assert response.context["form"]["scheduled_start"].value() == payload["scheduled_start"]
     match.refresh_from_db()
     assert match.scheduled_start is None and match.version == 0
-
-
-def test_timetable_groups_local_dates_and_disables_unscheduled_batch_rows(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    pending = pending_match(stage)
-    local_start = at(tournament, 0, 30)
-    scheduled = scheduled_match(stage, field=field, start=local_start.astimezone(datetime.UTC))
-    response = host_client.get(stage_url(stage))
-    assert response.status_code == 200
-    rows = {row["match"].pk: row for row in response.context["rows"]}
-    assert rows[scheduled.pk]["day"] == tournament.start_date
-    assert rows[scheduled.pk]["can_shift"]
-    assert rows[pending.pk]["day"] is None
-    assert not rows[pending.pk]["can_shift"]
-
-
-def test_generated_match_reads_not_scheduled_on_schedule_and_match_pages(host_client, stage):
-    """D-SCH-1 (#376): status stays "scheduled"; every page derives "Not scheduled"."""
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    pending = pending_match(stage)
-    placed = scheduled_match(stage, field=field, start=at(tournament, 10).astimezone(datetime.UTC))
-    assert (pending.status, pending.is_unscheduled, pending.status_label) == (
-        Match.Status.SCHEDULED,
-        True,
-        "Not scheduled",
-    )
-    assert (placed.is_unscheduled, placed.status_label) == (False, "Scheduled")
-
-    body = host_client.get(stage_url(stage)).content.decode()
-    assert "1 not scheduled" in body
-    assert "Needs scheduling" not in body and ">Adjust<" not in body
-    # The badge links to the same page as the row's Schedule button.
-    assert f'<a class="soccer-status" data-status="unscheduled" href="{url(pending)}"' in body
-    assert f'aria-label="Schedule {pending.code}">Schedule<' in body
-    assert '<span class="soccer-status" data-status="scheduled">Scheduled</span>' in body
-    assert "<span>Time</span>" in body
-
-    schedule_page = host_client.get(url(pending)).content.decode()
-    assert 'data-status="scheduled">Not scheduled</span>' in schedule_page
-    edit_url = reverse(
-        "soccer:match_edit", kwargs={"slug": tournament.slug, "number": pending.number}
-    )
-    match_page = host_client.get(edit_url).content.decode()
-    assert "<span>Not scheduled</span>" in match_page
-    assert "Schedule time, field and referees" in match_page
 
 
 def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
@@ -1070,29 +966,8 @@ def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(ho
     with unlogged_writes("test data: a cancelled match"):
         Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
     page = host_client.get(url(match)).content.decode()
-    assert "Only matches still to be played can be scheduled." in page
+    assert "Only matches that are scheduled or played can be rescheduled." in page
     assert "adjusted" not in page
-
-
-def test_stage_schedule_keeps_not_scheduled_for_matches_still_to_be_played(host_client, stage):
-    tournament = stage.league.tournament
-    cancelled = pending_match(stage)
-    with unlogged_writes("test data: a cancelled match"):
-        Match.objects.filter(pk=cancelled.pk).update(status=Match.Status.CANCELLED)
-    pending = pending_match(stage)
-    placed = scheduled_match(
-        stage, field=open_field(tournament), start=at(tournament, 10).astimezone(datetime.UTC)
-    )
-    body = host_client.get(stage_url(stage)).content.decode()
-    headings = re.findall(r'<h2 class="soccer-day">([^<]*)</h2>', body)
-    assert headings[:2] == ["Not scheduled", "No time"]
-    assert len(headings) == 3  # then the placed match's day
-    # Each row sits under its own heading: the pending match first, the cancelled one after.
-    order = [body.index(f'data-match-code="{m.code}"') for m in (pending, cancelled, placed)]
-    assert order == sorted(order)
-    cancelled_row = body[order[1] : order[2]]
-    assert '<div class="soccer-fixture-time">—</div>' in cancelled_row
-    assert '<strong class="soccer-missing">Not set</strong>' not in cancelled_row
 
 
 def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
@@ -1103,13 +978,14 @@ def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
     type(field).objects.filter(pk=field.pk).delete()  # between form validation and the lock
     with pytest.raises(ScheduleChangeError) as exc:
         change_schedule([stale], actor=host)
-    assert "accepts this league" in exc.value.errors[0] and not exc.value.stale
+    assert "Choose a field in this tournament" in exc.value.errors[0] and not exc.value.stale
     match.refresh_from_db()
     assert match.scheduled_start is None
 
 
-def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host):
+def test_q3_field_restricted_to_other_leagues_asks_for_a_red_confirmation(stage, host):
     from core.tests.factories import LeagueFactory
+    from soccer import warnings as registry
 
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
@@ -1117,9 +993,14 @@ def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host
     field.leagues.set([LeagueFactory(tournament=stage.league.tournament)])
     with pytest.raises(ScheduleChangeError) as exc:
         change_schedule([stale], actor=host)
-    assert "accepts this league" in exc.value.errors[0]
+    assert exc.value.needs_confirm and exc.value.level == registry.RED
+    assert "is not set up for" in exc.value.errors[0]
+    assert registry.WRONG_LEAGUE_TABLE in exc.value.confirm_kinds
     match.refresh_from_db()
     assert match.scheduled_start is None
+    change_schedule([stale], actor=host, confirmed_kinds=exc.value.confirm_kinds)
+    match.refresh_from_db()
+    assert match.field_id == field.pk and match.scheduled_start is not None
 
 
 def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_client):
@@ -1239,3 +1120,202 @@ def test_moving_a_back_to_back_match_still_asks_about_rest(stage):
         change_schedule([change(match, field, at(tournament, 9, 30))])
 
     assert caught.value.needs_confirm
+
+
+# --- W-3: a played match can be moved and re-staffed, with the red confirmation -----------------
+
+PLAYED_SENTENCE = (
+    "This match has already been played. Its result stays; only the schedule record changes."
+)
+
+
+def played_match(stage, field, *, hour=9):
+    match = scheduled_match(stage, field=field, start=at(stage.league.tournament, hour))
+    win = stage.league.scoring().points_win
+    with unlogged_writes("test data: a played match"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            home_points=win,
+            away_points=0,
+        )
+    match.refresh_from_db()
+    return match
+
+
+def test_moving_a_played_match_asks_red_and_writes_nothing_until_confirmed(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 11))])
+    assert exc.value.needs_confirm and exc.value.level == "red"
+    assert exc.value.errors == [f"{match.code}: {PLAYED_SENTENCE}"]
+    assert "played_match" in exc.value.confirm_kinds
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9) and match.version == 0
+
+    # The preview (dry run) asks the same and still writes nothing.
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 11))], persist=False)
+    assert exc.value.needs_confirm
+
+    change_schedule([change(match, field, at(tournament, 11))], confirmed_kinds={"played_match"})
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11) and match.version == 1
+    assert (match.status, match.home_goals, match.away_goals) == (Match.Status.COMPLETED, 2, 1)
+    entry = LogEntry.objects.filter(
+        object_pk=str(match.pk), changes__has_key="confirmed_played_match"
+    )
+    assert entry.exists()  # the confirmation is on the audit trail
+
+
+def test_a_save_that_changes_nothing_on_a_played_match_does_not_ask(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    change_schedule([change(match, field, at(tournament, 9))])  # same slot, same referees
+    match.refresh_from_db()
+    assert match.version == 1
+
+
+def test_referees_of_a_played_match_change_through_the_schedule_with_the_red_confirmation(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    ref = eligible_referee(stage.league)
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 9), refs=[ref])])
+    assert exc.value.needs_confirm and exc.value.level == "red"
+    assert not match.match_referees.exists()
+    change_schedule(
+        [change(match, field, at(tournament, 9), refs=[ref])], confirmed_kinds={"played_match"}
+    )
+    assert match.match_referees.filter(referee=ref).exists()
+
+
+def test_a_played_match_still_cannot_be_put_where_it_physically_cannot_be(stage):
+    """The red confirmation covers the played match, not a table used twice."""
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    scheduled_match(StageFactory(league=stage.league), start=at(tournament, 11), field=field)
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule(
+            [change(match, field, at(tournament, 11))], confirmed_kinds={"played_match"}
+        )
+    assert not exc.value.needs_confirm
+
+
+def test_a_cancelled_match_is_refused_with_a_clear_message(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    with unlogged_writes("test data: a cancelled match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
+    match.refresh_from_db()
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 11))])
+    assert "Only scheduled or played, non-bye matches can be rescheduled." in exc.value.errors[0]
+
+
+def test_match_schedule_page_for_a_played_match_shows_the_red_note_and_confirms_red(
+    host_client, stage
+):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    page = host_client.get(url(match)).content.decode()
+    assert "data-played-note" in page and PLAYED_SENTENCE in page
+    assert "Resolve automatically" not in page  # auto-resolve is for matches still to play
+
+    payload = data(match, field, hour=11)
+    asked = host_client.post(url(match), payload)
+    assert asked.status_code == 400
+    body = asked.content.decode()
+    assert PLAYED_SENTENCE in body and 'data-confirm-level="red"' in body
+    assert "the match was already played" in body
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)
+
+    # The amber button never covers it.
+    amber = host_client.post(
+        url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": "played_match"}
+    )
+    assert amber.status_code == 400
+    done = host_client.post(
+        url(match), {**payload, "confirm_red": "1", "confirm_kinds": "played_match"}
+    )
+    assert done.status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11)
+    assert match.status == Match.Status.COMPLETED
+
+
+def test_an_out_of_window_refusal_names_the_hours_the_field_is_open(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament, start=datetime.time(10))
+    match = pending_match(stage)
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([change(match, field, at(tournament, 20))])
+    text = str(caught.value)
+    assert f"{field.name} is open" in text and "10:00-12:00" in text
+
+
+def test_q3_match_form_offers_every_table_and_a_wrong_league_one_asks_in_red(host_client, stage):
+    from core.tests.factories import LeagueFactory
+
+    tournament = stage.league.tournament
+    own = open_field(tournament, name="Table 1")
+    other_league = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
+    foreign = open_field(tournament, name="Table 9")
+    foreign.leagues.set([other_league])
+    match = pending_match(stage)
+    page = host_client.get(url(match)).content.decode()
+    assert f"does not serve {stage.league.abbrev}" in page and "Table 9" in page
+    payload = data(match, foreign, hour=9)
+    asked = host_client.post(url(match), payload)
+    body = asked.content.decode()
+    assert asked.status_code == 400
+    assert "is not set up for" in body and 'data-confirm-level="red"' in body
+    assert "the field does not serve this league" in body
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+    # The amber button never covers it; the red one does, and it is logged.
+    amber = host_client.post(
+        url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": "wrong_league_table"}
+    )
+    assert amber.status_code == 400
+    done = host_client.post(
+        url(match), {**payload, "confirm_red": "1", "confirm_kinds": "wrong_league_table"}
+    )
+    assert done.status_code == 302, re.findall(r"<li>(.*?)</li>", done.content.decode())
+    match.refresh_from_db()
+    assert match.field_id == foreign.pk
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
+    assert "wrong_league_table" in entry.changes_dict["confirmed_red"][1]
+    assert own.pk != foreign.pk
+
+
+def test_q3_a_match_outside_the_tournament_dates_asks_in_red(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    late = tournament.end_date + datetime.timedelta(days=5)
+    payload = {
+        **data(match, field),
+        "scheduled_start": f"{late.isoformat()}T10:00",
+    }
+    asked = host_client.post(url(match), payload)
+    assert asked.status_code == 400 and 'data-confirm-level="red"' in asked.content.decode()
+    assert "tournament dates" in asked.content.decode()
+
+
+def test_the_old_stage_schedule_page_sends_everyone_to_the_fixtures_calendar(host_client, stage):
+    from soccer.views.schedule import stage_schedule_url
+
+    page = stage_url(stage)
+    for response in (host_client.get(page), host_client.post(page, {"minutes": "5"})):
+        assert response.status_code == 302 and response["Location"] == stage_schedule_url(stage)
+    assert stage_schedule_url(stage).endswith("/entries/#fx-calendar")

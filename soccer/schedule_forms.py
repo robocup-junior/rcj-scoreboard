@@ -59,11 +59,24 @@ class MatchScheduleForm(forms.Form):
         ].help_text = f"Local time in {tournament.timezone}, in steps of 5 minutes."
         self.fields["scheduled_start"].widget.attrs["step"] = 300
         # The same rule as the Fields page and auto-place.
-        fields = sorted(Field.usable_by(match.stage.league), key=natural_name_key)
+        # Every table of the tournament is offered (decision Q3, 2026-11-05): one that does not
+        # serve this league is marked, and choosing it asks for a red confirmation, not a refusal.
+        league = match.stage.league
+        usable = {f.pk for f in Field.usable_by(league)}
+        fields = sorted(
+            Field.objects.filter(tournament_id=league.tournament_id), key=natural_name_key
+        )
         self.fields["field"].queryset = Field.objects.filter(pk__in=[f.pk for f in fields])
         self.fields["field"].choices = [
             ("", "---------"),
-            *((f.pk, table_label(f)) for f in fields),
+            *(
+                (
+                    f.pk,
+                    table_label(f)
+                    + ("" if f.pk in usable else f" (does not serve {league.abbrev})"),
+                )
+                for f in fields
+            ),
         ]
         self.fields["referees"].queryset = tournament.referees.all()
         self.fields["referees"].disabled = not can_manage_referees
@@ -121,14 +134,14 @@ def _whole_minutes(duration):
     return None if duration is None else max(1, round(duration.total_seconds() / 60))
 
 
-class BatchShiftForm(forms.Form):
+class ShiftMinutesForm(forms.Form):
     minutes = forms.IntegerField(
         min_value=-1440,
         max_value=1440,
         label="Shift selected matches by (minutes)",
         help_text=(
-            "In steps of 5. Use a negative number to start earlier. "
-            "All selected matches move together or none do."
+            "Use a negative number to start earlier. A result that is not on the 5-minute "
+            "grid asks you to confirm. All selected matches move together or none do."
         ),
     )
 
@@ -136,6 +149,4 @@ class BatchShiftForm(forms.Form):
         value = self.cleaned_data["minutes"]
         if not value:
             raise forms.ValidationError("Enter a nonzero number of minutes.")
-        if value % 5:
-            raise forms.ValidationError("Shift by a multiple of 5 minutes (5, 10, 15, ...).")
         return value

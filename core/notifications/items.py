@@ -38,6 +38,8 @@ class Item:
     #: A reminder is pointless once the item is cancelled.
     cancelled: bool = False
     extra: dict = field(default_factory=dict)
+    #: ``False``: not for people who only follow a team (they get public items only).
+    public: bool = True
     #: What a reminder rule matches on (``core.reminders.Target``): the event category
     #: (``match``, ``shift``, ``briefing`` ...), the discipline, the league and, for a team's
     #: item, the team. ``rule_key`` is the key an item-level rule is stored under; it is

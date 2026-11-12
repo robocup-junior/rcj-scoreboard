@@ -23,9 +23,11 @@ from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
+from soccer import warnings as registry
 from soccer.assignments import (
     AssignmentError,
     ConflictNeedsConfirmation,
+    PlayedNeedsConfirmation,
     assign_choices,
     assign_referee,
     assignment_warnings,
@@ -347,17 +349,42 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        if match.status == Match.Status.SCHEDULED:
+        if match.is_assignable:
             try:
                 if (response := self.change(request, match)) is not None:
                     return response
+            except PlayedNeedsConfirmation as exc:
+                return self.render_played_confirm(request, match, exc)
             except AssignmentError as exc:
                 messages.error(request, str(exc))
         else:
             messages.error(
-                request, "Referee assignments can only be changed for scheduled matches."
+                request,
+                "Referee assignments can only be changed for scheduled or played matches. "
+                f"{match.code} is {match.get_status_display().lower()}.",
             )
         return redirect(self.edit_url(match))
+
+    #: The sentence on the red confirmation page: what the host is about to change.
+    played_action = "change the referees of"
+
+    def confirm_played(self, request) -> bool:
+        """The red confirmation was posted for the played-match warning (and for nothing else)."""
+        return registry.PLAYED_MATCH in registry.confirmed_from_post(request.POST)
+
+    def render_played_confirm(self, request, match, exc):
+        """The red step: the match has been played, the result stays, and the host confirms."""
+        context = self.get_context_data(
+            match=match,
+            warning=registry.sentence(registry.PLAYED_MATCH),
+            action_label=self.played_action,
+            posted=[
+                (k, v)
+                for k in ("referee", "role", "confirm_conflict")
+                if (v := request.POST.get(k))
+            ],
+        )
+        return render(request, "soccer/match_referee_played_confirm.html", context)
 
     def change(self, request, match):
         """Apply the change; return a response to show instead of the redirect, or None."""
@@ -366,6 +393,8 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
 
 class MatchRefereeAssignView(_RefereeAssignmentView):
     """Assign a referee; a conflict of interest first asks for an explicit confirmation."""
+
+    played_action = "assign a referee to"
 
     def change(self, request, match):
         raw_id = (request.POST.get("referee") or "").strip()
@@ -383,9 +412,12 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
                 role,
                 actor=request.user,
                 confirm_conflict=request.POST.get("confirm_conflict") == "on",
+                confirm_played=self.confirm_played(request),
             )
         except ConflictNeedsConfirmation as exc:
             return self.render_confirm(request, match, exc, role)
+        except PlayedNeedsConfirmation:
+            raise  # the red step is rendered by post()
         except AssignmentError as exc:
             messages.error(request, str(exc))
             return None
@@ -405,13 +437,16 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
             conflict=exc.label,
             role=role,
             confirm_error=confirm_error,
+            confirm_played=self.confirm_played(request),
         )
         return render(request, "soccer/match_referee_conflict_confirm.html", context)
 
 
 class MatchRefereeRemoveView(_RefereeAssignmentView):
+    played_action = "unassign a referee from"
+
     def change(self, request, match):
-        if remove_referee(match, self.kwargs["mr_pk"]):
+        if remove_referee(match, self.kwargs["mr_pk"], confirm_played=self.confirm_played(request)):
             messages.success(request, "Referee unassigned.")
         return None
 

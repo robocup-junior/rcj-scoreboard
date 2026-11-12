@@ -1,6 +1,7 @@
 """Several reminders per kind in the planner: defaults, own list, minimum, one-off times (S16, S26)."""
 
 import pytest
+from django.utils import timezone
 
 from core import reminders
 from core.models import ReminderRule
@@ -130,6 +131,31 @@ def test_a_shift_rule_changes_only_that_matchs_referees(world):  # noqa: F811
     rules = reminders.load_rules(world.tournament)
     assert reminders.resolve(rules, shift.target) == [{"before": 90}]
     assert reminders.resolve(rules, other.target) == [{"before": 30}]
+
+
+def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
+    from core.models import TeamEvent
+
+    event = TeamEvent.objects.create(
+        tournament=world.tournament,
+        name="Opening ceremony",
+        kind="ceremony",
+        starts_at=at(9, 0, day=1),
+        ends_at=at(9, 30, day=1),
+        published_at=timezone.now(),
+        public=True,
+    )
+    # A fixed time is an item rule of the event (``event:<pk>``), not a time before its start.
+    ReminderRule.objects.create(
+        tournament=world.tournament,
+        item_key=f"event:{event.pk}",
+        reminders=[{"at": at(18, 0).isoformat()}],
+    )
+    plan(world, at(8))
+    plan(world, at(17, 59))
+    assert not deliveries("reminder").filter(dedupe_key__contains=f"event:{event.pk}")
+    plan(world, at(18, 0))
+    assert deliveries("reminder").filter(dedupe_key__contains=f"event:{event.pk}").count() == 1
 
 
 def test_a_reminder_row_names_its_item(world):  # noqa: F811

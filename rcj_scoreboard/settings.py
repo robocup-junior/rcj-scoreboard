@@ -254,6 +254,13 @@ REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
 REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjrefmate")
 
+# Absolute site URL without a trailing slash (also read by #184's mails). iCal export UIDs use
+# its host.
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
+
+# iCal export (#411).
+ICAL_EXPORT_MAX_EVENTS = env.int("ICAL_EXPORT_MAX_EVENTS", default=5000)
+
 # Production-safety tripwires: refuse to boot with DEBUG=False on dev config.
 if not DEBUG:
     if SECRET_KEY == _DEV_SECRET_KEY:
@@ -302,6 +309,9 @@ if not DEBUG:
     ):
         if globals()[_name] < 1:
             raise ImproperlyConfigured(f"{_name} must be at least 1.")
+    for _ical_name in ("ICAL_EXPORT_MAX_EVENTS",):
+        if globals()[_ical_name] < 1:
+            raise ImproperlyConfigured(f"{_ical_name} must be at least 1.")
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
     # Default on only behind a trusted proxy; otherwise is_secure() is always False and

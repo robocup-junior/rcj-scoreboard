@@ -1,0 +1,166 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'css/calendar_app.css' %}">
+{# The calendar component (page and fixtures embed). Context: see core.calendar_component.app_page_context; embed_stage names the stage of an embed. #}
+<div class="cal2{% if embed_stage %} cal2-embed{% endif %}" id="cal-app" data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-level="{{ level }}" data-day="{{ day }}"{% if no_draw %} data-no-draw="1"{% endif %}{% if hide_event %} data-hide-event="{{ hide_event }}"{% endif %}{% if embed_stage %} data-stage="{{ embed_stage }}" data-compact="1"{% endif %}{% if slice.toggle %} data-slice-toggle="1"{% endif %}{% if slice.tables is not None %} data-slice-tables="{{ slice.tables_csv }}"{% endif %}{% if not slice.events_lane %} data-slice-lane="0"{% endif %}{% if slice.paint %} data-slice-paint="1"{% endif %}>
+  <div class="cal2-bar" role="toolbar" aria-label="Calendar controls">
+    <div class="cal2-seg" role="group" aria-label="View">
+      <button type="button" data-view-btn="calendar" aria-pressed="{% if view == 'calendar' %}true{% else %}false{% endif %}">Calendar</button>
+      <button type="button" data-view-btn="list" aria-pressed="{% if view == 'list' %}true{% else %}false{% endif %}">List</button>
+    </div>
+    <div class="cal2-seg" role="group" aria-label="Day" data-day-tabs>
+      {% for d in data.days %}<button type="button" data-day-btn="{{ d.date }}" aria-pressed="{% if day == d.date %}true{% else %}false{% endif %}" title="{{ d.full }}">{{ d.short }}</button>{% endfor %}
+      <button type="button" data-day-btn="tour" aria-pressed="{% if day == "tour" %}true{% else %}false{% endif %}" title="Every day of the tournament, side by side">Whole tournament</button>
+    </div>
+    <div class="cal2-seg" role="group" aria-label="Detail" data-calendar-only>
+      <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
+      <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
+    </div>
+    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if slice.toggle %} data-slice-hide{% endif %}>Hours: drag over a field column to mark when that field can be used.</span>
+    <span class="cal2-count" data-count role="status"></span>
+    {% if slice.toggle %}<button type="button" class="btn btn-sm cal2-fulltoggle" data-slice-btn aria-pressed="false" title="Show every field, the Calendar items lane and all the toolbars">Full calendar</button>{% endif %}
+  </div>
+
+  <div class="cal2-filters" aria-label="Filters"{% if slice.toggle %} data-slice-hide{% endif %}>
+    <div class="cal2-chips" role="group" aria-label="Soccer, Rescue and OnStage">
+      {% for d in disciplines %}
+        <button type="button" class="cal2-chip" data-chip="{{ d.chip }}" data-state="{{ d.state }}" data-label="{{ d.label }}">{{ d.label }}</button>
+      {% endfor %}
+    </div>
+    <div class="cal2-chips" role="group" aria-label="League">
+      <span>League</span>
+      {% for lg in league_chips %}
+        <button type="button" class="cal2-chip" data-chip="{{ lg.chip }}" data-state="{{ lg.state }}" data-label="{{ lg.name }}" title="{{ lg.name }}" style="--lh:{{ lg.hue }}">{{ lg.abbrev }}</button>
+      {% endfor %}
+    </div>
+    <details class="cal2-teams">
+      <summary data-team-summary>Teams: all</summary>
+      <div class="cal2-teambox">
+        <label class="visually-hidden" for="cal2-team-search">Search teams</label>
+        <input id="cal2-team-search" type="search" placeholder="Search teams" autocomplete="off" data-team-search>
+        <div class="cal2-teamlist" data-team-list>
+          {% for t in team_chips %}
+            <label data-team-row data-name="{{ t.name|lower }}"><input type="checkbox" value="{{ t.id }}" data-team{% if t.id in filters.teams %} checked{% endif %}> {{ t.name }}</label>
+          {% empty %}<p class="cal2-muted">No teams yet.</p>{% endfor %}
+        </div>
+        <label class="cal2-small"><input type="checkbox" data-hide-others{% if filters.hide_others %} checked{% endif %}> Hide the others (otherwise they are greyed)</label>
+      </div>
+    </details>
+    <button type="button" class="btn btn-sm" data-clear-filters>Clear filters</button>
+    <span class="cal2-muted">Each chip cycles: shown, greyed, hidden. A field column with everything hidden collapses.</span>
+  </div>
+
+  <div class="cal2-bar cal2-selbar" role="toolbar" aria-label="Selection">
+    <button type="button" class="btn btn-sm" data-select-all>Select all</button>
+    {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
+    <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
+    {% if data.canAdd %}<button type="button" class="btn btn-sm" data-rem-btn title="Set the reminders of the selected items, or of everything like them">Reminders&hellip;</button>{% endif %}
+    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if slice.toggle and not slice.paint %} data-slice-hide{% endif %} title="Drag over a field column to say when that field is available (or closed)">Hours&hellip;</button>
+    <span class="cal2-count" data-sel-count>Nothing selected</span>
+    <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect calendar items. Shift-click selects everything between two items.</span>
+    <span class="cal2-muted cal2-hint">A click selects one; Enter or a double click opens it.</span>
+    <span class="cal2-bulk" data-bulk-actions>
+      {# Step 8 hook: publishing actions register here (window.RCJCalendar.addBulkAction) #}
+      <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches earlier or later, with a preview of what it collides with">Shift selected&hellip;</button>
+    </span>
+  </div>
+
+  <div class="cal2-bar cal2-hoursbar" role="toolbar" aria-label="Hours" data-hours-bar data-calendar-only hidden>
+    <div class="cal2-seg" role="group" aria-label="Paint as">
+      <button type="button" data-hours-mode="available" aria-pressed="true" title="Drag over the hours a field is open for matches">Open</button>
+      <button type="button" data-hours-mode="unavailable" aria-pressed="false" title="Drag over the hours a field is closed">Closed</button>
+    </div>
+    <label class="cal2-small"><input type="checkbox" data-hours-every> Every day</label>
+    <label class="cal2-small"><input type="checkbox" data-hours-zoom> Zoom (5-minute steps, otherwise 15)</label>
+    <span class="cal2-muted cal2-hint">Drag over one or more field columns. Hours never prevent scheduling outside them; you can always override.</span>
+  </div>
+
+  <div class="cal2-legend" aria-label="Legend">
+    <span><i class="lg-warn"></i>drag: warns (amber)</span>
+    <span><i class="lg-bad"></i>drag: needs the stronger confirmation (red)</span>
+    <span><i class="lg-swap"></i>drag: swaps with the match there</span>{% if embed_stage %}
+    <span><i class="lg-fade"></i>faded: another stage or league (moving it asks first)</span>{% endif %}
+    <span><i class="lg-blk"></i>blocked field range</span>
+    <span><i class="lg-test"></i>test field</span>
+    <span class="cal2-muted">Drag matches and calendar items. Drag in the Calendar items lane to draw a new calendar item. Enter or a double click opens an item, Space selects it.</span>
+  </div>
+
+  <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>
+  <noscript><p class="cal2-note">The calendar grid needs JavaScript. The list view works without it.</p></noscript>
+
+  <section class="cal2-list" data-list-host aria-label="Calendar list"{% if view != "list" %} hidden{% endif %}>
+    {% include "calendar/_app_list.html" %}
+  </section>
+
+  <section class="cal2-tray panel" data-tray aria-label="Matches without a time" hidden>
+    <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
+    <p class="cal2-muted px-3">Drag one onto a field and a time. Drop a scheduled match here to take it off the calendar.</p>
+    <ul data-tray-list></ul>
+  </section>
+
+  <p class="cal2-muted">All times in <strong>{{ tournament.timezone }}</strong>. Grid lines follow the slot length of the league you have selected (only one league shown); otherwise 15 minutes.</p>
+
+  <dialog id="cal2-confirm" aria-labelledby="cal2-confirm-h">
+    <form method="dialog">
+      <h3 id="cal2-confirm-h">Schedule it anyway?</h3>
+      <div class="cal2-banner" data-confirm-box><ul data-confirm-list></ul></div>
+      <label class="cal2-small" data-silence-row hidden><input type="checkbox" data-silence> Don't ask again for 5 minutes</label>
+      <div class="cal2-actions">
+        <button type="button" class="btn" data-confirm-no>Cancel</button>
+        <button type="button" class="btn btn-primary" data-confirm-yes>Schedule it anyway</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="cal2-shift" aria-labelledby="cal2-shift-h">
+    <form method="dialog">
+      <h3 id="cal2-shift-h">Shift the selected matches</h3>
+      <p class="cal2-muted" data-shift-what></p>
+      <label>Minutes (negative for earlier)
+        <input type="number" step="5" value="5" data-shift-minutes>
+      </label>
+      <p class="cal2-muted">You see what the shift collides with before anything is saved.</p>
+      <div class="cal2-actions">
+        <button type="button" class="btn" data-shift-no>Cancel</button>
+        <button type="button" class="btn btn-primary" data-shift-go>Preview the shift</button>
+      </div>
+    </form>
+  </dialog>
+
+  <section class="cal2-rem" data-rem hidden aria-labelledby="cal2-rem-h">
+    <h3 id="cal2-rem-h">Reminders</h3>
+    <div class="cal2-rem-cols">
+      <div class="cal2-rem-form">
+        <p class="cal2-muted">Which level are you changing?</p>
+        <div data-rem-levels></div>
+        <div class="cal2-rem-editor">
+          <div data-rem-now class="cal2-muted"></div>
+          <div data-rem-rows>
+            {% include "notifications/_reminder_rows.html" with name="rem" rows=None units=rem_units label="Reminders" %}
+            {% include "notifications/_reminder_at_rows.html" with name="rem_at" times=None label="Reminders" %}
+          </div>
+          <button type="button" class="btn btn-sm" data-rem-inherit>Back to inherited</button>
+        </div>
+      </div>
+      <div class="cal2-rem-sel">
+        <strong data-rem-count></strong>
+        <ul data-rem-selected></ul>
+        <p class="cal2-muted" data-rem-hint>Click an item, then Ctrl- or Cmd-click or Shift-click to add more; this panel follows the selection.</p>
+      </div>
+    </div>
+    <div class="cal2-banner" data-rem-summary aria-live="polite"><ul></ul></div>
+    <div class="cal2-actions">
+      <button type="button" class="btn btn-primary" data-rem-do="replace">Replace reminders with these</button>
+      <button type="button" class="btn" data-rem-do="add">Add these to the existing reminders</button>
+      <button type="button" class="btn btn-danger" data-rem-do="remove">Remove all reminders</button>
+      <button type="button" class="btn" data-rem-close>Close</button>
+    </div>
+    <p class="cal2-error" data-rem-error role="alert" hidden></p>
+  </section>
+
+  <div class="cal2-toast" data-toast role="status" aria-live="polite" hidden></div>
+</div>
+{{ data|json_script:"cal-data" }}
+{{ page_state|json_script:"cal-state" }}
+<script src="{% static 'js/calendar_range.js' %}" defer></script>
+<script src="{% static 'js/reminder_rows.js' %}" defer></script>
+<script src="{% static 'js/calendar_app.js' %}" defer></script>

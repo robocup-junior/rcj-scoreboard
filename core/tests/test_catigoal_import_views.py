@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.forms.catigoal import CatigoalImportForm
-from core.models import Field, League, RegionAdmin, Tournament
+from core.models import Field, League, RegionAdmin, TeamEvent, Tournament
 from core.tests.factories import TournamentFactory, UserFactory
 from core.views.catigoal_import import SESSION_KEY
 from soccer.catigoal.client import CatigoalError
@@ -64,6 +64,10 @@ def _stash(client, **fields):
 
 def _refresh_url(tournament):
     return reverse("tournament:catigoal_refresh", kwargs={"slug": tournament.slug})
+
+
+def _flashed(response):
+    return [m.message for m in response.context["messages"]]
 
 
 def _completed(tournament):
@@ -224,6 +228,25 @@ class TestPreviewConfirm:
 
 def _fail_fetch(slug, **kwargs):
     raise CatigoalError("upstream down")
+
+
+class TestInterviewNotice:
+    """C-PUB-3: interviews arrive as internal drafts, and the import says so."""
+
+    NOTICE = "Imported interviews are internal. Check them, then publish them by hand."
+
+    def test_an_import_with_interviews_shows_the_info_message(self, client, region, monkeypatch):
+        feed = raw_feed("RCJI25")
+        monkeypatch.setattr(FETCH, lambda slug, **kwargs: feed)
+        client.post(PREVIEW_URL, _form(region, slug="RCJI25", default_country="BR"))
+        resp = client.post(CONFIRM_URL, follow=True)
+        assert self.NOTICE in _flashed(resp)
+        assert TeamEvent.objects.filter(kind="interview").exists()
+
+    def test_an_import_without_interviews_does_not(self, client, region):
+        client.post(PREVIEW_URL, _form(region))
+        resp = client.post(CONFIRM_URL, follow=True)
+        assert self.NOTICE not in _flashed(resp)
 
 
 class TestRefresh:

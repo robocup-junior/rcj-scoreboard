@@ -31,7 +31,7 @@
     <a class="btn btn-outline-warning"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unlock the team list…</a>
   {% endif %}
-  {% if stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and not unplaced_count and rerunnable_count %}
+  {% if not fx and stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and not unplaced_count and rerunnable_count %}
     <a class="btn"
        href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       Schedule automatically again
@@ -41,7 +41,9 @@
 
 {% block page_actions %}
   {% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev as league_url %}
-  {% if stage.league_app == "soccer" and "schedule.edit" in caps and not is_frozen %}
+  {% if fx %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
+  {% elif stage.league_app == "soccer" and "schedule.edit" in caps and not is_frozen %}
     {% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as generate_url %}
     {% if entries %}
       {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Generate fixtures" primary_url=generate_url %}
@@ -61,9 +63,10 @@
 {% if is_frozen %}
   <div class="alert alert-warning" role="alert" id="frozen-help" style="margin:0 0 14px">
     <strong>The team list is locked.</strong>
-    Fixtures have been generated. Use <em>Withdraw</em> on individual
-    entries; <em>Add</em> and <em>Remove</em> are unavailable until you
-    unlock the team list.
+    Fixtures have been generated.
+    {% if fx %}To withdraw a team, open its team page; <em>Add</em> and <em>Remove</em>{% else %}Use <em>Withdraw</em> on individual
+    entries; <em>Add</em> and <em>Remove</em>{% endif %}
+    are unavailable until you unlock the team list.
   </div>
 {% endif %}
 
@@ -89,7 +92,15 @@
   <span class="mono" style="color:var(--mute);font-size:11.5px">sort: stage, group, seed, id</span>
 </div>
 
-{% if is_frozen and fixture_count %}
+{% if fx %}
+  {% include "stage_entry/_fixtures_page.html" %}
+  <details class="panel teams-collapsed" id="fx-groups" style="margin-top:14px">
+    <summary class="panel-head" style="cursor:pointer">
+      <span class="panel-title">Groups and seeds · {{ entries|length }} team{{ entries|length|pluralize }}{% if is_frozen %} (team list locked){% endif %}</span>
+    </summary>
+    {% include "stage_entry/_teams_panel.html" with fx_page=True %}
+  </details>
+{% elif is_frozen and fixture_count %}
   {% include "stage_entry/_fixtures_panel.html" %}
   <details class="panel teams-collapsed" style="margin-top:14px">
     <summary class="panel-head" style="cursor:pointer">

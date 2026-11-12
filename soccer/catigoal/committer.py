@@ -27,6 +27,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
+from core.team_events import write_imported_event
 from soccer.match_numbers import assign_numbers
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
@@ -451,13 +452,55 @@ def commit_plan(plan, params, *, actor):
     counts[Action.UPDATE] += promoted
     counts[Action.SKIP] -= promoted
 
+    event_counts = _sync_events(plan, tournament, team_by_cid, cat_slug, warnings)
+
     return ImportResult(
-        created={"matches": counts[Action.CREATE]},
-        updated={"matches": counts[Action.UPDATE]},
-        skipped={"matches": counts[Action.SKIP]},
+        created={"matches": counts[Action.CREATE], "events": event_counts["created"]},
+        updated={"matches": counts[Action.UPDATE], "events": event_counts["updated"]},
+        skipped={
+            "matches": counts[Action.SKIP],
+            "events": event_counts["unchanged"] + event_counts["conflict"],
+        },
         warnings=warnings,
         tournament_slug=tournament.slug,
     )
+
+
+def _sync_events(plan, tournament, team_by_cid, cat_slug, warnings):
+    """Interview entries as draft team events (#435); hand-edited ones are left and listed."""
+    counts = defaultdict(int)
+    for pe in plan.events:
+        if pe.action == Action.SKIP:
+            counts["unchanged"] += 1
+            continue
+        starts_at = _parse_dt(pe.starts_at, tournament.timezone)
+        length = parse_duration(pe.duration) or datetime.timedelta(minutes=15)
+        leagues = (
+            list(tournament.leagues.filter(abbrev__iexact=pe.league_abbrev))
+            if pe.league_abbrev
+            else []
+        )
+        outcome = write_imported_event(
+            tournament,
+            number=pe.number,
+            name=pe.name,
+            starts_at=starts_at,
+            ends_at=starts_at + length,
+            place=pe.place,
+            leagues=leagues,
+            teams=[team_by_cid[cid] for cid in pe.team_cids if cid in team_by_cid],
+            ref={"slug": cat_slug, "last_published": pe.last_published},
+        )
+        counts[outcome] += 1
+        if outcome == "conflict":
+            warnings.append(
+                ImportWarning(
+                    "event_hand_edited",
+                    f"Calendar item {pe.name!r} (CatiGoal entry {pe.number}) was edited here since the "
+                    "last import, so the feed's change was not applied.",
+                )
+            )
+    return counts
 
 
 def _usable_field_pks(league, cache):

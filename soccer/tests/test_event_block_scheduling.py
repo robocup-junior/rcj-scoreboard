@@ -6,8 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import EventBlock
-from core.tests.factories import LeagueFactory, StageFactory
+from core.tests.factories import LeagueFactory, StageFactory, make_event_block
 from soccer.grid import Block, Grid
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
@@ -20,7 +19,6 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +36,7 @@ def block(tournament, start, end, **kwargs):
     if kwargs.get("kind", "blocked") != "blocked":
         defaults["grid_after"] = ""
     defaults.update(date=tournament.start_date, starts_at=start, ends_at=end)
-    return EventBlock.objects.create(tournament=tournament, **{**defaults, **kwargs})
+    return make_event_block(tournament=tournament, **{**defaults, **kwargs})
 
 
 def starts(*matches):
@@ -152,13 +150,25 @@ def test_an_info_block_does_not_stop_placement(tournament, league, stage):
     assert starts(match) == [at(tournament, 9)]
 
 
-def test_a_lunch_block_steers_placement_but_never_stops_it(tournament, league, stage):
-    # Lunch 09:00-10:00 and a 40-minute slot: playing at 09:00 would leave 20 free minutes, so
-    # the match goes to 09:40 and the team keeps 09:00-09:40 for lunch.
+def test_a_lunch_block_is_avoided_but_never_stops_placement(tournament, league, stage):
+    # W-4: lunch 09:00-10:00 is a warning event. The first pass keeps matches out of it, so the
+    # match goes to the first grid point after it (10:20 on the 40-minute grid).
     open_field(tournament)
     block(tournament, T(9), T(10), kind="lunch")
     (match,) = place(stage, 1)
-    assert starts(match) == [at(tournament, 9, 40)]
+    assert starts(match) == [at(tournament, 10, 20)]
+
+
+def test_matches_do_not_fill_a_lunch_block_while_other_slots_exist(tournament, league, stage):
+    # W-4: several matches on several fields; none may start inside the lunch window.
+    for _ in range(3):
+        open_field(tournament, end=T(13))
+    block(tournament, T(9, 40), T(10, 20), kind="lunch")
+    matches = place(stage, 7)
+    window = (at(tournament, 9, 40), at(tournament, 10, 20))
+    for start in starts(*matches):
+        end = start + datetime.timedelta(minutes=40)
+        assert end <= window[0] or start >= window[1], start
 
 
 def test_a_lunch_block_does_not_move_a_match_that_cannot_avoid_it(tournament, league, stage):
@@ -311,35 +321,24 @@ def test_match_editor_asks_then_confirms(host_client, stage):
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
 
-    response = host_client.post(
-        url, {**data, "confirm_blocked": "1", "confirm_kinds": [BLOCKED_PERIOD]}
-    )
+    # The form carries the kinds it showed (the blocked period, and the off-grid time).
+    shown = response.context["schedule_confirm_kinds"]
+    assert BLOCKED_PERIOD in shown
+    response = host_client.post(url, {**data, "confirm_blocked": "1", "confirm_kinds": shown})
     assert response.status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
 
 
-def test_batch_shift_asks_then_confirms(host_client, stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field, start=at(tournament, 10))
-    block(tournament, T(9), T(9, 45))
-    url = reverse(
+def _shift_url(stage):
+    return reverse(
         "soccer:stage_schedule",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
     )
-    data = {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": "-30"}
-    response = host_client.post(url, data)
-    assert response.status_code == 400
-    assert b"Shift them anyway" in response.content
-    assert (
-        host_client.post(
-            url, {**data, "confirm_blocked": "1", "confirm_kinds": [BLOCKED_PERIOD]}
-        ).status_code
-        == 302
-    )
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 30)
 
 
 # --- a confirmation covers only the warning kinds the host was shown (U019) ------------------
@@ -407,33 +406,8 @@ def test_the_match_editor_asks_again_when_the_edit_adds_a_warning_kind(host_clie
     # A bare confirmation (no kinds carried) accepts nothing.
     assert post(15, 0, confirm_blocked="1").status_code == 400
 
-    third = post(15, 0, confirm_blocked="1", confirm_kinds=[BLOCKED_PERIOD])
+    # Confirming with the kinds the form then showed goes through.
+    third = post(15, 0, confirm_blocked="1", confirm_kinds=second.context["schedule_confirm_kinds"])
     assert third.status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 15)
-
-
-def test_the_stage_board_shift_also_asks_again_for_an_unseen_kind(host_client, stage):
-    tournament, field, match = _rest_and_block_setup(stage)
-    match.scheduled_start, match.field = at(tournament, 9, 50), field
-    with unlogged_writes("test data: schedule the match"):
-        match.save()
-    match.refresh_from_db()
-    url = reverse(
-        "soccer:stage_schedule",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
-    data = {"matches": [match.pk], f"version_{match.pk}": match.version}
-    # -25 minutes: 09:25, directly after the team's other match (a rest warning).
-    asked = host_client.post(url, {**data, "minutes": "-25"})
-    assert b"dangerously close" in asked.content
-    assert b'name="confirm_kinds" value="team_rest"' in asked.content
-    # Confirmed for rest, but a different shift lands in the blocked period.
-    shift = (at(tournament, 15) - match.scheduled_start).total_seconds() // 60
-    again = host_client.post(
-        url,
-        {**data, "minutes": str(int(shift)), "confirm_blocked": "1", "confirm_kinds": [TEAM_REST]},
-    )
-    assert again.status_code == 400 and b"during an Avoid calendar item" in again.content
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 50)

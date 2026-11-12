@@ -10,7 +10,8 @@ from django.db import connection
 from django.urls import reverse
 
 from core.archive import TournamentArchived
-from core.models import EventBlock
+from core.models import TeamEvent
+from core.tests.factories import make_event_block
 from core.tests.test_archive_under_lock_pg import race
 from soccer.assignments import assign_referee
 from soccer.models import Match, MatchReferee, RefereePlanDraft
@@ -287,18 +288,34 @@ def test_unrated_referees_are_called_out(world):
 def test_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
     world.match(0)
     world.referee(3)
-    EventBlock.objects.create(
+    make_event_block(
         tournament=world.tournament,
         name="Lunch",
         date=world.day.date(),
         starts_at=datetime.time(12),
         ends_at=datetime.time(13),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     snapshot = build_snapshot(world.tournament, world.scope, FILL)
     assert len(snapshot.input.lunch) == 1
     [m] = snapshot.input.matches
     assert (m.min_refs, m.max_refs) == (1, 2)
+
+
+def test_v3_11_an_info_only_lunch_is_not_a_lunch_window_for_the_planner(world):
+    world.match(0)
+    world.referee(3)
+    lunch = make_event_block(
+        tournament=world.tournament,
+        name="Lunch",
+        date=world.day.date(),
+        starts_at=datetime.time(12),
+        ends_at=datetime.time(13),
+        kind=TeamEvent.Kind.LUNCH,
+    )
+    lunch.scheduling = "info"
+    lunch.save(update_fields=["scheduling"])
+    assert build_snapshot(world.tournament, world.scope, FILL).input.lunch == []
 
 
 def test_only_the_last_five_drafts_are_kept(world):

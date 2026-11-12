@@ -212,26 +212,6 @@ def test_the_same_field_at_the_same_time_stays_a_hard_stop(host_client, stage):
     assert other.scheduled_start is None
 
 
-def test_the_stage_board_shift_asks_for_red_then_saves(host_client, stage):
-    tournament, field, first, second = _double_booking(stage)
-    change_schedule(
-        [ScheduleChange(second, second.version, at(tournament, 9, 50), field)],
-    )
-    second.refresh_from_db()
-    _u, stage_url, _r = _urls(stage, second)
-    post = {"matches": [second.pk], f"version_{second.pk}": second.version, "minutes": "-40"}
-    response = host_client.post(stage_url, post)
-    assert response.status_code == 400
-    assert response.context["schedule_level"] == registry.RED
-    assert 'name="confirm_red"' in response.content.decode()
-    kinds = response.context["schedule_confirm_kinds"]
-    done = host_client.post(stage_url, {**post, "confirm_red": "1", "confirm_kinds": kinds})
-    assert done.status_code == 302
-    second.refresh_from_db()
-    assert second.scheduled_start == at(tournament, 9, 10)
-    assert first.pk
-
-
 def test_a_ripple_with_a_double_booking_applies_only_with_the_red_confirmation(host_client, stage):
     tournament, field, first, second = _double_booking(stage)
     change_schedule([ScheduleChange(second, second.version, at(tournament, 10), field)])
@@ -315,3 +295,43 @@ def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
     )
     assert {p.kind for p in problems.detect(tournament)} == {problems.TEAM_OVERLAP}
     assert [(t, a.pk, b.pk) for t, a, b in problems.team_overlaps(tournament)] != []
+
+
+def test_calendar_and_team_event_editors_use_the_shared_words():
+    from pathlib import Path
+
+    from soccer import calendar
+    from soccer import warnings as registry
+
+    assert calendar._PROBLEM_TEXT[registry.SOFT_BLOCK] == registry.name(registry.SOFT_BLOCK)
+    assert calendar._PROBLEM_TEXT[registry.TEAM_EVENT_OVERLAP] == "Overlaps a calendar item"
+    root = Path(__file__).resolve().parents[2] / "templates"
+    for name in ("add_events.html", "_warnings.html"):
+        text = (root / "team_events" / name).read_text()
+        assert "soccer/_warning_confirm.html" in text
+    assert "anyway</button>" not in (root / "team_events" / "add_events.html").read_text()
+
+
+def test_q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():
+    for key in (
+        registry.WRONG_LEAGUE_TABLE,
+        registry.OUTSIDE_TOURNAMENT_DATES,
+        registry.REFEREE_CONFLICT,
+        registry.REFEREE_OVERLAP,
+        registry.OUTSIDE_WINDOW,
+    ):
+        assert registry.get(key).level == registry.RED and not registry.get(key).refused
+        assert key in registry.RED_CONFIRMABLE_KINDS
+    assert registry.get(registry.FIELD_OVERLAP).refused  # two matches, one table: a swap
+
+
+def test_the_red_button_names_its_own_reason():
+    assert "does not serve this league" in registry.button_suffix(
+        registry.RED, [registry.WRONG_LEAGUE_TABLE]
+    )
+    assert registry.button_suffix(registry.RED, [registry.TEAM_OVERLAP]) == (
+        ": a team is in two places at once"
+    )
+    assert "more than one" in registry.button_suffix(
+        registry.RED, [registry.WRONG_LEAGUE_TABLE, registry.TEAM_OVERLAP]
+    )

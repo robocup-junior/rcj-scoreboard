@@ -1,4 +1,5 @@
 import pytest
+from django.utils import timezone
 
 from soccer import schedule_problems as problems
 from soccer.models import Match
@@ -41,6 +42,25 @@ def test_a_clean_schedule_has_no_problems(tournament, stage):
     scheduled_match(stage, start=at(tournament, 9), field=field)
     scheduled_match(stage, start=at(tournament, 9, 25), field=field)
     assert problems.detect(tournament) == []
+
+
+def test_v3_12_an_event_for_both_teams_of_a_match_is_one_problem(tournament, stage):
+    from core.models import TeamEvent
+
+    slot_25(tournament)
+    match = scheduled_match(stage, start=at(tournament, 9), field=open_field(tournament))
+    event = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Photo",
+        kind="interview",
+        starts_at=at(tournament, 9),
+        ends_at=at(tournament, 9, 15),
+        place="Hall",
+        published_at=timezone.now(),
+    )
+    event.teams.set([match.home_team, match.away_team])
+    found = [p for p in problems.detect(tournament) if p.kind == problems.TEAM_EVENT_OVERLAP]
+    assert len(found) == 1 and found[0].match.pk == match.pk
 
 
 def test_v1_17_grouping_finds_the_same_problems_as_comparing_every_pair(

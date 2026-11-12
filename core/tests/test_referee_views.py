@@ -75,9 +75,6 @@ def assigned_league(tour, referee):
         ("referee_create", None),
         ("referee_edit", "referee"),
         ("referee_delete", "referee"),
-        ("referee_availability_create", "referee"),
-        ("referee_availability_edit", "window"),
-        ("referee_availability_delete", "window"),
     ],
 )
 def test_mutation_views_are_host_only(client_for, tour, referee, window, name, kind):
@@ -155,15 +152,17 @@ def test_edit_refuses_to_strand_an_assigned_referee(
     assert expected in response.content
 
 
-def test_detail_for_host_shows_windows_notes_and_inline_form(host_client, tour, window):
+def test_detail_for_host_shows_notes_and_points_hours_to_the_referee_calendar(
+    host_client, tour, window
+):
     referee = window.referee
     referee.notes = "SECRET-internal-note"
     referee.save()
     response = host_client.get(_url("referee_detail", tour, pk=referee.pk))
-    assert b"09:00" in response.content
     assert b"SECRET-internal-note" in response.content
-    assert _url("referee_availability_create", tour, pk=referee.pk).encode() in response.content
-    assert response.context["availability_form"] is not None
+    assert b"Show on the referee calendar" in response.content
+    assert f"?referee={referee.pk}".encode() in response.content
+    assert b"Add a window" not in response.content and b"availability/new" not in response.content
     assert b'value="None"' not in response.content
     # Below the top bar, whose match-code jump always carries its own ``next``.
     assert b'name="next"' not in response.content.split(b"</header>", 1)[1]
@@ -184,7 +183,6 @@ def test_detail_for_anon_hides_notes_and_shows_eligibility(client, tour, referee
 def test_detail_carries_next_on_inline_form(host_client, tour, referee):
     response = host_client.get(_url("referee_detail", tour, pk=referee.pk), {"next": BACK})
     assert response.context["next_url"] == BACK
-    assert f'name="next" value="{BACK}"'.encode() in response.content
 
 
 def test_list_links_carry_next(host_client, tour, referee):
@@ -233,49 +231,15 @@ def test_form_cancel_link_carries_next(host_client, tour):
     assert append_next(_url("referee_list", tour), BACK).encode() in response.content
 
 
-@pytest.mark.parametrize("next_value", [None, BACK, "//evil.com/phish"])
-def test_availability_create_stores_aware_window(host_client, tour, referee, next_value):
-    data = _window_data(tour, **({"next": next_value} if next_value else {}))
-    response = host_client.post(_url("referee_availability_create", tour, pk=referee.pk), data)
-    assert response.status_code == 302
-    # The terminal step consumes a safe ``next``; anything else lands on the detail.
-    detail = _url("referee_detail", tour, pk=referee.pk)
-    assert response.url == (BACK if next_value == BACK else detail)
-    assert referee.availability.get().starts_at == _local(tour, tour.start_date, 9)
-
-
-def test_availability_create_outside_range_rerenders(host_client, tour, referee):
-    outside = (tour.end_date + datetime.timedelta(days=5)).isoformat()
-    response = host_client.post(
-        _url("referee_availability_create", tour, pk=referee.pk), _window_data(tour, date=outside)
-    )
-    assert response.status_code == 400
-    assert referee.availability.count() == 0
-    errors = response.context["form"].errors.values()
-    assert any("date range" in " ".join(errs) for errs in errors)
-
-
 @pytest.mark.parametrize("name", ["referee_detail", "referee_edit"])
 def test_cross_tournament_referee_404s(host_client, tour, name):
     foreign = RefereeFactory(tournament=TournamentFactory(is_public=True))
     assert host_client.get(_url(name, tour, pk=foreign.pk)).status_code == 404
 
 
-@pytest.mark.parametrize(
-    "name, method",
-    [("referee_availability_edit", "get"), ("referee_availability_delete", "post")],
-)
-def test_cross_referee_window_404s(host_client, tour, referee, name, method):
-    other_window = RefereeAvailabilityFactory(referee=RefereeFactory(tournament=tour))
-    url = _url(name, tour, pk=referee.pk, aid=other_window.pk)
-    assert getattr(host_client, method)(url).status_code == 404
-    assert RefereeAvailability.objects.filter(pk=other_window.pk).exists()
-
-
-@pytest.mark.parametrize("name", ["referee_delete", "referee_availability_delete"])
-def test_http_delete_is_rejected(host_client, tour, referee, window, name):
-    kwargs = {"pk": referee.pk, **({"aid": window.pk} if "availability" in name else {})}
-    assert host_client.delete(_url(name, tour, **kwargs)).status_code == 405
+@pytest.mark.parametrize("name", ["referee_delete"])
+def test_http_delete_is_rejected(host_client, tour, referee, name):
+    assert host_client.delete(_url(name, tour, pk=referee.pk)).status_code == 405
 
 
 def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, assigned_league):
@@ -292,8 +256,7 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
     client = client_for(role)
     detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     listing = client.get(_url("referee_list", tour)).content.decode()
-    assert ("09:00" in detail) is sees
-    assert (">Availability<" in detail) is sees
+    assert ("Show on the referee calendar" in detail) is sees
     assert (">Windows<" in listing) is sees
     assert "Lovelace" in detail and "Lovelace" in listing
 
@@ -308,7 +271,7 @@ def test_availability_follows_the_referee_manage_cap(client, tour, referee, wind
     client.force_login(user)
     detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
     listing = client.get(_url("referee_list", tour)).content.decode()
-    assert ("09:00" in detail) is sees
+    assert ("Show on the referee calendar" in detail) is sees
     assert (">Windows<" in listing) is sees
 
 
@@ -318,7 +281,10 @@ def test_referee_sees_own_availability(client, tour, referee, window):
     referee.user = UserFactory()
     referee.save(update_fields=["user"])
     client.force_login(referee.user)
-    assert "09:00" in client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    assert (
+        "Show on the referee calendar"
+        in client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    )
 
 
 def test_referee_create_saves_optional_availability_atomically(host_client, tournament):

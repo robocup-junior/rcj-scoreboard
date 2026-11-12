@@ -20,6 +20,7 @@ outbox changes. Then the same write on the unarchived tournament is not locked.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from io import BytesIO
 
@@ -66,6 +67,11 @@ READ_ONLY = frozenset(
         "soccer:match_entry_row",
         "soccer:referee_plan_preview",
         "tournament:dashboard",
+        "tournament:calendar",
+        "tournament:calendar_data",
+        "tournament:audience_preview",
+        "tournament:calendar_referees",
+        "tournament:calendar_marks",
         "tournament:league_list",
         "tournament:league_detail",
         "tournament:entry_list",
@@ -94,6 +100,7 @@ READ_ONLY = frozenset(
         "soccer:stage_standings",
         "soccer:results_entry",
         "soccer:stage_progress",
+        "tournament:stage_continue_checks",
         "soccer:advance_preview",
         "soccer:advance_report",
         "soccer:advance_pairings",
@@ -128,7 +135,8 @@ READ_ONLY = frozenset(
         "tournament:volunteer_import_template",
         "tournament:activity",
         "tournament:activity_csv",
-        "tournament:event_block_list",
+        "tournament:ical_links",
+        "tournament:team_event_list",
         "soccer:landing",
         "soccer:volunteers",
         "rescue:volunteers",
@@ -189,9 +197,7 @@ LOCKED = frozenset(
         "tournament:referee_past_events",
         "tournament:referee_edit",
         "tournament:referee_delete",
-        "tournament:referee_availability_create",
-        "tournament:referee_availability_edit",
-        "tournament:referee_availability_delete",
+        "tournament:calendar_referees_paint",
         "tournament:referee_conflict_create",
         "tournament:referee_conflict_reason",
         "tournament:referee_conflict_delete",
@@ -278,9 +284,27 @@ LOCKED = frozenset(
         "tournament:volunteer_event_create",
         "tournament:volunteer_event_edit",
         "tournament:volunteer_event_delete",
-        "tournament:event_block_create",
-        "tournament:event_block_edit",
-        "tournament:event_block_delete",
+        "tournament:calendar_paint",
+        "tournament:field_hours",
+        "tournament:calendar_move",
+        "tournament:calendar_swap",
+        "tournament:calendar_shift",
+        "tournament:calendar_unplace",
+        "tournament:calendar_event_move",
+        "tournament:calendar_reminders",
+        "tournament:ical_link_create",
+        "tournament:ical_link_rotate",
+        "tournament:ical_link_revoke",
+        "tournament:my_matches_calendar",
+        "tournament:team_event_create",
+        "tournament:event_categories",
+        "tournament:event_category_delete",
+        "tournament:team_event_edit",
+        "tournament:team_event_cancel",
+        "tournament:team_event_discard",
+        "tournament:team_event_delete",
+        "tournament:team_event_people",
+        "tournament:team_event_publish",
         "soccer:match_schedule",
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
@@ -294,6 +318,8 @@ ALLOWED = {
     "soccer:match_code_redirect": "redirects an old match code to its number; writes nothing",
     "soccer:match_code_redirect_path": "redirects an old match code to its number; writes nothing",
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
+    "tournament:event_plan": "computes where calendar items would go; writes nothing",
+    "tournament:event_probe": "computes the warnings of proposed calendar items; writes nothing",
 }
 
 # What each root-mounted route does to an archived tournament's data.
@@ -324,6 +350,7 @@ ROOT = {
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
     "core:shortlink_redirect": R_NONE,
+    "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
     "android_assetlinks": R_NONE,
     "apple_app_site_association": R_NONE,
@@ -338,6 +365,10 @@ ROOT = {
     "core:notify_confirm": R_PRIVACY,
     "core:notify_follow": R_PRIVACY,
     "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
+    "core:my_team_calendar": (
+        "locks the team's tournament row and answers 423 when archived "
+        "(core/tests/test_ical_team_referee.py)"
+    ),
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
 
@@ -749,9 +780,23 @@ def _generate_fixtures(world):
 
 
 # route -> (body for the world, built before the snapshot; extra client kwargs)
+def _a_painted_range(world):
+    from core.availability import digest
+
+    return {
+        "fields": [world.field.pk],
+        "mode": "available",
+        "dates": [world.tournament.start_date.isoformat()],
+        "start": "20:00",
+        "end": "21:00",
+        "digests": json.dumps({str(world.field.pk): digest(world.field.availability.all())}),
+    }
+
+
 VALID_WRITES = {
     "tournament:stage_generate_fixtures_confirm": (_generate_fixtures, {}),
     "tournament:entry_populate_from_source": (_reset_to_source, {}),
+    "tournament:calendar_paint": (_a_painted_range, {}),
     "tournament:entry_bulk_update": (_seed_one_entry, {}),
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),
