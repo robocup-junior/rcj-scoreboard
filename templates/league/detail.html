@@ -306,6 +306,7 @@
       <div class="panel-title">
         Up next <span class="muted">· times in {{ tournament.timezone }} · {% if upcoming_total > upcoming_matches|length %}next {{ upcoming_matches|length }} of {{ upcoming_total }}{% else %}{{ upcoming_total }} to play{% endif %}</span>
       </div>
+      <a class="btn btn-sm" href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev|urlencode }}">Full schedule</a>
     </div>
     <ul class="upnext">
       {% timezone tournament.timezone %}

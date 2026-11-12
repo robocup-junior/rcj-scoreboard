@@ -146,6 +146,13 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.RESULTS_ENTER,
             ),
             Tool(
+                "Schedule",
+                "▤",
+                "Every soccer match by day, with fields and referees. Prints cleanly.",
+                "soccer:schedule",
+                ("soccer:schedule",),
+            ),
+            Tool(
                 "Referees",
                 "🚩",
                 "Roster, league eligibility and availability.",
