@@ -7,7 +7,7 @@ import pytest
 
 from core import breaks_setup
 from core.setup_copy import copy_setup
-from core.team_events import publish_events
+from core.team_events import publish_events, save_team_event
 from core.tests.factories import LeagueFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
@@ -22,8 +22,24 @@ def test_real_setup_event_kinds_keep_their_edited_times_and_lengths(line):
         start_date=dt.date(2031, 7, 8), end_date=dt.date(2031, 7, 9), timezone="Europe/Bratislava"
     )
     LeagueFactory(tournament=source, league_type="soccer")
-    made, errors = breaks_setup.create(source, {line: "10:15"}, {line: "45"}, confirm=True)
-    assert not errors and made
+    if line == "closing":
+        # Older setup wizards created a separate closing ceremony; copies must retain it.
+        starts = dt.datetime.combine(source.end_date, dt.time(10, 15), dt.UTC)
+        made = [
+            save_team_event(
+                source,
+                {
+                    "name": "Closing ceremony",
+                    "kind": "ceremony",
+                    "starts_at": starts,
+                    "ends_at": starts + dt.timedelta(minutes=45),
+                },
+                confirm=True,
+            )
+        ]
+    else:
+        made, errors = breaks_setup.create(source, {line: "10:15"}, {line: "45"}, confirm=True)
+        assert not errors and made
     for event in made:
         event.place = "Main hall"
         event.save(update_fields=["place"])
