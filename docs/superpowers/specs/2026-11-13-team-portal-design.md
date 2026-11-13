@@ -6,7 +6,7 @@ Date: 2026-11-13. Branch `feat/documents-port` (follows the documents port, PR #
 
 Teams hand in their documents through the portal. Today it is hard to use: saving a partly filled form fails on required fields, each text question carries a full word-processor toolbar, a long paper is one huge page with one Save at the bottom, files from organisers are unreachable when the Cabinet is empty, and View as team wraps the portal in the staff sidebar. Goal: a clear, pleasant portal where team members fill in forms over several sessions without losing work, submit each document deliberately, and find everything the organisers gave them.
 
-Non-goals (later PRs): surveys becoming documents (here they only appear in the Documents list), a public collection of shared hand-ins, document groups.
+Non-goals (later PRs): a public collection of shared hand-ins, document groups. Surveys are removed in this PR (see the last section).
 
 ## Approaches
 
@@ -18,7 +18,7 @@ Non-goals (later PRs): surveys becoming documents (here they only appear in the 
 
 - Header: team name, league; tabs **Overview · Documents · Files · Schedule** (`{% page_tabs %}`), cards for content.
 - **Overview:** To do (progress "N of M submitted", rows with status and Start/Continue), **upcoming events** of the team (next runs/matches/appointments from `core.team_schedule`), "N new files from organisers" linking to Files.
-- **Documents:** every document of the team (on, enabled for the team) **and open surveys** as rows: name, requirement, status, deadline, action. Each has its own Submit and deadline.
+- **Documents:** every document of the team (on, enabled for the team) as rows: name, requirement, status, deadline, action. Each has its own Submit and deadline.
 - **Files:** one plain list of the Cabinet files the team may see (own team, league, sport, Everyone), newest first: name, date, size, **New** badge. No From column, no "Used in". Download only. "New" is **per person**: files added since that user last opened Files.
 - **Schedule:** the existing schedule and calendar link.
 - **View as team:** exactly the team layout (no staff sidebar) plus the existing yellow banner with Back link.
@@ -34,7 +34,7 @@ Non-goals (later PRs): surveys becoming documents (here they only appear in the 
 
 ## Submit
 
-- Each document and survey has its own Submit. Any signed-in team member (mentor or member) may edit and submit.
+- Each document has its own Submit. Any signed-in team member (mentor or member) may edit and submit.
 - **Submit pop-up** (shared rcj dialog): if required answers are missing, lists them with links and Submit is disabled; else "Reviewers see this version once you submit." plus when it can still be changed (e.g. "until Mon 23 Nov 23:59 AoE (Tue 12:59 your time)"), the **Share** tick box, buttons Keep editing / Submit.
 - **After submitting**: reviewers keep seeing the **last submitted version**; later edits are a draft ("Submitted Mon 14:02 · changes not submitted") until **Submit changes**. Every submit is a `SubmissionVersion`. A team that never resubmits keeps its last submitted version.
 - Editing rules use the existing document settings, nothing new: before the deadline teams may reopen and resubmit; after it "Closed at the deadline" = read-only, "Accept late" = editable and submit marked late with the penalty. Per-team deadline and Enabled (Team access) apply.
@@ -65,5 +65,5 @@ Data shape for per-question revisions and the submitted-version pointer (e.g. `S
 - **Draft vs submitted data:** `Submission.answers` (and its files) is the live draft that autosave writes, per question. `SubmissionVersion` rows are created **only on Submit** (no version per autosave), so "the newest version = the last submitted state" and the on-time-version logic keep working. `Submission.submitted_at` = time of the last Submit (null = never submitted = Missing). "Changes not submitted" = live answers differ from the newest version. Review pages, scores, Status "Handed in", hub counts and the ranking read the newest version / `submitted_at`, never the live draft. No production data exists, so no data migration beyond the schema.
 - **Validation:** autosave validates only the shape of the one question it saves (type, length, file format/size); required answers are checked only on Submit.
 - **File and link documents** (`hand_in` file/link) follow the same flow: they are forms with one file or URL question, so an upload/URL is a draft until Submit.
-- **Surveys** get the same autosave + Submit. After Submit a survey is final unless its existing setting `allow_reedit` is on (then like a document: reopen and Submit changes). Surveys keep no versions and have no Share box (they move into documents in the next PR).
+- **Surveys are removed in this PR** (user, 2026-11-13): a document covers everything a survey did (questions incl. team vote via the choice question, unscored/review only, deadline and late rules, per-team Enabled). Delete the `Survey`, `SurveyAnswer`, `SurveyFileAnswer` models (migration drops the tables; no production data), `documents/surveys.py`, `survey_tags`, `templates/surveys/*`, the portal survey page/rows, `surveys:*` and `portal:survey` routes, the Surveys sidebar tools, their tests and route-matrix entries, and survey wording in roles/docs. **No "Opens at" date**: organisers open a document by switching it on (requirement Off → Optional/Required on the hub, or per-team Enabled).
 - **Drafts are visible to every signed-in contact of the team** (mentor or member) and to staff via View as team.
