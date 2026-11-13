@@ -308,11 +308,6 @@ def _delete_cabinet_file(sender, instance, **kwargs):
     delete_storage_file_on_commit(instance.file, "cabinet file")
 
 
-def survey_answer_file_path(instance, filename):
-    """Kept only because migration ``0001_initial`` names it; surveys are gone."""
-    raise NotImplementedError
-
-
 def submission_file_path(instance, filename):
     """media/documents/<tournament_id>/team/<team_id>/<question_id prefix>/<filename>
 

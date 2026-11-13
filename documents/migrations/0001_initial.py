@@ -217,44 +217,6 @@ class Migration(migrations.Migration):
                 'ordering': ['-saved_at', '-pk'],
             },
         ),
-        migrations.CreateModel(
-            name='Survey',
-            fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(max_length=200)),
-                ('top_description', models.TextField(blank=True, default='')),
-                ('enabled', models.BooleanField(default=False)),
-                ('opens_at', models.DateTimeField()),
-                ('deadline', models.DateTimeField()),
-                ('allow_reedit', models.BooleanField(default=False)),
-                ('questions', models.JSONField(default=list)),
-                ('leagues', models.ManyToManyField(blank=True, related_name='targeted_surveys', to='core.league')),
-                ('teams', models.ManyToManyField(blank=True, related_name='targeted_surveys', to='core.team')),
-                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='surveys', to='core.tournament')),
-            ],
-        ),
-        migrations.CreateModel(
-            name='SurveyAnswer',
-            fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('fixed', models.BooleanField(default=False)),
-                ('answers', models.JSONField(default=dict)),
-                ('submitted_at', models.DateTimeField(blank=True, null=True)),
-                ('survey', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='answers', to='documents.survey')),
-                ('team', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='survey_answers', to='core.team')),
-            ],
-        ),
-        migrations.CreateModel(
-            name='SurveyFileAnswer',
-            fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('question_id', models.CharField(max_length=64)),
-                ('file', models.FileField(upload_to=documents.models.survey_answer_file_path)),
-                ('original_name', models.CharField(max_length=255)),
-                ('uploaded_at', models.DateTimeField(auto_now=True)),
-                ('answer', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='files', to='documents.surveyanswer')),
-            ],
-        ),
         migrations.AddConstraint(
             model_name='cabinetfile',
             constraint=models.CheckConstraint(condition=models.Q(models.Q(('league__isnull', False), ('sport', ''), ('team__isnull', True)), models.Q(('league__isnull', True), ('sport', ''), ('team__isnull', False)), models.Q(('league__isnull', True), ('team__isnull', True)), _connector='OR'), name='documents_cabinetfile_one_folder'),
@@ -294,13 +256,5 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='submissionfile',
             constraint=models.UniqueConstraint(fields=('submission', 'question_id'), name='documents_submissionfile_one_per_question'),
-        ),
-        migrations.AddConstraint(
-            model_name='surveyanswer',
-            constraint=models.UniqueConstraint(fields=('survey', 'team'), name='documents_surveyanswer_one_per_team'),
-        ),
-        migrations.AddConstraint(
-            model_name='surveyfileanswer',
-            constraint=models.UniqueConstraint(fields=('answer', 'question_id'), name='documents_surveyfileanswer_one_per_question'),
         ),
     ]
