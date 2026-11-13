@@ -630,7 +630,7 @@ def test_status_page_shows_drafts_and_keeps_them_out_of_hand_ins(client, team, c
 
     page = client.get(reverse("documents:submissions", kwargs={"slug": tournament.slug}))
     html = page.content.decode()
-    assert "Draft &middot; 1 of 4 answered" in html or "Draft · 1 of 4 answered" in html
+    assert "Draft &middot; 1 of 4 answered" in html
 
     handed = client.get(
         reverse("documents:submissions", kwargs={"slug": tournament.slug}) + "?status=submitted"
@@ -654,3 +654,27 @@ def test_hub_count_excludes_drafts(client, team):
     page = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug}))
     cells = [c for row in page.context["rows"] for c in row["cells"]]
     assert [c["handed_in"] for c in cells] == [0]
+
+
+def test_status_rows_cost_the_same_queries_for_more_teams(team):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    config = team.league.documents.get()
+    leagues = [team.league]
+    tournament = team.league.tournament
+
+    def count():
+        with CaptureQueriesContext(connection) as ctx:
+            submission_rows(tournament, leagues)
+        return len(ctx)
+
+    SubmissionFactory(team=team, document=config, answers={"q_text": "<p>x</p>"})
+    few = count()
+    for i in range(5):
+        SubmissionFactory(
+            team=TeamFactory(league=team.league, name=f"T{i}"),
+            document=config,
+            answers={"q_text": "<p>x</p>"},
+        )
+    assert count() == few

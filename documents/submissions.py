@@ -214,9 +214,9 @@ def submission_rows(
         teams[team.league_id].append(team)
     documents = {
         (s.document_id, s.team_id): s
-        for s in Submission.objects.filter(document__in=configs).prefetch_related(
-            "files", "versions"
-        )
+        for s in Submission.objects.filter(document__in=configs)
+        .select_related("document", "team")
+        .prefetch_related("files", "versions")
     }
     # "Reviewed": at least one reviewer has submitted their review of the hand-in.
     reviews = {
