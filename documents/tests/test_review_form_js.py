@@ -25,7 +25,6 @@ def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
     assert state["networkBody"] == {"kind": "comment", "key": "overall", "value": "good work"}
     assert state["networkRecovered"] == "Saved"
     # (c) an expired session says so.
-    assert state["auth403"] == "Not saved: sign in again"
     assert state["auth401"] == "Not saved: sign in again"
     # (d) a submitted review stops saving, with the server's message.
     assert state["refused"] == ["This review was submitted. Ask an organiser to reopen it."]
@@ -34,6 +33,17 @@ def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
         state["rejectedCalls"] == 1
         and state["rejectedState"] == "Not saved: check the marked scores"
     )
+    assert state["forbidden"] == {
+        "refused": ["Not saved: you can no longer review this team (reload)"],
+        "timers": 0,
+        "calls": 1,
+    }
+    assert state["archived"] == {
+        "refused": ["Not saved: the tournament is archived"],
+        "timers": 0,
+        "calls": 1,
+    }
+    assert state["redirect"] == "Not saved: sign in again"
     # (e) items are independent; an emptied score is sent as null.
     assert state["independent"] == [
         {"kind": "score", "key": "1", "value": None},

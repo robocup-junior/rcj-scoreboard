@@ -114,7 +114,7 @@ def test_first_save_creates_review_with_reviewed_version(client, world):
 
 def test_save_score_rejects_value_outside_scale(client, world):
     client.force_login(world["user"])
-    for bad in (7, 0, "x", 2.5, True):
+    for bad in (7, 0, "x", 2.5, True, "9" * 5000):
         response = _save(client, world, "score", world["required"].id, bad)
         assert response.status_code == 400 and response.json()["error"]
     assert not Review.objects.exists()

@@ -245,7 +245,8 @@ def save_review_item(review, allowed_block_ids, config, kind, key, value) -> Non
             review.scores.pop(str(question.id), None)
             return
         if isinstance(value, bool) or not (
-            isinstance(value, int) or (isinstance(value, str) and value.strip().isdecimal())
+            isinstance(value, int)
+            or (isinstance(value, str) and value.strip().isdecimal() and len(value.strip()) < 10)
         ):
             raise ReviewRejected("Score must be a whole number.")
         points = int(value)

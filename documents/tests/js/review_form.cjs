@@ -12,6 +12,7 @@ function make(replies) {
   const fetch = (url, init) => {
     calls.push({url, body: JSON.parse(init.body), csrf: init.headers['X-CSRFToken']});
     const r = replies.shift();
+    if (r && r.redirected) return Promise.resolve({status: 200, redirected: true, json: () => Promise.reject(new Error('html'))});
     if (r === 'network') return Promise.reject(new TypeError('offline'));
     return Promise.resolve({status: r.status, json: () => Promise.resolve(r.data || {})});
   };
@@ -57,11 +58,10 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   out.networkBody = t.calls[1].body;
   out.networkRecovered = t.states[t.states.length - 1];
 
-  // (c) 401 / 403 -> auth.
-  t = make([{status: 403}, {status: 401}]);
+  // (c) 401 -> auth, retried.
+  t = make([{status: 401}, {status: 401}]);
   t.saver.init('q:1', null, '');
   await t.saver.change('q:1', 2, true);
-  out.auth403 = t.states[t.states.length - 1];
   t.timers[t.timers.length - 1].fn();
   await tick();
   out.auth401 = t.states[t.states.length - 1];
@@ -73,6 +73,18 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   await t.saver.change('q:1', 3, true);
   out.refused = t.refused;
   out.sentAfterRefusal = t.calls.length;
+
+  // 403 and 423 are final: no retry, the reason is shown. A redirect to sign-in is auth.
+  for (const [code, name] of [[403, 'forbidden'], [423, 'archived']]) {
+    t = make([{status: code}, ok]);
+    t.saver.init('q:1', null, '');
+    await t.saver.change('q:1', 2, true);
+    out[name] = {refused: t.refused, timers: t.timers.length, calls: t.calls.length};
+  }
+  t = make([{redirected: true}]);
+  t.saver.init('q:1', null, '');
+  await t.saver.change('q:1', 2, true);
+  out.redirect = t.states[t.states.length - 1];
 
   // 400: the answer is refused and not sent again until it changes.
   t = make([{status: 400, data: {error: 'Score must be between 1 and 6.'}}, ok]);

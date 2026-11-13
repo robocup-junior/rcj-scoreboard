@@ -23,6 +23,9 @@
     rejected: "Not saved: check the marked scores",
   };
 
+  var NO_LONGER = "Not saved: you can no longer review this team (reload)";
+  var ARCHIVED = "Not saved: the tournament is archived";
+
   function statusText(summary) {
     return STATUS[summary] || STATUS.saved;
   }
@@ -44,6 +47,12 @@
           body: JSON.stringify({ kind: kind, key: key.slice(2), value: value }),
         })
         .then(function (res) {
+          // Not about the value, and trying again cannot help: stop saving (createAutosave
+          // stops on 409) and say why.
+          if (res.status === 403) return { status: 409, data: { error: NO_LONGER } };
+          if (res.status === 423) return { status: 409, data: { error: ARCHIVED } };
+          // The session ended: fetch followed the redirect to the sign-in page.
+          if (res.redirected) return { status: 401, data: {} };
           return res.json().catch(function () { return {}; }).then(function (data) {
             return { status: res.status, data: data };
           });
@@ -93,6 +102,29 @@
       return picked ? parseInt(picked.value, 10) : null;
     }
 
+    // A refused score marks its question until the score changes.
+    function markRejected(key, message) {
+      if (key.charAt(0) !== "q") return;
+      var bar = form.querySelector('input[data-question-id="' + key.slice(2) + '"]');
+      bar = bar && bar.closest(".score-bar");
+      if (!bar) return;
+      clearRejected(bar);
+      bar.classList.add("is-invalid");
+      bar.setAttribute("aria-invalid", "true");
+      var note = document.createElement("div");
+      note.className = "text-danger small";
+      note.setAttribute("data-score-error", "");
+      note.textContent = message;
+      bar.parentNode.insertBefore(note, bar.nextSibling);
+    }
+
+    function clearRejected(bar) {
+      bar.classList.remove("is-invalid");
+      bar.removeAttribute("aria-invalid");
+      var note = bar.nextElementSibling;
+      if (note && note.hasAttribute("data-score-error")) note.remove();
+    }
+
     var saver = root.PortalForm.createAutosave({
       send: buildSend({
         fetch: function (url, init) { return fetch(url, init); },
@@ -107,7 +139,10 @@
         state: function (summary) {
           if (!closed) say(statusText(summary), summary === "failed" || summary === "auth" || summary === "rejected");
         },
-        error: function (key, message) { say("Not saved: " + message, true); },
+        error: function (key, message) {
+          say("Not saved: " + message, true);
+          markRejected(key, message);
+        },
         refused: function (message) {
           closed = true;
           say(message, true);
@@ -133,6 +168,7 @@
     form.addEventListener("change", function (e) {
       var radio = e.target.closest && e.target.closest("input[type=radio][data-question-id]");
       if (!radio) return;
+      clearRejected(radio.closest(".score-bar"));
       saver.change("q:" + radio.dataset.questionId, parseInt(radio.value, 10), true);
     });
 
@@ -144,6 +180,7 @@
       var picked = bar && bar.querySelector("input[type=radio]:checked");
       if (!picked) return;
       picked.checked = false;
+      clearRejected(bar);
       saver.change("q:" + picked.dataset.questionId, null, true);
     });
 
