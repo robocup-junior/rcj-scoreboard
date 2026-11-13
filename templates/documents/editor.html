@@ -1,4 +1,4 @@
-{# The one editor page: a document (is_document), a tournament's template or a site template. Needs: base_template, heading, form, form_fields, tab, editor_tabs, tabs_label, builder_blocks, raw_blocks_json, blocks_field, blocks_auto_id, the rubric context, cancel_url and next_url. A document also: tournament, league, config, teams_url, hub_url, delete_url, update_parts, type_name, picker_url, import_teams_url, results_url, read_only. A template: doc_type and update_url (a copy's "Update from library"). #}
+{# The one editor page: a document (is_document), a tournament's template or a site template. Needs: base_template, heading, form, form_fields, tab, editor_tabs, tabs_label, builder_blocks, raw_blocks_json, blocks_field, blocks_auto_id, the rubric context, cancel_url and next_url. A document also: tournament, league, config, teams_url, hub_url, update_parts, type_name, picker_url, import_teams_url, results_url, read_only. A template: doc_type and update_url (a copy's "Update from library"). Deleting a document lives on its hub row, not here. #}
 {% extends base_template %}
 {% load static ui %}
 
@@ -68,7 +68,6 @@
         <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-blocks" data-update-tab="blocks"{% if tab != "blocks" %} hidden{% endif %}>Update blocks from template</button>
         <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-rubric" data-update-tab="rubric"{% if tab != "rubric" %} hidden{% endif %}>Update rubric from template</button>
         {% endif %}
-        {% if is_document %}<a class="btn btn-outline-danger" href="{{ delete_url }}">Delete this document</a>{% endif %}
       </div>
       {% endif %}
     </form>

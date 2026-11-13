@@ -230,7 +230,6 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
                 "type_name": config.type.name if config.type_id else "",
                 "update_parts": [(part, PART_NAMES[part]) for part in PARTS],
                 "picker_url": self.item_url("files"),
-                "delete_url": self.item_url("delete"),
                 "hub_url": reverse("documents:hub", kwargs={"slug": slug})
                 + f"?sport={self.league.league_type}",
                 "teams_url": self.item_url("teams"),
@@ -438,7 +437,7 @@ class ItemFilesView(DocumentScopedMixin, View):
 
 
 class ItemDeleteView(DocumentScopedMixin, TemplateView):
-    """Delete an item from its settings page, after a red confirmation that names what goes
+    """Delete an item from its hub row, after a red confirmation that names what goes
     with it: the teams' hand-ins and their versions, and the rubric and its reviews. "Off"
     keeps the row, so deleting is never the only way to hide an item."""
 
@@ -457,7 +456,8 @@ class ItemDeleteView(DocumentScopedMixin, TemplateView):
                 "handed_in": handed_in,
                 "versions": SubmissionVersion.objects.filter(submission__document=config).count(),
                 "review_blocks": ReviewBlock.objects.filter(document=config).count(),
-                "cancel_url": settings_path(self.tournament, config),
+                "cancel_url": self.back_url(),
+                "next_url": safe_next_url(self.request),
             }
         )
         return ctx
@@ -468,7 +468,13 @@ class ItemDeleteView(DocumentScopedMixin, TemplateView):
         name = config.name
         config.delete()
         messages.success(request, f"Deleted {name} from {self.league.abbrev}.")
-        return redirect("documents:hub", slug=self.tournament.slug)
+        return redirect(self.back_url())
+
+    def back_url(self):
+        """The page Delete was clicked on (the hub, with its sport view), else the hub."""
+        return safe_next_url(self.request) or reverse(
+            "documents:hub", kwargs={"slug": self.tournament.slug}
+        )
 
 
 class ItemResetView(DocumentScopedMixin, TemplateView):
