@@ -2,7 +2,7 @@
 View as team, an anonymous visitor is sent to the sign-in, everyone else gets a 404."""
 
 import datetime
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -254,7 +254,7 @@ def test_an_answer_image_is_uploaded_from_the_portal_and_served_by_its_key(
 
     assert resp.status_code == 200
     image_url = resp.json()["url"]
-    assert str(team.pk) not in image_url
+    assert str(team.pk) not in urlparse(image_url).path.strip("/").split("/")
     served = Client().get(image_url)  # the key is the capability: no sign-in
     assert served.status_code == 200
     b"".join(served.streaming_content)

@@ -240,3 +240,91 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
     assert row.review_only == {scored["Journal"].pk: Decimal("7.00")}
     assert row.unscored == {scored["Vote"].pk: True}
     assert row.total == 7
+
+
+def _scored_document(league, name="Poster", **fields):
+    from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewQuestionFactory
+
+    document = DocumentFactory(
+        league=league,
+        name=name,
+        requirement="required",
+        counts_toward_ranking=True,
+        score_mode="absolute",
+        **fields,
+    )
+    question = ReviewQuestionFactory(
+        review_block=ReviewBlockFactory(league=league, document=document),
+        scale_least=0,
+        scale_most=5,
+    )
+    return document, question
+
+
+def _review(team, document, question, level, *, reviewer, submitted=True, penalty=0):
+    from django.utils import timezone
+
+    from documents.models import Submission
+    from documents.tests.factories import ReviewFactory, SubmissionFactory
+
+    submission = Submission.objects.filter(team=team, document=document).first() or (
+        SubmissionFactory(team=team, document=document, penalty_percent=penalty)
+    )
+    return ReviewFactory(
+        submission=submission,
+        reviewer=reviewer,
+        scores={str(question.id): level},
+        submitted_at=timezone.now() if submitted else None,
+    )
+
+
+def test_award_ranking_reads_document_points(league, monkeypatch):
+    from documents.tests.factories import ReviewerFactory
+
+    team = TeamFactory(league=league, name="A")
+    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 28})
+    document, question = _scored_document(league)
+    reviewer = ReviewerFactory(league=league).user
+    _review(team, document, question, 5, reviewer=reviewer)
+    [row] = ar.award_ranking(league).rows
+    assert row.materials == {document.pk: Decimal("5.00")}
+    assert row.total == 5
+
+
+def test_drafts_do_not_count_reviews_average_and_a_penalty_applies(league):
+    from documents.tests.factories import ReviewerFactory
+
+    team = TeamFactory(league=league, name="A")
+    document, question = _scored_document(league)
+    first = ReviewerFactory(league=league).user
+    second = ReviewerFactory(league=league).user
+    draft = ReviewerFactory(league=league).user
+    _review(team, document, question, 5, reviewer=draft, submitted=False)
+    [row] = ar.award_ranking(league).rows
+    assert row.materials == {document.pk: Decimal(0)}  # a draft gives nothing
+    _review(team, document, question, 5, reviewer=first, submitted=True)
+    _review(team, document, question, 1, reviewer=second)
+    assert ar.award_ranking(league).rows[0].materials[document.pk] == Decimal("3.00")
+    from documents.models import Submission
+
+    submission = Submission.objects.get(team=team, document=document)
+    submission.penalty_percent = 20
+    submission.save()
+    assert ar.award_ranking(league).rows[0].materials[document.pk] == Decimal("2.40")
+
+
+def test_the_total_is_a_plain_sum_with_the_hand_entered_scores(league, monkeypatch):
+    from documents.tests.factories import ReviewerFactory
+
+    team = TeamFactory(league=league, name="A")
+    rival = TeamFactory(league=league, name="B")
+    monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 19, rival.pk: 5})
+    document, question = _scored_document(league)
+    _review(team, document, question, 5, reviewer=ReviewerFactory(league=league).user)
+    for criterion, points in (("interview", 3), ("sportsmanship", 2), ("community", 5)):
+        AwardScore.objects.create(team=team, criterion=criterion, points=points)
+    ranking = ar.award_ranking(league)
+    by_name = {row.team.name: row for row in ranking.rows}
+    assert by_name["A"].total == 9 + 5 + 3 + 2 + 5
+    assert by_name["B"].total == 23  # place 5: 28 - 5
+    assert [row.team.name for row in ranking.rows] == ["A", "B"]

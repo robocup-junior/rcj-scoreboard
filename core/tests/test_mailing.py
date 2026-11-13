@@ -175,3 +175,5 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
     team = row.team
     assert target.endswith(portal_url(team))
     assert target.startswith("https://scoreboard.example.test/")
+    # No token anywhere: the signed-in team portal is /t/<slug>/team/<pk>/.
+    assert urlparse(target).path == f"/t/{tourney.slug}/team/{team.pk}/"

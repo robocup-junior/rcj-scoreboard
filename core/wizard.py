@@ -128,6 +128,20 @@ STEPS: tuple[Step, ...] = (
         side="Leagues",
     ),
     Step(
+        "handin",
+        "Documents",
+        "Which documents teams hand in, by when, how they are scored and who reviews them.",
+        pages=(
+            "documents:hub",
+            "documents:settings",
+            "documents:reviewers",
+            "documents:submissions",
+            "documents:ranking",
+        ),
+        needs=("leagues",),
+        side="Documents",
+    ),
+    Step(
         "remind",
         "Reminders",
         "What the app reminds people of on its own, and the least a team may be sent.",

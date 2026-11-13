@@ -208,6 +208,58 @@ def test_compute_ranking_games_document_challenge_mode_blends_game_document_and_
     assert row_b.final_score == Decimal("0.6") * Decimal("0.5") + Decimal("0.2") * Decimal(1)
 
 
+def test_compute_ranking_normalized_document_mode_blends_games_and_document_score():
+    from django.utils import timezone
+
+    from documents.tests.factories import (
+        DocumentFactory,
+        ReviewBlockFactory,
+        ReviewerFactory,
+        ReviewFactory,
+        ReviewQuestionFactory,
+        SubmissionFactory,
+    )
+
+    stage = _run_stage()
+    league = stage.league
+    team_a = TeamFactory(league=league, name="A")
+    team_b = TeamFactory(league=league, name="B")
+    _played_run(stage=stage, team=team_a, score=100, adjustment=0, normalization_group="G")
+    _played_run(stage=stage, team=team_b, score=50, adjustment=0, normalization_group="G")
+    document = DocumentFactory(
+        league=league,
+        name="Document Submission",
+        requirement="required",
+        counts_toward_ranking=True,
+        score_mode="absolute",
+    )
+    question = ReviewQuestionFactory(
+        review_block=ReviewBlockFactory(league=league, document=document),
+        scale_least=0,
+        scale_most=10,
+    )
+    reviewer = ReviewerFactory(league=league).user
+    for team, points in ((team_a, 5), (team_b, 10)):
+        ReviewFactory(
+            submission=SubmissionFactory(team=team, document=document),
+            reviewer=reviewer,
+            scores={str(question.id): points},
+            submitted_at=timezone.now(),
+        )
+
+    config = RescueRankingConfig(
+        mode=RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES_NORMALIZED_DOCUMENT,
+        best_n=5,
+    )
+    rows, _mode, _best_n = compute_ranking(stage, config=config)
+    final = {row.team: row.final_score for row in rows}
+    # 0.8 x normalized games + 0.2 x document score (the league's 0-100 over 100):
+    # A: games 1.0, document 5/10; B: games 0.5, document 10/10.
+    assert final[team_a] == Decimal("0.8") * 1 + Decimal("0.2") * Decimal("0.5")
+    assert final[team_b] == Decimal("0.8") * Decimal("0.5") + Decimal("0.2") * 1
+    assert [row.team for row in rows] == [team_a, team_b]
+
+
 @pytest.mark.parametrize(
     "status",
     [RescueRun.Status.PENDING, RescueRun.Status.READY, RescueRun.Status.CANCELLED],
