@@ -11,11 +11,34 @@
 {% block tournament_heading %}Review &middot; {{ team.name }}{% endblock %}
 
 {% block tournament_content %}
+{% if is_reviewer %}
+<p class="small"><a href="#" role="button" data-open-dialog="conflict-dialog">I have a conflict with this team</a></p>
+<dialog class="wizard-dialog" id="conflict-dialog" aria-labelledby="conflict-dialog-title">
+  <form method="post" action="{{ conflict_url }}">
+    {% csrf_token %}
+    <h2 class="h6" id="conflict-dialog-title">I have a conflict with {{ team.name }}</h2>
+    <p>You cannot undo this yourself. An organizer can clear it, and then this team returns to your list with your earlier scores.</p>
+    <label class="form-label" for="conflict-reason">Why? (organizers see this)</label>
+    <textarea class="form-control mb-2" id="conflict-reason" name="reason" rows="3" maxlength="300" required></textarea>
+    <div class="wizard-dialog-actions">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn btn-danger">Declare conflict</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 {% if review.submitted_at %}
   {# Plain .alert (neutral): this is information, and the theme's #}
   {# .alert-info reads like an error under the green "Review submitted." #}
   <div class="alert">
     You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). A submitted review can no longer be changed.
+    {% if is_reviewer %}
+      {% if review.reopen_requested_at %}
+        <span class="pill warn">Reopen requested</span> The organizers were told.
+      {% else %}
+        <form method="post" action="{{ ask_reopen_url }}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm">Need a change? Ask an organizer to reopen it</button></form>
+      {% endif %}
+    {% endif %}
   </div>
 {% endif %}
 {% if changed %}
@@ -101,11 +124,7 @@
       <fieldset class="border-0 p-0 m-0"{% if review.submitted_at or tournament.is_archived %} disabled{% endif %}>
       {% if not questions %}
         <div class="panel-empty">
-          {% if unassigned %}
-            You have not been assigned any review blocks yet in this league.
-          {% else %}
-            This league has no review blocks configured yet.
-          {% endif %}
+          This league has no review blocks configured yet.
         </div>
       {% endif %}
       {% regroup questions by block as block_groups %}
@@ -143,7 +162,7 @@
             </div>
           {% endfor %}
           <div class="review-question">
-            <label class="muted small" for="review-comment-{{ block.grouper.id }}">Comment (only organisers see it)</label>
+            <label class="muted small" for="review-comment-{{ block.grouper.id }}">Comment (only organizers see it)</label>
             <textarea class="form-control" id="review-comment-{{ block.grouper.id }}" rows="2" maxlength="5000" data-review-comment="{{ block.grouper.id }}">{{ review.comments|comment_of:block.grouper.id }}</textarea>
           </div>
         </div>
@@ -177,4 +196,5 @@
 <script src="{% static 'js/portal_form.js' %}"></script>
 <script src="{% static 'js/review_form.js' %}"></script>
 <script src="{% static 'js/review_layout.js' %}"></script>
+<script src="{% static 'js/review_conflict.js' %}"></script>
 {% endblock %}

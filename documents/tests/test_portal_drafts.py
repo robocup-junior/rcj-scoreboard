@@ -20,6 +20,7 @@ from documents.submissions import missing_documents, submission_rows
 from documents.submit import status_of
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewFactory,
@@ -252,7 +253,9 @@ def _my_reviews_html(client, team, config):
     """The page a reviewer of ``team``'s league sees (the document gets a one-question rubric)."""
     block = ReviewBlockFactory(league=team.league, document=config)
     ReviewQuestionFactory(review_block=block)
-    reviewer = ReviewerFactory(league=team.league).user
+    reviewer_row = ReviewerFactory(league=team.league)
+    ReviewAssignmentFactory(review_block=block, reviewer=reviewer_row)
+    reviewer = reviewer_row.user
     client.force_login(reviewer)
     url = reverse("documents:my_reviews", kwargs={"slug": team.league.tournament.slug})
     return client.get(url).content.decode()
@@ -317,6 +320,7 @@ def test_score_and_status_ignore_drafts(client, team, config, contact):
     block = ReviewBlockFactory(league=team.league, document=config, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     reviewer = ReviewerFactory(league=team.league)
+    ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     # Alpha submits; Bravo only has a draft that a reviewer nevertheless scored.
     _fill(client, team)
     _post(client, team, "submit", {})

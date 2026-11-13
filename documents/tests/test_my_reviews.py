@@ -15,9 +15,10 @@ from core.tests.factories import (
     add_member,
     make_rescue_league,
 )
-from documents.models import Review, ReviewQuestion
+from documents.models import Review, ReviewBlock, ReviewQuestion
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewFactory,
@@ -42,7 +43,9 @@ def _team_with_document(league, name):
 def _reviewer(*leagues):
     user = UserFactory()
     for league in leagues:
-        ReviewerFactory(user=user, league=league)
+        row = ReviewerFactory(user=user, league=league)
+        for block in ReviewBlock.objects.filter(league=league):
+            ReviewAssignmentFactory(review_block=block, reviewer=row)
     return user
 
 

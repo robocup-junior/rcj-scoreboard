@@ -23,6 +23,7 @@ from documents.review_changes import changed_block_ids, reopen_reviews
 from documents.submit import submit
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewFactory,
@@ -82,6 +83,7 @@ def world():
     first.saved_at -= timedelta(hours=1)  # handed in earlier: "newest" never hangs on a tick
     first.save(update_fields=["saved_at"])
     reviewer = ReviewerFactory(league=league)
+    ReviewAssignmentFactory(review_block=rubric, reviewer=reviewer)
     return {
         "tournament": tournament,
         "league": league,

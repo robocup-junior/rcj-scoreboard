@@ -38,6 +38,7 @@ def world():
     team = TeamFactory(league=league, name="Alpha")
     submission = SubmissionFactory(team=team, document=config, submitted_at=timezone.now())
     reviewer = ReviewerFactory(league=league)
+    ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     return {
         "tournament": tournament,
         "league": league,
@@ -103,15 +104,23 @@ def test_phone_tabs_and_bar_present(client, world):
     assert "data-review-submit" in html
 
 
-def test_no_document_pane_when_unassigned_reviewer(client, world):
+def test_unassigned_reviewer_gets_no_page_at_all(client, world):
     other = ReviewerFactory(league=world["league"])
     ReviewAssignmentFactory(review_block=world["block"], reviewer=other)
-    html = _get(client, world)
-    assert 'data-pane="document"' not in html
-    assert "data-outline" not in html and "data-divider" not in html
-    assert 'role="tablist"' not in html
-    assert 'data-pane="scores"' in html
-    assert "has-doc" not in html
+    world["reviewer"].block_assignments.all().delete()
+    client.force_login(world["reviewer"].user)
+    url = reverse(
+        "documents:review_team",
+        kwargs={
+            "slug": world["tournament"].slug,
+            "abbrev": world["league"].abbrev,
+            "pk": world["config"].pk,
+            "team_pk": world["team"].pk,
+        },
+    )
+    response = client.get(url)
+    assert response.status_code == 403
+    assert "data-pane" not in response.content.decode()
 
 
 def test_submitted_review_page_is_read_only_with_progress_and_no_submit(client, world):

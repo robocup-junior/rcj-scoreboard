@@ -98,6 +98,9 @@
 {% endif %}
 
 {% card title="Who reviews which team" count=assignments|length id="assigned" %}
+    {% if unassigned_documents %}
+      <div class="alert" role="status" data-unassigned-documents>No reviewer is assigned to {% for d in unassigned_documents %}{{ d.name }} ({{ d.league.abbrev }}){% if not forloop.last %}, {% endif %}{% endfor %}, so nobody can review {% if unassigned_documents|length == 1 %}it{% else %}them{% endif %} yet. Only assigned reviewers see a document.</div>
+    {% endif %}
     {% if assignments %}
       <div class="table-wrap">
         <table class="table table-sm" aria-label="Review assignments">
@@ -113,7 +116,7 @@
                 <td>
                   {% if row.all_teams %}<span class="muted">All teams</span>{% if row.teams %}, {% endif %}{% endif %}
                   {% for entry in row.teams %}{{ entry.team.name }}{% if entry.conflict_confirmed %} <span class="pill warn" title="A host confirmed this conflict of interest">conflict confirmed</span>{% endif %}{% if not tournament.is_archived %}
-                    <form method="post" class="d-inline">
+                    <form method="post" class="d-inline"{% if entry.drop_text %} data-confirm="{{ entry.drop_text }}. Remove {{ row.reviewer.user.email }} from {{ entry.team.name }}?" data-confirm-label="Remove" data-confirm-danger{% endif %}>
                       {% csrf_token %}
                       <input type="hidden" name="action" value="remove">
                       <input type="hidden" name="document" value="{{ row.document.pk }}">
@@ -124,7 +127,7 @@
                 </td>
                 <td style="text-align:right">
                   {% if not tournament.is_archived %}
-                  <form method="post" class="d-inline">
+                  <form method="post" class="d-inline"{% if row.drop_text %} data-confirm="{{ row.drop_text }}. Remove {{ row.reviewer.user.email }} from {{ row.document.name }}?" data-confirm-label="Remove" data-confirm-danger{% endif %}>
                     {% csrf_token %}
                     <input type="hidden" name="action" value="remove">
                     <input type="hidden" name="document" value="{{ row.document.pk }}">

@@ -1,2 +1,2 @@
-{# A reviewer's comments, for organisers only. Needs: p (documents.submissions.ReviewerProgress). Plain text, auto-escaped. #}
+{# A reviewer's comments, for organizers only. Needs: p (documents.submissions.ReviewerProgress). Plain text, auto-escaped. #}
 {% if p.comments %}<details class="small mt-1"><summary>Comments ({{ p.comments|length }})</summary>{% for title, text in p.comments %}<div class="mt-1"><strong>{{ title }}</strong><div>{{ text|linebreaksbr }}</div></div>{% endfor %}</details>{% endif %}

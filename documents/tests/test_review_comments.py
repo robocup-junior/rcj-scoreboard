@@ -106,7 +106,7 @@ def test_comment_autosaves_and_reloads_in_reviewer_page(client, world):
     client.force_login(world["user"])
     block = world["blocks"][0]
     page = client.get(_url(world, "team")).content.decode()
-    assert "Comment (only organisers see it)" in page and "Overall comment" in page
+    assert "Comment (only organizers see it)" in page and "Overall comment" in page
     assert f'data-review-comment="{block.id}"' in page and 'data-review-comment="overall"' in page
     assert _save(client, world, block.id, SECRET).status_code == 200
     assert _save(client, world, "overall", "Overall note").status_code == 200

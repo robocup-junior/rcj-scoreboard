@@ -9,11 +9,12 @@ import json
 import mimetypes
 import re
 
+from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.db import models, transaction
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -21,8 +22,14 @@ from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
-from core.mixins import LeagueScopedMixin, RoleRequiredMixin, TournamentScopedMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    RoleRequiredMixin,
+    TournamentScopedMixin,
+)
 from core.models import Team
+from core.nav import safe_next_url
 from core.roles import Cap
 from documents.blocks import render_blocks
 from documents.conflicts import is_conflicted
@@ -35,7 +42,8 @@ from documents.models import (
     Submission,
     SubmissionFile,
 )
-from documents.review_changes import changed_block_ids
+from documents.review_changes import changed_block_ids, reopen_returned
+from documents.review_mail import notify_reopen_request, send_reopened
 from documents.review_todo import neighbours, next_unfinished, review_cards, rows_for
 from documents.scoring import allowed_scores
 
@@ -71,22 +79,31 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin, LeagueScopedMixin):
 def _assigned_block_ids(user, config, team=None):
     """The ids of the rubric sections of ``config`` that ``user`` is assigned to review.
 
-    ``None`` means "unrestricted, every section": nobody was assigned in this document yet, so a
-    reviewer keeps the whole rubric until a host starts assigning. With ``team=None`` it is every
-    section the reviewer has any assignment for; with a team, those assigned for that team or for
-    all teams."""
+    Only assigned reviewers cover a document: with no assignment the set is empty. With
+    ``team=None`` it is every section the reviewer has any assignment for; with a team, those
+    assigned for that team or for all teams."""
     if not user.is_authenticated:
         return set()
-    assignments = ReviewAssignment.objects.filter(review_block__document=config)
-    if not assignments.exists():
-        return None
-    assignments = assignments.filter(reviewer__user=user)
+    assignments = ReviewAssignment.objects.filter(
+        review_block__document=config, reviewer__user=user
+    )
     if team is not None:
         assignments = assignments.filter(models.Q(team=team) | models.Q(team__isnull=True))
     return set(assignments.values_list("review_block_id", flat=True))
 
 
+NOT_ASSIGNED_MESSAGE = "You are not assigned to review this team."
+CONFLICT_DECLARED_MESSAGE = "You declared a conflict with this team."
+
+
 def _refuse_if_conflicted(user, config, team):
+    if Review.objects.filter(
+        submission__document=config,
+        submission__team=team,
+        reviewer=user,
+        conflict_declared_at__isnull=False,
+    ).exists():
+        raise PermissionDenied(CONFLICT_DECLARED_MESSAGE)
     if reasons := is_conflicted(user, config, team):
         raise PermissionDenied(
             "You have a conflict of interest with this team: " + "; ".join(reasons)
@@ -94,8 +111,8 @@ def _refuse_if_conflicted(user, config, team):
 
 
 def _covers_team(allowed_block_ids) -> bool:
-    """Whether ``_assigned_block_ids(..., team=team)`` lets the reviewer see that team's
-    hand-in: unrestricted, or at least one section assigned for that team or all teams."""
+    """Whether the sections of ``_assigned_block_ids(..., team=team)`` let the caller see that
+    team's hand-in: ``None`` (an organizer: every section) or at least one assigned section."""
     return allowed_block_ids is None or bool(allowed_block_ids)
 
 
@@ -147,7 +164,7 @@ class ReviewRejected(Exception):
 
 
 COMMENT_MAX_LENGTH = 5000
-SUBMITTED_MESSAGE = "This review was submitted. Ask an organiser to reopen it."
+SUBMITTED_MESSAGE = "This review was submitted. Ask an organizer to reopen it."
 NEWER_VERSION_MESSAGE = (
     "The team handed in a newer version. Reload the page to see what changed, then continue."
 )
@@ -234,18 +251,32 @@ class _ReviewTeamMixin(_ReviewerOrHostRequiredMixin):
             return reverse("documents:my_reviews", kwargs={"slug": slug}), "My reviews"
         return reverse("documents:submissions", kwargs={"slug": slug}), "Status"
 
+    def submitted_team(self):
+        """``(team, submission)`` of the URL: 404 unless the team handed in a version."""
+        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        return team, self.submission_of(team)
+
+    def submission_of(self, team):
+        submission = Submission.objects.filter(document=self.config, team=team).first()
+        if submission is None or submission.submitted_version() is None:
+            raise Http404("This team has not submitted this document.")
+        return submission
+
+    def is_reviewer(self, request) -> bool:
+        return Reviewer.objects.filter(user=request.user, league=self.league).exists()
+
     def load_team(self, request):
         """``(team, submission, allowed_block_ids)``. Writes nothing."""
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
         _refuse_if_conflicted(request.user, self.config, team)
-        submission = Submission.objects.filter(document=self.config, team=team).first()
-        if submission is None or submission.submitted_version() is None:
-            raise Http404("This team has not submitted this document.")
+        submission = self.submission_of(team)
         allowed_block_ids = (
             None
             if self.can_configure_docs()
             else _assigned_block_ids(request.user, self.config, team=team)
         )
+        if allowed_block_ids is not None and not allowed_block_ids:
+            raise PermissionDenied(NOT_ASSIGNED_MESSAGE)
         return team, submission, allowed_block_ids
 
 
@@ -307,6 +338,7 @@ class ReviewFormView(_ReviewTeamMixin, View):
                     "blocks": render_blocks(self.config, submission, chosen["version"]),
                 }
         errors = errors or {}
+        tournament_archived = self.tournament.is_archived
         back_url, back_label = self.back_link(request)
         todo = rows_for(request.user, self.config)
         before, after = neighbours(todo, team.pk)
@@ -354,7 +386,9 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 "versions": versions,
                 "shown_version": shown,
                 "form_errors": errors.get("__all__") or [],
-                "unassigned": allowed_block_ids is not None and not allowed_block_ids,
+                "is_reviewer": self.is_reviewer(request) and not tournament_archived,
+                "ask_reopen_url": self.review_page("ask_reopen", team_pk=team.pk),
+                "conflict_url": self.review_page("conflict", team_pk=team.pk),
             },
             status=status,
         )
@@ -387,8 +421,6 @@ class _ReviewWriteView(_ReviewTeamMixin, View):
     def _write(self, request, apply):
         """Lock or create the caller's review, run ``apply(review, rows_or_None)``, save."""
         _team, submission, allowed_block_ids = self.load_team(request)
-        if allowed_block_ids is not None and not allowed_block_ids:
-            raise PermissionDenied("You are not assigned to review this team.")
         try:
             with transaction.atomic():
                 review, _created = Review.objects.select_for_update().get_or_create(
@@ -438,7 +470,7 @@ class ReviewSaveView(_ReviewWriteView):
 
 class ReviewSubmitView(_ReviewWriteView):
     """Submit the review: every required question must be scored; from then on it is final
-    until an organiser reopens it, or the team hands in a newer version. The page says which
+    until an organizer reopens it, or the team hands in a newer version. The page says which
     version it shows (``{"version": <pk>}`` in the body) and the submit is refused when that is
     not the newest, or when it says nothing (an old cached script): submitting would mark
     changes the reviewer never saw as reviewed."""
@@ -468,6 +500,153 @@ class ReviewSubmitView(_ReviewWriteView):
             )
 
         return self._write(request, apply)
+
+
+def _status_url(view) -> str:
+    return reverse("documents:submissions", kwargs={"slug": view.tournament.slug})
+
+
+class _OrganizerReviewView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """A POST by those who set up this league's documents on one reviewer's review of a team:
+    ``reviewer`` (a user pk) of the URL's team and document."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    http_method_names = ["post"]
+
+    @cached_property
+    def config(self):
+        return get_object_or_404(Document, league=self.league, pk=self.kwargs["pk"])
+
+    def review(self):
+        raw = self.request.POST.get("reviewer", "")
+        if not raw.isdecimal():
+            raise Http404
+        return get_object_or_404(
+            Review.objects.select_for_update(of=("self",)).select_related(
+                "reviewer", "submission__team", "submission__document"
+            ),
+            submission__document=self.config,
+            submission__team_id=self.kwargs["team_pk"],
+            submission__team__league=self.league,
+            reviewer_id=raw,
+        )
+
+    def back(self):
+        return redirect(safe_next_url(self.request) or _status_url(self))
+
+
+class ReviewReopenView(_OrganizerReviewView):
+    """Reopen a submitted review: scores and comments stay, the reviewer can change it and
+    submit again, and is told by email."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        review = self.review()
+        if not review.submitted_at:
+            messages.info(request, "That review is not submitted.")
+            return self.back()
+        now = timezone.now()
+        review.submitted_at = None
+        review.reopened_at = now
+        review.reopen_requested_at = None
+        review.save(
+            update_fields=["submitted_at", "reopened_at", "reopen_requested_at", "updated_at"]
+        )
+        team = review.submission.team
+        url = review_path("team", self.tournament, self.league, pk=self.config.pk, team_pk=team.pk)
+        told = send_reopened(request, review, team, self.config, url)
+        email = review.reviewer.email
+        if told:
+            messages.success(request, f"Review reopened. {email} was told.")
+        else:
+            messages.warning(request, f"Review reopened. The message to {email} could not be sent.")
+        return self.back()
+
+
+class ReviewClearConflictView(_OrganizerReviewView):
+    """Clear a conflict a reviewer declared: the team returns to their list with their earlier
+    scores (reopened when the team handed in a newer version meanwhile)."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        review = self.review()
+        if not review.conflict_declared_at:
+            messages.info(request, "No conflict is declared there.")
+            return self.back()
+        review.conflict_declared_at = None
+        review.conflict_reason = ""
+        review.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
+        reopen_returned([review])
+        messages.success(
+            request,
+            f"Conflict cleared. {review.submission.team.name} is back on "
+            f"{review.reviewer.email}'s list.",
+        )
+        return self.back()
+
+
+class ReviewAskReopenView(_ReviewTeamMixin, View):
+    """A reviewer asks the organizers to reopen their own submitted review: in-app notice only,
+    no email, once until it is reopened."""
+
+    http_method_names = ["post"]
+    required_role = "document reviewers"
+
+    def has_required_role(self, user, tournament) -> bool:
+        return Reviewer.objects.filter(user=user, league=self.league).exists()
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        team, submission, _allowed = self.load_team(request)
+        back = redirect(self.review_page("team", team_pk=team.pk))
+        review = (
+            Review.objects.select_for_update()
+            .filter(submission=submission, reviewer=request.user)
+            .first()
+        )
+        if review is None or not review.submitted_at:
+            messages.info(request, "Only a submitted review can be reopened.")
+            return back
+        if review.reopen_requested_at is None:
+            review.reopen_requested_at = timezone.now()
+            review.save(update_fields=["reopen_requested_at", "updated_at"])
+            notify_reopen_request(review, team, self.config)
+        messages.success(request, "Organizers were told.")
+        return back
+
+
+class ReviewConflictView(_ReviewTeamMixin, View):
+    """A reviewer declares a conflict with a team: the team leaves their list, their scores stop
+    counting and only an organizer can clear it. The review row is made if there is none."""
+
+    http_method_names = ["post"]
+    REASON_MAX_LENGTH = 300
+    required_role = "document reviewers"
+
+    def has_required_role(self, user, tournament) -> bool:
+        return Reviewer.objects.filter(user=user, league=self.league).exists()
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        team, submission = self.submitted_team()
+        if not _covers_team(_assigned_block_ids(request.user, self.config, team=team)):
+            raise PermissionDenied(NOT_ASSIGNED_MESSAGE)
+        reason = request.POST.get("reason", "").strip()
+        if not reason or len(reason) > self.REASON_MAX_LENGTH:
+            messages.error(
+                request,
+                f"Say why in at most {self.REASON_MAX_LENGTH} characters.",
+            )
+            return redirect(self.review_page("team", team_pk=team.pk))
+        review, _created = Review.objects.select_for_update().get_or_create(
+            submission=submission, reviewer=request.user
+        )
+        if not review.conflict_declared_at:
+            review.conflict_declared_at = timezone.now()
+            review.conflict_reason = reason
+            review.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
+        messages.success(request, f"Conflict declared. {team.name} is off your list.")
+        return redirect(reverse("documents:my_reviews", kwargs={"slug": self.tournament.slug}))
 
 
 class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):

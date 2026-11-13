@@ -66,7 +66,8 @@ def _submit_review(document, question, score, *, league, submitted=True):
     `question` at `score` (submitted unless `submitted=False`). Returns
     the reviewer's User."""
     reviewer_user = UserFactory()
-    ReviewerFactory(user=reviewer_user, league=league)
+    row = ReviewerFactory(user=reviewer_user, league=league)
+    ReviewAssignmentFactory(review_block=question.review_block, reviewer=row)
     ReviewFactory(
         submission=document,
         reviewer=reviewer_user,

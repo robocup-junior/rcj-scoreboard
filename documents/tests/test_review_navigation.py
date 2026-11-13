@@ -11,6 +11,7 @@ from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_lea
 from documents.models import Review
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewQuestionFactory,
@@ -41,6 +42,7 @@ def world():
         SubmissionFactory(team=t, document=config, submitted_at=timezone.now()) for t in teams
     ]
     reviewer = ReviewerFactory(league=league)
+    ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     return {
         "tournament": tournament,
         "league": league,

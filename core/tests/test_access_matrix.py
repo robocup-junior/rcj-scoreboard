@@ -62,6 +62,8 @@ from documents.models import SubmissionImage
 from documents.tests.factories import (
     CabinetFileFactory,
     DocumentFactory,
+    ReviewBlockFactory,
+    ReviewQuestionFactory,
     SubmissionFactory,
     SubmissionFileFactory,
     seed_item,
@@ -459,6 +461,8 @@ CAPABILITIES = {
     "documents:settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:review_reopen": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:review_clear_conflict": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:reset": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:teams": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -540,6 +544,8 @@ EMPTY_POST_404 = frozenset(
     {
         "soccer:robot_module_attach",  # module_pk
         "documents:teams",  # team_pk
+        "documents:review_reopen",  # reviewer
+        "documents:review_clear_conflict",  # reviewer
         "documents:reviewers",  # action
         "rescue:stage_schedule",  # action
     }
@@ -646,6 +652,14 @@ _DOCS = Rule(
         SOCCER: _reviews_or_configures_docs(SOCCER),
     },
 )
+_REVIEWER_ROW = Rule(
+    lambda caller, world: caller.reviewer_rows,
+    "a reviewer row in the document's league (an organizer who does not review is refused)",
+    by_sport={
+        RESCUE: lambda caller, world: caller.reviewer_rows,
+        SOCCER: lambda caller, world: caller.soccer_reviewer_rows,
+    },
+)
 _REFEREE_ASSIGN = Rule(
     lambda c, w: _holds(c, Cap.REFEREES_MANAGE, SOCCER),
     "referees.manage in the match's league (view overrides has_required_role)",
@@ -665,6 +679,8 @@ EXCEPTIONS: dict[str, Rule] = {
     "documents:review_file": _DOCS,
     "documents:review_save": _DOCS,
     "documents:review_submit": _DOCS,
+    "documents:review_ask_reopen": _REVIEWER_ROW,
+    "documents:review_conflict": _REVIEWER_ROW,
     "documents:my_reviews": Rule(
         lambda c, w: c.reviewer_rows or c.soccer_reviewer_rows,
         "the caller has a reviewer row in this tournament (404 for everyone else, hosts too)",
@@ -956,6 +972,10 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     rl_team = TeamFactory(league=rl)
     item = {SOCCER: seed_item(so, "community_award")[0], RESCUE: DocumentFactory(league=rl)}
     doc_type = tournament_type(tournament, "poster")
+    for document in item.values():  # a rubric section reviewers can be assigned to
+        ReviewQuestionFactory(
+            review_block=ReviewBlockFactory(league=document.league, document=document)
+        )
     review_file = {
         sport: SubmissionFileFactory(
             submission=SubmissionFactory(

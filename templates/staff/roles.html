@@ -42,7 +42,7 @@
         <th scope="row" class="text-start fw-normal">{{ row.user.email }}</th>
         {% for cell in row.cells %}
           <td>
-            <input class="form-check-input" type="checkbox" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="people-{{ row.user.pk }}-{{ cell.role.key }}"{% if cell.checked %} checked{% endif %}{% if cell.disabled %} disabled{% endif %}{% if cell.checked %} title="{% if cell.granted_by %}Granted by {{ cell.granted_by.email }}{% else %}Granted by: unknown{% endif %}"{% endif %}>
+            <input class="form-check-input" type="checkbox" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="people-{{ row.user.pk }}-{{ cell.role.key }}"{% if cell.checked %} checked{% endif %}{% if cell.disabled %} disabled{% endif %}{% if cell.drop_warning %} data-drop-warning="{{ cell.drop_warning }}"{% endif %}{% if cell.checked %} title="{% if cell.granted_by %}Granted by {{ cell.granted_by.email }}{% else %}Granted by: unknown{% endif %}"{% endif %}>
             <label class="visually-hidden" for="people-{{ row.user.pk }}-{{ cell.role.key }}">{{ row.user.email }}: {{ cell.role.display_label }}</label>
             {% if cell.disabled and cell.checked %}<input type="hidden" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}">{% endif %}
           </td>

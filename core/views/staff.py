@@ -30,7 +30,7 @@ from core.models import (
     VolunteerRequest,
 )
 from core.nav import safe_next_url
-from core.roles import CAP_LABELS, ROLES, SPORTS_ORDERED, Cap, Role
+from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, SPORTS_ORDERED, Cap, Role
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
 from core.views.join import join_links, link_role_ticks
@@ -146,6 +146,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 entry["roles"].add(grant.role)
                 entry["by"][grant.role] = grant.granted_by
         role_columns = [role for group in role_groups for role in group["roles"]]
+        from documents.reviewers import counting_reviews, no_longer_count
+
+        reviewer_sports = {key: sport for sport, key in REVIEWER_ROLES.items()}
         for entry in held.values():
             entry["cells"] = [
                 {
@@ -153,6 +156,12 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "checked": role.key in entry["roles"],
                     "disabled": role.key not in self.grantable,
                     "granted_by": entry["by"].get(role.key),
+                    # Revoking a reviewer role drops every review they submitted in the sport.
+                    "drop_warning": no_longer_count(
+                        counting_reviews(entry["user"], tournament, reviewer_sports[role.key])
+                    )
+                    if role.key in reviewer_sports and role.key in entry["roles"]
+                    else "",
                 }
                 for role in role_columns
             ]

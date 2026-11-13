@@ -71,7 +71,18 @@ def make_caller(kind, tournament, *, match=None):
         _add_reviewer_rows(user, tournament)
     elif kind in ("referee", "assigned_referee"):
         _link_referee(user, tournament, match if kind == "assigned_referee" else None)
+    _assign_reviewer_rows(user, tournament)
     return user
+
+
+def _assign_reviewer_rows(user, tournament):
+    """Only assigned reviewers cover a document: a reviewer is assigned to every rubric section
+    of the tournament's documents, for all teams."""
+    from documents.models import ReviewAssignment, ReviewBlock, Reviewer
+
+    for row in Reviewer.objects.filter(user=user, league__tournament=tournament):
+        for block in ReviewBlock.objects.filter(league=row.league):
+            ReviewAssignment.objects.get_or_create(review_block=block, reviewer=row, team=None)
 
 
 def _grant_role(user, tournament, role):

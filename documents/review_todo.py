@@ -70,8 +70,7 @@ def _cards(user, documents) -> list[ReviewCard]:
     ).values_list("pk", "review_block_id", "review_block__document_id"):
         questions[document_id][block_id].append(str(question_id))
 
-    # The document's assignments: any at all makes it restricted ("assigned" = this reviewer's).
-    restricted = set()
+    # The document's assignments, this reviewer's: only assigned reviewers cover a document.
     mine = defaultdict(list)  # document id -> [(block id, team id | None, conflict confirmed)]
     for document_id, block_id, team_id, confirmed, user_id in ReviewAssignment.objects.filter(
         review_block__document__in=documents
@@ -82,18 +81,14 @@ def _cards(user, documents) -> list[ReviewCard]:
         "conflict_confirmed",
         "reviewer__user_id",
     ):
-        restricted.add(document_id)
         if user_id == user.pk:
             mine[document_id].append((block_id, team_id, confirmed))
 
     def blocks_for(document_id, team_id):
-        """``None`` (every section) while nobody is assigned in the document."""
-        if document_id not in restricted:
-            return None
         return {b for b, t, _ in mine[document_id] if t is None or t == team_id}
 
     def assigned_anywhere(document_id):
-        return None if document_id not in restricted else {b for b, _, _ in mine[document_id]}
+        return {b for b, _, _ in mine[document_id]}
 
     live = [d for d in documents if questions[d.pk] and _covers_team(assigned_anywhere(d.pk))]
     submissions = list(
@@ -140,7 +135,7 @@ def _cards(user, documents) -> list[ReviewCard]:
         question_ids = [
             q
             for block_id, ids in questions[document.pk].items()
-            if allowed is None or block_id in allowed
+            if block_id in allowed
             for q in ids
         ]
         scores = review.scores if review else {}
