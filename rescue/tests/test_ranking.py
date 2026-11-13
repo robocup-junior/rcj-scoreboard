@@ -241,7 +241,7 @@ def test_compute_ranking_normalized_document_mode_blends_games_and_document_scor
     reviewer = ReviewerFactory(league=league).user
     for team, points in ((team_a, 5), (team_b, 10)):
         ReviewFactory(
-            submission=SubmissionFactory(team=team, document=document),
+            submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),
             reviewer=reviewer,
             scores={str(question.id): points},
             submitted_at=timezone.now(),
