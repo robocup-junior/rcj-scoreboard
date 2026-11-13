@@ -1,4 +1,4 @@
-"""The pages of one document: settings, files, delete, reset, results and the team import."""
+"""The pages of one document: settings, files, delete, reset and the team import."""
 
 import json
 from urllib.parse import urlencode
@@ -17,21 +17,9 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentSc
 from core.models import League, Team
 from core.nav import safe_next_url
 from core.roles import Cap
-from documents.blocks import (
-    CABINET_LINK_RE,
-    builder_can_load,
-    choice_keys,
-    choice_labels,
-    choice_questions,
-)
+from documents.blocks import CABINET_LINK_RE, builder_can_load
 from documents.forms import CabinetFileUploadForm, DocumentForm
-from documents.models import (
-    DOCUMENT_FILE_QUESTION_TYPES,
-    CabinetFile,
-    Document,
-    ReviewBlock,
-    Submission,
-)
+from documents.models import CabinetFile, Document, ReviewBlock
 from documents.rubric import PostedRubric, points_line, rubric_seed, sync_review_blocks
 from documents.scope import leagues_for
 from documents.scoring import document_max_points
@@ -233,11 +221,6 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
                 + f"?sport={self.league.league_type}",
                 "teams_url": self.item_url("teams"),
                 "import_teams_url": reverse("documents:import_teams", kwargs={"slug": slug}),
-                "results_url": (
-                    reverse("documents:results", kwargs={"slug": slug, "pk": config.pk})
-                    if self.staff.everything and choice_questions(config)
-                    else None
-                ),
                 "form_fields": [form[name] for name in DocumentForm.ORDER],
             }
         )
@@ -279,97 +262,6 @@ class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
                 ],
             }
         )
-
-
-class ItemResultsView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateView):
-    """The Results tab of an item with a choice question (P-M12), for hosts only: the votes per
-    option, and under them each team's vote with its other answers (the "Why?")."""
-
-    required_caps = Cap.TOURNAMENT_SETTINGS
-    template_name = "documents/results.html"
-
-    def _config(self):
-        config = (
-            Document.objects.filter(tournament=self.tournament, pk=self.kwargs["pk"])
-            .select_related("league")
-            .first()
-        )
-        if config is None or not choice_questions(config):
-            raise Http404
-        return config
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        config = self._config()
-        reached = config.league.teams.count()
-        # What each team last submitted: the newest version, never its draft.
-        documents = [
-            (submission, submission.submitted_version().answers)
-            for submission in Submission.objects.filter(document=config, submitted_at__isnull=False)
-            .select_related("team__league")
-            .prefetch_related("versions")
-            .order_by("team__name")
-        ]
-        questions = [
-            q
-            for block in config.blocks or []
-            for q in block.get("questions") or []
-            if q.get("type") not in ("explanationOnly",)
-        ]
-        tables = []
-        for question in choice_questions(config):
-            tally = {}
-            for _document, answers in documents:
-                for key in choice_keys(answers.get(question["question_id"])):
-                    tally[key] = tally.get(key, 0) + 1
-            labels = {o["key"]: o["label"] for o in question.get("options") or []}
-            order = {o["key"]: i for i, o in enumerate(question.get("options") or [])}
-            rows = sorted(
-                (
-                    {
-                        "key": key,
-                        "label": labels.get(key, "(an option that was removed)"),
-                        "votes": n,
-                    }
-                    for key, n in tally.items()
-                ),
-                key=lambda r: (-r["votes"], order.get(r["key"], len(order)), r["label"]),
-            )
-            top = max((r["votes"] for r in rows), default=0)
-            for row in rows:
-                row["percent"] = round(100 * row["votes"] / top) if top else 0
-            tables.append({"question": question, "rows": rows})
-        votes = []
-        for document, submitted in documents:
-            answers = []
-            for question in questions:
-                value = submitted.get(question["question_id"])
-                if question["type"] == "choice":
-                    value = ", ".join(choice_labels(question, value))
-                elif question["type"] in DOCUMENT_FILE_QUESTION_TYPES:
-                    continue
-                if value in (None, "", []):
-                    continue
-                answers.append(
-                    {
-                        "title": question["title"],
-                        "value": value,
-                        "html": question["type"] == "input",
-                    }
-                )
-            votes.append({"team": document.team, "answers": answers})
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "config": config,
-                "tables": tables,
-                "votes": votes,
-                "voted": len(documents),
-                "reached": reached,
-                "back_url": settings_path(self.tournament, config),
-            }
-        )
-        return ctx
 
 
 class ItemFilesView(DocumentScopedMixin, View):

@@ -1,5 +1,5 @@
 """P-M12: the community award vote as a hand-in item: the template, the choice question, the team
-import endpoint, and the host-only results. (How a team picks and posts its choice is the
+import endpoint, and its place in the Answers tab. (How a team picks and posts its choice is the
 portal's, tested with it.)"""
 
 import copy
@@ -8,10 +8,9 @@ import json
 import pytest
 from django.urls import reverse
 
-from core.models import StaffGrant
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from documents.blocks import choice_labels
-from documents.models import Document, Submission, validate_blocks_shape
+from documents.models import Document, validate_blocks_shape
 from documents.tests.factories import SITE_TYPE_NAMES, item_kwargs, seed_item
 
 pytestmark = pytest.mark.django_db
@@ -69,7 +68,9 @@ def test_the_template_makes_an_unscored_optional_vote(world):
     assert why["type"] == "input" and not why["required"]
 
 
-def test_the_template_is_added_to_a_league_and_its_results_open(client, tournament, host, world):
+def test_the_template_is_added_to_a_league_and_shows_in_the_answers_tab(
+    client, tournament, host, world
+):
     from documents.tests.factories import ensure_site_library, tournament_type
 
     ensure_site_library()
@@ -82,8 +83,9 @@ def test_the_template_is_added_to_a_league_and_its_results_open(client, tourname
     assert response.status_code == 302
     config = Document.objects.get(type__name=SITE_TYPE_NAMES["community_award"])
     assert config.league_id == world["se"].pk and config.is_unscored
-    results = reverse("documents:results", kwargs={"slug": tournament.slug, "pk": config.pk})
-    assert client.get(results).status_code == 200
+    answers = reverse("documents:answers", kwargs={"slug": tournament.slug})
+    page = client.get(answers)
+    assert page.status_code == 200 and "Community award vote" in page.content.decode()
 
 
 def test_the_shape_allows_an_empty_list_and_rejects_a_bad_choice(tournament):
@@ -127,64 +129,13 @@ def test_choice_labels_read_the_stored_keys(tournament, world):
     assert choice_labels(question, "") == []
 
 
-def _vote(team, config, *keys, why=""):
-    answers = {"team": list(keys)}
-    if why:
-        answers["why"] = why
-    from django.utils import timezone
-
-    submission = Submission.objects.create(
-        team=team,
-        document=config,
-        answers=answers,
-        submitted_at=timezone.now(),
-    )
-    submission.record_version()
-    return submission
-
-
-def test_the_results_count_the_votes_and_list_the_whys(client, tournament, host, world):
-    config = _with_options(_award(world["se"]), [world["kiel"], world["porto"], world["lisbon"]])
-    third = TeamFactory(league=world["se"], name="Third")
-    _vote(third, config, f"t{world['porto'].pk}", why="Lent a laptop")
-    _vote(world["kiel"], config, f"t{world['porto'].pk}")
-    _vote(world["porto"], config, f"t{world['kiel'].pk}")
-    page = client.get(
-        reverse("documents:results", kwargs={"slug": tournament.slug, "pk": config.pk})
-    )
-    assert page.status_code == 200
-    rows = page.context["tables"][0]["rows"]
-    assert [(r["label"], r["votes"]) for r in rows] == [("Porto Pythons", 2), ("Team Kiel 1", 1)]
-    # The document is the league's: it reaches the league's two teams and the third team's.
-    assert page.context["voted"] == 3 and page.context["reached"] == 3
-    html = page.content.decode()
-    assert "Lent a laptop" in html and "3 of 3 teams have voted" in html
-
-
-def test_the_results_are_for_hosts_only(client, tournament, world):
-    config = _award(world["se"])
-    url = reverse("documents:results", kwargs={"slug": tournament.slug, "pk": config.pk})
-    committee = UserFactory()
-    StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
-    client.force_login(committee)
-    assert client.get(url).status_code == 403
-
-
-def test_an_item_without_a_choice_question_has_no_results(client, tournament, host, world):
-    from documents.types import add_document
-
-    item = add_document(world["se"], None, "Plain note")
-    url = reverse("documents:results", kwargs={"slug": tournament.slug, "pk": item.pk})
-    assert client.get(url).status_code == 404
-
-
 def test_the_builder_page_offers_the_choice_type_and_the_import(client, tournament, host, world):
     config = _award(world["se"])
     page = client.get(reverse("documents:settings", kwargs=item_kwargs(world["se"], config)))
     html = page.content.decode()
     assert 'value="choice"' in html
     assert reverse("documents:import_teams", kwargs={"slug": tournament.slug}) in html
-    assert "team_import.js" in html and "Results (hosts only)" in html
+    assert "team_import.js" in html and "Results (hosts only)" not in html
 
 
 def test_saving_the_builder_keeps_the_options_and_the_import_meta(client, tournament, host, world):
