@@ -87,7 +87,8 @@
   }
 
   function init(form) {
-    var status = form.querySelector("[data-autosave-status]");
+    // The status line and Submit live in the page's bottom bar, outside the form.
+    var status = document.querySelector("[data-autosave-status]");
     var leaving = false;
     var closed = false;
 
@@ -211,7 +212,7 @@
       }
     });
 
-    var submit = form.querySelector("[data-review-submit]");
+    var submit = document.querySelector("[data-review-submit]");
     if (submit) {
       submit.addEventListener("click", function () {
         if (submit.disabled || closed) return;

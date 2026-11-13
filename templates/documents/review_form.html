@@ -21,12 +21,21 @@
 
 {% include "_error_summary.html" with summary_errors=form_errors %}
 
-<div class="review-split{% if answer_blocks is not None %} has-doc{% endif %}">
+<div class="review-panes{% if answer_blocks is not None %} has-doc{% endif %}" data-review-panes>
 {% if answer_blocks is not None %}
-<div class="review-split-doc">
+<div class="review-tabs" role="tablist" aria-label="Review sections">
+  <button type="button" role="tab" class="review-tab" data-tab="document" id="review-tab-document" aria-controls="review-pane-document" aria-selected="true">Document</button>
+  <button type="button" role="tab" class="review-tab" data-tab="scores" id="review-tab-scores" aria-controls="review-pane-scores" aria-selected="false" tabindex="-1">Scores</button>
+</div>
+<div class="review-pane" data-pane="document" id="review-pane-document" role="tabpanel" aria-labelledby="review-tab-document">
 {# The team's submission, read-only -- mirrors document_portal.html's #}
 {# read-only branch; files link to the authorized review download view. #}
 <link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+{% if outline %}
+<nav class="review-outline" data-outline aria-label="Sections of the document">
+  {% for item in outline %}<a href="#block-{{ item.id }}">{{ item.title|default:"Untitled section" }}</a>{% endfor %}
+</nav>
+{% endif %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Submission{% if submission.late %} &middot; Latest (late){% endif %}</div>
@@ -72,8 +81,9 @@
 </div>
 {% endif %}
 </div>
+<div class="review-divider" data-divider role="separator" aria-orientation="vertical" aria-label="Resize the document and scores panes" tabindex="0"></div>
 {% endif %}
-<div class="review-split-rubric">
+<div class="review-pane" data-pane="scores" id="review-pane-scores"{% if answer_blocks is not None %} role="tabpanel" aria-labelledby="review-tab-scores"{% endif %}>
 <div class="panel">
   <div class="panel-body">
     <label class="form-check form-switch d-flex justify-content-end gap-2 small muted mb-2">
@@ -95,7 +105,7 @@
       {% endif %}
       {% regroup questions by block as block_groups %}
       {% for block in block_groups %}
-        <div class="mb-3">
+        <div class="mb-3" data-block-title="{{ block.grouper.title }}">
           <div class="fw-bold mb-2">{{ block.grouper.title }}</div>
           {% for row in block.list %}
             <div class="review-question">
@@ -129,17 +139,19 @@
         </div>
       {% endfor %}
       </fieldset>
-      {% if not review.submitted_at and not tournament.is_archived %}
-      <div class="d-flex gap-2 align-items-center">
-        <button type="button" class="btn btn-primary" data-review-submit>Submit review</button>
-        <span class="muted small" data-autosave-status aria-live="polite">Every score is saved as you click it.</span>
-      </div>
-      {% endif %}
     </form>
   </div>
 </div>
 </div>
 </div>
+<div class="review-bar" data-review-bar>
+  <span class="review-progress" data-review-progress>{{ scored }} of {{ total_questions }} scored</span>
+  {% if not review.submitted_at and not tournament.is_archived %}
+  <span class="muted small" data-autosave-status aria-live="polite">Every score is saved as you click it.</span>
+  <button type="button" class="btn btn-primary" data-review-submit>Submit review</button>
+  {% endif %}
+</div>
 <script src="{% static 'js/portal_form.js' %}"></script>
 <script src="{% static 'js/review_form.js' %}"></script>
+<script src="{% static 'js/review_layout.js' %}"></script>
 {% endblock %}

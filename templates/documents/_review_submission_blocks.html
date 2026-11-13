@@ -1,6 +1,6 @@
 {% load document_tags %}
     {% for block in blocks %}
-      <div class="mb-3">
+      <div class="mb-3 review-doc-block"{% if not version %} id="block-{{ block.block_id }}" data-block-id="{{ block.block_id }}" data-block-title="{{ block.title }}"{% endif %}>
         <div class="fw-bold mb-2">{{ block.title }}</div>
         {% for question in block.questions %}
           {% if question.type != "explanationOnly" %}
