@@ -2805,6 +2805,9 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* Filter bar (templates/_saved_filter_bar.html; Documents, Cabinet, Referees, Teams) */
 .fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
 .fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* A panel or filter bar clips its children to its rounded corners; while one of its
+   popovers (pick list, menu) is open it must not, or the popover is cut off at its edge. */
+.panel:has([aria-expanded="true"]), .fbar:has([aria-expanded="true"]) { overflow: visible; }
 .fbar-note {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px;
   background: var(--accent-soft); border-bottom: 1px solid rgba(242, 98, 35, .25); font-size: 13px;
