@@ -8,7 +8,7 @@
   <form method="post">
     {% csrf_token %}
     {% if in_use %}
-      <p>{% if users %}Used by {{ users|join:", " }}{% else %}Used by switched-off points{% endif %}{% if records %}, with {{ records }} recorded inspection{{ records|pluralize }} that stay as recorded (the versions are kept){% endif %}. These leagues will switch to:</p>
+      <p>{% if users %}Used by {{ users|join:", " }}{% else %}Used by switched-off points{% endif %}{% if records %}, with {{ records }} recorded inspection{{ records|pluralize }} {{ records|pluralize:'that stays,that stay' }} as recorded (the versions are kept){% endif %}. These leagues will switch to:</p>
       <select name="replacement" class="form-select w-auto mb-2" aria-label="Replacement checklist">
         <option value="none" selected>No inspections</option>
         {% for c in others %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}

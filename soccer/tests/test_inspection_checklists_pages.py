@@ -4,7 +4,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.tests.factories import TeamFactory
+from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.inspection_checklists import seed_checklist
 from soccer.models import Inspection, InspectionChecklist, InspectionPoint
 from soccer.tests.factories import InspectionPointFactory, LeagueInspectionProfileFactory
@@ -220,3 +220,47 @@ def test_versions_follow_edits_and_old_records_keep_theirs(host_client, tourname
     assert first.checklist_version.number == 1
     page = host_client.get(robot_url(team) + "?date=2000-01-01").content.decode()
     assert page
+
+
+def _messages(response):
+    return [str(m) for m in response.wsgi_request._messages]
+
+
+@pytest.mark.parametrize("count,expected", [(1, "1 league now has"), (2, "2 leagues now have")])
+def test_delete_message_no_inspections_agrees_with_count(host_client, tournament, count, expected):
+    c = seed_checklist(tournament, "infrared", "Agree1")
+    for _ in range(count):
+        InspectionPointFactory(league=LeagueFactory(tournament=tournament), checklist=c)
+    url = u("inspection_checklist_delete", tournament, pk=c.pk)
+    r = host_client.post(url, {"replacement": "none"})
+    assert r.status_code == 302
+    assert f"{expected} No inspections." in _messages(r)[0]
+
+
+@pytest.mark.parametrize("count,expected", [(1, "1 league now uses"), (2, "2 leagues now use")])
+def test_delete_message_replacement_agrees_with_count(host_client, tournament, count, expected):
+    old = seed_checklist(tournament, "infrared", "Agree2")
+    new = seed_checklist(tournament, "vision", "Agree2New")
+    for _ in range(count):
+        InspectionPointFactory(league=LeagueFactory(tournament=tournament), checklist=old)
+    url = u("inspection_checklist_delete", tournament, pk=old.pk)
+    r = host_client.post(url, {"replacement": new.pk})
+    assert r.status_code == 302
+    assert f"{expected} {new.name}." in _messages(r)[0]
+
+
+@pytest.mark.parametrize(
+    "count,expected",
+    [(1, "1 recorded inspection that stays as"), (2, "2 recorded inspections that stay as")],
+)
+def test_delete_page_records_sentence_agrees_with_count(
+    host_client, tournament, league, count, expected
+):
+    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
+    c = seed_checklist(tournament, "infrared", "Agree3")
+    InspectionPointFactory(league=league, checklist=c)
+    for _ in range(count):
+        host_client.post(robot_url(TeamFactory(league=league)), FULL_PASS)
+    assert Inspection.objects.count() == count
+    page = host_client.get(u("inspection_checklist_delete", tournament, pk=c.pk)).content.decode()
+    assert expected in page
