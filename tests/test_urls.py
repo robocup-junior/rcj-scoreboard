@@ -153,7 +153,14 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=rescue)": {},
     "CapabilityRequiredMixin(RESCUE_TEAM_SERVICES; sport=rescue)": {},
-    "CapabilityRequiredMixin(TEAM_RESOURCES)": {},
+    "CapabilityRequiredMixin(TEAM_RESOURCES)": {
+        "cabinet:browse",
+        "cabinet:everyone",
+        "cabinet:file",
+        "cabinet:league",
+        "cabinet:sport",
+        "cabinet:team",
+    },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",

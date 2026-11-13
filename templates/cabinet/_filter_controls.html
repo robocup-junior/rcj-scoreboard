@@ -1,0 +1,6 @@
+{# The team-folder filters of the Cabinet, inside templates/_saved_filter_bar.html. #}
+<div>{% include "_league_filter.html" with filter_id="cab-league" %}</div>
+<div>
+  <label for="filter-q">Team name</label>
+  <input id="filter-q" type="search" name="q" class="form-control form-control-sm{% if q %} set{% endif %}" value="{{ q }}" placeholder="Search teams&hellip;" autocomplete="off">
+</div>

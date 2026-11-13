@@ -26,6 +26,7 @@ _VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _DOCUMENTS = Section("documents", "Documents", "documents:hub")
+_CABINET = Section("cabinet", "Cabinet", "cabinet:browse")
 _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
@@ -84,7 +85,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 
 # Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
 # they belong to the tournament-level entry.
-_SHARED: tuple[tuple[str, Section], ...] = (("documents:", _DOCUMENTS),)
+_SHARED: tuple[tuple[str, Section], ...] = (("documents:", _DOCUMENTS), ("cabinet:", _CABINET))
 _BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
 
 

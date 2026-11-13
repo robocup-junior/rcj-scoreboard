@@ -14,7 +14,13 @@ def publish_bar(context):
     if user is None or not user.is_authenticated or match is None:
         return ""
     slug = context.get("current_tournament_slug")
-    if not slug or match.namespace not in {"tournament", "soccer", "rescue", "documents"}:
+    if not slug or match.namespace not in {
+        "tournament",
+        "soccer",
+        "rescue",
+        "documents",
+        "cabinet",
+    }:
         return ""
     # The shell already loaded the leagues and the caller's caps for each (nav_caps): no extra
     # lookups for people who may not publish.

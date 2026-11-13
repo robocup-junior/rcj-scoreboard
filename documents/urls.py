@@ -1,4 +1,4 @@
-"""Tournament-scoped Documents URLs.
+"""Tournament-scoped Documents and Cabinet URLs.
 
 Mounted under ``/t/<slug:slug>/``: one set of pages for every sport. The site template library sits
 beside them, without a tournament.
@@ -6,7 +6,7 @@ beside them, without a tournament.
 
 from django.urls import include, path
 
-from documents import answer_images, hub, items, review, reviewers, submissions, type_views
+from documents import answer_images, cabinet, hub, items, review, reviewers, submissions, type_views
 
 # A league's documents are addressed by pk under the league (``leagues/<abbrev>/documents/<pk>/``).
 documents_urls = [
@@ -78,6 +78,15 @@ documents_urls = [
     ),
 ]
 
+cabinet_urls = [
+    path("cabinet/", cabinet.CabinetBrowseView.as_view(), name="browse"),
+    path("cabinet/everyone/", cabinet.CabinetFolderView.as_view(), name="everyone"),
+    path("cabinet/sport/<str:sport>/", cabinet.CabinetFolderView.as_view(), name="sport"),
+    path("cabinet/league/<str:abbrev>/", cabinet.CabinetFolderView.as_view(), name="league"),
+    path("cabinet/team/<int:team_pk>/", cabinet.CabinetFolderView.as_view(), name="team"),
+    path("cabinet/files/<int:file_pk>/", cabinet.CabinetServeView.as_view(), name="file"),
+]
+
 #: The site template library: no tournament in the URL, superusers only.
 site_urls = [
     path("document-types/", type_views.SiteTypesView.as_view(), name="types"),
@@ -89,4 +98,5 @@ site_urls = [
 #: pages under ``/t/<slug>/``, the site library beside them.
 NAMESPACES = {
     "documents": [path("t/<slug:slug>/", include(documents_urls)), *site_urls],
+    "cabinet": [path("t/<slug:slug>/", include(cabinet_urls))],
 }

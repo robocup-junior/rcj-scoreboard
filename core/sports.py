@@ -12,11 +12,14 @@ from django.urls import reverse
 
 from core.models import League, Stage
 from core.roles import Cap
+from core.saved_filters import sport_key
 
 # core.saved_filters list keys of the Documents tabs (one filter per sport each).
 STATUS_LIST = "documents_status"
 STATUS_REVIEWERS_LIST = "documents_status_reviewers"
 REVIEWERS_LIST = "documents_reviewers"
+# The Cabinet's team folders: one filter per sport (``sport_key``).
+CABINET_LIST = "cabinet"
 
 # The tab bar of the Documents area: (key, label, view name), in tab order. A tab is one view of
 # the Documents page, not a page below it, so the topbar trail ends at Documents on every one.
@@ -66,7 +69,7 @@ class Sport:
 
 
 def _document_tools(sport: str) -> tuple[Tool, ...]:
-    """Documents: one page for every sport, opened for this sport."""
+    """Documents and the Cabinet: one page each for every sport, opened for this sport."""
     return (
         Tool(
             "Documents",
@@ -75,6 +78,16 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
             "documents:hub",
             ("documents:",),
             Cap.DOCS_CONFIGURE,
+            query=f"?sport={sport}",
+        ),
+        Tool(
+            "Cabinet",
+            "📁",
+            "Files shared with leagues and teams.",
+            "cabinet:browse",
+            ("cabinet:",),
+            Cap.TEAM_RESOURCES,
+            filter_key=sport_key(CABINET_LIST, sport),
             query=f"?sport={sport}",
         ),
     )
