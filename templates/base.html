@@ -29,7 +29,7 @@
           <span class="brand-sub">scoreboard</span>
         </div>
 
-        <nav class="crumbs" aria-label="Breadcrumb">
+        <nav class="crumbs" aria-label="Breadcrumb" data-swap-crumbs>
           {% block topbar_crumbs %}{% endblock %}
         </nav>
 
@@ -168,6 +168,8 @@
     <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/fixture_preview.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
+    <script src="{% static 'js/select_rows.js' %}" defer></script>
+    <script src="{% static 'js/tab_swap.js' %}" defer></script>
     <script src="{% static 'js/volunteer.js' %}" defer></script>
     {% include "_dialog.html" %}
   </body>

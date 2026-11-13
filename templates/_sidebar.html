@@ -9,6 +9,11 @@
   <a class="side-item{% if view_name == 'core:shortlink_list' %} active{% endif %}" href="{% url 'core:shortlink_list' %}">
     <span class="icon">&#128279;</span><span>Short links</span>
   </a>
+  <div class="side-sep"></div>
+  <div class="side-section">Settings</div>
+  <a class="side-item{% if view_name == 'documents:types' or view_name == 'documents:type_edit' %} active{% endif %}" href="{% url 'documents:types' %}">
+    <span class="icon">▤</span><span>Document templates</span>
+  </a>
 {% endif %}
 
 {% if tournament %}
@@ -74,6 +79,11 @@
   {% if "staff.grant" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'staff' %} active{% endif %}" href="{% url 'tournament:staff_roles' slug=tournament.slug %}">
       <span class="icon">⚿</span><span>Volunteer Accounts</span>{% if nav_request_count %}<span class="side-badge" title="Waiting for approval ({{ nav_request_count }})">{{ nav_request_count }}</span>{% endif %}
+    </a>
+  {% endif %}
+  {% if nav_is_host %}
+    <a class="side-item{% if nav_section_key == 'documents' %} active{% endif %}" href="{% url 'documents:hub' slug=tournament.slug %}">
+      <span class="icon">▤</span><span>Documents</span>
     </a>
   {% endif %}
   {% if nav_my_matches_url %}

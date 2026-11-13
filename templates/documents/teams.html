@@ -1,0 +1,89 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{{ settings_url }}">{{ config.name }}</a>
+  <span class="sep">/</span>
+  <span class="cur">Team access</span>
+{% endblock %}
+
+{% block tournament_heading %}Team access &middot; {{ config.name }} &middot; {{ league.abbrev }}{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{{ settings_url }}">Document settings</a>
+  <a class="btn btn-outline-secondary" href="{% url 'documents:hub' slug=tournament.slug %}?sport={{ league.league_type }}">Documents</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% include "_error_summary.html" with form=error_form %}
+{# One empty form per row, referenced by the row's inputs via the HTML5 #}
+{# form="..." attribute (set on each widget server-side) -- lets each row #}
+{# submit independently without nesting <form> inside <tr>. #}
+{% for row in rows %}
+  <form id="doc-row-{{ row.team.pk }}" method="post" action="">
+    {% csrf_token %}
+    <input type="hidden" name="team_pk" value="{{ row.team.pk }}">
+  </form>
+{% endfor %}
+
+<div class="panel mb-3">
+  <form method="get" class="panel-body d-flex flex-wrap gap-2 align-items-end">
+    <div class="flex-grow-1">
+      <label class="form-label" for="filter-q">Team name</label>
+      <input id="filter-q" type="text" name="q" class="form-control" value="{{ q }}" placeholder="Search teams&hellip;" autocomplete="off">
+    </div>
+    <noscript><button type="submit" class="btn btn-outline-secondary">Filter</button></noscript>
+  </form>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Teams <span class="muted">&middot; <span id="team-filter-count">{{ rows|length }}</span></span></div>
+  </div>
+  {% if rows %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless stack" aria-label="Team access to {{ config.name }}">
+        <thead>
+          <tr>
+            <th>Team</th>
+            <th>Enabled</th>
+            <th>Public</th>
+            <th>Deadline ({{ tournament.timezone }})</th>
+            <th>Penalty %</th>
+            <th style="text-align:right">Save</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr data-team-row data-search="{{ row.team.name|lower }}">
+              <td class="stack-title">{{ row.team.name }}</td>
+              <td>{{ row.form.enabled }}</td>
+              <td>{{ row.form.public }}</td>
+              <td>{{ row.form.deadline }}</td>
+              <td>{{ row.form.penalty_percent }}</td>
+              <td style="text-align:right">
+                <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
+              </td>
+            </tr>
+            {% if row.form.errors %}
+              <tr>
+                <td colspan="6" class="text-danger">
+                  {% for field, errs in row.form.errors.items %}{{ field }}: {{ errs|join:", " }} {% endfor %}
+                </td>
+              </tr>
+            {% endif %}
+          {% endfor %}
+          <tr id="team-filter-empty" hidden>
+            <td colspan="6" class="text-center muted">No teams match this search.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-empty">No teams in this league yet.</div>
+  {% endif %}
+</div>
+
+<script src="{% static 'js/team_access_filter.js' %}"></script>
+{% endblock %}

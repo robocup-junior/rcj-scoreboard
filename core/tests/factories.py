@@ -277,3 +277,23 @@ def make_event_block(**kwargs):
     if leagues:
         event.leagues.set(leagues)
     return event
+
+
+def add_member(tournament, role):
+    """A new user with a TournamentMembership of ``role``."""
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role=role)
+    return user
+
+
+def add_staff(tournament, role):
+    """A new user with a StaffGrant of ``role``."""
+    user = UserFactory()
+    StaffGrantFactory(user=user, tournament=tournament, role=role)
+    return user
+
+
+def make_rescue_league(tournament, **overrides):
+    return LeagueFactory(
+        **{"tournament": tournament, "league_type": "rescue", "abbrev": "RSC"} | overrides
+    )

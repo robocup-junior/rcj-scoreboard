@@ -28,6 +28,7 @@ from io import BytesIO
 from urllib.parse import quote, urlsplit
 
 import pytest
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.signals import request_finished
 from django.db import close_old_connections, transaction
@@ -56,6 +57,13 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRequestFactory,
     VolunteerRoleFactory,
+)
+from documents.models import SubmissionImage
+from documents.tests.factories import (
+    DocumentFactory,
+    SubmissionFactory,
+    seed_item,
+    tournament_type,
 )
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -177,6 +185,8 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_edit",
         "tournament:stage_delete",
         "tournament:stage_create_next",
+        "documents:results",  # the soccer item is the one with a choice question
+        "documents:reset",  # only a document made from a template has something to reset
     }
 )
 
@@ -424,6 +434,17 @@ CAPABILITIES = {
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "documents:hub": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:import_teams": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:tournament_types": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:tournament_type_edit": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:tournament_type_update": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:results": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "documents:settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:reset": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:teams": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_publish": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:award_ranking_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -501,6 +522,7 @@ PUBLIC_POST = {
 EMPTY_POST_404 = frozenset(
     {
         "soccer:robot_module_attach",  # module_pk
+        "documents:teams",  # team_pk
         "rescue:stage_schedule",  # action
     }
 )
@@ -508,7 +530,16 @@ EMPTY_POST_404 = frozenset(
 # Capability views that, past the gate, 404 an object belonging to a sport where the caller lacks
 # the capability (a committee only reads mail sent to teams of its sport). The world's one email
 # goes to a soccer team.
-OBJECT_SPORT_404 = {"tournament:mail_detail": (Cap.MAIL_SEND, SOCCER)}
+OBJECT_SPORT_404 = {
+    "tournament:mail_detail": (Cap.MAIL_SEND, SOCCER),
+    # A template is edited by hosts and the committee of its own sport; the world's is soccer's.
+    "documents:tournament_type_edit": (Cap.DOCS_CONFIGURE, SOCCER),
+    "documents:tournament_type_update": (Cap.DOCS_CONFIGURE, SOCCER),
+}
+# The ones above that refuse the other sport's committee on a POST too (the mail detail takes none).
+OBJECT_SPORT_404_ON_POST = frozenset(
+    {"documents:tournament_type_edit", "documents:tournament_type_update"}
+)
 
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
@@ -517,7 +548,7 @@ OBJECT_SPORT_403: dict[str, tuple[Cap, str]] = {}
 
 # Views whose URL carries a credential (a key or a signed-in team) instead of a role: no
 # visibility check, identical for every caller. A wrong credential is a 404.
-TOKEN: frozenset[str] = frozenset()
+TOKEN: frozenset[str] = frozenset({"documents:answer_image"})
 
 
 @dataclass(frozen=True)
@@ -653,6 +684,9 @@ GLOBAL = {
     "core:shortlink_create": G_SITE_ADMIN,
     "core:shortlink_edit": G_SITE_ADMIN,
     "core:shortlink_delete": G_SITE_ADMIN,
+    "documents:types": G_SITE_ADMIN,  # the site template library
+    "documents:types_export": G_SITE_ADMIN,
+    "documents:type_edit": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
@@ -775,6 +809,10 @@ class World:
     event_category: object  # a custom (deletable) event category
     field_type: object  # a custom (deletable) field type
     contact_kind: object  # a custom (deletable) contact kind
+    item: dict  # sport -> a document of that sport's league (soccer's has a choice question)
+    doc_type: object  # a tournament copy of a site template (for soccer)
+    site_type: object  # a template of the site library
+    answer_image: object
 
 
 def _team_event(tournament, league, team):
@@ -828,6 +866,8 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     line_map = RescueMapFactory(stage=line, is_finished=True)
     maze_map = RescueMazeMapFactory(stage=maze, is_finished=True)
     rl_team = TeamFactory(league=rl)
+    item = {SOCCER: seed_item(so, "community_award")[0], RESCUE: DocumentFactory(league=rl)}
+    doc_type = tournament_type(tournament, "poster")
 
     from soccer.tests.factories import InspectionChecklistFactory
 
@@ -885,11 +925,21 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         event_category=add_category(tournament, "Jury walk"),
         field_type=add_field_type(tournament, "Jury arena"),
         contact_kind=add_kind(tournament, "Coach"),
+        item=item,
+        doc_type=doc_type,
+        site_type=doc_type.source,
+        answer_image=SubmissionImage.objects.create(
+            submission=SubmissionFactory(team=rl_team, document=item[RESCUE]),
+            question_id="q",
+            file=ContentFile(_PNG, name="answer.png"),
+        ),
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/documents/types/<int:pk>/", "doc_type"),
+    ("/documents/<int:pk>/", "item"),
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
@@ -950,6 +1000,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "field_type": world.field_type,
             "inspection_checklist": world.inspection_checklist,
             "contact_kind": world.contact_kind,
+            "item": world.item[sport],
+            "doc_type": world.doc_type,
         }[kind].pk
 
     values = {
@@ -970,6 +1022,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "number": world.match.number if "/matches/" in path else world.robot.number,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
+        "key": world.answer_image.access_key,
     }
     kwargs = {}
     for name in route.kwarg_names:
@@ -1059,7 +1112,11 @@ def expected_outcome(
     outcome = _gate_outcome(route, caller, method, public=public, sport=sport, world=world)
     if outcome is Outcome.ALLOW and method == "POST" and route.name in EMPTY_POST_404:
         return Outcome.NOT_FOUND
-    if outcome is Outcome.ALLOW and method == "GET" and route.name in OBJECT_SPORT_404:
+    if (
+        outcome is Outcome.ALLOW
+        and route.name in OBJECT_SPORT_404
+        and (method == "GET" or route.name in OBJECT_SPORT_404_ON_POST)
+    ):
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
             return Outcome.NOT_FOUND
@@ -1434,7 +1491,7 @@ def test_an_undisclosed_ranking_is_staff_only(kind, settings, tmp_path):
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
         "kind": "blank",
-        "pk": world.shortlink.pk,
+        "pk": world.site_type.pk if route.name == "documents:type_edit" else world.shortlink.pk,
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern
         else world.shortlink.code,

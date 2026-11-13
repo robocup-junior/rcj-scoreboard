@@ -1,0 +1,84 @@
+{# The templates of one library (site or tournament). Needs: types [(type, edit_url)], type_scope; library, is_site_admin and archived on the tournament page. #}
+{% if type_scope %}
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Library <span class="muted">&middot; {{ library|length }}</span></div></div>
+  {% if library %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Template library">
+      <thead><tr><th>Name</th><th>Year</th><th>Hand-in</th><th>For</th><th></th></tr></thead>
+      <tbody>
+        {% for row in library %}
+        {% with t=row.type %}
+        <tr>
+          <td>{{ t.name }}</td>
+          <td>{{ t.year|default:"" }}</td>
+          <td>{{ t.get_hand_in_display }}</td>
+          <td>{{ t.get_audience_display }}</td>
+          <td class="d-flex flex-wrap gap-2">
+            {% if row.copy %}
+              <span class="muted">Copied</span> <a href="{{ row.copy_url }}">Open the copy</a>
+            {% elif not archived %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="copy">
+                <input type="hidden" name="type" value="{{ t.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
+              </form>
+            {% endif %}
+            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="panel-empty">The site library is empty.</div>{% endif %}
+</div>
+{% endif %}
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">{% if type_scope %}This tournament's templates{% else %}Site library{% endif %} <span class="muted">&middot; {{ types|length }}</span></div></div>
+  {% if types %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="Document templates">
+      <thead><tr><th>Name</th><th>Year</th><th>Hand-in</th><th>Requirement</th><th>For</th><th></th></tr></thead>
+      <tbody>
+        {% for t, url in types %}
+        <tr>
+          <td>{{ t.name }}{% if t.source_id %} <span class="muted">(copy of {{ t.source.name }})</span>{% endif %}</td>
+          <td>{{ t.year|default:"" }}</td>
+          <td>{{ t.get_hand_in_display }}</td>
+          <td>{{ t.get_requirement_display }}{% if t.unscored %}, not scored{% elif t.counts_toward_ranking %}, counts{% endif %}</td>
+          <td>{{ t.get_audience_display }}</td>
+          <td class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-secondary" href="{{ url }}">Edit</a>{% if type_scope and t.source_id and not archived %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:tournament_type_update' slug=tournament.slug pk=t.pk %}">Update from library</a>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="panel-empty">No templates yet.</div>{% endif %}
+</div>
+
+{% if not archived %}
+<form method="post" class="d-flex flex-wrap gap-2 align-items-end mb-3" aria-label="New template">{% csrf_token %}
+  <div><label class="form-label" for="new-type-name">New template</label>
+    <input type="text" class="form-control" id="new-type-name" name="name" maxlength="120" placeholder="Name"></div>
+  <button type="submit" class="btn btn-outline-secondary btn-field">Add template</button>
+</form>
+{% endif %}
+
+{% if not type_scope %}
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Import and export</div></div>
+  <div class="panel-body d-flex flex-wrap gap-3 align-items-end">
+    <a class="btn btn-outline-secondary btn-field" href="{% url 'documents:types_export' %}">Export the library</a>
+    <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Import templates">{% csrf_token %}
+      <input type="hidden" name="action" value="import">
+      <div><label class="form-label" for="import-file">Template file (.json)</label>
+        <input type="file" class="form-control" id="import-file" name="file" accept=".json,application/json" required></div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">Import</button>
+    </form>
+  </div>
+  <div class="panel-body muted">An import adds new templates and updates the ones with the same name, year and audience. Tournament copies and documents are never changed.</div>
+</div>
+{% endif %}

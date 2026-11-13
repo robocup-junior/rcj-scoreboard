@@ -2773,3 +2773,95 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .panel-head, .panel-subhead { break-after: avoid; page-break-after: avoid; }
   a { color: inherit; }
 }
+
+/* ═══ Documents hub (a card per league, a row per document) ═══ */
+.doc-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 22px;
+}
+.doc-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.doc-card-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.doc-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 26px;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.doc-stat { min-width: 76px; }
+.doc-stat-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.doc-stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  margin-top: 1px;
+}
+.doc-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.doc-hint { font-size: .85em; color: var(--warn); }
+.doc-inline { display: inline; margin: 0; }
+.doc-inline select { min-width: 8.5rem; }
+.doc-inline input[type=date] { min-width: 10rem; }
+.doc-league { margin-top: 1rem; }
+.doc-league > summary { cursor: pointer; list-style: none; }
+.doc-league > summary .doc-card-head { margin-bottom: 0; }
+.doc-league[open] > summary .doc-card-head { margin-bottom: 16px; }
+.doc-weight { width: 5.5rem; display: inline-block; }
+
+/* Tab bar (Documents area): a row of links on one baseline, the active one underlined. */
+.doc-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.doc-tab {
+  padding: 8px 14px;
+  margin-bottom: -1px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+}
+.doc-tab:hover { color: var(--ink); background: var(--surface-2); }
+.doc-tab.active {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+  border-bottom-color: var(--surface);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+/* Collapsible cards: a chevron on the right, down when collapsed and up when open. */
+details.doc-card > summary, details.panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+details.doc-card > summary::-webkit-details-marker, details.panel > summary::-webkit-details-marker { display: none; }
+details.doc-card > summary::after, details.panel > summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 3px 8px;
+  border-right: 2px solid var(--mute);
+  border-bottom: 2px solid var(--mute);
+  transform: rotate(45deg);
+  transition: transform .15s;
+}
+details.doc-card[open] > summary::after, details.panel[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+@media (prefers-reduced-motion: reduce) { details.doc-card > summary::after, details.panel > summary::after { transition: none; } }
+details.doc-card > summary > .doc-card-head { flex: 1; }
