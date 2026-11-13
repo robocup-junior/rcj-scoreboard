@@ -51,3 +51,14 @@ Decisions from the grilling session with the user on 2026-11-13. Builds on the d
 ## Out of scope
 
 - Showing feedback to teams; reviewer deadline; reviewer instructions; diff of old/new answers.
+
+## Rulings after the plan check (2026-11-13)
+
+User decisions after the implementation plan was checked against the code (`docs/superpowers/plans/2026-11-13-reviewing.md`). They refine or replace the decisions above where they differ.
+
+1. **Removing a reviewer, both ways.** Unassigning a reviewer from a team (Reviewers tab) drops their scores for that team; revoking the reviewer role drops all of their scores. Both ask first: "N submitted reviews will no longer count". Today only a role revoke drops scores (scoring reads `Reviewer` rows, not assignments). Implementation: a review whose reviewer no longer covers the team through assignments is marked (`Review.unassigned_at`), kept, ignored by scoring, and counted again when the reviewer is assigned again. (Replaces decision 15.)
+2. **Organiser view.** The hub "Review" button opens Status filtered to the document. Each Status team row gets "Open": a read-only organiser view of the team's hand-in with every reviewer's scores and comments (the place where organisers read comments). Reviewers never reach it.
+3. **Ask to reopen is in-app only.** A "Reopen requested" pill on the Status row and an in-app notice (`PendingToast`) to organisers; no email. Reopening by an organiser still emails the reviewer (decision 12). (Refines decision 12.)
+4. **Range descriptions.** Hovering or focusing a score button shows its range description. A switch "Show all range descriptions" is on by default on a reviewer's first visit, toggleable, remembered per person (localStorage). The chosen range's description always shows under the buttons. (Refines decision 9.)
+5. **Declared conflict is cleared only by an organiser** ("Clear conflict" beside the pill on Status), which gives the team back to the reviewer with their earlier scores counting again. The declare pop-up says so before confirming. (Refines decision 16.)
+6. **Accepted plan calls:** teams outside a reviewer's assignments stay off My reviews; `Review.changed_at` is separate from `reopened_at` (an organiser's reopen must not feed the digest); the daily digest is its own notifier planner that ignores `NotificationSettings.enabled`, uses a new `OutboundEmail.Kind`, and sends only for the most recent 23:59; the conflict lives on `Review`; hosts without a `Reviewer` row never use My reviews.
