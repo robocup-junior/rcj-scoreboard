@@ -142,11 +142,17 @@ READ_ONLY = frozenset(
         "documents:import_teams",
         "documents:results",
         "documents:answer_image",
+        "cabinet:browse",  # a listing
+        "cabinet:file",  # a download
     }
 )
 
 LOCKED = frozenset(
     {
+        "cabinet:everyone",
+        "cabinet:sport",
+        "cabinet:league",
+        "cabinet:team",
         "documents:hub",
         "documents:reviewers",
         "documents:review_team",
@@ -491,7 +497,7 @@ def test_inventory_sees_the_whole_resolver():
     prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
     assert {"admin", "api", "accounts"} <= prefixes
     namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {"tournament", "soccer", "rescue", "documents"}
+    assert namespaces == {"tournament", "soccer", "rescue", "documents", "cabinet"}
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 

@@ -60,6 +60,7 @@ from core.tests.factories import (
 )
 from documents.models import SubmissionImage
 from documents.tests.factories import (
+    CabinetFileFactory,
     DocumentFactory,
     SubmissionFactory,
     SubmissionFileFactory,
@@ -139,8 +140,10 @@ class Route:
         shared league views both, everything else runs once (``None``)."""
         if self.name in SOCCER_ONLY:
             return (SOCCER,)
-        if self.name in BLOCK_OWNER_ROUTES:
-            return (SOCCER, RESCUE)
+        if self.name in BLOCK_OWNER_ROUTES or self.name == "cabinet:team":
+            return (SOCCER, RESCUE)  # a team's folder, in either sport
+        if self.name == "cabinet:file":
+            return (RESCUE,)  # the world's one cabinet file is a rescue team's
         module = self.view.__module__ if self.view else ""
         if module.startswith("soccer."):
             return (SOCCER,)
@@ -435,6 +438,12 @@ CAPABILITIES = {
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "cabinet:browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "cabinet:everyone": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "cabinet:sport": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "cabinet:league": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "cabinet:team": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "cabinet:file": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "documents:hub": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
@@ -560,8 +569,15 @@ NEEDS_SCHEDULABLE_LEAGUE = frozenset(
 
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
-HOST_ONLY_403: frozenset[str] = frozenset()
-OBJECT_SPORT_403: dict[str, tuple[Cap, str]] = {}
+HOST_ONLY_403 = frozenset({"cabinet:everyone"})
+# The sport is the object's: None means the league (or team) the route is run against; the world's
+# one cabinet file is a rescue team's.
+OBJECT_SPORT_403: dict[str, tuple[Cap, str | None]] = {
+    "cabinet:sport": (Cap.TEAM_RESOURCES, None),
+    "cabinet:league": (Cap.TEAM_RESOURCES, None),
+    "cabinet:team": (Cap.TEAM_RESOURCES, None),
+    "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
+}
 
 # Views whose URL carries a credential (a key or a signed-in team) instead of a role: no
 # visibility check, identical for every caller. A wrong credential is a 404.
@@ -853,6 +869,7 @@ class World:
     site_type: object  # a template of the site library
     answer_image: object
     review_file: dict  # sport -> an uploaded file of that sport's team for the sport's document
+    cabinet_file: object  # a rescue team's Cabinet folder file
 
 
 def _team_event(tournament, league, team):
@@ -975,6 +992,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         doc_type=doc_type,
         site_type=doc_type.source,
         review_file=review_file,
+        cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
             question_id="q",
@@ -1080,7 +1098,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         elif name == "team_pk":
             kwargs[name] = world.team[sport].pk
         elif name == "file_pk":
-            kwargs[name] = world.review_file[sport].pk
+            kwargs[name] = (
+                world.cabinet_file if "/cabinet/" in path else world.review_file[sport]
+            ).pk
         elif name in values:
             kwargs[name] = values[name]
         else:
@@ -1174,8 +1194,8 @@ def expected_outcome(
     if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403:
         cap, object_sport = OBJECT_SPORT_403[route.name]
         # The file downloads take no POST: the gate lets it through to a 405.
-        file_post = route.name.endswith("_file") and method == "POST"
-        if cap not in caller.caps(object_sport) and not file_post:
+        file_post = route.name.endswith(("_file", ":file")) and method == "POST"
+        if cap not in caller.caps(object_sport or sport or SOCCER) and not file_post:
             return Outcome.FORBIDDEN
     return outcome
 

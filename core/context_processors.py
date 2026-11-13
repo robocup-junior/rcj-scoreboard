@@ -31,7 +31,9 @@ from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 logger = logging.getLogger(__name__)
 
 # URL namespaces mounted under /t/<slug>/ whose `slug` kwarg names a tournament.
-_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer", "rescue", "documents"})
+_TOURNAMENT_SCOPED_NAMESPACES = frozenset(
+    {"tournament", "soccer", "rescue", "documents", "cabinet"}
+)
 
 _EMPTY_NAV = {
     "nav_tournaments": [],
@@ -65,9 +67,9 @@ _EMPTY_NAV = {
 
 
 def _shared_page_sport(request, match) -> str | None:
-    """The sport of a documents page: its ``?sport=``, else the league its URL names; None for a
-    page about the whole tournament."""
-    if match is None or match.namespace != "documents":
+    """The sport of a documents or Cabinet page: its ``?sport=``, else the league its URL names;
+    None for a page about the whole tournament."""
+    if match is None or match.namespace not in ("documents", "cabinet"):
         return None
     sport = request.GET.get("sport")
     if sport in League.Type.values:
