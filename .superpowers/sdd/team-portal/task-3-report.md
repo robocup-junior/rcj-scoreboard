@@ -23,3 +23,8 @@ Screenshots `../ui-shots/portal-{overview,documents,files,schedule}-1440.png`, `
 
 ## Final run
 `LTEST_DB=p3 sh ../rcj-ltest.sh -q documents/tests/test_portal_layout.py core/tests/test_reachability.py core/tests/test_archive_lock.py -k "portal or reachab"`: 35 passed, 41 xfailed. Earlier wide run (portal, matrix, urls, crawl, drafts, view-as-team files): 906 passed with only the reachability failure fixed afterwards. Ruff clean.
+
+## Fix round 1
+- View as team no longer writes the files-seen mark; the mark is now per user+team (`portal_files_seen:<team_pk>`); one helper `portal.files_for_visitor(team, user)` serves Files and Overview (old `files_seen_at`/`new_files` removed).
+- Tests added: first visit all New, contact of two teams, no row for View as team / archived tournament.
+- Run: `LTEST_DB=p3 sh ../rcj-ltest.sh -q documents/tests/test_portal_layout.py documents/tests/test_portal.py core/tests/test_archive_lock.py -k portal`: 56 passed. Ruff clean.

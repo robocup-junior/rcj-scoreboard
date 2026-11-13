@@ -33,7 +33,7 @@ from core.saved_filters import (
 from core.sports import CABINET_LIST
 from documents.forms import CabinetFileUploadForm
 from documents.models import CabinetFile
-from documents.portal import TeamPortalMixin, files_seen_at, mark_files_seen
+from documents.portal import TeamPortalMixin, files_for_visitor, mark_files_seen
 from documents.scope import leagues_for
 
 
@@ -342,12 +342,10 @@ class TeamFilesView(TeamPortalMixin, View):
 
     def get(self, request, *args, **kwargs):
         opened = timezone.now()
-        seen = files_seen_at(request.user, self.tournament)
-        files = list(team_cabinet_files(self.team).order_by("-created_at", "-pk"))
-        for cabinet_file in files:
-            cabinet_file.is_new = seen is None or cabinet_file.created_at > seen
-        if not self.tournament.is_archived:
-            mark_files_seen(request.user, self.tournament, opened)
+        files = files_for_visitor(self.team, request.user)
+        # Staff viewing as the team, and an archived tournament, leave no mark.
+        if not self.view_as_team and not self.tournament.is_archived:
+            mark_files_seen(request.user, self.team, opened)
         return render(request, self.template_name, self.portal_context(files=files))
 
 

@@ -42,31 +42,33 @@ OVERVIEW_EVENTS = 5
 _FILES_SEEN_KEY = "portal_files_seen"
 
 
-def files_seen_at(user, tournament):
-    """When ``user`` last opened a Files tab of ``tournament`` (None = never): per person, so a
-    second contact of the same team still sees what the first one has seen."""
-    row = UserPreference.objects.filter(
-        user=user, tournament=tournament, key=_FILES_SEEN_KEY
-    ).first()
-    return datetime.fromisoformat(row.value["seen_at"]) if row else None
+def _seen_key(team):
+    return f"{_FILES_SEEN_KEY}:{team.pk}"
 
 
-def mark_files_seen(user, tournament, at):
+def mark_files_seen(user, team, at):
     UserPreference.objects.update_or_create(
         user=user,
-        tournament=tournament,
-        key=_FILES_SEEN_KEY,
+        tournament=team.league.tournament,
+        key=_seen_key(team),
         defaults={"value": {"seen_at": at.isoformat()}},
     )
 
 
-def new_files(team, user):
-    """The Cabinet files of ``team`` added since ``user`` last opened Files, newest first."""
+def files_for_visitor(team, user):
+    """The Cabinet files ``team`` can see, newest first, each with ``is_new``: added since
+    ``user`` last opened this team's Files (None = never: all new). Per person and per team, so
+    a second contact, or the same contact's other team, keeps its own mark."""
     from documents.cabinet import team_cabinet_files
 
-    files = team_cabinet_files(team).order_by("-created_at", "-pk")
-    seen = files_seen_at(user, team.league.tournament)
-    return files.filter(created_at__gt=seen) if seen else files
+    row = UserPreference.objects.filter(
+        user=user, tournament=team.league.tournament, key=_seen_key(team)
+    ).first()
+    seen = datetime.fromisoformat(row.value["seen_at"]) if row else None
+    files = list(team_cabinet_files(team).order_by("-created_at", "-pk"))
+    for cabinet_file in files:
+        cabinet_file.is_new = seen is None or cabinet_file.created_at > seen
+    return files
 
 
 #: Status key -> (label, pill class, action) of a Documents row. A document that can no longer
@@ -288,7 +290,7 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                 required_count=len(required),
                 handed_in_count=len(handed_in),
                 events=team_schedule(self.team, include_results=True)["upcoming"][:OVERVIEW_EVENTS],
-                new_file_count=new_files(self.team, request.user).count(),
+                new_file_count=sum(f.is_new for f in files_for_visitor(self.team, request.user)),
             ),
         )
 
