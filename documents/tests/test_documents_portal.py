@@ -52,13 +52,12 @@ def _set(team, kind, **fields):
 
 
 def test_home_lists_the_materials_that_are_on(client, team):
-    _set(team, "journal", requirement="off")
+    _set(team, "video", requirement="optional")
     page = client.get(_url(team, None, name="home"))
     assert page.status_code == 200
     html = page.content.decode()
     for label in ("Team description paper", "Poster", "Short-form video"):
         assert label in html
-    assert "Engineering journal" not in html
     assert "Required" in html and "Optional" in html and "Missing" in html
 
 

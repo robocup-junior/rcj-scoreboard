@@ -90,8 +90,8 @@ def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
     assert 'type="date" name="date"' in html and '<option value="">No deadline' not in html
     assert "No deadline &middot; tick the row and use the bar above" in html
     assert (
-        "2 of 4 documents have no deadline" not in html
-        and "4 of 4 documents have no deadline" in html
+        "2 of 3 documents have no deadline" not in html
+        and "3 of 3 documents have no deadline" in html
     )
     assert client.get(edit).status_code == 200
 
@@ -112,7 +112,7 @@ def test_the_requirement_is_set_inline_and_off_keeps_the_row(
         ).status_code
         == 404
     )
-    assert Document.objects.filter(league=league).count() == 4
+    assert Document.objects.filter(league=league).count() == 3
 
 
 def test_the_bar_sets_one_deadline_on_the_ticked_rows_in_the_chosen_zone(
@@ -120,7 +120,7 @@ def test_the_bar_sets_one_deadline_on_the_ticked_rows_in_the_chosen_zone(
 ):
     seed_standard(league)
     rows = list(Document.objects.filter(league=league))
-    ticked = [str(c.pk) for c in rows[:3]]
+    ticked = [str(c.pk) for c in rows[:2]]
     response = client.post(hub_url, _bar(tournament, ticked))
     assert response.status_code == 302
     for config in Document.objects.filter(pk__in=ticked):
@@ -128,7 +128,7 @@ def test_the_bar_sets_one_deadline_on_the_ticked_rows_in_the_chosen_zone(
             2026, 10, 25, 11, 59, tzinfo=datetime.UTC
         )
         assert config.deadline_zone == "aoe"
-    assert Document.objects.get(pk=rows[3].pk).default_deadline is None
+    assert Document.objects.get(pk=rows[2].pk).default_deadline is None
     client.post(
         hub_url,
         _bar(tournament, ticked[:1], zone="Europe/Berlin", date="2026-11-07", confirmed="1"),
@@ -154,7 +154,7 @@ def test_replacing_a_deadline_asks_first_and_keep_leaves_those_rows(
     client.post(hub_url, _bar(tournament, ids, date="2026-11-07", confirmed="1", keep_existing="1"))
     assert Document.objects.get(pk=ids[0]).default_deadline.day == 25
     assert (
-        Document.objects.get(pk=ids[3]).default_deadline is not None
+        Document.objects.get(pk=ids[2]).default_deadline is not None
     )  # the row without one got it
     client.post(hub_url, _bar(tournament, ids, date="2026-11-07", confirmed="1"))
     assert {c.default_deadline.day for c in Document.objects.filter(league=league)} == {

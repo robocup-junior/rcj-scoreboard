@@ -181,7 +181,7 @@ def test_a_document_must_have_a_name_in_the_editor(client, tournament, league):
     response = client.post(url, data)
     assert response.status_code == 400 and "name" in response.context["form"].errors
     config.refresh_from_db()
-    assert config.name == "Poster"
+    assert config.name == "Poster (PDF upload)"
 
 
 def test_no_created_together_choice(client, tournament, league):

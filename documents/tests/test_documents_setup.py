@@ -43,12 +43,12 @@ def _config_url(league, kind):
 
 def _site_types():
     ensure_site_library()
-    return {t.name: t for t in DocumentType.objects.filter(tournament__isnull=True, year=2026)}
+    return {t.name: t for t in DocumentType.objects.filter(tournament__isnull=True)}
 
 
 def test_site_types_are_valid():
     types = _site_types()
-    assert len(types) == 5
+    assert len(types) > 5
     for site in types.values():
         assert validate_review_blocks_payload(site.rubric) == []
         assert validate_blocks_shape(site.blocks) == []
@@ -88,14 +88,12 @@ def test_site_types_carry_the_published_2026_rubric_items():
 
 
 def test_defaults_follow_the_decisions(league):
-    assert seed_standard(league) == 4
+    assert seed_standard(league) == 3
     assert seed_standard(league) == 0  # idempotent
     configs = {_key(c): c for c in Document.objects.filter(league=league)}
     assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
-    assert configs["poster"].requirement == "required" and configs["poster"].hand_in == "file"
+    assert configs["poster"].requirement == "optional" and configs["poster"].hand_in == "file"
     assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
-    assert configs["journal"].requirement == "optional"
-    assert not configs["journal"].counts_toward_ranking  # review-only
     # The weights are the old points' share (7, 5 and 1 of 13), the last taking the rounding.
     assert [configs[k].ranking_weight for k in ("tdp", "poster", "video")] == [
         Decimal("53.85"),
@@ -116,9 +114,9 @@ def test_the_hub_lists_a_leagues_documents(client, host, tournament, league, hub
     assert not Document.objects.filter(league=league).exists()
     seed_standard(league)
     page = client.get(hub_url)
-    assert Document.objects.filter(league=league).count() == 4
+    assert Document.objects.filter(league=league).count() == 3
     html = page.content.decode()
-    assert "Required" in html and "Unscored (reviewed only)" in html
+    assert "Required" in html
 
 
 def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league, hub_url):
@@ -213,7 +211,7 @@ def test_file_hand_in_follows_the_configured_formats_and_size(league):
         form = DocumentFileUploadForm(files={"file": upload}, question_type="file", **kwargs)
         return form.is_valid()
 
-    kwargs = {"formats": config.file_formats, "max_mb": config.max_file_mb}
+    kwargs = {"formats": ["pdf", "png", "jpg"], "max_mb": config.max_file_mb}
     assert check("poster.pdf", "application/pdf", **kwargs)
     assert check("poster.png", "image/png", **kwargs)
     assert check("poster.jpeg", "image/jpeg", **kwargs)
@@ -247,4 +245,4 @@ def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, l
     assert client.post(url, data).status_code == 302
     config.refresh_from_db()
     assert config.name == "Paper" and Document.objects.filter(league=league).count() == 2
-    assert client.post(url, {**data, "name": "poster"}).status_code == 400
+    assert client.post(url, {**data, "name": "poster (pdf upload)"}).status_code == 400

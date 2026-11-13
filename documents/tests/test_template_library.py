@@ -190,7 +190,7 @@ def test_editing_the_original_changes_no_copy_and_no_document(client, tournament
     copy.refresh_from_db()
     document.refresh_from_db()
     assert site.max_file_mb == 1
-    assert copy.name == "Poster" and copy.max_file_mb == 20
+    assert copy.name == "Poster (PDF upload)" and copy.max_file_mb == 20
     assert document.max_file_mb == 20
 
 
@@ -227,7 +227,7 @@ def test_update_from_library_confirms_then_replaces_the_copy_but_not_documents(
     assert client.post(url).status_code == 302
     copy.refresh_from_db()
     document.refresh_from_db()
-    assert (copy.name, copy.max_file_mb) == ("Poster", 9)
+    assert (copy.name, copy.max_file_mb) == ("Poster (PDF upload)", 9)
     assert document.max_file_mb == 20
 
 
