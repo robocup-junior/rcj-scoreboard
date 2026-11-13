@@ -17,7 +17,7 @@
   </ul>
   <p class="mb-0">To keep all of this and only hide the document from teams, set its requirement to Off instead.</p>
 </div>
-<form method="post">{% csrf_token %}
+<form method="post">{% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <button type="submit" class="btn btn-danger">Delete {{ config.name }}</button>
   <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
 </form>

@@ -141,8 +141,9 @@ def test_one_template_renders_all_three_editors(client, tournament, league):
         assert "documents/editor.html" in names
         assert 'id="document-config-form"' in page.content.decode()
     d, m, s = (p.content.decode() for p in (doc, mine, site))
-    assert "Team access" in d and "Delete this document" in d and 'name="default_deadline"' in d
-    assert "Team access" not in m and "Delete this document" not in m
+    assert "Team access" in d and 'name="default_deadline"' in d
+    assert "Team access" not in m
+    assert "Delete this document" not in d  # deleting is on the hub row, not in the editor
     assert 'name="default_deadline"' not in m and 'name="audience"' in m and 'name="year"' in m
     assert "Update from library" in m and "Update from library" not in s
     assert 'name="audience"' in s and 'name="audience"' not in d
@@ -168,3 +169,20 @@ def test_a_template_add_stays_on_the_hub_and_an_empty_one_opens_the_editor(
     assert resp["Location"] == f"{_doc_url(tournament, league, new)}?{urlencode({'next': back})}"
     resp = client.post(hub_url, {"action": "add_item", "league": league.pk, "type": "", "name": ""})
     assert resp.status_code == 302 and Document.objects.filter(league=league).count() == 2
+
+
+def test_delete_is_on_the_hub_row_and_returns_to_the_hub(client, tournament, league, hub_url):
+    _host(client, tournament)
+    config, _ = seed_item(league, "poster")
+    delete = reverse(
+        "documents:delete",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
+    )
+    back = f"{hub_url}?sport=soccer"
+    hub = client.get(back).content.decode()
+    assert f'href="{delete}?next={quote(back)}">Delete</a>' in hub
+    confirm = client.get(f"{delete}?{urlencode({'next': back})}").content.decode()
+    assert f'href="{back}"' in confirm  # Cancel goes back to the hub view
+    resp = client.post(delete, {"next": back})
+    assert resp.status_code == 302 and resp["Location"] == back
+    assert not Document.objects.filter(pk=config.pk).exists()
