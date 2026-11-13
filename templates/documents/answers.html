@@ -29,7 +29,7 @@
           <tr>
             <td>{{ row.label }}</td>
             <td class="text-end" data-sort-value="{{ row.votes }}">{{ row.votes }}</td>
-            <td data-sort-value="{{ row.percent }}"><div style="background: var(--accent, #e0541a); height: .6rem; width: {{ row.percent }}%; max-width: 8rem; min-width: 2px; border-radius: 3px;" aria-hidden="true"></div></td>
+            <td data-sort-value="{{ row.percent }}"><div class="vote-bar" style="--share: {{ row.percent }}%" aria-hidden="true"></div></td>
           </tr>
         {% endfor %}
         </tbody>
