@@ -31,7 +31,6 @@ from documents.models import (
     Document,
     ReviewBlock,
     Submission,
-    SubmissionVersion,
 )
 from documents.rubric import PostedRubric, points_line, rubric_seed, sync_review_blocks
 from documents.scope import leagues_for
@@ -436,31 +435,13 @@ class ItemFilesView(DocumentScopedMixin, View):
         return JsonResponse({"id": row.pk, "name": row.original_name, "size": row.size})
 
 
-class ItemDeleteView(DocumentScopedMixin, TemplateView):
-    """Delete an item from its hub row, after a red confirmation that names what goes
-    with it: the teams' hand-ins and their versions, and the rubric and its reviews. "Off"
-    keeps the row, so deleting is never the only way to hide an item."""
+class ItemDeleteView(DocumentScopedMixin, View):
+    """Delete an item from its hub row. The row's button asks first in the shared pop-up
+    (confirm_forms.js), naming what goes with it: the teams' hand-ins and their versions, and
+    the rubric and its reviews. "Off" keeps the row, so deleting is never the only way to hide
+    an item."""
 
-    template_name = "documents/delete.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        config = self.config
-        documents = Submission.objects.filter(document=config)
-        handed_in = documents.filter(submitted_at__isnull=False).count()
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "league": self.league,
-                "config": config,
-                "handed_in": handed_in,
-                "versions": SubmissionVersion.objects.filter(submission__document=config).count(),
-                "review_blocks": ReviewBlock.objects.filter(document=config).count(),
-                "cancel_url": self.back_url(),
-                "next_url": safe_next_url(self.request),
-            }
-        )
-        return ctx
+    http_method_names = ["post"]
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
