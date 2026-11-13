@@ -1,0 +1,191 @@
+/**
+ * File questions on the team portal's document form: choose a file, press Upload, watch the
+ * progress bar, then see its name and size with Replace and Remove. The format and size are
+ * checked here before anything is sent (the server checks again). Each widget reports whether
+ * its question is answered with a bubbling `portal:answered` event, which portal_form.js turns
+ * into the outline's tick and count.
+ */
+(function () {
+  "use strict";
+
+  function getCookie(name) {
+    var m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  function formatBytes(n) {
+    if (n < 1024) return n + " bytes";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    return (n / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function init(widget) {
+    var card = widget.closest("[data-question]");
+    var questionId = card.dataset.questionId;
+    var accepted = widget.dataset.accept.toLowerCase().split(",").filter(Boolean);
+    var maxBytes = parseInt(widget.dataset.maxBytes, 10);
+    var current = widget.querySelector("[data-file-current]");
+    var picker = widget.querySelector("[data-file-picker]");
+    var input = widget.querySelector("[data-file-input]");
+    var uploadButton = widget.querySelector('[data-act="upload"]');
+    var cancelButton = widget.querySelector('[data-act="cancel"]');
+    var progress = widget.querySelector("[data-file-progress]");
+    var bar = progress.querySelector(".progress-bar");
+    var note = card.querySelector("[data-note]");
+
+    function showError(message) {
+      note.className = "portal-note alert alert-danger";
+      note.textContent = message;
+      note.hidden = false;
+    }
+
+    function clearError() {
+      note.hidden = true;
+    }
+
+    function answered(isAnswered) {
+      widget.dispatchEvent(new CustomEvent("portal:answered", {
+        bubbles: true, detail: { answered: isAnswered },
+      }));
+    }
+
+    function showCurrent() {
+      current.hidden = false;
+      picker.hidden = true;
+      progress.hidden = true;
+    }
+
+    function showPicker(canCancel) {
+      current.hidden = true;
+      picker.hidden = false;
+      cancelButton.hidden = !canCancel;
+      input.value = "";
+      uploadButton.disabled = true;
+    }
+
+    function check(file) {
+      var name = file.name.toLowerCase();
+      var dot = name.lastIndexOf(".");
+      var ext = dot === -1 ? "" : name.slice(dot);
+      if (accepted.length && accepted.indexOf(ext) === -1) {
+        return "This file type is not accepted. Choose a " + accepted.join(", ") + " file.";
+      }
+      if (file.size > maxBytes) {
+        return "This file is too large (" + formatBytes(file.size) + "). The limit is " + formatBytes(maxBytes) + ".";
+      }
+      return "";
+    }
+
+    input.addEventListener("change", function () {
+      clearError();
+      var file = input.files && input.files[0];
+      if (!file) {
+        uploadButton.disabled = true;
+        return;
+      }
+      var problem = check(file);
+      if (problem) {
+        showError(problem);
+        input.value = "";
+        uploadButton.disabled = true;
+        return;
+      }
+      uploadButton.disabled = false;
+    });
+
+    function setBusy(busy) {
+      if (busy) widget.setAttribute("data-uploading", "");
+      else widget.removeAttribute("data-uploading");
+      input.disabled = busy;
+      uploadButton.disabled = busy;
+      cancelButton.disabled = busy;
+    }
+
+    function upload() {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      clearError();
+      var body = new FormData();
+      body.append("question_id", questionId);
+      body.append("file", file, file.name);
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", widget.dataset.uploadUrl);
+      xhr.setRequestHeader("X-CSRFToken", getCookie("csrftoken"));
+      xhr.setRequestHeader("Accept", "application/json");
+      xhr.upload.addEventListener("progress", function (e) {
+        if (!e.lengthComputable) return;
+        var pct = Math.round((e.loaded / e.total) * 100);
+        bar.style.width = pct + "%";
+        bar.setAttribute("aria-valuenow", pct);
+        bar.textContent = pct + "%";
+      });
+      xhr.addEventListener("load", function () {
+        var data = {};
+        try { data = JSON.parse(xhr.responseText); } catch (e) { /* not JSON: a proxy page */ }
+        setBusy(false);
+        if (xhr.status === 200) {
+          var link = widget.querySelector("[data-file-link]");
+          link.textContent = data.name;
+          link.href = data.url;
+          widget.querySelector("[data-file-size]").textContent = formatBytes(data.size);
+          showCurrent();
+          answered(true);
+        } else {
+          progress.hidden = true;
+          showError(data.error || "The upload failed. Try again.");
+        }
+      });
+      xhr.addEventListener("error", function () {
+        setBusy(false);
+        progress.hidden = true;
+        showError("The upload failed. Check your connection and try again.");
+      });
+      bar.style.width = "0%";
+      bar.textContent = "0%";
+      progress.hidden = false;
+      setBusy(true);
+      xhr.send(body);
+    }
+
+    function remove() {
+      clearError();
+      fetch(widget.dataset.removeUrl, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-CSRFToken": getCookie("csrftoken"),
+        },
+        body: JSON.stringify({ question_id: questionId }),
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (res.ok) {
+            showPicker(false);
+            answered(false);
+          } else {
+            showError(data.error || "The file could not be removed.");
+          }
+        });
+      }, function () {
+        showError("The file could not be removed. Check your connection and try again.");
+      });
+    }
+
+    widget.addEventListener("click", function (e) {
+      var button = e.target.closest("[data-act]");
+      if (!button) return;
+      var act = button.dataset.act;
+      if (act === "upload") upload();
+      else if (act === "replace") showPicker(true);
+      else if (act === "cancel") { clearError(); showCurrent(); }
+      else if (act === "remove") remove();
+    });
+  }
+
+  function start() {
+    document.querySelectorAll("[data-widget=upload]").forEach(init);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();

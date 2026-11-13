@@ -5,7 +5,7 @@
 {% block portal_content %}
 {% card title="Documents" count=rows|length flush=True %}
   {% if rows %}
-    <div class="team-task-list">
+    <div class="team-task-list team-task-grid">
       {% for row in rows %}
         <a class="team-task" href="{{ row.url }}">
           <div>

@@ -607,6 +607,7 @@ PORTAL = frozenset(
         "portal:answer_file",
         "portal:answer_file_remove",
         "portal:submit",
+        "portal:autosave_setting",
     }
 )
 PORTAL_RESCUE_ONLY = frozenset({"portal:cabinet_file"})

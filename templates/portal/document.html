@@ -5,117 +5,213 @@
 {% block portal_title %}{{ config.name }} · {% endblock %}
 
 {% block portal_content %}
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">{{ config.name }}</div>
-    <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
-  </div>
-  <div class="panel-body">
-    {% with deadline=document.deadline|default:config.default_deadline %}
-    {% if not editable %}
-      {% if deadline and past_deadline and config.late_policy != "accept_late" %}
-        <p class="muted">Submissions closed on {% deadline_label deadline config tournament %}. This form is read-only.</p>
-      {% else %}
-        <p class="muted">This form is currently read-only.</p>
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<div class="portal-form"
+  data-portal-form
+  data-editable="{% if editable %}1{% else %}0{% endif %}"
+  data-answer-url="{{ answer_url }}"
+  data-setting-url="{{ autosave_setting_url }}"
+  data-delay="{{ autosave_seconds }}">
+
+  <div class="panel portal-form-intro">
+    <div class="panel-head">
+      <div class="panel-title">{{ config.name }}</div>
+      <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
+    </div>
+    <div class="panel-body">
+      {% with deadline=document.deadline|default:config.default_deadline %}
+      {% if not editable %}
+        {% if deadline and past_deadline and config.late_policy != "accept_late" %}
+          <p class="muted">Submissions closed on {% deadline_label deadline config tournament %}. This form is read-only.</p>
+        {% else %}
+          <p class="muted">This form is currently read-only.</p>
+        {% endif %}
       {% endif %}
-    {% endif %}
       {% if deadline %}
         <p class="muted">Deadline: {% deadline_label deadline config tournament %}</p>
         {% if config.late_policy == "accept_late" and past_deadline %}<p class="late-note">The deadline has passed. Your hand-in is still accepted and marked late{% if config.late_penalty_percent %}, with a {{ config.late_penalty_percent }}% penalty{% endif %}.</p>{% endif %}
       {% endif %}
-    {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last change was after the deadline.</p>{% endif %}
-    {% endwith %}
-    {% if description_html %}<div class="ql-snow"><div class="ql-editor item-description">{{ description_html }}</div></div><link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">{% endif %}
+      {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last change was after the deadline.</p>{% endif %}
+      {% endwith %}
+      {% if description_html %}<div class="ql-snow"><div class="ql-editor item-description">{{ description_html }}</div></div>{% endif %}
+    </div>
+  </div>
+
+  <div class="portal-form-grid">
+    {% if blocks %}
+    <nav class="portal-outline" aria-label="Sections" data-outline>
+      <p class="portal-outline-title">Sections</p>
+      <ol>
+        {% for block in blocks %}
+          <li><a href="#block-{{ block.block_id|default:forloop.counter }}" data-outline-item="{{ block.block_id|default:forloop.counter }}" data-total="{{ block.total }}"{% if block.complete %} class="is-complete"{% endif %}>
+            <span class="portal-tick" aria-hidden="true">{% if block.complete %}&#10003;{% endif %}</span>
+            <span class="portal-outline-name">{{ block.title }}</span>
+            {% if block.total %}<span class="portal-outline-count" data-count>{{ block.answered_count }}/{{ block.total }}</span>{% endif %}
+          </a></li>
+        {% endfor %}
+      </ol>
+    </nav>
+    <div class="portal-sections-select">
+      <label class="visually-hidden" for="portal-sections">Sections</label>
+      <select id="portal-sections" class="form-select" data-sections-select>
+        <option value="">Sections&hellip;</option>
+        {% for block in blocks %}
+          <option value="block-{{ block.block_id|default:forloop.counter }}" data-block="{{ block.block_id|default:forloop.counter }}" data-title="{{ block.title }}">{% if block.complete %}&#10003; {% endif %}{{ block.title }}{% if block.total %} ({{ block.answered_count }}/{{ block.total }}){% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+
+    <div class="portal-form-main">
+      {% for block in blocks %}
+        <section class="panel portal-block" id="block-{{ block.block_id|default:forloop.counter }}" data-block="{{ block.block_id|default:forloop.counter }}">
+          <div class="panel-head">
+            <div class="panel-title">{{ block.title }}</div>
+          </div>
+          <div class="panel-body">
+            {% for question in block.questions %}
+              {% if question.type == "explanationOnly" %}
+                <p class="portal-explain">{{ question.title }}</p>
+              {% else %}
+              <div class="portal-q mb-3" data-question
+                data-question-id="{{ question.question_id }}"
+                data-type="{{ question.type }}"
+                data-block="{{ block.block_id|default:forloop.parentloop.counter }}"
+                data-required="{% if question.required %}1{% else %}0{% endif %}"
+                data-answered="{% if question.answered %}1{% else %}0{% endif %}"
+                data-revision="{{ question.revision }}">
+                <label class="form-label"{% if editable and question.type == "input" or editable and question.type == "url" or editable and question.type == "select" and question.options|length > 5 or editable and question.upload %} for="q-{{ question.question_id }}"{% endif %}>
+                  {{ question.title }}{% if question.required %} <span class="text-danger" title="Required">*</span>{% endif %}
+                </label>
+
+                {% if not editable %}
+                  {% if question.upload %}
+                    <div>
+                      {% if question.upload.info %}<a href="{{ question.upload.info.url }}">{{ question.upload.info.name }}</a>{% if question.upload.info.size %} <span class="muted">{{ question.upload.info.size|filesizeformat }}</span>{% endif %}{% else %}<span class="muted">No file uploaded.</span>{% endif %}
+                    </div>
+                  {% elif question.type == "select" %}
+                    <div>
+                      {% for opt in question.options %}{% if opt.key == question.answer %}{{ opt.label }}{% endif %}{% endfor %}
+                      {% if not question.answer %}<span class="muted">No answer.</span>{% endif %}
+                    </div>
+                  {% elif question.type == "choice" %}
+                    <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No answer.</span>{% endfor %}</div>
+                  {% elif question.type == "url" %}
+                    <div>{% if question.answer %}<a href="{{ question.answer }}" rel="noopener noreferrer nofollow" target="_blank">{{ question.answer }}</a>{% else %}&mdash;{% endif %}</div>
+                  {% elif question.type == "input" %}
+                    <div class="ql-editor p-0 portal-reading">{{ question.answer|default:"—"|safe }}</div>
+                  {% else %}
+                    <div>{{ question.answer|default:"—" }}</div>
+                  {% endif %}
+
+                {% elif question.type == "input" %}
+                  <textarea name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" rows="4"
+                    data-widget="text"
+                    data-rich-text="true"
+                    data-toolbar="light"
+                    data-question-id="{{ question.question_id }}"
+                    data-image-upload-url="{{ upload_image_url }}"
+                    {% if question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
+                  >{{ question.answer }}</textarea>
+                  {% if question.word_range %}<p class="form-text portal-words" data-word-count data-min="{{ question.word_range.0 }}" data-max="{{ question.word_range.1 }}"><span data-words>0</span> words &middot; aim for {{ question.word_range.0 }}&ndash;{{ question.word_range.1 }}</p>{% endif %}
+
+                {% elif question.type == "url" %}
+                  <div class="portal-url">
+                    <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="https://" value="{{ question.answer }}" data-widget="url">
+                    <a class="btn btn-outline-secondary" data-open-link href="{{ question.answer|default:'#' }}" target="_blank" rel="noopener noreferrer nofollow"{% if not question.answer %} hidden{% endif %}>Open &#8599;</a>
+                  </div>
+
+                {% elif question.type == "select" %}
+                  {% if question.options|length <= 5 %}
+                    <div class="portal-chips" role="group" aria-label="{{ question.title }}" data-widget="buttons">
+                      {% for opt in question.options %}
+                        <button type="button" class="portal-chip{% if opt.key == question.answer %} is-on{% endif %}" data-value="{{ opt.key }}" aria-pressed="{% if opt.key == question.answer %}true{% else %}false{% endif %}">{{ opt.label }}</button>
+                      {% endfor %}
+                    </div>
+                  {% else %}
+                    <select name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-select" data-widget="dropdown">
+                      <option value="">&mdash;</option>
+                      {% for opt in question.options %}
+                        <option value="{{ opt.key }}" {% if opt.key == question.answer %}selected{% endif %}>{{ opt.label }}</option>
+                      {% endfor %}
+                    </select>
+                  {% endif %}
+
+                {% elif question.type == "scale" %}
+                  <div class="portal-chips portal-scale" role="group" aria-label="{{ question.title }}" data-widget="buttons">
+                    {% for n in question.scale_values %}
+                      <button type="button" class="portal-chip{% if n|stringformat:"s" == question.answer|stringformat:"s" %} is-on{% endif %}" data-value="{{ n }}" aria-pressed="{% if n|stringformat:"s" == question.answer|stringformat:"s" %}true{% else %}false{% endif %}">{{ n }}</button>
+                    {% endfor %}
+                  </div>
+                  <p class="form-text">{{ question.scale.least }} = lowest, {{ question.scale.most }} = highest.</p>
+
+                {% elif question.type == "choice" %}
+                  {% if not question.options %}
+                    <div class="muted">No options to choose from.</div>
+                  {% else %}
+                    <div class="portal-picker" data-widget="picker" data-max="{{ question.max_choices|default:1 }}">
+                      {% if question.options|length > 6 %}<input type="search" class="form-control portal-picker-search" placeholder="Search&hellip;" aria-label="Search {{ question.title }}" data-picker-search>{% endif %}
+                      <ul class="portal-picker-list">
+                        {% for opt in question.options %}
+                          <li data-search="{{ opt.label|lower }}">
+                            <label class="portal-picker-row">
+                              <input class="form-check-input" type="{% if question.pick_many %}checkbox{% else %}radio{% endif %}" name="{{ question.question_id }}" value="{{ opt.key }}"{% if opt.key in question.picked %} checked{% endif %}>
+                              <span>{{ opt.label }}</span>
+                            </label>
+                          </li>
+                        {% endfor %}
+                      </ul>
+                      <p class="form-text" data-picker-hint>{% if question.pick_many %}Pick up to {{ question.max_choices }}.{% else %}Pick one.{% endif %}</p>
+                    </div>
+                  {% endif %}
+
+                {% elif question.upload %}
+                  <div class="portal-upload" data-widget="upload"
+                    data-upload-url="{% url 'portal:answer_file' slug=tournament.slug team_pk=team.pk pk=config.pk %}"
+                    data-remove-url="{% url 'portal:answer_file_remove' slug=tournament.slug team_pk=team.pk pk=config.pk %}"
+                    data-accept="{{ question.upload.extensions|join:',' }}"
+                    data-max-bytes="{{ question.upload.max_bytes }}">
+                    <div class="portal-upload-current" data-file-current{% if not question.upload.info %} hidden{% endif %}>
+                      <a data-file-link href="{{ question.upload.info.url }}">{{ question.upload.info.name }}</a>
+                      <span class="muted" data-file-size>{% if question.upload.info.size %}{{ question.upload.info.size|filesizeformat }}{% endif %}</span>
+                      <button type="button" class="btn btn-outline-secondary btn-sm" data-act="replace">Replace</button>
+                      <button type="button" class="btn btn-outline-danger btn-sm" data-act="remove">Remove</button>
+                    </div>
+                    <div class="portal-upload-picker" data-file-picker{% if question.upload.info %} hidden{% endif %}>
+                      <input type="file" class="form-control" id="q-{{ question.question_id }}" accept="{{ question.upload.extensions|join:',' }}" data-file-input>
+                      <button type="button" class="btn btn-primary" data-act="upload" disabled>Upload</button>
+                      <button type="button" class="btn btn-outline-secondary" data-act="cancel" hidden>Cancel</button>
+                    </div>
+                    <div class="progress portal-upload-progress" data-file-progress hidden><div class="progress-bar" role="progressbar" style="width:0%" aria-valuemin="0" aria-valuemax="100"></div></div>
+                    <p class="form-text">{% for ext in question.upload.extensions %}{{ ext|cut:"."|upper }}{% if not forloop.last %}, {% endif %}{% endfor %}, up to {{ question.upload.max_bytes|filesizeformat }}.</p>
+                  </div>
+                {% endif %}
+
+                <div class="portal-note alert alert-warning" data-note role="alert" hidden></div>
+              </div>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </section>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="portal-bar" data-bar>
+    <span class="portal-save" data-save-status role="status" aria-live="polite">{% if editable %}Changes are saved as you go.{% else %}Read-only.{% endif %}</span>
+    {% if editable %}
+      <label class="portal-delay">Autosave
+        <select class="form-select form-select-sm" data-autosave-delay aria-label="Autosave delay">
+          {% for n in autosave_choices %}<option value="{{ n }}"{% if n == autosave_seconds %} selected{% endif %}>{{ n }} s</option>{% endfor %}
+        </select>
+      </label>
+    {% endif %}
+    <button type="button" class="btn btn-primary portal-submit" data-submit-button disabled>Submit&hellip;</button>
   </div>
 </div>
 
-  {% for block in blocks %}
-    <div class="panel">
-      <div class="panel-head">
-        <div class="panel-title">{{ block.title }}</div>
-      </div>
-      <div class="panel-body">
-        {% for question in block.questions %}
-          <div class="mb-3">
-            <label class="form-label"{% if editable and question.type != "explanationOnly" %} for="q-{{ question.question_id }}"{% endif %}>
-              {{ question.title }}{% if question.required %} <span class="text-danger">*</span>{% endif %}
-            </label>
-
-            {% if question.type == "explanationOnly" %}
-              {# Display-only block: no input control at all. #}
-
-            {% elif not editable %}
-              {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
-                <div>
-                  {% if question.file %}<a href="{% url 'portal:answer_file' slug=tournament.slug team_pk=team.pk pk=config.pk %}?question_id={{ question.question_id }}">{{ question.file.original_name }}</a>{% else %}<span class="muted">No file uploaded.</span>{% endif %}
-                </div>
-              {% elif question.type == "select" %}
-                <div>
-                  {% for opt in question.options %}{% if opt.key == question.answer %}{{ opt.label }}{% endif %}{% endfor %}
-                  {% if not question.answer %}<span class="muted">No answer.</span>{% endif %}
-                </div>
-              {% elif question.type == "choice" %}
-                <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No answer.</span>{% endfor %}</div>
-              {% elif question.type == "url" %}
-                <div>{% if question.answer %}<a href="{{ question.answer }}" rel="noopener noreferrer nofollow" target="_blank">{{ question.answer }}</a>{% else %}&mdash;{% endif %}</div>
-              {% elif question.type == "input" %}
-                <div class="ql-editor p-0">{{ question.answer|default:"—"|safe }}</div>
-              {% else %}
-                <div>{{ question.answer|default:"—" }}</div>
-              {% endif %}
-
-            {% else %}
-              {% if question.type == "input" %}
-                <textarea name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" rows="4"
-                  data-rich-text="true"
-                  data-question-id="{{ question.question_id }}"
-                  data-image-upload-url="{{ upload_image_url }}"
-                  {% if question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
-                >{{ question.answer }}</textarea>
-              {% elif question.type == "select" %}
-                <select name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-select">
-                  <option value="">&mdash;</option>
-                  {% for opt in question.options %}
-                    <option value="{{ opt.key }}" {% if opt.key == question.answer %}selected{% endif %}>{{ opt.label }}</option>
-                  {% endfor %}
-                </select>
-              {% elif question.type == "choice" %}
-                {% if not question.options %}
-                  <div class="muted">No options to choose from.</div>
-                {% elif question.pick_many %}
-                  {% for opt in question.options %}
-                    <div class="form-check">
-                      <input class="form-check-input" type="checkbox" name="{{ question.question_id }}" id="q-{{ question.question_id }}-{{ forloop.counter }}" value="{{ opt.key }}"{% if opt.key in question.picked %} checked{% endif %}>
-                      <label class="form-check-label" for="q-{{ question.question_id }}-{{ forloop.counter }}">{{ opt.label }}</label>
-                    </div>
-                  {% endfor %}
-                  <div class="form-text">Pick up to {{ question.max_choices }}.</div>
-                {% else %}
-                  <select name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-select">
-                    <option value="">Choose&hellip;</option>
-                    {% for opt in question.options %}
-                      <option value="{{ opt.key }}"{% if opt.key in question.picked %} selected{% endif %}>{{ opt.label }}</option>
-                    {% endfor %}
-                  </select>
-                {% endif %}
-              {% elif question.type == "url" %}
-                <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="https://" value="{{ question.answer }}">
-              {% elif question.type == "scale" %}
-                <input type="number" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control"
-                  min="{{ question.scale.least }}" max="{{ question.scale.most }}" value="{{ question.answer }}">
-              {% elif question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
-                <input type="file" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control">
-                {% if question.file %}<div class="form-text">Current file: <a href="{% url 'portal:answer_file' slug=tournament.slug team_pk=team.pk pk=config.pk %}?question_id={{ question.question_id }}">{{ question.file.original_name }}</a></div>{% endif %}
-              {% endif %}
-            {% endif %}
-
-          </div>
-        {% endfor %}
-      </div>
-    </div>
-  {% endfor %}
-
-<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
 <script src="{% static 'js/quill.min.js' %}"></script>
 <script src="{% static 'js/rich_text_editor.js' %}"></script>
+<script src="{% static 'js/portal_upload.js' %}"></script>
+<script src="{% static 'js/portal_form.js' %}"></script>
 {% endblock %}
