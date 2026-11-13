@@ -7,6 +7,7 @@ anonymous visitor is sent to the contact sign-in and back; anyone else is told t
 exist.
 """
 
+import contextlib
 import json
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -356,10 +357,8 @@ class AutosaveSettingView(TeamPortalMixin, View):
     def post(self, request, *args, **kwargs):
         seconds = None
         if request.content_type == "application/json":
-            try:
+            with contextlib.suppress(ValueError, AttributeError):
                 seconds = json.loads(request.body or b"{}").get("seconds")
-            except ValueError, AttributeError:
-                pass
         if isinstance(seconds, bool) or seconds not in AUTOSAVE_CHOICES:
             choices = ", ".join(str(n) for n in AUTOSAVE_CHOICES)
             return JsonResponse({"error": f"Choose {choices} seconds."}, status=400)
