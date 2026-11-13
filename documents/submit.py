@@ -210,43 +210,6 @@ def _is_repeat_hand_in(document, answers, digests):
     return all(qid in stored and _file_matches(stored[qid], d) for qid, d in digests.items())
 
 
-def _upload_digest(upload):
-    """``(name, size, sha256)`` of an uploaded file; the file is left rewound."""
-    digest = hashlib.sha256()
-    upload.seek(0)
-    for chunk in upload.chunks():
-        digest.update(chunk)
-    upload.seek(0)
-    return upload.name, upload.size, digest.hexdigest()
-
-
-def _file_matches(stored, digest):
-    """Whether the kept ``SubmissionFile`` holds exactly the upload ``digest`` describes: the
-    name, the size, then (only for an equal size) the bytes."""
-    name, size, sha = digest
-    if stored.original_name != name:
-        return False
-    try:
-        if stored.file.size != size:
-            return False
-        check = hashlib.sha256()
-        with stored.file.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                check.update(chunk)
-    except OSError, ValueError:
-        return False
-    return check.hexdigest() == sha
-
-
-def _is_repeat_hand_in(document, answers, digests):
-    """Whether a POST repeats what is already saved: the same answers and, for every file
-    sent, the very file that is kept. Such a POST is a double submit (V4-9)."""
-    if not document.submitted_at or document.answers != answers:
-        return False
-    stored = {f.question_id: f for f in document.files.all()}
-    return all(qid in stored and _file_matches(stored[qid], d) for qid, d in digests.items())
-
-
 def render_item_description(config, team, tournament):
     """The document's description with every attached Cabinet file linked to the team's own
     portal download."""

@@ -91,6 +91,17 @@ def test_anonymous_portal_visit_redirects_to_contact_sign_in(client, team):
     assert not Submission.objects.exists()
 
 
+def test_anonymous_visitor_cannot_tell_whether_the_team_exists(client, team):
+    existing = portal_url(team)
+    missing = existing.replace(f"/team/{team.pk}/", "/team/999999999/")
+    gone_tournament = existing.replace(team.league.tournament.slug, "no-such-tournament")
+
+    for url in (missing, gone_tournament):
+        resp = client.get(url)
+        assert resp.status_code == 302
+        assert resp["Location"] == f"{reverse('accounts:login')}?next={quote(url, safe='/')}"
+
+
 def test_the_sign_in_brings_the_visitor_back_to_the_portal(client, team):
     from core.views.auth import SESSION_NEXT_KEY
 

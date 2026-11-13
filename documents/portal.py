@@ -76,15 +76,16 @@ class TeamPortalMixin:
     """
 
     def dispatch(self, request, *args, **kwargs):
+        user = request.user
+        if not user.is_authenticated:
+            # Before any lookup: the answer must not tell whether the team or tournament exists.
+            return redirect_to_login(request.get_full_path(), reverse("accounts:login"))
         self.tournament = get_object_or_404(Tournament, slug=kwargs["slug"])
         self.team = get_object_or_404(
             Team.objects.select_related("league__tournament"),
             pk=kwargs["team_pk"],
             league__tournament=self.tournament,
         )
-        user = request.user
-        if not user.is_authenticated:
-            return redirect_to_login(request.get_full_path(), reverse("accounts:login"))
         is_contact = linked_teams(user).filter(pk=self.team.pk).exists()
         self.viewing_as_staff = not is_contact and can_view_as_team(user, self.team)
         if not (is_contact or self.viewing_as_staff):
