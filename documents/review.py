@@ -542,9 +542,8 @@ class ReviewReopenView(_OrganizerReviewView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         review = self.review()
-        if not review.submitted_at:
-            messages.info(request, "That review is not submitted.")
-            return self.back()
+        if not review.submitted_at or review.conflict_declared_at or review.unassigned_at:
+            return HttpResponse("That review is not submitted.", status=409)
         now = timezone.now()
         review.submitted_at = None
         review.reopened_at = now
@@ -571,8 +570,7 @@ class ReviewClearConflictView(_OrganizerReviewView):
     def post(self, request, *args, **kwargs):
         review = self.review()
         if not review.conflict_declared_at:
-            messages.info(request, "No conflict is declared there.")
-            return self.back()
+            return HttpResponse("No conflict is declared there.", status=409)
         review.conflict_declared_at = None
         review.conflict_reason = ""
         review.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])

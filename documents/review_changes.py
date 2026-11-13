@@ -77,7 +77,16 @@ def reopen_reviews(submission, version, *, now=None, reviewer_ids=None) -> int:
             if review.submitted_at:
                 review.submitted_at = None
                 review.reopened_at = now
-            review.save(update_fields=["changed_at", "submitted_at", "reopened_at", "updated_at"])
+                review.reopen_requested_at = None  # reopened: the ask is answered
+            review.save(
+                update_fields=[
+                    "changed_at",
+                    "submitted_at",
+                    "reopened_at",
+                    "reopen_requested_at",
+                    "updated_at",
+                ]
+            )
             touched += 1
     return touched
 

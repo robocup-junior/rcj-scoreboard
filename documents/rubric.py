@@ -205,6 +205,10 @@ def sync_review_blocks(config, payload):
         row.questions.exclude(client_key__in=seen_question_keys).delete()
 
     config.review_blocks.exclude(client_key__in=seen_block_keys).delete()
+    # The deleted sections took their assignments with them: who covers which team changed.
+    from documents.reviewers import sync_coverage
+
+    sync_coverage(config)
 
 
 class PostedRubric:

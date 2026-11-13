@@ -135,12 +135,24 @@ def test_reopen_is_logged(client, world):
     assert {"submitted_at", "reopened_at"} <= set(entry.changes)
 
 
-def test_reopen_of_unsubmitted_review_says_so(client, world):
-    _review(world, submitted_at=None)
+def test_reopen_refuses_a_review_in_the_wrong_state(client, world):
+    draft = _review(world, submitted_at=None)
     client.force_login(world["host"])
-    response = client.post(_url(world, "reopen"), {"reviewer": world["user"].pk}, follow=True)
-    assert "That review is not submitted." in _messages(response)
-    assert mail.outbox == []
+    body = {"reviewer": world["user"].pk}
+    assert client.post(_url(world, "reopen"), body).status_code == 409
+    draft.submitted_at = timezone.now()
+    draft.conflict_declared_at = timezone.now()
+    draft.save()
+    assert client.post(_url(world, "reopen"), body).status_code == 409
+    draft.refresh_from_db()
+    assert draft.submitted_at is not None and mail.outbox == []
+
+
+def test_clear_conflict_refuses_a_review_without_one(client, world):
+    _review(world)
+    client.force_login(world["host"])
+    response = client.post(_url(world, "clear_conflict"), {"reviewer": world["user"].pk})
+    assert response.status_code == 409
 
 
 def test_reviewer_cannot_reopen(client, world):
@@ -602,3 +614,33 @@ def test_status_says_no_reviewer_assigned_and_reviewers_tab_names_the_document(c
         {"document": world["config"].pk},
     ).content.decode()
     assert "No reviewer is assigned to TDP" in tab
+
+
+def test_ask_again_works_after_a_team_resubmission_reopened_the_review(client, world):
+    _assign(world)
+    review = _review(world)
+    client.force_login(world["user"])
+    client.post(_url(world, "ask_reopen"))
+    world["submission"].record_version(late=False, at=timezone.now())
+    from documents.review_changes import reopen_reviews
+
+    reopen_reviews(world["submission"], world["submission"].submitted_version())
+    review.refresh_from_db()
+    assert review.submitted_at is None and review.reopen_requested_at is None
+    assert post_review_submit(client, _url(world, "submit"), world["submission"]).status_code == 200
+    page = client.get(_url(world, "team")).content.decode()
+    assert "Reopen requested" not in page and "Need a change?" in page
+    PendingToast.objects.all().delete()
+    client.post(_url(world, "ask_reopen"))
+    assert PendingToast.objects.filter(recipient=world["host"]).count() == 1
+
+
+def test_deleting_a_rubric_block_syncs_coverage(world):
+    from documents.rubric import sync_review_blocks
+
+    _assign(world)
+    review = _review(world)
+    assert review.unassigned_at is None
+    sync_review_blocks(world["config"], [])  # every block goes, assignments with them
+    review.refresh_from_db()
+    assert review.unassigned_at is not None
