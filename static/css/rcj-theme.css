@@ -1803,7 +1803,6 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .table.standings .st-meta { display: none; }
 .table.standings .st-tie { display: block; font-size: 0.7rem; font-weight: 400; color: var(--mute); white-space: nowrap; }
 @media screen and (max-width: 760px) {
-@media screen and (max-width: 760px) {
   .table.standings thead { display: none; }
   .table.standings > tbody > tr {
     display: flex;
