@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
+from core.archive import locks_tournament
 from core.models import League
 from core.shorturl import SiteAdminRequiredMixin
 from documents.forms import DocumentTypeForm
@@ -287,6 +288,7 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
             "is_site_admin": self.request.user.is_superuser,
         }
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") != "copy":
             return self.create(request)
@@ -307,6 +309,7 @@ class TournamentTypeEditView(_TournamentPage, _EditPage, TemplateView):
     list_name = "documents:tournament_types"
     edit_name = "documents:tournament_type_edit"
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         return self.save(request)
 
@@ -333,6 +336,7 @@ class TournamentTypeUpdateView(_TournamentPage, _TypePages, TemplateView):
             {"doc_type": copy, "source": copy.source, "cancel_url": self.edit_url(copy)},
         )
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         copy = self._copy()
         update_from_library(copy)

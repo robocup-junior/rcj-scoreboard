@@ -135,11 +135,23 @@ READ_ONLY = frozenset(
         "soccer:landing",
         "soccer:volunteers",
         "rescue:volunteers",
+        "documents:import_teams",
+        "documents:results",
+        "documents:answer_image",
     }
 )
 
 LOCKED = frozenset(
     {
+        "documents:hub",
+        "documents:settings",
+        "documents:files",
+        "documents:delete",
+        "documents:reset",
+        "documents:teams",
+        "documents:tournament_types",
+        "documents:tournament_type_edit",
+        "documents:tournament_type_update",
         "soccer:inspection_checklist_new",
         "soccer:inspection_checklist_edit",
         "soccer:inspection_checklist_copy",
@@ -371,6 +383,9 @@ ROOT = {
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
+    "documents:types": R_NONE,  # the site template library, not tournament rows
+    "documents:types_export": R_NONE,
+    "documents:type_edit": R_NONE,
     "core:shortlink_redirect": R_NONE,
     "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
@@ -470,7 +485,7 @@ def test_inventory_sees_the_whole_resolver():
     prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
     assert {"admin", "api", "accounts"} <= prefixes
     namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {"tournament", "soccer", "rescue"}
+    assert namespaces == {"tournament", "soccer", "rescue", "documents"}
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 
