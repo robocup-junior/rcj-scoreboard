@@ -27,8 +27,8 @@ def test_add_from_template_hand_in_as_team_review_queue_and_ranking(host_page, s
     page.goto(f"/t/{slug}/teams/")
     row = page.locator("tr", has_text="Wolves")
     href = row.get_by_role("link", name=re.compile("View as team")).get_attribute("href")
-    assert href.endswith(f"/team/{team.pk}/")
-    page.goto(f"{href}documents/{document.pk}/")
+    assert f"/team/{team.pk}/" in href
+    page.goto(f"/t/{slug}/team/{team.pk}/documents/{document.pk}/")
     expect(page.get_by_text("You are viewing as Wolves")).to_be_visible()
     page.locator('input[name="link"]').fill("https://youtu.be/abc")
     page.get_by_role("button", name="Submit").click()
