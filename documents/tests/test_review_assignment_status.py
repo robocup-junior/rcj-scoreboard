@@ -428,3 +428,58 @@ def test_several_blocks_and_reviewers_give_one_assignment_each(client):
     }
     _assign(client, tournament, league, payload)
     assert ReviewAssignment.objects.filter(team__isnull=True).count() == 4
+
+
+def _rules_post(client, tournament, league, rules):
+    return client.post(
+        _assignments_url(tournament, league), {"action": "rules", "rules": list(rules)}
+    )
+
+
+def test_a_host_saves_the_conflict_rules_and_the_tab_shows_them(client):
+    from documents.conflicts import RULES, switched_off
+
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    _rules_post(client, tournament, league, ["contacts", "region"])
+
+    assert switched_off(tournament) == set(RULES) - {"contacts", "region"}
+    shown = client.get(_assignments_url(tournament, league)).context["conflict_rules"]
+    assert {key: on for key, _text, on in shown} == {
+        key: key in ("contacts", "region") for key in RULES
+    }
+    _rules_post(client, tournament, league, [])
+    assert switched_off(tournament) == set(RULES)
+
+
+def test_a_committee_cannot_change_the_tournament_wide_rules(client):
+    from documents.conflicts import switched_off
+
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    client.force_login(add_staff(tournament, "soccer.committee"))
+
+    page = client.get(_assignments_url(tournament, league))
+    assert page.status_code == 200 and not page.context["can_set_rules"]
+    assert _rules_post(client, tournament, league, []).status_code == 403
+    assert switched_off(tournament) == set()
+
+
+def test_removing_an_assignment_that_is_gone_says_so(client):
+    tournament = TournamentFactory(is_public=False)
+    league, document, _blocks, reviewer, teams = _soccer_rubric(tournament)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _assignments_url(tournament, league),
+        {
+            "action": "remove",
+            "document": document.pk,
+            "reviewer": reviewer.pk,
+            "team": teams[0].pk,
+        },
+    )
+
+    assert _messages(resp) == ["That assignment no longer exists."]

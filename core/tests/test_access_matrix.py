@@ -525,6 +525,7 @@ EMPTY_POST_404 = frozenset(
     {
         "soccer:robot_module_attach",  # module_pk
         "documents:teams",  # team_pk
+        "documents:reviewers",  # action
         "rescue:stage_schedule",  # action
     }
 )

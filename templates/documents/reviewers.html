@@ -147,7 +147,7 @@
     {% endif %}
   </div>
 </section>
-{% if not tournament.is_archived %}
+{% if can_set_rules and not tournament.is_archived %}
 <form method="post" class="panel mt-3">
   {% csrf_token %}
   <input type="hidden" name="action" value="rules">

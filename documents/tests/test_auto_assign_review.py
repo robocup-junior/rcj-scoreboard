@@ -290,3 +290,30 @@ def test_another_sports_committee_cannot_auto_assign(client):
         resp = client.post(_url(tournament), {"action": action, "document": document.pk})
         assert resp.status_code == 403
     assert not ReviewAssignment.objects.exists()
+
+
+def test_with_every_rule_off_a_contact_is_not_a_conflict():
+    from documents.conflicts import save_rules
+
+    _t, league, document, _blocks, volunteers, teams = _soccer_world(reviewers=3)
+    TeamContact.objects.create(team=teams[0], email=volunteers[0].user.email)
+    save_rules(league.tournament, set())
+
+    proposal = build_proposal(document)
+
+    assert proposal.short == []
+    assert sum(1 for t, _r in proposal.pairs if t == teams[0]) == 3
+
+
+def test_an_unconfirmed_conflicted_assignment_does_not_count_toward_the_target():
+    _t, _league, document, blocks, volunteers, teams = _soccer_world(reviewers=4)
+    TeamContact.objects.create(team=teams[0], email=volunteers[0].user.email)
+    from documents.models import Reviewer
+
+    conflicted = Reviewer.objects.get(user=volunteers[0].user, league=document.league)
+    for block in blocks:  # an all-teams assignment: skipped for teams[0]
+        ReviewAssignmentFactory(review_block=block, reviewer=conflicted)
+
+    proposal = build_proposal(document)
+
+    assert sum(1 for t, _r in proposal.pairs if t == teams[0]) == 3

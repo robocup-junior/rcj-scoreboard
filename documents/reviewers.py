@@ -9,11 +9,13 @@ from django.db import models, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
 from core.audit import audit_context
 from core.picklists import league_filter_groups
+from core.roles import Cap
 from core.saved_filters import (
     FilterSpec,
     filter_bar_context,
@@ -21,6 +23,7 @@ from core.saved_filters import (
     resolve_filters,
     sport_key,
 )
+from core.scopes import can
 from core.sports import REVIEWERS_LIST
 from documents.auto_assign import TARGET, apply_proposal, build_proposal
 from documents.conflicts import RULES, conflict_reasons, save_rules, switched_off
@@ -183,9 +186,11 @@ class AssignmentActions:
         elif team:
             raise Http404
         with transaction.atomic():
-            for assignment in rows:
-                assignment.delete()
-        messages.success(request, f"Removed {reviewer.user.email} from {config.name}.")
+            removed = [assignment.delete() for assignment in rows]
+        if removed:
+            messages.success(request, f"Removed {reviewer.user.email} from {config.name}.")
+        else:
+            messages.info(request, "That assignment no longer exists.")
         return self._back(config)
 
     def _auto_preview(self, request):
@@ -311,18 +316,29 @@ class ReviewersView(AssignmentActions, DocumentsTabMixin, TemplateView):
     template_name = "documents/reviewers.html"
     active_tab = "reviewers"
 
+    @cached_property
+    def can_set_rules(self) -> bool:
+        """The conflict rules are tournament-wide: hosts and site admins only."""
+        return can(self.request.user, self.tournament, Cap.TOURNAMENT_SETTINGS)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx.update(self.assignment_context())
+        ctx["can_set_rules"] = self.can_set_rules
         off = switched_off(self.tournament)
         ctx["conflict_rules"] = [(key, text, key not in off) for key, text in RULES.items()]
         return ctx
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        response = self.assignment_action(request, request.POST.get("action"))
+        action = request.POST.get("action")
+        response = self.assignment_action(request, action)
         if response is not None:
             return response
+        if action != "rules":
+            raise Http404
+        if not self.can_set_rules:
+            raise PermissionDenied
         save_rules(self.tournament, set(request.POST.getlist("rules")) & set(RULES))
         messages.success(request, "Reviewer conflict rules saved.")
         return redirect("documents:reviewers", slug=self.tournament.slug)
