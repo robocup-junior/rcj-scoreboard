@@ -9,6 +9,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Max
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
+from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views.generic import TemplateView
 
@@ -295,8 +296,10 @@ class ChecklistDeleteView(_Base):
             return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
         text = f"Deleted {checklist.name}."
         if switched and no_inspections:
-            text += f" {switched} league{'s' if switched != 1 else ''} now have No inspections."
+            verb = "has" if switched == 1 else "have"
+            text += f" {switched} league{pluralize(switched)} now {verb} No inspections."
         elif switched:
-            text += f" {switched} league{'s' if switched != 1 else ''} now use {replacement}."
+            verb = "uses" if switched == 1 else "use"
+            text += f" {switched} league{pluralize(switched)} now {verb} {replacement}."
         messages.success(request, text)
         return redirect(self.list_url())
