@@ -16,7 +16,8 @@ from core.tests.factories import (
     add_staff,
     make_rescue_league,
 )
-from documents.models import Review, ReviewAssignment
+from documents.models import Review, ReviewAssignment, Submission
+from documents.review_changes import reopen_reviews
 from documents.tests.factories import (
     DocumentFactory,
     ReviewBlockFactory,
@@ -184,3 +185,35 @@ def test_comment_with_html_is_escaped_on_status(client, world):
     page = _status(client, world).content.decode()
     assert "Second &lt;b&gt;block&lt;/b&gt;<br>line" in page
     assert "<b>block</b>" not in page
+
+
+def test_comment_survives_reopen_and_resubmit(client, world):
+    client.force_login(world["user"])
+    for block in world["blocks"]:
+        score = {"kind": "score", "key": str(block.questions.get().id), "value": 4}
+        response = client.post(
+            _url(world, "save"), json.dumps(score), content_type="application/json"
+        )
+        assert response.status_code == 200
+    assert _save(client, world, world["blocks"][0].id, SECRET).status_code == 200
+    assert _save(client, world, world["blocks"][1].id, "Second note").status_code == 200
+    assert _save(client, world, "overall", "Overall note").status_code == 200
+    assert client.post(_url(world, "submit")).status_code == 200
+    submission = Submission.objects.get()
+
+    # The team hands in a newer version: the review reopens, comments untouched.
+    version = submission.record_version(at=timezone.now())
+    assert reopen_reviews(submission, version) == 1
+    review = Review.objects.get()
+    assert review.submitted_at is None
+    assert SECRET in client.get(_url(world, "team")).content.decode()
+
+    assert client.post(_url(world, "submit")).status_code == 200
+    review.refresh_from_db()
+    assert review.submitted_at is not None
+    assert review.comments["overall"] == "Overall note"
+    assert review.comments[str(world["blocks"][0].id)] == SECRET
+    assert SECRET in client.get(_url(world, "team")).content.decode()
+    client.force_login(_host(world))
+    page = _status(client, world).content.decode()
+    assert "Comments (3)" in page and SECRET in page

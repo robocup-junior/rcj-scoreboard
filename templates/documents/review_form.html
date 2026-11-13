@@ -18,6 +18,11 @@
     You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). A submitted review can no longer be changed.
   </div>
 {% endif %}
+{% if changed %}
+  <div class="alert" role="status">
+    The team handed in a newer version{% if newest_late %} (<span class="pill mute">submitted late</span>){% endif %}.{% if changed_count %} The sections marked <span class="pill accent">Changed</span> have different answers than the version you reviewed.{% endif %} Your scores and comments are kept: check them, then submit again.
+  </div>
+{% endif %}
 
 {% include "_error_summary.html" with summary_errors=form_errors %}
 
@@ -33,12 +38,12 @@
 <link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
 {% if outline %}
 <nav class="review-outline" data-outline aria-label="Sections of the document">
-  {% for item in outline %}<a href="#block-{{ item.id }}">{{ item.title|default:"Untitled section" }}</a>{% endfor %}
+  {% for item in outline %}<a href="#block-{{ item.id }}"{% if item.changed %} class="is-changed"{% endif %}>{{ item.title|default:"Untitled section" }}{% if item.changed %} <span class="visually-hidden">(changed)</span>{% endif %}</a>{% endfor %}
 </nav>
 {% endif %}
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Submission{% if submission.late %} &middot; Latest (late){% endif %}</div>
+    <div class="panel-title">Submission{% if newest_late %} <span class="pill mute">submitted late</span>{% endif %}</div>
   </div>
   <div class="panel-body">
     {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks version=None %}
@@ -92,7 +97,7 @@
     </label>
     {% url 'documents:review_save' slug=tournament.slug abbrev=league.abbrev pk=document.pk team_pk=team.pk as save_url %}
     {% url 'documents:review_submit' slug=tournament.slug abbrev=league.abbrev pk=document.pk team_pk=team.pk as submit_url %}
-    <form{% if not review.submitted_at and not tournament.is_archived %} data-review-form data-save-url="{{ save_url }}" data-submit-url="{{ submit_url }}"{% endif %} onsubmit="return false">
+    <form{% if not review.submitted_at and not tournament.is_archived %} data-review-form data-save-url="{{ save_url }}" data-submit-url="{{ submit_url }}" data-version="{{ version_id }}"{% endif %} onsubmit="return false">
       <fieldset class="border-0 p-0 m-0"{% if review.submitted_at or tournament.is_archived %} disabled{% endif %}>
       {% if not questions %}
         <div class="panel-empty">

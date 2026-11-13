@@ -35,6 +35,7 @@ from documents.models import (
     Submission,
     SubmissionFile,
 )
+from documents.review_changes import changed_block_ids
 from documents.review_todo import neighbours, next_unfinished, review_cards, rows_for
 from documents.scoring import allowed_scores
 
@@ -147,6 +148,9 @@ class ReviewRejected(Exception):
 
 COMMENT_MAX_LENGTH = 5000
 SUBMITTED_MESSAGE = "This review was submitted. Ask an organiser to reopen it."
+NEWER_VERSION_MESSAGE = (
+    "The team handed in a newer version. Reload the page to see what changed, then submit again."
+)
 
 
 def save_review_item(review, allowed_block_ids, config, kind, key, value) -> None:
@@ -278,6 +282,13 @@ class ReviewFormView(_ReviewTeamMixin, View):
         covered = _covers_team(allowed_block_ids)
         newest = submission.submitted_version() if covered else None
         answer_blocks = render_blocks(self.config, submission, newest) if newest else None
+        # A review made on an older version: the sections whose answers changed since are marked.
+        newer = bool(newest and review.reviewed_version_id not in (None, newest.pk))
+        changed = (
+            changed_block_ids(self.config, review.reviewed_version, newest) if newer else set()
+        )
+        for block in answer_blocks or []:
+            block["changed"] = block["block_id"] in changed
         versions, shown = [], None
         if covered:
             on_time = submission.on_time_version()
@@ -327,9 +338,17 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 "scored": sum(1 for row in rendered if row["value"] != ""),
                 "total_questions": len(rendered),
                 "outline": [
-                    {"id": block["block_id"], "title": block.get("title") or ""}
+                    {
+                        "id": block["block_id"],
+                        "title": block.get("title") or "",
+                        "changed": block["changed"],
+                    }
                     for block in answer_blocks or []
                 ],
+                "changed": newer,
+                "changed_count": len(changed),
+                "newest_late": bool(newest and newest.late),
+                "version_id": newest.pk if newest else "",
                 "answer_blocks": answer_blocks,
                 "versions": versions,
                 "shown_version": shown,
@@ -397,11 +416,28 @@ class ReviewSaveView(_ReviewWriteView):
 
 class ReviewSubmitView(_ReviewWriteView):
     """Submit the review: every required question must be scored; from then on it is final
-    until an organiser reopens it."""
+    until an organiser reopens it, or the team hands in a newer version. A page that shows an
+    older version than the newest (``{"version": <pk>}`` in the body) is refused: submitting
+    would mark changes the reviewer never saw as reviewed."""
+
+    @staticmethod
+    def _shown_version(request) -> str | None:
+        """The ``version`` of a JSON body; ``None`` when the caller does not say (no body, or
+        not a JSON object)."""
+        try:
+            body = json.loads(request.body)
+        except ValueError:
+            return None
+        shown = body.get("version") if isinstance(body, dict) else None
+        return None if shown in (None, "") else str(shown)
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
         def apply(review, allowed_block_ids):
+            shown = self._shown_version(request)
+            if shown is not None and shown != str(review.submission.submitted_version().pk):
+                transaction.set_rollback(True)  # a review created by this call is not kept
+                return JsonResponse({"error": NEWER_VERSION_MESSAGE}, status=409)
             rows = _review_questions(self.config, allowed_block_ids)
             missing = submit_review(review, rows)
             if missing:

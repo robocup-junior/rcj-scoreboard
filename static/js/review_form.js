@@ -430,7 +430,14 @@
           return fetch(form.dataset.submitUrl, {
             method: "POST",
             credentials: "same-origin",
-            headers: { Accept: "application/json", "X-CSRFToken": getCookie("csrftoken") },
+            headers: {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+              "X-CSRFToken": getCookie("csrftoken"),
+            },
+            // The newest version this page shows: the server refuses when the team has since
+            // handed in a newer one, so the reviewer never submits over changes they did not see.
+            body: JSON.stringify({ version: form.dataset.version || null }),
           }).then(function (res) {
             return res.json().catch(function () { return {}; }).then(function (data) {
               if (res.status === 200) {
