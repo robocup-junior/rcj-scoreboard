@@ -11,7 +11,7 @@ search.value = 'alpha'; // the server seeded the box from ?q=alpha
 const rows = [el({'data-search': 'alpha rescue'}), el({'data-search': 'beta rescue'})];
 const count = el(), empty = el();
 const ids = {'filter-q': search, 'team-filter-count': count, 'team-filter-empty': empty};
-global.document = {getElementById: id => ids[id], querySelectorAll: () => rows};
+global.document = {getElementById: id => ids[id], querySelector: () => count, querySelectorAll: () => rows};
 vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, '../../../static/js/team_access_filter.js'), 'utf8'));
 const initial = rows.map(row => row.hidden);
 search.value = '';
