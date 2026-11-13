@@ -7,6 +7,7 @@ from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.volunteer_peers import _PeerRolesGate
 from core.views.volunteer_request import _VolunteerRequestDeciderMixin
+from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin
 from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
@@ -33,6 +34,7 @@ def test_apps_use_their_own_appconfig_classes():
 # Most specific first: the first gate found in a view's MRO names its access rule.
 GATES = (
     MatchEditAccessMixin,
+    TeamPortalMixin,
     _ReviewerOrHostRequiredMixin,
     _VolunteerRequestDeciderMixin,
     _PeerRolesGate,
@@ -160,6 +162,10 @@ EXPECTED_GATES = {
         "cabinet:league",
         "cabinet:sport",
         "cabinet:team",
+        "surveys:answer_file",
+        "surveys:answers",
+        "surveys:edit",
+        "surveys:list",
     },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
@@ -440,6 +446,16 @@ EXPECTED_GATES = {
         "core:catigoal_import",
         "core:catigoal_import_confirm",
         "core:tournament_create",
+    },
+    # A team's own pages: a signed-in contact of the team, or staff who may view as team.
+    "TeamPortalMixin": {
+        "portal:cabinet",
+        "portal:cabinet_file",
+        "portal:calendar",
+        "portal:document",
+        "portal:document_upload_image",
+        "portal:home",
+        "portal:survey",
     },
     "SiteAdminRequiredMixin": {
         "documents:type_edit",

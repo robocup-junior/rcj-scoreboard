@@ -12,7 +12,10 @@ from documents.tests.factories import (
     SITE_TYPE_NAMES,
     SubmissionFileFactory,
     item_pk,
+    portal_home_url,
     seed_item,
+    team_contact,
+    team_document_url,
 )
 
 pytestmark = pytest.mark.django_db
@@ -239,6 +242,27 @@ def test_updating_from_the_template_says_which_assignments_went(client, host, le
     )
 
 
+def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tournament, league):
+    from datetime import timedelta
+
+    seed_item(league, "video")
+    team = TeamFactory(league=league)
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
+    Submission.objects.create(
+        team=team,
+        document=config,
+        answers={"link": "https://x.org"},
+        submitted_at=timezone.now() - timedelta(days=2),
+    )
+    config.default_deadline = timezone.now() - timedelta(days=1)
+    config.save()
+    client.force_login(team_contact(team))
+    page = client.get(portal_home_url(tournament, team)).content.decode()
+    assert "Handed in" in page
+    assert "late hand-ins are accepted" not in page
+    assert "changes are marked late" in page
+
+
 # V4-22 -----------------------------------------------------------------------------------
 
 
@@ -293,3 +317,86 @@ def test_a_file_hand_in_needs_a_named_format(client, host, league):
     assert client.post(url, {**data, "formats": "pdf, png"}).status_code == 302
     config.refresh_from_db()
     assert config.file_formats == ["pdf", "png"]
+
+
+# V4-25 -----------------------------------------------------------------------------------
+
+
+def test_the_hand_in_labels_are_tied_to_their_inputs(client, tournament, league):
+    seed_item(league, "video")
+    team = TeamFactory(league=league)
+    client.force_login(team_contact(team))
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
+    page = client.get(team_document_url(tournament, team, config)).content.decode()
+    assert 'for="q-link"' in page and 'id="q-link"' in page
+
+
+# V4-9 and V4-26 --------------------------------------------------------------------------
+
+
+def _portal(client, league, team, kind):
+    """The team's hand-in page for the document ``kind``, with the team's contact signed in."""
+    client.force_login(team_contact(team))
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[kind])
+    return team_document_url(league.tournament, team, config)
+
+
+def _pdf(content=b"%PDF-1.4 one"):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    return SimpleUploadedFile("poster.pdf", content, content_type="application/pdf")
+
+
+def test_a_double_submit_of_a_link_keeps_one_version(client, league):
+    seed_item(league, "video")
+    team = TeamFactory(league=league)
+    url = _portal(client, league, team, "video")
+    first = client.post(url, {"link": "https://example.org/v"})
+    second = client.post(url, {"link": "https://example.org/v"})
+    assert first.status_code == second.status_code == 302
+    document = Submission.objects.get(
+        document__league=league, document__type__name=SITE_TYPE_NAMES["video"]
+    )
+    assert document.versions.count() == 1
+    client.post(url, {"link": "https://example.org/other"})
+    assert document.versions.count() == 2  # a real change is still a new version
+
+
+def test_a_double_submit_of_an_upload_neither_errors_nor_duplicates(client, league):
+    seed_item(league, "poster")
+    team = TeamFactory(league=league)
+    url = _portal(client, league, team, "poster")
+    assert client.post(url, {"file": _pdf()}).status_code == 302
+    assert client.post(url, {"file": _pdf()}).status_code == 302
+    document = Submission.objects.get(
+        document__league=league, document__type__name=SITE_TYPE_NAMES["poster"]
+    )
+    assert document.versions.count() == 1 and document.files.count() == 1
+    # A different file under the same name is a change: kept as a new version.
+    assert client.post(url, {"file": _pdf(b"%PDF-1.4 two")}).status_code == 302
+    assert document.versions.count() == 2 and document.files.count() == 1
+    with document.files.get().file.open("rb") as handle:
+        assert handle.read() == b"%PDF-1.4 two"
+
+
+def test_the_legacy_first_version_is_backfilled_once(client, league):
+    seed_item(league, "video")
+    team = TeamFactory(league=league)
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
+    document = Submission.objects.create(
+        team=team,
+        document=config,
+        answers={"link": "https://old.example.org"},
+        submitted_at=timezone.now(),
+    )
+    url = _portal(client, league, team, "video")
+    client.post(url, {"link": "https://new.example.org"})
+    client.post(url, {"link": "https://new.example.org"})
+    assert document.versions.count() == 2  # the legacy hand-in, then the new one
+
+
+def test_a_contacts_save_stays_anonymous(client, league):
+    seed_item(league, "video")
+    team = TeamFactory(league=league)
+    client.post(_portal(client, league, team, "video"), {"link": "https://example.org/v"})
+    assert Submission.objects.get(document__league=league).versions.get().saved_by is None

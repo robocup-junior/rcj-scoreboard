@@ -553,7 +553,9 @@ def reach_world(public: bool):
     * a finished round-robin stage that a later stage takes teams from: the League page's
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
-    * a message sent today: the "View" button of the outgoing list (``mail_detail``).
+    * a message sent today: the "View" button of the outgoing list (``mail_detail``);
+    * a survey question for the file the world's team answered with: the Answers table links
+      the download only in the column of a file question (``survey_answer_file``).
     """
     from django.utils import timezone
 
@@ -589,6 +591,9 @@ def reach_world(public: bool):
     OutboundEmailFactory(
         tournament=world.tournament, team=world.team[SOCCER], status="sent", sent_at=timezone.now()
     )
+    question_id = world.survey_file.question_id
+    world.survey.questions = [{"question_id": question_id, "type": "file", "title": "Team photo"}]
+    world.survey.save()
     return world
 
 

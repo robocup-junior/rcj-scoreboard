@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static team_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -62,8 +62,11 @@
               <td>{{ row.form.public }}</td>
               <td>{{ row.form.deadline }}</td>
               <td>{{ row.form.penalty_percent }}</td>
-              <td style="text-align:right">
-                <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
+              <td style="text-align:right" class="stack-actions">
+                <span class="row-actions">
+                  <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
+                  {% team_portal_actions row.team %}
+                </span>
               </td>
             </tr>
             {% if row.form.errors %}

@@ -213,11 +213,12 @@ def test_judge_forbidden_from_cabinet_delete(client):
     assert CabinetFile.objects.filter(pk=cabinet_file.pk).exists()
 
 
-def test_team_folder_has_no_portal_link_text(client):
+def test_team_folders_offer_view_as_team_and_no_private_link(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     team = TeamFactory(league=league)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    portal = f"/t/{tournament.slug}/team/{team.pk}/"
 
     for url in (
         _folder_team_url(tournament, team),
@@ -229,7 +230,9 @@ def test_team_folder_has_no_portal_link_text(client):
         assert team.name in html
         for text in ("Portal link", "portal link", "Copy link", "Regenerate link"):
             assert text not in html, (url, text)
-        assert f"/t/{tournament.slug}/team/{team.pk}/" not in html
+        # The one way in for staff is View as team, which brings them back to this page; the
+        # picker's cards are links themselves and carry none.
+        assert (f'href="{portal}?next=' in html) is (url != _browse_url(tournament)), url
 
 
 def test_a_file_linked_from_an_item_is_deleted_only_after_confirmation(client, settings, tmp_path):

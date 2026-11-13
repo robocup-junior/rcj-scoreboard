@@ -228,7 +228,7 @@ class RoleRequiredMixin(TournamentScopedMixin):
     """Subclasses supply ``has_required_role``; ``required_role`` names it on the 403 page.
 
     Also the archive write lock (``archive_lock``): a tournament-scoped write passes
-    through here (or ``PublicOrMemberMixin`` / the rescue ``TeamPortalMixin``), so an
+    through here (or ``PublicOrMemberMixin`` / the ``documents.portal.TeamPortalMixin``), so an
     archived tournament refuses it after the role check (outsiders still get
     404/403). A write that finds the archive only on its locked tournament row
     answers the same 423 (``refusing_late_archive``). Only two kinds of view may set

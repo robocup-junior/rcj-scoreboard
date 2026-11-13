@@ -1,0 +1,455 @@
+"""The team-facing document form: a hand-in with its file uploads and inline answer images.
+
+The question tree is the document's ``blocks`` JSON (``documents.models.validate_blocks_shape``);
+the rubric and the reviewers' queue live in ``documents.review``.
+"""
+
+import hashlib
+
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
+from django.http import HttpResponseForbidden, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import strip_tags
+from django.views.generic import View
+
+from core.archive import locks_tournament
+from core.richtext import sanitize_answer_html
+from core.roles import Cap
+from documents.blocks import CABINET_LINK_RE, choice_options, render_blocks
+from documents.models import (
+    DOCUMENT_FILE_QUESTION_TYPES,
+    Submission,
+    SubmissionFile,
+    SubmissionImage,
+    items_for_team,
+)
+from documents.portal import TeamPortalMixin
+
+
+def saved_message(tournament, deadline, marked_late, now, zone=""):
+    """The flash after a save with content (U010): late, before the deadline, or neutral."""
+    if marked_late:
+        return "Saved after the deadline \u2013 marked as late."
+    if deadline is None:
+        return "Saved \u2013 changes can still be made."
+    if deadline < now:  # staff editing after the deadline
+        return "Saved."
+    if zone:
+        from documents.deadlines import deadline_text
+
+        return (
+            f"Saved \u2013 changes can be made until {deadline_text(deadline, zone, tournament)}."
+        )
+    return f"Saved \u2013 changes can be made until {format_deadline(tournament, deadline)}."
+
+
+def format_deadline(tournament, deadline):
+    """``2026-11-03 18:30 (Europe/Berlin)``: the deadline in the tournament's own zone."""
+    from core.models import tournament_tz
+
+    local = timezone.localtime(deadline, tournament_tz(tournament))
+    return f"{local:%Y-%m-%d %H:%M} ({tournament.timezone})"
+
+
+def _validate_answers(config, document, request):
+    """Validate a POSTed answer set against ``config.blocks``. Returns ``(answers, file_uploads,
+    errors)``: ``answers`` is the new ``Submission.answers`` dict,
+    ``file_uploads`` maps ``question_id -> validated UploadedFile`` ready to
+    upsert, ``errors`` maps ``question_id -> [message, ...]``. When there are
+    errors, ``answers`` holds what was posted (sanitized, including the
+    rejected values) for re-rendering the form; it must not be saved."""
+    from documents.forms import DocumentFileUploadForm
+
+    existing_file_qids = set(document.files.values_list("question_id", flat=True))
+    answers = dict(document.answers)
+    file_uploads = {}
+    errors = {}
+
+    for block in config.blocks:
+        for question in block.get("questions", []):
+            qid = question["question_id"]
+            qtype = question["type"]
+            required = bool(question.get("required"))
+
+            if qtype == "explanationOnly":
+                continue
+
+            if qtype in DOCUMENT_FILE_QUESTION_TYPES:
+                upload = request.FILES.get(qid)
+                if upload is not None:
+                    file_form = DocumentFileUploadForm(
+                        files={"file": upload},
+                        question_type=qtype,
+                        formats=config.file_formats,
+                        max_mb=config.max_file_mb,
+                    )
+                    if file_form.is_valid():
+                        file_uploads[qid] = file_form.cleaned_data["file"]
+                    else:
+                        errors[qid] = list(file_form.errors.get("file", ["Invalid file."]))
+                elif required and qid not in existing_file_qids:
+                    errors[qid] = ["This file is required."]
+                continue
+
+            if qtype == "choice":
+                team = document.team
+                valid = {o["key"] for o in choice_options(question, team)}
+                picked = list(dict.fromkeys(k for k in request.POST.getlist(qid) if k))
+                if not picked:
+                    answers.pop(qid, None)
+                    # With no option to choose from there is nothing to require.
+                    if required and valid:
+                        errors[qid] = ["This field is required."]
+                    continue
+                answers[qid] = picked
+                limit = question.get("max_choices") or 1
+                if any(k not in valid for k in picked):
+                    errors[qid] = ["Select a valid option."]
+                elif len(picked) > limit:
+                    errors[qid] = [
+                        "Pick one."
+                        if limit == 1
+                        else f"Pick at most {limit} (you picked {len(picked)})."
+                    ]
+                continue
+
+            raw = (request.POST.get(qid) or "").strip()
+            if qtype == "input":
+                raw = sanitize_answer_html(raw)
+                # A blank rich-text editor still emits an empty wrapper
+                # tag (e.g. "<p><br></p>") -- required/blank checks below
+                # must key off the *visible* text, not raw markup.
+                text_only = strip_tags(raw).strip()
+            else:
+                text_only = raw
+
+            if not text_only:
+                answers.pop(qid, None)
+                if required:
+                    errors[qid] = ["This field is required."]
+                continue
+            # Keep the posted (sanitized) value even if a check below rejects
+            # it, so the 400 re-render does not lose the team's text.
+            answers[qid] = raw
+
+            max_len = question.get("max_length") or config.max_length
+            if max_len and len(text_only) > max_len:
+                errors[qid] = [f"Maximum length is {max_len} characters."]
+                continue
+
+            if qtype == "url":
+                try:
+                    URLValidator(schemes=["http", "https"])(raw)
+                except ValidationError:
+                    errors[qid] = ["Enter a full link starting with http:// or https://."]
+                continue
+            if qtype == "scale":
+                scale = question.get("scale") or {}
+                least, most = scale.get("least"), scale.get("most")
+                try:
+                    numeric = int(raw)
+                except ValueError:
+                    errors[qid] = ["Answer must be a whole number."]
+                    continue
+                if least is not None and most is not None and not (least <= numeric <= most):
+                    errors[qid] = [f"Answer must be between {least} and {most}."]
+                    continue
+                answers[qid] = numeric
+            elif qtype == "select":
+                valid_keys = {opt.get("key") for opt in question.get("options", [])}
+                if raw not in valid_keys:
+                    errors[qid] = ["Select a valid option."]
+                    continue
+            # "input" is stored as the sanitized rich text set above
+            # (static/js/rich_text_editor.js + core.richtext.sanitize_answer_html
+            # -- see that module's docstring for why server-side sanitization
+            # is mandatory here regardless of what the client editor's
+            # toolbar can produce).
+
+    return answers, file_uploads, errors
+
+
+def _upload_digest(upload):
+    """``(name, size, sha256)`` of an uploaded file; the file is left rewound."""
+    digest = hashlib.sha256()
+    upload.seek(0)
+    for chunk in upload.chunks():
+        digest.update(chunk)
+    upload.seek(0)
+    return upload.name, upload.size, digest.hexdigest()
+
+
+def _file_matches(stored, digest):
+    """Whether the kept ``SubmissionFile`` holds exactly the upload ``digest`` describes: the
+    name, the size, then (only for an equal size) the bytes."""
+    name, size, sha = digest
+    if stored.original_name != name:
+        return False
+    try:
+        if stored.file.size != size:
+            return False
+        check = hashlib.sha256()
+        with stored.file.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                check.update(chunk)
+    except OSError, ValueError:
+        return False
+    return check.hexdigest() == sha
+
+
+def _is_repeat_hand_in(document, answers, digests):
+    """Whether a POST repeats what is already saved: the same answers and, for every file
+    sent, the very file that is kept. Such a POST is a double submit (V4-9)."""
+    if not document.submitted_at or document.answers != answers:
+        return False
+    stored = {f.question_id: f for f in document.files.all()}
+    return all(qid in stored and _file_matches(stored[qid], d) for qid, d in digests.items())
+
+
+def _upload_digest(upload):
+    """``(name, size, sha256)`` of an uploaded file; the file is left rewound."""
+    digest = hashlib.sha256()
+    upload.seek(0)
+    for chunk in upload.chunks():
+        digest.update(chunk)
+    upload.seek(0)
+    return upload.name, upload.size, digest.hexdigest()
+
+
+def _file_matches(stored, digest):
+    """Whether the kept ``SubmissionFile`` holds exactly the upload ``digest`` describes: the
+    name, the size, then (only for an equal size) the bytes."""
+    name, size, sha = digest
+    if stored.original_name != name:
+        return False
+    try:
+        if stored.file.size != size:
+            return False
+        check = hashlib.sha256()
+        with stored.file.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                check.update(chunk)
+    except OSError, ValueError:
+        return False
+    return check.hexdigest() == sha
+
+
+def _is_repeat_hand_in(document, answers, digests):
+    """Whether a POST repeats what is already saved: the same answers and, for every file
+    sent, the very file that is kept. Such a POST is a double submit (V4-9)."""
+    if not document.submitted_at or document.answers != answers:
+        return False
+    stored = {f.question_id: f for f in document.files.all()}
+    return all(qid in stored and _file_matches(stored[qid], d) for qid, d in digests.items())
+
+
+def render_item_description(config, team, tournament):
+    """The document's description with every attached Cabinet file linked to the team's own
+    portal download."""
+    from django.utils.safestring import mark_safe
+
+    def swap(match):
+        return reverse(
+            "portal:cabinet_file",
+            kwargs={
+                "slug": tournament.slug,
+                "team_pk": team.pk,
+                "file_pk": int(match.group(1)),
+            },
+        )
+
+    return mark_safe(CABINET_LINK_RE.sub(swap, config.description or ""))
+
+
+class DocumentFormView(TeamPortalMixin, View):
+    """Team-facing document form. GET renders ``config.blocks`` with the team's current answers,
+    read-only (no form controls at all -- not a client-side ``disabled`` attribute) when not
+    editable. POST validates required/max_length/scale-range/select-membership server-side and
+    upserts file answers."""
+
+    template_name = "portal/document.html"
+
+    def _config(self):
+        return get_object_or_404(items_for_team(self.team, on=True), pk=self.kwargs["pk"])
+
+    def _portal_url(self, name):
+        kwargs = {
+            "slug": self.tournament.slug,
+            "team_pk": self.team.pk,
+            "pk": self.kwargs["pk"],
+        }
+        return reverse(name, kwargs=kwargs)
+
+    def _done_url(self):
+        return self._portal_url("portal:document")
+
+    def _document(self, config):
+        # The Submission row is made the first time the team's page is opened for writing.
+        if self.request.method != "POST" and self.tournament.is_archived:
+            # Archived: no writes, so no row. An unsaved default stands in (nothing submitted).
+            existing = Submission.objects.filter(team=self.team, document=config).first()
+            return existing or Submission(team=self.team, document=config)
+        document, _created = Submission.objects.get_or_create(team=self.team, document=config)
+        return document
+
+    def get(self, request, *args, **kwargs):
+        config = self._config()
+        document = self._document(config)
+        editable = not self.tournament.is_archived and (
+            self.staff_can(Cap.DOCS_CONFIGURE) or document.is_editable(config)
+        )
+        return self._render(request, config, document, editable=editable)
+
+    def post(self, request, *args, **kwargs):
+        config = self._config()
+        document = self._document(config)
+        staff = self.staff_can(Cap.DOCS_CONFIGURE)
+        if not staff and not document.is_editable(config):
+            return HttpResponseForbidden("This document submission is not currently editable.")
+
+        answers, file_uploads, errors = _validate_answers(config, document, request)
+        if not errors and not answers and not file_uploads and not document.files.exists():
+            # A completely blank form is not a hand-in: nothing is saved (an emptied form
+            # must not wipe an earlier hand-in either).
+            if document.submitted_at:
+                messages.info(
+                    request,
+                    "Nothing saved \u2013 the form was empty, so your earlier hand-in is kept.",
+                )
+            else:
+                messages.info(request, "Nothing entered yet \u2013 this hand-in is still missing.")
+            return redirect(self._done_url())
+        if errors:
+            return self._render(
+                request,
+                config,
+                document,
+                editable=True,
+                errors=errors,
+                answers=answers,
+                status=400,
+            )
+
+        # What each upload holds, worked out before any lock is taken (a movie is large).
+        digests = {qid: _upload_digest(upload) for qid, upload in file_uploads.items()}
+        return self._save(request, config, document, answers, file_uploads, digests, staff)
+
+    @locks_tournament
+    def _save(self, request, config, document, answers, file_uploads, digests, staff):
+        now = timezone.now()
+        deadline = document.deadline or config.default_deadline
+        marked_late = False
+        # A double click, or two tabs, queue here and the second sees the first's save.
+        document = Submission.objects.select_for_update().get(pk=document.pk)
+        if not staff and not document.is_editable(config, at=now):
+            # The deadline passed (or the row was closed) while the body was read.
+            return HttpResponseForbidden("This document submission is not currently editable.")
+        if _is_repeat_hand_in(document, answers, digests):
+            # The same hand-in again (a double submit): already saved, nothing to add.
+            late = document.late and document.is_late(config, at=now)
+            messages.success(
+                request,
+                saved_message(self.tournament, deadline, late, now, config.deadline_zone),
+            )
+            return redirect(self._done_url())
+        fields = ["answers", "submitted_at"]
+        if document.submitted_at and not document.versions.exists():
+            # A hand-in saved before versions were kept: keep it as the first version.
+            document.record_version(late=document.late, at=document.submitted_at)
+        # A hand-in after the deadline is accepted (``accept_late``) and marked late, with the
+        # host's penalty if any. Staff acting as the team are marked late too.
+        if document.is_late(config, at=now):
+            marked_late = True
+            document.late = True
+            document.penalty_percent = max(document.penalty_percent, config.late_penalty_percent)
+            fields += ["late", "penalty_percent"]
+        document.answers = answers
+        document.submitted_at = now
+        document.save(update_fields=fields)
+        stored = {f.question_id: f for f in document.files.all()}
+        for qid, upload in file_uploads.items():
+            if qid in stored and _file_matches(stored[qid], digests[qid]):
+                continue  # the very file already kept: no delete and re-create
+            SubmissionFile.objects.filter(submission=document, question_id=qid).delete()
+            upload.seek(0)
+            SubmissionFile.objects.create(
+                submission=document, question_id=qid, file=upload, original_name=upload.name
+            )
+        # Who saved it: staff acting as the team are named; a contact is the team (no name).
+        document.record_version(
+            saved_by=request.user if self.viewing_as_staff else None,
+            late=document.is_late(config, at=now),
+            at=now,
+        )
+        messages.success(
+            request,
+            saved_message(self.tournament, deadline, marked_late, now, config.deadline_zone),
+        )
+        return redirect(self._done_url())
+
+    def _render(
+        self, request, config, document, *, editable, errors=None, answers=None, status=200
+    ):
+        if not document.is_editable(config) and document.is_late(config):
+            # Shut for teams since the deadline passed; staff still edit (View as team banner).
+            self.note_closed_for_teams(document.deadline or config.default_deadline)
+        return render(
+            request,
+            self.template_name,
+            self.portal_context(
+                config=config,
+                document=document,
+                editable=editable,
+                upload_image_url=self._portal_url("portal:document_upload_image"),
+                past_deadline=document.is_late(config),
+                blocks=render_blocks(config, document, errors=errors, answers=answers),
+                description_html=render_item_description(config, self.team, self.tournament),
+            ),
+            status=status,
+        )
+
+
+class AnswerImageUploadView(TeamPortalMixin, View):
+    """POST-only endpoint the rich-text editor's image button calls to upload one inline image
+    for an ``input`` answer. Same portal gate as ``DocumentFormView`` and the upload rules of a
+    ``picture`` question; returns ``{"url": ...}``, the ``documents:answer_image`` path keyed by
+    the image's ``access_key``."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        from documents.forms import AnswerImageUploadForm
+
+        config = items_for_team(self.team, on=True).filter(pk=self.kwargs["pk"]).first()
+        if config is None:
+            return JsonResponse({"error": "Document submission is not enabled."}, status=404)
+        document, _created = Submission.objects.get_or_create(team=self.team, document=config)
+        if not self.staff_can(Cap.DOCS_CONFIGURE) and not document.is_editable(config):
+            return JsonResponse(
+                {"error": "This document submission is not currently editable."}, status=403
+            )
+        question_id = (request.POST.get("question_id") or "").strip()
+        valid_qids = {
+            question["question_id"]
+            for block in config.blocks
+            for question in block.get("questions", [])
+            if question.get("type") == "input"
+        }
+        if question_id not in valid_qids:
+            return JsonResponse({"error": "Unknown question."}, status=400)
+
+        form = AnswerImageUploadForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return JsonResponse({"error": " ".join(form.errors.get("file", []))}, status=400)
+
+        image = SubmissionImage.objects.create(
+            submission=document, question_id=question_id, file=form.cleaned_data["file"]
+        )
+        url = reverse(
+            "documents:answer_image",
+            kwargs={"slug": self.tournament.slug, "key": image.access_key},
+        )
+        return JsonResponse({"url": url})

@@ -69,7 +69,7 @@ class Sport:
 
 
 def _document_tools(sport: str) -> tuple[Tool, ...]:
-    """Documents and the Cabinet: one page each for every sport, opened for this sport."""
+    """Documents, the Cabinet and Surveys: one page each for every sport, opened for this sport."""
     return (
         Tool(
             "Documents",
@@ -88,6 +88,15 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
             ("cabinet:",),
             Cap.TEAM_RESOURCES,
             filter_key=sport_key(CABINET_LIST, sport),
+            query=f"?sport={sport}",
+        ),
+        Tool(
+            "Surveys",
+            "📋",
+            "Questionnaires teams answer from their portal.",
+            "surveys:list",
+            ("surveys:",),
+            Cap.TEAM_RESOURCES,
             query=f"?sport={sport}",
         ),
     )
@@ -312,7 +321,7 @@ def sport_tree(
             on_stage_page = league.nav_current and view_name in STAGE_PAGES
             for stage in league.nav_stages:
                 stage.nav_active = on_stage_page and stage.pk == stage_pk
-        # A page of a shared app (documents) marks only its own league's sport.
+        # A page of a shared app (documents, cabinet, surveys) marks only its own league's sport.
         own_page = current_league is None or current_league.league_type == sport.key
         tools = tool_links(
             sport,

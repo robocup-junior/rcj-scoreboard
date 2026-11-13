@@ -1,8 +1,55 @@
-"""Template helpers for the Documents pages."""
+"""Template helpers for the Documents pages and the team portal's document cards."""
 
 from django import template
 
 register = template.Library()
+
+
+@register.filter(name="team_documents")
+def team_documents(team):
+    """The documents of the team's league that are on (required or optional), each with the
+    team's hand-in state, for the portal home."""
+    from django.urls import reverse
+    from django.utils import timezone
+
+    from documents.models import Document, Submission, items_for_team
+
+    configs = list(items_for_team(team, on=True))
+    if not configs:
+        return []
+    documents = {
+        d.document_id: d
+        for d in Submission.objects.filter(team=team, document__in=configs).exclude(
+            submitted_at=None
+        )
+    }
+    now = timezone.now()
+    rows = []
+    for config in configs:
+        document = documents.get(config.pk)
+        deadline = (document.deadline if document else None) or config.default_deadline
+        state = ("late" if document.late else "submitted") if document else "missing"
+        rows.append(
+            {
+                "config": config,
+                "document": document,
+                "state": state,
+                "deadline": deadline,
+                "overdue": bool(deadline) and deadline < now,
+                "closed": bool(deadline)
+                and deadline < now
+                and config.late_policy == Document.LatePolicy.CLOSED,
+                "url": reverse(
+                    "portal:document",
+                    kwargs={
+                        "slug": team.league.tournament.slug,
+                        "team_pk": team.pk,
+                        "pk": config.pk,
+                    },
+                ),
+            }
+        )
+    return rows
 
 
 @register.simple_tag(name="deadline_label")

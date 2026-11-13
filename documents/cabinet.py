@@ -3,12 +3,13 @@
 Folders: per league (every team of the league reads it), per team (only that team), per sport
 (every team of the sport) and Everyone (hosts only). Staff manage them with
 ``Cap.TEAM_RESOURCES`` (hosts, and each sport's committee in its own leagues). Uploads have
-size limits, and a ``post_delete`` signal removes the stored file.
+size limits, and a ``post_delete`` signal removes the stored file. A team reads what it can see
+read-only in its portal (the bottom of this module).
 """
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count
+from django.db.models import Count, Prefetch, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.functional import cached_property
@@ -29,7 +30,8 @@ from core.saved_filters import (
 )
 from core.sports import CABINET_LIST
 from documents.forms import CabinetFileUploadForm
-from documents.models import CabinetFile
+from documents.models import CabinetFile, items_for_team
+from documents.portal import TeamPortalMixin
 from documents.scope import leagues_for
 
 
@@ -305,4 +307,53 @@ class CabinetServeView(CabinetCapabilityMixin, View):
             self.require_sport_access(cabinet_file.sport)
         elif not self.can_use_everyone():
             raise PermissionDenied("Only hosts manage the Everyone cabinet folder.")
+        return _file_response(cabinet_file)
+
+
+# ---------------------------------------------------------------------------
+# Team portal (read-only)
+# ---------------------------------------------------------------------------
+
+
+def _wide_folders(team):
+    """The Everyone folder and the team's sport folder of the team's tournament."""
+    return Q(tournament_id=team.league.tournament_id, league=None, team=None, sport="") | Q(
+        tournament_id=team.league.tournament_id,
+        league=None,
+        team=None,
+        sport=team.league.league_type,
+    )
+
+
+def team_cabinet_files(team):
+    """The Cabinet files ``team`` can see: its own folder, its league's, its sport's and Everyone."""
+    return CabinetFile.objects.filter(Q(league=team.league) | Q(team=team) | _wide_folders(team))
+
+
+class TeamCabinetView(TeamPortalMixin, View):
+    """Read-only merged listing of every folder the team can see."""
+
+    template_name = "portal/cabinet.html"
+
+    def get(self, request, *args, **kwargs):
+        files = (
+            team_cabinet_files(self.team)
+            .select_related("league", "team")
+            .prefetch_related(
+                Prefetch(
+                    "linked_by_items",
+                    queryset=items_for_team(self.team, on=True),
+                    to_attr="team_items",
+                )
+            )
+        )
+        return render(request, self.template_name, self.portal_context(files=files))
+
+
+class TeamCabinetDownloadView(TeamPortalMixin, View):
+    """Portal-scoped download: streams a Cabinet file only if it is in the team's own folder,
+    its league's folder, the Everyone folder or its sport's folder (what the portal lists)."""
+
+    def get(self, request, *args, **kwargs):
+        cabinet_file = get_object_or_404(team_cabinet_files(self.team), pk=kwargs["file_pk"])
         return _file_response(cabinet_file)
