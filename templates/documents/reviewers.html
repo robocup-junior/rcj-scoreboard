@@ -1,15 +1,16 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
+{% block page_title %}Reviewers · Documents · {% endblock %}
 {% block tournament_heading %}Documents{% endblock %}
 
 {% block tournament_content %}
-{% include "documents/_tabs.html" %}
+{% page_tabs tabs label="Documents" %}
 
 {% include "_saved_filter_bar.html" with controls="documents/_reviewers_controls.html" live=1 %}
 
-<section class="panel mb-3" aria-labelledby="assign-title">
-  <div class="panel-head"><div class="panel-title" id="assign-title">Assign reviewers{% if document %} <span class="muted">&middot; {{ document.league.abbrev }} &middot; {{ document.name }}</span>{% endif %}</div></div>
-  <div class="panel-body">
+{% card title="Assign reviewers" id="assign" %}
+  {% if document %}{% card_pills %}<span class="muted">{{ document.league.abbrev }} &middot; {{ document.name }}</span>{% endcard_pills %}{% endif %}
     {% if not documents %}
       <div class="panel-empty" id="assign-help">No document has a rubric yet. Add one in the document's settings, then assign reviewers here.</div>
     {% elif not document %}
@@ -47,13 +48,11 @@
         <span class="muted">Auto-assign proposes at least 3 reviewers per team, by the time each offered. Nothing is saved until you confirm.</span>
       </form>
     {% endif %}
-  </div>
-</section>
+{% endcard %}
 
 {% if proposal %}
-<section class="panel mb-3" aria-labelledby="proposal-title">
-  <div class="panel-head"><div class="panel-title" id="proposal-title">Auto-assign proposal <span class="muted">&middot; {{ proposal.config.league.abbrev }} &middot; {{ proposal.config.name }}</span></div></div>
-  <div class="panel-body">
+{% card title="Auto-assign proposal" id="proposal" %}
+  {% card_pills %}<span class="muted">{{ proposal.config.league.abbrev }} &middot; {{ proposal.config.name }}</span>{% endcard_pills %}
     {% if proposal.reviewers %}
       <div class="table-wrap mb-3">
         <table class="table table-sm" aria-label="Auto-assign proposal">
@@ -95,13 +94,10 @@
       </form>
       <a class="btn btn-outline-secondary" href="{% url 'documents:reviewers' slug=tournament.slug %}?document={{ proposal.config.pk }}">Cancel</a>
     </div>
-  </div>
-</section>
+{% endcard %}
 {% endif %}
 
-<section class="panel mb-3" aria-labelledby="assigned-title">
-  <div class="panel-head"><div class="panel-title" id="assigned-title">Who reviews which team <span class="muted">&middot; {{ assignments|length }}</span></div></div>
-  <div class="panel-body">
+{% card title="Who reviews which team" count=assignments|length id="assigned" %}
     {% if assignments %}
       <div class="table-wrap">
         <table class="table table-sm" aria-label="Review assignments">
@@ -143,22 +139,20 @@
         </table>
       </div>
     {% else %}
-      <div class="panel-empty">No assignments yet.</div>
+      {% card_empty "No assignments yet." %}
     {% endif %}
-  </div>
-</section>
+{% endcard %}
 {% if can_set_rules and not tournament.is_archived %}
-<form method="post" class="panel mt-3">
+{% card title="Reviewer conflicts of interest" %}
+<form method="post">
   {% csrf_token %}
   <input type="hidden" name="action" value="rules">
-  <div class="panel-head"><div class="panel-title">Reviewer conflicts of interest</div></div>
-  <div class="panel-body">
     <p class="muted">A reviewer never sees, scores or opens the files of a team they have a conflict with. A host can still assign them to one team on purpose and confirm it.</p>
     {% for key, text, on in conflict_rules %}
       <label class="d-block"><input type="checkbox" name="rules" value="{{ key }}"{% if on %} checked{% endif %}> {{ text }}</label>
     {% endfor %}
     <button type="submit" class="btn btn-primary mt-2">Save</button>
-  </div>
 </form>
+{% endcard %}
 {% endif %}
 {% endblock %}

@@ -27,7 +27,7 @@
   }
 
   // A failed save reopens on the first tab with an error: make the URL say so.
-  const shown = document.querySelector('nav.doc-tabs[data-tabs="panels"] a[data-tab][aria-current]');
+  const shown = document.querySelector('nav.page-tabs[data-tabs="panels"] a[data-tab][aria-current]');
   if (shown) {
     const url = new URL(location.href);
     if ((url.searchParams.get("tab") || "general") !== shown.dataset.tab) {
@@ -37,7 +37,7 @@
   }
 
   document.addEventListener("click", function (event) {
-    const link = event.target.closest('nav.doc-tabs[data-tabs="panels"] a[data-tab]');
+    const link = event.target.closest('nav.page-tabs[data-tabs="panels"] a[data-tab]');
     if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (show(link.closest("nav"), link.dataset.tab)) event.preventDefault();
   });
@@ -48,7 +48,7 @@
     if (!link) return;
     const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
     const panel = target && target.closest("[data-tab-general],[data-tab-blocks],[data-tab-rubric]");
-    const nav = document.querySelector('nav.doc-tabs[data-tabs="panels"]');
+    const nav = document.querySelector('nav.page-tabs[data-tabs="panels"]');
     if (panel && nav && panel.hidden) {
       const key = panel.getAttributeNames().find(function (n) { return n.indexOf("data-tab-") === 0; }).slice(9);
       show(nav, key);

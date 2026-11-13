@@ -90,7 +90,7 @@ def test_team_without_reviews_shows_zero_not_reviewed(host, tournament, league, 
 def test_league_without_counting_document_message(host, tournament, league, teams, client):
     _document(league, "Notes", None, {}, counts=False)
     html = client.get(_url(tournament)).content.decode()
-    assert "No document counts toward the ranking in this league." in html
+    assert "No document counts toward the ranking in:" in html and league.abbrev in html
 
 
 def test_ranking_with_bad_weights_shows_problem(host, tournament, league, teams, client):

@@ -1,7 +1,8 @@
 {# The templates of one library (site or tournament). Needs: types [(type, edit_url)], type_scope; library, is_site_admin and archived on the tournament page. #}
+{% load ui %}
 {% if type_scope %}
-<div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">Library <span class="muted">&middot; {{ library|length }}</span></div></div>
+{% card title="Library" count=library|length flush=True %}
+  <p class="card-intro">Templates are starting points. Copy a library template to this tournament, edit the copy, and add documents from it. Nothing changes by itself: editing a library template never changes a copy, and editing a copy never changes a document. Use "Update from library" on a copy, or "Update from template" on a document, to pull the new version in.</p>
   {% if library %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Template library">
@@ -32,12 +33,12 @@
       </tbody>
     </table>
   </div>
-  {% else %}<div class="panel-empty">The site library is empty.</div>{% endif %}
-</div>
+  {% else %}{% card_empty "The site library is empty." %}{% endif %}
+{% endcard %}
 {% endif %}
 
-<div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">{% if type_scope %}This tournament's templates{% else %}Site library{% endif %} <span class="muted">&middot; {{ types|length }}</span></div></div>
+{% card title=type_scope|yesno:"This tournament's templates,Site library" count=types|length flush=True %}
+  {% if not type_scope %}<p class="card-intro">The site library (superusers only). Hosts copy templates into their tournament and edit the copies; editing a template here never changes a copy or a document.</p>{% endif %}
   {% if types %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Document templates">
@@ -56,21 +57,22 @@
       </tbody>
     </table>
   </div>
-  {% else %}<div class="panel-empty">No templates yet.</div>{% endif %}
-</div>
+  {% else %}{% card_empty "No templates yet." %}{% endif %}
+{% endcard %}
 
 {% if not archived %}
-<form method="post" class="d-flex flex-wrap gap-2 align-items-end mb-3" aria-label="New template">{% csrf_token %}
-  <div><label class="form-label" for="new-type-name">New template</label>
+{% card title="New template" %}
+<form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
+  <div><label class="form-label" for="new-type-name">Name</label>
     <input type="text" class="form-control" id="new-type-name" name="name" maxlength="120" placeholder="Name"></div>
   <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
 </form>
+{% endcard %}
 {% endif %}
 
 {% if not type_scope %}
-<div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">Import and export</div></div>
-  <div class="panel-body d-flex flex-wrap gap-3 align-items-end">
+{% card title="Import and export" %}
+  <div class="d-flex flex-wrap gap-3 align-items-end">
     <a class="btn btn-outline-secondary btn-field" href="{% url 'documents:types_export' %}">Export the library</a>
     <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end" aria-label="Import templates">{% csrf_token %}
       <input type="hidden" name="action" value="import">
@@ -79,6 +81,6 @@
       <button type="submit" class="btn btn-outline-secondary btn-field">Import</button>
     </form>
   </div>
-  <div class="panel-body muted">An import adds new templates and updates the ones with the same name, year and audience. Tournament copies and documents are never changed.</div>
-</div>
+  <p class="muted mt-3 mb-0">An import adds new templates and updates the ones with the same name, year and audience. Tournament copies and documents are never changed.</p>
+{% endcard %}
 {% endif %}

@@ -1,21 +1,20 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz document_tags %}
+{% load tz document_tags ui %}
 
-{% block tournament_heading %}Status{% endblock %}
+{% block page_title %}Status · Documents · {% endblock %}
+{% block tournament_heading %}Documents{% endblock %}
 
 {% block tournament_content %}
-{% include "documents/_tabs.html" %}
-<p class="muted">One row per team and document, including the ones not handed in yet. Tick teams to message them.</p>
+{% page_tabs tabs label="Documents" %}
 
 {% include "_saved_filter_bar.html" with controls="documents/_status_controls.html" other_raw=other_raw live=1 %}
 
-<form method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}" data-status-selection>
-  <input type="hidden" name="purpose" value="handin_reminder">
-  {% if can_mail and not tournament.is_archived %}
-  <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-    <button type="submit" class="btn btn-sm btn-outline-secondary">Message the selected teams</button>
-  </div>
-  {% endif %}
+{% card title="Hand-ins" count=rows|length flush=True %}
+  {% if can_mail and not tournament.is_archived %}{% card_actions %}<button type="submit" form="status-form" class="btn btn-sm btn-outline-secondary">Message the selected teams</button>{% endcard_actions %}{% endif %}
+  <p class="card-intro">One row per team and document, including the ones not handed in yet. Tick teams to message them.</p>
+  <form id="status-form" method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}" data-status-selection>
+    <input type="hidden" name="purpose" value="handin_reminder">
+  </form>
   {% if rows %}
   <div class="table-responsive">
     <table class="table table-sm" aria-label="Hand-ins">
@@ -23,7 +22,7 @@
       <tbody>
       {% for row in rows %}
         <tr>
-          <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" aria-label="Message {{ row.team.name }}"></td>
+          <td><input type="checkbox" name="teams" value="{{ row.team.pk }}" form="status-form" aria-label="Message {{ row.team.name }}"></td>
           <td>{{ row.team.name }}</td>
           <td>{{ row.team.league.abbrev }}</td>
           <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
@@ -50,19 +49,16 @@
     </table>
   </div>
   {% else %}
-    <p class="muted">No rows match these filters.</p>
+    {% card_empty "No rows match these filters." %}
   {% endif %}
-</form>
-
-<p class="muted mt-4">What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.</p>
+{% endcard %}
 
 {% include "_saved_filter_bar.html" with controls="documents/_reviewer_status_controls.html" state=r_bar.state chips=r_bar.chips count_label=r_bar.count_label other_raw=r_other_raw live=1 %}
 
-{% if remind_reviewers_url and not tournament.is_archived %}
-  <p class="mb-2"><a class="btn btn-sm btn-outline-secondary" href="{{ remind_reviewers_url }}">Remind reviewers</a></p>
-{% endif %}
-
-{% if reviewer_table %}
+{% card title="Reviewers" count=reviewer_table|length flush=True %}
+  {% if remind_reviewers_url and not tournament.is_archived %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{{ remind_reviewers_url }}">Remind reviewers</a>{% endcard_actions %}{% endif %}
+  <p class="card-intro">What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.</p>
+  {% if reviewer_table %}
   <div class="table-responsive">
     <table class="table table-sm" aria-label="Reviewer completion status">
       <thead>
@@ -87,7 +83,8 @@
       </tbody>
     </table>
   </div>
-{% else %}
-  <p class="muted">No reviewers match these filters.</p>
-{% endif %}
+  {% else %}
+    {% card_empty "No reviewers match these filters." %}
+  {% endif %}
+{% endcard %}
 {% endblock %}

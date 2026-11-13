@@ -1,5 +1,0 @@
-{# The tab bar of the Documents area. Needs: tabs (documents.hub.documents_tabs). #}
-{# tabs_mode: "pages" (default; tab_swap.js swaps the page in without a reload) or "panels" (the editors; editor_tabs.js shows one panel of the same page). #}
-<nav class="doc-tabs mb-3" aria-label="{{ tabs_label|default:"Documents" }}" data-tabs="{{ tabs_mode|default:"pages" }}">
-  {% for tab in tabs %}<a class="doc-tab{% if tab.active %} active{% endif %}" href="{{ tab.url }}"{% if tabs_mode == "panels" %} data-tab="{{ tab.key }}"{% endif %}{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}
-</nav>

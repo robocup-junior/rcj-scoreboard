@@ -2,13 +2,7 @@
 
 from django.urls import reverse
 
-
-def _tabs(active, entries):
-    return [
-        {"key": key, "label": label, "url": url, "active": key == active}
-        for key, label, url in entries
-        if url
-    ]
+from core.ui import tab_list
 
 
 def editor_tab(requested, *, form=None, blocks_field="", rubric_errors=()):
@@ -36,7 +30,7 @@ def document_tabs(config, tournament, active):
 
 
 def editor_tabs(url, active):
-    return _tabs(
+    return tab_list(
         active,
         [
             ("general", "General", url),

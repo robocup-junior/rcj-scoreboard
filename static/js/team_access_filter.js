@@ -13,7 +13,7 @@
   if (rows.length === 0) return;
 
   var emptyRow = document.getElementById("team-filter-empty");
-  var countEl = document.getElementById("team-filter-count");
+  var countEl = document.querySelector("#team-access [data-card-count]");
   var total = rows.length;
 
   function apply() {

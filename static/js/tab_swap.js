@@ -6,7 +6,7 @@
 // or non-HTML answer, a page without a matching region such as a login page, a network error)
 // falls back to a normal navigation to the same URL.
 //
-// 1. Tabs: a click on a link of a nav.doc-tabs[data-tabs="pages"] pushes the URL and scrolls to
+// 1. Tabs: a click on a link of a nav.page-tabs[data-tabs="pages"] pushes the URL and scrolls to
 //    the top. Back/Forward swap the same way.
 // 2. Filters: a GET form marked [data-saved-filter], [data-auto-submit] or [data-filter-swap], or
 //    holding a pick list popover, that submits to its own page is fetched and swapped, and the URL
@@ -122,7 +122,7 @@
     if (snap) {
       restore(node, snap, sent);
     } else {
-      var active = node.querySelector('nav.doc-tabs[data-tabs="pages"] a[aria-current]');
+      var active = node.querySelector('nav.page-tabs[data-tabs="pages"] a[aria-current]');
       if (active) active.focus({ preventScroll: true });
     }
   }
@@ -173,7 +173,7 @@
 
   document.addEventListener("click", function (event) {
     if (event.defaultPrevented || !plain(event)) return;
-    var link = event.target.closest('nav.doc-tabs[data-tabs="pages"] a[href], a[data-filter-swap][href]');
+    var link = event.target.closest('nav.page-tabs[data-tabs="pages"] a[href], a[data-filter-swap][href]');
     if (!link || link.target || link.hasAttribute("download")) return;
     var url = new URL(link.href, location.href);
     if (url.origin !== location.origin) return;
@@ -214,7 +214,7 @@
   });
 
   // The first page of a run of swaps is a history entry that must be swappable back to.
-  if (document.querySelector('nav.doc-tabs[data-tabs="pages"]')) {
+  if (document.querySelector('nav.page-tabs[data-tabs="pages"]')) {
     history.replaceState({ tabSwap: true }, "", location.href);
   }
 

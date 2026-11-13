@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -8,7 +9,7 @@
 {% block tournament_heading %}Documents{% endblock %}
 
 {% block tournament_content %}
-{% include "documents/_tabs.html" %}
+{% page_tabs tabs label="Documents" %}
 <div class="alert alert-danger" role="alert">
   <p class="mb-1"><strong>Replaces {{ replaced|length }} deadline{{ replaced|length|pluralize }}:</strong></p>
   <ul class="mb-0">

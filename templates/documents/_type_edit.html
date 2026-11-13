@@ -1,8 +1,8 @@
 {# The template edit page: the document settings page's form and block builder, without the deadline date and the league scope. Needs: form, form_fields, builder_blocks, raw_blocks_json, seed, raw_rubric_json, rubric_errors, points, list_url, doc_type. #}
-{% load static %}
+{% load static ui %}
 {{ builder_blocks|json_script:"blocks-data" }}
 <p class="muted">Editing this template never changes a document that was made from it.</p>
-{% include "documents/_tabs.html" with tabs=editor_tabs tabs_label="Template editor" tabs_mode="panels" %}
+{% page_tabs editor_tabs label="Template editor" mode="panels" %}
 <div class="panel mb-3">
   <div class="panel-head"><div class="panel-title">Settings</div></div>
   <div class="panel-body">
