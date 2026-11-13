@@ -11,7 +11,19 @@
   data-editable="{% if editable %}1{% else %}0{% endif %}"
   data-answer-url="{{ answer_url }}"
   data-setting-url="{{ autosave_setting_url }}"
-  data-delay="{{ autosave_seconds }}">
+  data-delay="{{ autosave_seconds }}"
+  data-name="{{ config.name }}"
+  data-submit-url="{{ submit_url }}"
+  data-share-url="{{ share_url }}"
+  data-status="{{ status.key }}"
+  data-submitted-at="{{ document.submitted_at|default_if_none:''|date:'c' }}"
+  data-deadline="{{ deadline_iso }}"
+  data-server-now="{{ server_now_iso }}"
+  data-late-policy="{{ config.late_policy }}"
+  data-penalty="{{ config.late_penalty_percent }}"
+  data-closes-at-deadline="{% if closes_at_deadline %}1{% else %}0{% endif %}">
+
+  <div class="portal-deadline-banner" data-deadline-banner role="alert" hidden></div>
 
   <div class="panel portal-form-intro">
     <div class="panel-head">
@@ -197,8 +209,22 @@
     </div>
   </div>
 
+  <div class="panel portal-copybox" data-copy-box hidden>
+    <div class="panel-head"><div class="panel-title">Answers that were not saved</div></div>
+    <div class="panel-body">
+      <p class="muted">The form closed before these answers were saved. Copy them before you leave this page.</p>
+      <div data-copy-slot></div>
+    </div>
+  </div>
+
   <div class="portal-bar" data-bar>
     <span class="portal-save" data-save-status role="status" aria-live="polite">{% if editable %}Changes are saved as you go.{% else %}Read-only.{% endif %}</span>
+    <span class="portal-submitted muted" data-submitted-note></span>
+    <label class="form-check form-switch portal-share" title="Share this hand-in with the other teams of the tournament">
+      <input class="form-check-input" type="checkbox" role="switch" data-share{% if document.public %} checked{% endif %}{% if tournament.is_archived %} disabled{% endif %}>
+      <span class="form-check-label">Share with other teams</span>
+    </label>
+    <span class="portal-share-note text-danger" data-share-note role="alert" hidden></span>
     {% if editable %}
       <label class="portal-delay">Autosave
         <select class="form-select form-select-sm" data-autosave-delay aria-label="Autosave delay">
@@ -206,7 +232,7 @@
         </select>
       </label>
     {% endif %}
-    <button type="button" class="btn btn-primary portal-submit" data-submit-button disabled>Submit&hellip;</button>
+    <button type="button" class="btn btn-primary portal-submit" data-submit-button{% if not editable %} disabled{% endif %}>Submit&hellip;</button>
   </div>
 </div>
 
@@ -214,4 +240,5 @@
 <script src="{% static 'js/rich_text_editor.js' %}"></script>
 <script src="{% static 'js/portal_upload.js' %}"></script>
 <script src="{% static 'js/portal_form.js' %}"></script>
+<script src="{% static 'js/portal_submit.js' %}"></script>
 {% endblock %}

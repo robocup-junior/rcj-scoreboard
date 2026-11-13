@@ -125,7 +125,7 @@
       return q.promise;
     }
 
-    return {
+    const api = {
       /** The value and revision the page was loaded with. */
       init: function (qid, value, revision) {
         const q = record(qid);
@@ -161,25 +161,69 @@
         if (q.rejected !== null && sameValue(q.rejected, q.value)) return Promise.resolve();
         return save(qid);
       },
+      // Safe to pass around unbound (the page hands `saver.flushAll` on).
       flushAll: function () {
         return Promise.all(Object.keys(questions).map(function (qid) {
-          return this.flush(qid);
-        }, this));
+          return api.flush(qid);
+        }));
       },
       /** Something is unsaved or failed. */
       pending: function () {
         return summary() !== "saved";
       },
       isStopped: function () { return stopped; },
+      /** What was last saved for the question (or loaded with the page). */
+      savedValue: function (qid) { return record(qid).saved; },
+      /** No more saves, no timers: the page closed. A save already on its way still finishes. */
+      stop: function () {
+        stopped = true;
+        Object.keys(questions).forEach(function (qid) { clearTimer(questions[qid]); });
+      },
     };
+    return api;
+  }
+
+  /** The text of an answer's HTML (tags dropped, entities read), blocks kept apart by a space. */
+  function plainText(value) {
+    const html = String(value === null || value === undefined ? "" : value)
+      .replace(/<\/(p|div|li|h[1-6]|blockquote)>|<br\s*\/?>/gi, " $&");
+    let text;
+    if (typeof DOMParser !== "undefined") {
+      text = new DOMParser().parseFromString(html, "text/html").body.textContent;
+    } else {
+      text = html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+    }
+    return text.replace(/\s+/g, " ").trim();
   }
 
   function preview(value) {
     if (Array.isArray(value)) return value.length + " selected";
-    const text = String(value === null || value === undefined ? "" : value)
-      .replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const text = plainText(value);
     if (!text) return "(empty)";
     return text.length > 140 ? text.slice(0, 140) + "…" : text;
+  }
+
+  /** The copy box's text: "Title" then the answer, one blank line between questions. */
+  function formatUnsaved(items) {
+    return items.map(function (item) { return item.title + "\n" + item.text; }).join("\n\n");
+  }
+
+  /**
+   * The page closing (the deadline passed, or the server refused a save): the unsaved answers are
+   * read first, then autosave stops and the page goes read-only, then the copy box shows them.
+   * options.collect() -> [{title, text}]; stop(); lock(); showCopy(text, count).
+   */
+  function createCloser(options) {
+    let closed = false;
+    return function () {
+      if (closed) return;
+      closed = true;
+      const items = options.collect();
+      options.stop();
+      options.lock();
+      options.showCopy(formatUnsaved(items), items.length);
+    };
   }
 
   function clockTime(iso) {
@@ -353,24 +397,28 @@
       else setStatus("saved", lastSaved ? "✓ Saved " + lastSaved : "Changes are saved as you go.");
     }
 
+    // Options are shown by their label, not their key.
+    function optionLabels(card, value) {
+      const labelOf = function (key) {
+        const chip = card.querySelector('.portal-chip[data-value="' + key + '"]');
+        if (chip) return chip.textContent.trim();
+        const opt = card.querySelector('select[data-widget=dropdown] option[value="' + key + '"]');
+        if (opt) return opt.textContent.trim();
+        const pick = card.querySelector('[data-widget=picker] input[value="' + key + '"]');
+        return pick ? pick.parentNode.textContent.trim() : String(key);
+      };
+      return (Array.isArray(value) ? value : [value]).map(labelOf).join(", ");
+    }
+
     // ---- notes
     const notes = createNotes({
       doc: document,
       noteFor: function (qid) { return byId[qid] && byId[qid].querySelector("[data-note]"); },
       describe: function (qid, value) {
-        // Options are shown by their label, not their key.
         const card = byId[qid];
-        const labelOf = function (key) {
-          const chip = card.querySelector('.portal-chip[data-value="' + key + '"]');
-          if (chip) return chip.textContent.trim();
-          const opt = card.querySelector('select[data-widget=dropdown] option[value="' + key + '"]');
-          if (opt) return opt.textContent.trim();
-          const pick = card.querySelector('[data-widget=picker] input[value="' + key + '"]');
-          return pick ? pick.parentNode.textContent.trim() : String(key);
-        };
         if (value === null || value === undefined || value === "") return "(empty)";
         if (card.dataset.type === "input" || card.dataset.type === "url") return preview(value);
-        return (Array.isArray(value) ? value : [value]).map(labelOf).join(", ");
+        return optionLabels(card, value);
       },
       useTheirs: function (qid, value) {
         // Setting the widget fires its own change event, which saves it.
@@ -380,7 +428,7 @@
 
     function lock(message) {
       form.classList.add("is-closed");
-      form.querySelectorAll("button[data-value], [data-widget=upload] button, select, input").forEach(function (el) { el.disabled = true; });
+      form.querySelectorAll("button[data-value], [data-widget=upload] button, select, input:not([data-share])").forEach(function (el) { el.disabled = true; });
       form.querySelectorAll("textarea").forEach(function (area) { if (area._quill) area._quill.enable(false); });
       if (submitButton) submitButton.disabled = true;
       setStatus("failed", "⚠ " + message + " Your unsaved text stays on screen so you can copy it.");
@@ -413,15 +461,57 @@
           lastSaved = clockTime(data.saved_at);
           byId[qid].dataset.revision = data.revision;
           setAnswered(byId[qid], !isBlank(widgetValue(byId[qid])));
+          form.dispatchEvent(new CustomEvent("portal:draft-saved"));
         },
         conflict: function (qid, data) { notes.conflict(qid, data); },
         error: function (qid, message) { notes.error(qid, message); },
-        refused: lock,
+        refused: closePage,
       },
     });
+
+    // The answers on screen the server does not have: what the copy box keeps.
+    function unsavedAnswers() {
+      const items = [];
+      cards.forEach(function (card) {
+        if (card.querySelector("[data-widget=upload]")) return; // a file is stored when it is uploaded
+        const value = widgetValue(card);
+        if (sameValue(value, saver.savedValue(card.dataset.questionId))) return;
+        if (isBlank(value)) return;
+        const type = card.dataset.type;
+        items.push({
+          title: card.querySelector(".form-label").textContent.replace(/\s*\*\s*$/, "").trim(),
+          text: type === "input" ? plainText(value) : type === "url" ? String(value) : optionLabels(card, value),
+        });
+      });
+      return items;
+    }
+
+    let closeMessage = "This document is closed.";
+    const closer = createCloser({
+      collect: unsavedAnswers,
+      stop: function () { saver.stop(); },
+      lock: function () { lock(closeMessage); },
+      showCopy: function (text) {
+        const box = form.querySelector("[data-copy-box]");
+        if (!box || !text) return;
+        const area = document.createElement("textarea");
+        area.className = "form-control";
+        area.rows = 8;
+        area.readOnly = true;
+        area.value = text;
+        area.setAttribute("aria-label", "Answers that were not saved");
+        box.querySelector("[data-copy-slot]").replaceChildren(area);
+        box.hidden = false;
+        box.scrollIntoView({ block: "center" });
+      },
+    });
+    function closePage(message) {
+      if (message) closeMessage = message;
+      closer();
+    }
     if (!editable) {
       refreshAllBlocks();
-      return { flushAll: function () { return Promise.resolve(); }, pending: function () { return false; } };
+      return { flushAll: function () { return Promise.resolve(); }, pending: function () { return false; }, close: function () {} };
     }
 
     function refreshAllBlocks() {
@@ -580,10 +670,13 @@
     });
 
     refreshAllBlocks();
-    return { flushAll: saver.flushAll, pending: saver.pending };
+    return { flushAll: saver.flushAll, pending: saver.pending, close: closePage };
   }
 
-  const api = { createAutosave: createAutosave, createNotes: createNotes, init: init };
+  const api = {
+    createAutosave: createAutosave, createNotes: createNotes, createCloser: createCloser,
+    formatUnsaved: formatUnsaved, plainText: plainText, preview: preview, init: init,
+  };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;

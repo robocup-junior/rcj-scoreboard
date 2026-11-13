@@ -125,8 +125,8 @@ def test_each_type_gets_its_widget(client, team, contact):
     assert 'data-act="upload"' in html and "data-file-input" in html
     assert 'accept=".pdf"' in html
     assert "Read this first" in html
-    # The Submit placeholder is there and disabled (the pop-up is a later step).
-    assert re.search(r"data-submit-button disabled", html)
+    # Submit is live on an editable page; its pop-up is portal_submit.js.
+    assert re.search(r"data-submit-button>", html)
 
 
 def test_the_page_carries_the_users_autosave_delay(client, team, contact):
@@ -198,3 +198,57 @@ def test_the_shipped_form_script_debounces_flushes_and_flags_conflicts():
     # Two quick edits never overlap; the second carries the revision the first returned.
     assert state["concurrentSends"] == 1
     assert state["chained"] == [["one", "rev-0"], ["two", "rev-1"]]
+
+
+def test_the_shipped_submit_script_warns_closes_and_words_the_dialog():
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    script = Path(__file__).parent / "js" / "portal_submit.cjs"
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, check=True)
+    state = json.loads(result.stdout)
+    # Warnings at 15, 10, 5 and 2 minutes by the server's clock, then the deadline.
+    assert state["beforeFifteen"] == 0
+    assert state["events"] == [
+        ["tier", 15, 15],
+        ["tier", 10, 10],
+        ["tier", 5, 5],
+        ["tier", 2, 2],
+        ["deadline"],
+    ]
+    assert state["openedInside"] == [10] and state["afterwards"] == [10, 5, 2, "deadline"]
+    assert state["started"] == 0 and state["stopped"] == []
+    assert state["textUnsubmitted"] == (
+        "15 minutes left. Only submitted answers count: press Submit before Fri 7 Nov 23:59 AoE."
+    )
+    assert state["textSubmitted"].endswith(
+        "Your submitted version counts; changes after the deadline are not kept."
+    )
+    assert state["textLate"].endswith(
+        "After the deadline you can still submit, marked late, with a 20% penalty."
+    )
+    assert state["textLateNoPenalty"].endswith("marked late.")
+    # The Submit dialog: the missing list blocks Submit, else when it can still be changed.
+    missing = state["missing"]
+    assert missing["blocked"] is True and missing["cancel"] == "Keep editing"
+    assert missing["lines"] == ["Describe your robot (Robot)", "Video"]
+    assert state["ready"]["blocked"] is False and state["ready"]["action"] == "Submit"
+    assert state["ready"]["body"] == [
+        "Reviewers see this version once you submit.",
+        "You can still change it until Mon 23 Nov 23:59 AoE.",
+    ]
+    assert state["ready"]["ticks"][0]["key"] == "share"
+    assert state["readyChanged"]["action"] == "Submit changes"
+    assert "marked late, with a 10% penalty" in state["readyAcceptLate"]["body"][1]
+    assert state["readyAcceptLatePast"]["body"][1].startswith("The deadline passed on")
+    assert state["readyNoDeadline"]["body"][1] == "You can change it and submit again at any time."
+    # At the deadline: read the unsaved answers first, then stop, lock, show them; once.
+    assert state["closeOrder"] == ["collect", "stop", "lock", "show"]
+    assert state["copied"] == [
+        "Describe your robot\nFast and small\n\nVideo\nhttps://x.org",
+        2,
+    ]
+    assert state["formatEmpty"] == ""
+    # The conflict preview shows plain text, not the answer's HTML.
+    assert state["previewHtml"] == "Fast & small one two"
+    assert state["unboundFlush"] == [["a", "typed"]]
+    assert state["previewLong"] == 141 and state["previewEmpty"] == "(empty)"
