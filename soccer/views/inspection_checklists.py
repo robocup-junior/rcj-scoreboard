@@ -263,9 +263,14 @@ class ChecklistDeleteView(_Base):
         from soccer.models import Inspection
 
         records = Inspection.objects.filter(checklist_version__checklist=checklist).count()
+        users = lists.used_by(checklist)
         ctx.update(
             checklist=checklist,
-            users=lists.used_by(checklist),
+            users=users,
+            disabled_points=[
+                {"name": point.name, "league": point.league.abbrev} for point in point_rows
+            ],
+            show_league=len(users) > 1,
             records=records,
             others=InspectionChecklist.objects.filter(tournament=self.tournament, archived=False)
             .exclude(pk=checklist.pk)
