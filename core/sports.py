@@ -18,6 +18,7 @@ from core.saved_filters import sport_key
 STATUS_LIST = "documents_status"
 STATUS_REVIEWERS_LIST = "documents_status_reviewers"
 REVIEWERS_LIST = "documents_reviewers"
+RANKING_LIST = "documents_ranking"
 # The Cabinet's team folders: one filter per sport (``sport_key``).
 CABINET_LIST = "cabinet"
 
@@ -27,6 +28,7 @@ DOCUMENTS_TABS = (
     ("items", "Documents", "documents:hub"),
     ("submissions", "Status", "documents:submissions"),
     ("reviewers", "Reviewers", "documents:reviewers"),
+    ("ranking", "Ranking", "documents:ranking"),
     ("types", "Templates", "documents:tournament_types"),
 )
 DOCUMENTS_TAB_VIEWS = frozenset(name for _, _, name in DOCUMENTS_TABS)

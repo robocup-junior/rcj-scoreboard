@@ -143,6 +143,7 @@ EXPECTED_GATES = {
         "documents:hub",
         "documents:submissions",
         "documents:reviewers",
+        "documents:ranking",
         "documents:import_teams",
         "documents:tournament_types",
         "documents:tournament_type_edit",

@@ -137,6 +137,7 @@ READ_ONLY = frozenset(
         "soccer:volunteers",
         "rescue:volunteers",
         "documents:submissions",
+        "documents:ranking",
         "documents:my_reviews",
         "documents:review_queue",
         "documents:review_file",
