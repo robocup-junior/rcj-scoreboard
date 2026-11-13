@@ -20,3 +20,55 @@ def deadline_shortcuts_tag(tournament):
     from documents.deadlines import deadline_shortcuts
 
     return deadline_shortcuts(tournament)
+
+
+@register.simple_tag(takes_context=True)
+def review_url(context, page, league, **extra):
+    """URL of a review page (``queue``, ``team``, ``file``) of the document the current request is
+    about (or ``pk=``)."""
+    from documents.review import review_path
+
+    match = getattr(context.get("request"), "resolver_match", None)
+    pk = extra.pop("pk", None) or match.kwargs["pk"]
+    return review_path(page, context["tournament"], league, pk=pk, **extra)
+
+
+@register.simple_tag(takes_context=True)
+def reviewers_url(context, pk=None):
+    """URL of the Reviewers tab narrowed to the document the current request is about (or
+    ``pk=``)."""
+    from documents.reviewers import reviewers_path
+
+    match = getattr(context.get("request"), "resolver_match", None)
+    return reviewers_path(context["tournament"], document=pk or match.kwargs["pk"])
+
+
+@register.filter(name="score_groups")
+def score_groups(question):
+    """The numbers a reviewer can click for ``question``, low to high, grouped by the rubric
+    level range they fall in (``documents.scoring.level_ranges``); a plain scale is one group
+    with no label. ``[{"label", "description", "first", "last", "numbers"}]``."""
+    from documents.scoring import allowed_scores, level_ranges
+
+    ranges = level_ranges(question.levels)
+    if not ranges:
+        numbers = allowed_scores(question)
+        return [
+            {
+                "label": "",
+                "description": "",
+                "first": numbers[0],
+                "last": numbers[-1],
+                "numbers": numbers,
+            }
+        ]
+    return [
+        {
+            "label": level.get("label", ""),
+            "description": level.get("description", ""),
+            "first": first,
+            "last": last,
+            "numbers": list(range(first, last + 1)),
+        }
+        for first, last, level in ranges
+    ]

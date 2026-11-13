@@ -305,3 +305,10 @@ def png_upload(name="image.png"):
 def item_kwargs(league, config):
     """URL kwargs of one document's pages (settings, files, ...)."""
     return {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": config.pk}
+
+
+def set_mentor(team, email):
+    """Make ``email`` a mentor contact of the team (the "contacts" conflict rule reads it)."""
+    from core.models import TeamContact
+
+    return TeamContact.objects.create(team=team, email=email, kind=TeamContact.Kind.MENTOR)

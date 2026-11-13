@@ -53,6 +53,7 @@ _EMPTY_NAV = {
     "nav_draft_count": 0,
     "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
+    "nav_my_reviews_url": None,
     "nav_filtered_lists": frozenset(),
     # Which sidebar section the current page belongs to (core.nav_sections).
     "nav_section_key": None,
@@ -169,6 +170,13 @@ def _tournament_context(user, slug, is_region_admin, match, section_key, sport_f
         if value
     }
     is_referee = is_linked_referee(user, slug)
+    if snapshot.everything:
+        # A host's snapshot skips reviewer rows, but a host may hold one.
+        from documents.models import Reviewer
+
+        is_reviewer = Reviewer.objects.filter(user=user, league__tournament__slug=slug).exists()
+    else:
+        is_reviewer = bool(snapshot.reviewed)
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_sports": sport_tree(
@@ -199,6 +207,9 @@ def _tournament_context(user, slug, is_region_admin, match, section_key, sport_f
         "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
+        ),
+        "nav_my_reviews_url": (
+            reverse("documents:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),
         "nav_filtered_lists": filtered_lists,
         "nav_draft_count": draft_count(user, slug, snapshot),

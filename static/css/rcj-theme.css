@@ -2865,3 +2865,37 @@ details.doc-card > summary::after, details.panel > summary::after {
 details.doc-card[open] > summary::after, details.panel[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
 @media (prefers-reduced-motion: reduce) { details.doc-card > summary::after, details.panel > summary::after { transition: none; } }
 details.doc-card > summary > .doc-card-head { flex: 1; }
+/* Review form: the team's submission left, the rubric right, each scrolling on its own. */
+.review-split.has-doc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.review-split.has-doc > div { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto; }
+@media (max-width: 991.98px) {
+  .review-split.has-doc { display: block; }
+  .review-split.has-doc > div { position: static; max-height: none; overflow: visible; }
+}
+.review-question { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.review-question:last-child { border-bottom: 0; }
+/* The points a reviewer can give: one continuous row of number buttons (a thicker line where a
+   rubric range starts), a reset button beside it, and the ranges' descriptions listed above. */
+.score-legend { list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--mute); }
+.score-legend li { padding: 1px 0; }
+.score-legend-range { display: inline-block; min-width: 2.6em; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+.score-bar { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; align-items: center; }
+.score-numbers { display: flex; flex-wrap: wrap; }
+.score-opt, .score-reset { display: flex; align-items: center; justify-content: center; min-width: 36px; height: 32px; padding: 0 8px;
+  border: 1px solid var(--line-2, #d4cdd2); background: #fff; cursor: pointer; font-size: 13px; color: var(--ink); }
+.score-opt { margin: 0 -1px 0 0; }
+.score-opt.score-range-start { border-left: 2px solid var(--mute); }
+.score-numbers .score-opt:first-child { border-radius: 6px 0 0 6px; }
+.score-numbers .score-opt:last-child { border-radius: 0 6px 6px 0; margin-right: 0; }
+.score-reset { border-radius: 6px; color: var(--mute); }
+.score-reset:hover { color: var(--ink); background: var(--accent-soft); }
+.score-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.score-opt .score-num { font-weight: 600; }
+.score-opt:hover { background: var(--accent-soft); }
+.score-opt:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #fff; position: relative; z-index: 1; }
+.score-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2; }
+fieldset:disabled .score-opt { cursor: default; opacity: .75; }
+fieldset:disabled .score-reset { display: none; }
+.score-bar.is-invalid .score-opt { border-color: var(--danger); }
+/* The review form's switch hides every range description while scoring. */
+.review-split-rubric:has([data-hide-legend]:checked) .score-legend { display: none; }

@@ -62,6 +62,7 @@ from documents.models import SubmissionImage
 from documents.tests.factories import (
     DocumentFactory,
     SubmissionFactory,
+    SubmissionFileFactory,
     seed_item,
     tournament_type,
 )
@@ -575,6 +576,8 @@ class Rule:
     why: str
     denied: Outcome = Outcome.FORBIDDEN
     get_only: bool = False  # the gate sits in get(); there is no post(), so POST answers 405
+    # One name, a gate per sport of the league it is run in; ``allows`` is then unused.
+    by_sport: dict[str, Callable[[Caller, World], bool]] | None = None
 
 
 def _holds(caller, cap, sport):
@@ -585,6 +588,18 @@ def _can_edit_match(caller, world):
     return _holds(caller, Cap.RESULTS_ENTER, SOCCER) or caller.assigned_referee
 
 
+def _reviews_or_configures_docs(sport):
+    return lambda caller, world: bool(caller.caps(sport) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW})
+
+
+_DOCS = Rule(
+    _reviews_or_configures_docs(RESCUE),
+    "documents.configure or documents.review in the document's league",
+    by_sport={
+        RESCUE: _reviews_or_configures_docs(RESCUE),
+        SOCCER: _reviews_or_configures_docs(SOCCER),
+    },
+)
 _REFEREE_ASSIGN = Rule(
     lambda c, w: _holds(c, Cap.REFEREES_MANAGE, SOCCER),
     "referees.manage in the match's league (view overrides has_required_role)",
@@ -600,6 +615,14 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
     "soccer:match_referee_pin": _REFEREE_ASSIGN,
+    "documents:review_queue": _DOCS,
+    "documents:review_team": _DOCS,
+    "documents:review_file": _DOCS,
+    "documents:my_reviews": Rule(
+        lambda c, w: c.reviewer_rows or c.soccer_reviewer_rows,
+        "the caller has a reviewer row in this tournament (404 for everyone else, hosts too)",
+        denied=Outcome.NOT_FOUND,
+    ),
     # Old /matches/<code>/... addresses: a redirect to the number form, which gates the page.
     "soccer:match_code_redirect": _MATCH_EDIT,
     "soccer:match_code_redirect_path": _MATCH_EDIT,
@@ -829,6 +852,7 @@ class World:
     doc_type: object  # a tournament copy of a site template (for soccer)
     site_type: object  # a template of the site library
     answer_image: object
+    review_file: dict  # sport -> an uploaded file of that sport's team for the sport's document
 
 
 def _team_event(tournament, league, team):
@@ -884,6 +908,12 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     rl_team = TeamFactory(league=rl)
     item = {SOCCER: seed_item(so, "community_award")[0], RESCUE: DocumentFactory(league=rl)}
     doc_type = tournament_type(tournament, "poster")
+    review_file = {
+        sport: SubmissionFileFactory(
+            submission=SubmissionFactory(team=team, document=item[sport]), question_id="q"
+        )
+        for sport, team in ((SOCCER, so_team), (RESCUE, rl_team))
+    }
 
     from soccer.tests.factories import InspectionChecklistFactory
 
@@ -944,8 +974,9 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         item=item,
         doc_type=doc_type,
         site_type=doc_type.source,
+        review_file=review_file,
         answer_image=SubmissionImage.objects.create(
-            submission=SubmissionFactory(team=rl_team, document=item[RESCUE]),
+            submission=review_file[RESCUE].submission,
             question_id="q",
             file=ContentFile(_PNG, name="answer.png"),
         ),
@@ -1048,6 +1079,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             kwargs[name] = pk_of(kind)
         elif name == "team_pk":
             kwargs[name] = world.team[sport].pk
+        elif name == "file_pk":
+            kwargs[name] = world.review_file[sport].pk
         elif name in values:
             kwargs[name] = values[name]
         else:
@@ -1168,7 +1201,8 @@ def _gate_outcome(
         rule = EXCEPTIONS[route.name]
         if rule.get_only and method != "GET":
             return Outcome.ALLOW
-        return Outcome.ALLOW if rule.allows(caller, world) else rule.denied
+        allows = rule.by_sport[sport or SOCCER] if rule.by_sport else rule.allows
+        return Outcome.ALLOW if allows(caller, world) else rule.denied
     if CAPABILITIES[route.name].cap(method) not in caller.caps(_scope_sport(route, sport)):
         return Outcome.FORBIDDEN
     if (
@@ -1354,10 +1388,16 @@ def _wrong_abbrev_expected(route, caller, method, *, public, sport):
     # Stage creation resolves a soccer-only league while checking the capability.
     if route.name in ("tournament:stage_create", "tournament:stage_apply_suggestion"):
         return Outcome.NOT_FOUND
-    assert route.name not in EXCEPTIONS, f"{route.label}: no rule says how a wrong league reads"
-    policy = CAPABILITIES[route.name]
-    if policy.cap(method) not in caller.caps(_scope_sport(route, sport)):
-        return Outcome.FORBIDDEN
+    if route.name in EXCEPTIONS:
+        assert route.name.startswith("documents:review_"), (
+            f"{route.label}: no rule says how a wrong league reads"
+        )
+        if not caller.caps(sport) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW}:
+            return Outcome.FORBIDDEN
+    else:
+        policy = CAPABILITIES[route.name]
+        if policy.cap(method) not in caller.caps(_scope_sport(route, sport)):
+            return Outcome.FORBIDDEN
     return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)
 
 
