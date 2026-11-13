@@ -4,6 +4,13 @@ on:
   push:
   pull_request:
 
+# A newer push to the same branch (or PR) cancels the run it supersedes, so the shared
+# self-hosted runner only works on the latest commit. Main keeps one group per commit, so
+# its runs (which may deploy) are never cancelled or queued behind each other.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # A PR merged with its branch up to date lands on main with exactly the tree its branch push
   # already tested (merge commit or squash alike), so rerunning the ~20 min suite there only
