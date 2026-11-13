@@ -8,7 +8,20 @@
               <div class="muted">{{ question.title }}</div>
               {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
                 {% if question.file %}
-                  <a href="{% review_url 'file' league team_pk=team.pk question_id=question.question_id %}{% if version %}?version={{ version.pk }}{% endif %}">{{ question.file.original_name }}</a>
+                  {% review_url 'file' league team_pk=team.pk question_id=question.question_id as file_url %}
+                  {% if question.type == "pdf" %}
+                    <object class="review-file-viewer" data="{{ file_url }}?{% if version %}version={{ version.pk }}&amp;{% endif %}inline=1" type="application/pdf">
+                      <p class="muted">Your browser cannot show this file here. <a href="{{ file_url }}{% if version %}?version={{ version.pk }}{% endif %}">Download it.</a></p>
+                    </object>
+                  {% elif question.type == "movie" %}
+                    <video class="review-file-viewer" controls preload="metadata" src="{{ file_url }}?{% if version %}version={{ version.pk }}&amp;{% endif %}inline=1">
+                      <p class="muted">Your browser cannot show this file here. <a href="{{ file_url }}{% if version %}?version={{ version.pk }}{% endif %}">Download it.</a></p>
+                    </video>
+                  {% endif %}
+                  <div>
+                    {{ question.file.original_name }}
+                    <a href="{{ file_url }}{% if version %}?version={{ version.pk }}{% endif %}">Download</a>
+                  </div>
                 {% else %}
                   <span class="muted">No file uploaded.</span>
                 {% endif %}

@@ -6,11 +6,13 @@ gives a reviewer rubric sections, for all teams or some. A reviewer is never sho
 have a conflict of interest with (``documents.conflicts``), unless a host confirmed them for it."""
 
 import json
+import mimetypes
+import re
 
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.db import models, transaction
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
@@ -448,10 +450,85 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
             raise Http404
         # Kept in storage while a version has it, whatever the team's draft does.
         try:
-            return FileResponse(
-                SubmissionFile(file=kept["name"]).file.open("rb"),
-                filename=kept["original_name"],
-                as_attachment=True,
-            )
+            file = SubmissionFile(file=kept["name"]).file.open("rb")
         except FileNotFoundError as exc:
             raise Http404("Document file is missing from storage.") from exc
+        content_type = _inline_type(self.config, kwargs["question_id"], kept["name"])
+        if request.GET.get("inline") != "1" or content_type is None:
+            response = FileResponse(file, filename=kept["original_name"], as_attachment=True)
+        else:
+            response = _ranged_inline(request, file, content_type)
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+#: What may be shown in the browser: question type -> the Content-Types it may be served as.
+#: Everything else (pictures, zips, HTML, SVG, ...) is only ever a download.
+_INLINE_TYPES = {
+    "pdf": {"application/pdf"},
+    "movie": {"video/mp4", "video/webm", "video/quicktime"},
+}
+
+
+def _inline_type(config, question_id, stored_name):
+    """The Content-Type to show ``question_id``'s file with, from its stored name; ``None`` when
+    the question's type or the file's type is not allowed inline."""
+    question_type = next(
+        (
+            q.get("type")
+            for block in config.blocks or []
+            for q in block.get("questions", [])
+            if q.get("question_id") == question_id
+        ),
+        None,
+    )
+    guessed = mimetypes.guess_type(stored_name)[0]
+    return guessed if guessed in _INLINE_TYPES.get(question_type, ()) else None
+
+
+def _parse_range(header, size):
+    """``(first, last)`` of a single ``bytes=`` range inside ``size``; ``None`` when the header is
+    absent, malformed or multi-range (the whole file is sent); ``False`` when unsatisfiable."""
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
+    if not match or match.groups() == ("", ""):
+        return None
+    start, end = match.groups()
+    if not start:  # the last N bytes
+        length = int(end)
+        return (max(size - length, 0), size - 1) if length and size else False
+    first = int(start)
+    last = min(int(end), size - 1) if end else size - 1
+    return (first, last) if first < size and first <= last else False
+
+
+def _ranged_inline(request, file, content_type):
+    """``file`` shown inline, honouring one HTTP Range (video players seek with it)."""
+    size = file.size
+    span = _parse_range(request.headers.get("Range"), size)
+    if span is False:
+        file.close()
+        response = HttpResponse(status=416)
+        response["Content-Range"] = f"bytes */{size}"
+        return response
+    if span is None:
+        response = FileResponse(file, content_type=content_type)
+    else:
+        first, last = span
+        file.seek(first)
+        response = StreamingHttpResponse(
+            _chunks(file, last - first + 1), status=206, content_type=content_type
+        )
+        response["Content-Length"] = last - first + 1
+        response["Content-Range"] = f"bytes {first}-{last}/{size}"
+    response["Content-Disposition"] = "inline"
+    response["Accept-Ranges"] = "bytes"
+    return response
+
+
+def _chunks(file, remaining, chunk=64 * 1024):
+    try:
+        while remaining > 0 and (data := file.read(min(chunk, remaining))):
+            remaining -= len(data)
+            yield data
+    finally:
+        file.close()
