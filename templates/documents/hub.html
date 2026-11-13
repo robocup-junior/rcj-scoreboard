@@ -116,7 +116,6 @@
         <span class="muted">The weights of the documents that count toward the ranking add up to 100%. They save as you type.</span>{% endif %}
       </form>
       {% endif %}
-      {% if row.league.league_type == "soccer" %}<p class="mb-2"><a href="{% url 'soccer:award_ranking' slug=tournament.slug abbrev=row.league.abbrev %}">Award ranking</a></p>{% endif %}
       {% if row.mail and can_mail and not tournament.is_archived %}
       <p class="mb-2">
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?purpose=handin_reminder&amp;league={{ row.league.pk }}">Send a reminder</a>

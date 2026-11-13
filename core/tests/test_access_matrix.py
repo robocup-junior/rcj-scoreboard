@@ -475,6 +475,7 @@ CAPABILITIES = {
     "soccer:award_ranking_gameplay_override": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "soccer:final_ranking_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:award_scores": CapabilityRule(Cap.DOCS_REVIEW, "league"),
+    "soccer:award_landing": CapabilityRule(Cap.DOCS_REVIEW, SOCCER),
     "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),

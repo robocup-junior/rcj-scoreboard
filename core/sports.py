@@ -165,7 +165,7 @@ SPORTS: tuple[Sport, ...] = (
         League.Type.SOCCER,
         "○",
         "soccer:landing",
-        frozenset({"soccer", "referees", "results", "inspection"}),
+        frozenset({"soccer", "referees", "results", "inspection", "award"}),
         (
             Tool(
                 "Enter results",
@@ -189,6 +189,14 @@ SPORTS: tuple[Sport, ...] = (
                 "tournament:referee_list",
                 ("tournament:referee_",),
                 filter_key="referees",
+            ),
+            Tool(
+                "Award ranking",
+                "🏆",
+                "Each league's award ranking and the interview, sportsmanship and community scores.",
+                "soccer:award_landing",
+                ("soccer:award_",),
+                Cap.DOCS_REVIEW,
             ),
             _inspection(),
             Tool(
