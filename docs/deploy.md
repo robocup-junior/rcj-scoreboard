@@ -70,7 +70,7 @@ House style matches `rcj-slot-manager`.
      | `leagues/<abbrev>/inspection/teams/<pk>/robots/<n>/photos/` (robot photos, kept as originals) | 20 MB | `25m` |
      | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet uploads) | 100 MB | `105m` |
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
-     | `team/<pk>/documents/<pk>/` (portal hand-in: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+     | `team/<pk>/documents/<pk>/answer-file/` (portal file answer, one file per request: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
      | `team/<pk>/documents/<pk>/upload-image/` (answer images) | 5 MB | default |
 
      Each cap is the largest file on that route plus headroom for the
@@ -81,16 +81,12 @@ House style matches `rcj-slot-manager`.
      (2.5 MiB) only decides when an upload is spooled to a temp file, so a
      10 MB robot photo passes Django and must also fit the proxy's
      `client_max_body_size`. If you lower a proxy cap below a form's limit,
-     uploads that size get a 413 from the proxy. The document portal
-     posts every file question in one request, so a team uploading
-     several large files at once can exceed `520m`; they get an nginx
-     413 and should save the files one at a time (already uploaded files
-     are kept when a later save leaves that input empty). nginx example:
+     uploads that size get a 413 from the proxy. The document portal uploads each file question in its own request, so a single file is the most `520m` has to hold. nginx example:
 
      ```nginx
      client_max_body_size 12m;
 
-     location ~ ^/t/[^/]+/team/\d+/documents/\d+/$ {
+     location ~ ^/t/[^/]+/team/\d+/documents/\d+/answer-file/$ {
          client_max_body_size 520m;
          proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
      }

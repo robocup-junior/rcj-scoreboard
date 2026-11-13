@@ -43,7 +43,7 @@
         <p class="muted">Deadline: {% deadline_label deadline config tournament %}</p>
         {% if config.late_policy == "accept_late" and past_deadline %}<p class="late-note">The deadline has passed. Your hand-in is still accepted and marked late{% if config.late_penalty_percent %}, with a {{ config.late_penalty_percent }}% penalty{% endif %}.</p>{% endif %}
       {% endif %}
-      {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last change was after the deadline.</p>{% endif %}
+      {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last submit was after the deadline.</p>{% endif %}
       {% endwith %}
       {% if description_html %}<div class="ql-snow"><div class="ql-editor item-description">{{ description_html }}</div></div>{% endif %}
     </div>

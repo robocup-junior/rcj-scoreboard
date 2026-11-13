@@ -21,18 +21,6 @@ def choice_labels(question, answer):
     return [labels.get(k, k) for k in choice_keys(answer)]
 
 
-def choice_questions(config) -> list[dict]:
-    """The ``choice`` questions of ``config``'s form, in order. Blocks the builder cannot read
-    (a ``null`` entry an older save left) are skipped."""
-    return [
-        q
-        for block in config.blocks or []
-        if isinstance(block, dict) and isinstance(block.get("questions"), list)
-        for q in block["questions"]
-        if isinstance(q, dict) and q.get("type") == "choice"
-    ]
-
-
 def builder_can_load(blocks):
     """Whether ``document_builder.js`` can seed from ``blocks``.
 

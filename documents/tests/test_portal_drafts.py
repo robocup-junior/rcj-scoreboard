@@ -678,3 +678,12 @@ def test_status_rows_cost_the_same_queries_for_more_teams(team):
             answers={"q_text": "<p>x</p>"},
         )
     assert count() == few
+
+
+def test_answer_file_download_is_404_when_the_document_is_off_for_the_team(client, team, contact):
+    client.force_login(contact)
+    url = _url(team, "answer_file") + "?question_id=q_pdf"
+    for document in Document.objects.filter(league=team.league):
+        document.requirement = "off"
+        document.save()
+    assert client.get(url).status_code == 404

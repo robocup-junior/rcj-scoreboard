@@ -3,7 +3,7 @@
 # The reverse proxy MUST cap request bodies: Django only enforces the per-file
 # form limits after spooling the upload. Default `client_max_body_size 12m`
 # (answer images), raised per route: robot photos 25m (20 MB originals),
-# host Cabinet folders 105m (100 MB), team document portal 520m
+# host Cabinet folders 105m (100 MB), portal file answers (`answer-file/`) 520m
 # (500 MB movie). nginx `location` example and route patterns: docs/deploy.md.
 
 services:

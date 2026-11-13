@@ -127,6 +127,8 @@ class AnswerFileView(_DraftEndpoint):
         question_id = request.GET.get("question_id")
         if not question_id:
             return _error("Name the question_id.")
+        if not items_for_team(self.team, on=True).filter(pk=self.kwargs["pk"]).exists():
+            raise Http404
         stored = SubmissionFile.objects.filter(
             submission__team=self.team,
             submission__document__pk=self.kwargs["pk"],

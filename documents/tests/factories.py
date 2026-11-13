@@ -1,4 +1,7 @@
-"""factory-boy factories for the documents models."""
+"""factory-boy factories for the documents models.
+
+A hand-in needs a version: build it with ``SubmissionFactory(submitted_at=...)``; without
+``submitted_at`` the row is a draft that reviews, scores and Status do not read."""
 
 import copy
 import io
