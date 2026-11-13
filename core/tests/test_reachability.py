@@ -258,9 +258,9 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-public",
         ),
         "GAP-review-status-open",
-        "Task 8",
+        "Task 9",
         "hosts used to reach a team's review from the review queue, which My reviews replaced; "
-        "the Status row's Open link (Task 8 of the reviewing plan) brings it back",
+        "the Status row's Open link (Task 9 of the reviewing plan) brings it back",
     ),
     "rescue:league": (
         (
