@@ -190,3 +190,11 @@ def test_the_shipped_form_script_debounces_flushes_and_flags_conflicts():
     assert state["note1Hidden"] is False and state["note2Hidden"] is True
     assert "Changed by someone else" in state["note1Text"]
     assert state["refused"] == "closed" and state["afterRefusal"] == 0
+    # Server errors and an expired session are retried, doubling the wait; a refused answer is not.
+    assert state["retryWait1"] == 2000 and state["retryWait2"] == 4000 and state["sent500"] == 2
+    assert state["finalState"] == "auth" and state["recovered"] == "saved"
+    assert state["revisionAfterRetry"] == "r0"
+    assert state["rejectedSentOnce"] == 1 and state["rejectedState"] == "rejected"
+    # Two quick edits never overlap; the second carries the revision the first returned.
+    assert state["concurrentSends"] == 1
+    assert state["chained"] == [["one", "rev-0"], ["two", "rev-1"]]
