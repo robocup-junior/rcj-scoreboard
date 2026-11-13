@@ -18,8 +18,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from django.db.models import Q
-
 from core.models import League, Team, TeamContact, Tournament
 
 HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE = "any", "missing", "complete"
@@ -139,37 +137,6 @@ def _person(name, email):
     return {"name": name, "email": (email or "").strip()}
 
 
-def _missing_items(tournament, names=None) -> dict[int, list[str]]:
-    """``{team pk: [document names]}`` of the documents each team still has to hand in, for the
-    documents that are on. ``names`` narrows it to those names (blank: every document). A team
-    that has handed in everything is a key with an empty list, so the caller can tell
-    "complete" from "has no documents". A hand-in counts once it has a time, an answer or a
-    file."""
-    from documents.models import Document, Submission
-
-    documents = Document.objects.on().filter(tournament=tournament)
-    if names:
-        documents = documents.filter(name__in=names)
-    by_league: dict[int, list] = {}
-    for document in documents.order_by("order", "id"):
-        by_league.setdefault(document.league_id, []).append(document)
-    handed_in = set(
-        Submission.objects.filter(document__in=documents)
-        .filter(Q(submitted_at__isnull=False) | ~Q(answers={}) | Q(files__isnull=False))
-        .values_list("team_id", "document_id")
-    )
-    return {
-        team_id: [
-            document.name
-            for document in by_league.get(league_id, [])
-            if (team_id, document.pk) not in handed_in
-        ]
-        for team_id, league_id in Team.objects.filter(league__tournament=tournament).values_list(
-            "pk", "league_id"
-        )
-    }
-
-
 def evaluate(rule, tournament=None, now=None) -> Recipients:
     """The people ``rule`` reaches at ``now`` (default: now). Accepts ``evaluate(rule, tournament=…)``
     and ``evaluate(tournament, rule)``. ``now`` only matters to the hand-in state, which is read
@@ -182,7 +149,9 @@ def evaluate(rule, tournament=None, now=None) -> Recipients:
     excluded = {int(i) for i in rule.get("excluded") or []}
 
     names = rule.get("items") if handin != HANDIN_ANY else None
-    missing = _missing_items(tournament, names)
+    from documents.submissions import missing_documents
+
+    missing = missing_documents(tournament, names)
     teams = (
         Team.objects.filter(pk__in=resolved["teams"])
         .select_related("league")
@@ -264,25 +233,39 @@ def rule_from_post(post, tournament=None) -> dict:
     if audience is None:
         audience = aud.from_values(values, tournament) if values and tournament else aud.empty()
     handin = post.get("handin")
-    return {
+    rule = {
         "audience": audience,
         "handin": handin if handin in (HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE) else HANDIN_ANY,
         "items": [i for i in post.getlist("items") if i],
         "excluded": [],
     }
+    leagues = [int(v) for v in post.getlist("review_league") if v.isdigit()]
+    item = post.get("review_item") or ""
+    if leagues or item:
+        # "Remind reviewers": the reviews the message's ``${open_reviews}`` names.
+        rule["reviews"] = {"leagues": leagues, "item": item}
+    return rule
+
+
+def open_reviews(rule, tournament) -> dict[str, str]:
+    """``{reviewer email (lower case): their unfinished reviews as text}`` for a rule that
+    carries a review scope (``rule["reviews"]``), else ``{}``."""
+    reviews = (rule or {}).get("reviews")
+    if not reviews:
+        return {}
+    from documents.submissions import open_review_texts
+
+    leagues = League.objects.filter(tournament=tournament)
+    if reviews.get("leagues"):
+        leagues = leagues.filter(pk__in=reviews["leagues"])
+    return open_review_texts(tournament, list(leagues), reviews.get("item") or None)
 
 
 def handin_item_names(tournament) -> list[str]:
     """The mail filter's documents that are on, by name, once each."""
-    from documents.models import Document
+    from documents.submissions import document_names
 
-    names = (
-        Document.objects.on()
-        .filter(tournament=tournament)
-        .order_by("order", "id")
-        .values_list("name", flat=True)
-    )
-    return list(dict.fromkeys(names))
+    return document_names(tournament)
 
 
 def describe(rule, tournament) -> str:

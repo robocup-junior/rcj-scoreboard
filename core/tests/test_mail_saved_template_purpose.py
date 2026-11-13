@@ -14,7 +14,7 @@ from tests.helpers import make_caller
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("purpose", ["handin_link", "handin_reminder", ""])
+@pytest.mark.parametrize("purpose", ["handin_reminder", ""])
 def test_template_use_entry_keeps_saved_purpose_and_ordinary_template_control(
     client, tournament, league, purpose
 ):

@@ -443,7 +443,7 @@ def _recipients_of(mailing: Mailing, now):
 
 def _portal_link(team, tracking_token, *texts) -> tuple[str, dict]:
     """``${portal_url}`` of an expanded row, the way compose makes it (P-N16): when any of the
-    raw ``texts`` uses the variable, a click-tracked redirect to the team's private portal link
+    raw ``texts`` uses the variable, a click-tracked redirect to the team's portal
     (``(value, click_map)``), else ``("", {})``."""
     from django.urls import reverse
 
@@ -486,6 +486,9 @@ def _expand(mailing: Mailing, now) -> int | None:
             "${portal_url}" in (text or "")
             for text in (mailing.subject, mailing.html_body, mailing.plain_body)
         )
+        from core.mail_recipients import open_reviews
+
+        reviews = open_reviews(mailing.recipient_rule, mailing.tournament)
         for recipient in recipients:
             email = (recipient.get("email") or "").strip()
             key = (recipient.get("team_id"), email.lower())
@@ -500,9 +503,12 @@ def _expand(mailing: Mailing, now) -> int | None:
                 and not team.contacts.filter(email__iexact=email).exists()
             ):
                 # A saved address list permits ordinary mail, not minting a team's
-                # current private link for someone whose contact access was removed.
+                # portal link for someone whose contact access was removed.
                 continue
-            variables = {"tournament_name": mailing.tournament.name}
+            variables = {
+                "tournament_name": mailing.tournament.name,
+                "open_reviews": reviews.get(email.lower(), ""),
+            }
             tracking_token = secrets.token_urlsafe(32)
             click_map: dict = {}
             if team is not None:

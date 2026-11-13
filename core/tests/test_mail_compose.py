@@ -125,11 +125,13 @@ def test_entry_points_prefill_the_rule(world):
         world.se.pk
     ]
     assert reminder.context["form"].initial["purpose"] == "handin_reminder"
-    link = world.c.get(
-        _url(world), {"purpose": "handin_link", "league": world.se.pk, "teams": [world.gap.pk]}
+    picked = world.c.get(
+        _url(world),
+        {"purpose": "handin_reminder", "league": world.se.pk, "teams": [world.done.pk]},
     )
-    rule = json.loads(link.context["rule_json"])
-    assert rule["handin"] == "any" and rule["audience"]["sections"][0]["teams"] == [world.gap.pk]
+    rule = json.loads(picked.context["rule_json"])
+    # Listed teams are reached whether or not they handed in.
+    assert rule["handin"] == "any" and rule["audience"]["sections"][0]["teams"] == [world.done.pk]
 
 
 def test_the_recipients_block_lists_matching_teams_and_counts_the_unticked(world):

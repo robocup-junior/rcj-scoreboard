@@ -1,11 +1,14 @@
 """The Status tab: one row per team and document, missing ones included, with status chips and
-filters, and each reviewer's progress. The "Message the selected teams" button is shown but not
-linked (Task 10 connects messages; it reads ``pending_reviewers``)."""
+filters, and each reviewer's progress. Its buttons open the message editor: "Message the selected
+teams" and "Remind reviewers" (the reviewers ``pending_reviewers`` lists)."""
 
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from django.db.models import Q
+from django.urls import reverse
+from django.utils.http import urlencode
 from django.views.generic import TemplateView
 
 from core.models import Team
@@ -265,9 +268,9 @@ def submission_rows(
     return rows
 
 
-def pending_reviewers(tournament, leagues, document=None) -> dict:
+def pending_reviewers(tournament, leagues, document=None, *, item=None) -> dict:
     """``{reviewer user: [(team, document), ...]}`` of the reviews still to do in ``leagues``
-    (of ``document``, a ``Document`` or its pk, when given): handed-in hand-ins whose assigned
+    (of ``document``, a ``Document`` or its pk, or of the documents named ``item``, when given): handed-in hand-ins whose assigned
     reviewer has not submitted. A reviewer with nothing left is not listed; a team that has not
     handed in, or that a conflict leaves the reviewer out of, owes nothing."""
     document_id = getattr(document, "pk", document)
@@ -275,10 +278,62 @@ def pending_reviewers(tournament, leagues, document=None) -> dict:
     for row in submission_rows(tournament, leagues, with_reviewers=True):
         if row.status == "missing" or (document_id and row.config.pk != int(document_id)):
             continue
+        if item and row.config.name != item:
+            continue
         for progress in row.reviewers:
             if progress.missing:
                 pending.setdefault(progress.reviewer, []).append((row.team, row.config))
     return pending
+
+
+def missing_documents(tournament, names=None) -> dict[int, list[str]]:
+    """``{team pk: [document names]}`` of the documents each team still has to hand in, for the
+    documents that are on. ``names`` narrows it to those names (blank: every document). A team
+    that has handed in everything is a key with an empty list, so the caller can tell
+    "complete" from "has no documents". A hand-in counts once it has a time, an answer or a
+    file."""
+    documents = Document.objects.on().filter(tournament=tournament)
+    if names:
+        documents = documents.filter(name__in=names)
+    by_league: dict[int, list] = {}
+    for document in documents.order_by("order", "id"):
+        by_league.setdefault(document.league_id, []).append(document)
+    handed_in = set(
+        Submission.objects.filter(document__in=documents)
+        .filter(Q(submitted_at__isnull=False) | ~Q(answers={}) | Q(files__isnull=False))
+        .values_list("team_id", "document_id")
+    )
+    return {
+        team_id: [
+            document.name
+            for document in by_league.get(league_id, [])
+            if (team_id, document.pk) not in handed_in
+        ]
+        for team_id, league_id in Team.objects.filter(league__tournament=tournament).values_list(
+            "pk", "league_id"
+        )
+    }
+
+
+def document_names(tournament) -> list[str]:
+    """The names of the tournament's documents that are on, once each, in order."""
+    names = (
+        Document.objects.on()
+        .filter(tournament=tournament)
+        .order_by("order", "id")
+        .values_list("name", flat=True)
+    )
+    return list(dict.fromkeys(names))
+
+
+def open_review_texts(tournament, leagues, item=None) -> dict[str, str]:
+    """``{reviewer email (lower case): "Poster (Alpha), TDP (Beta)"}``: each reviewer's own
+    unfinished reviews (see ``pending_reviewers``), as the "Remind reviewers" message names them."""
+    return {
+        user.email.lower(): ", ".join(f"{doc.name} ({team.name})" for team, doc in reviews)
+        for user, reviews in pending_reviewers(tournament, leagues, item=item).items()
+        if user.email
+    }
 
 
 def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", status=None):
@@ -455,6 +510,23 @@ class SubmissionsView(DocumentsTabMixin, TemplateView):
                 ),
             }
         )
+        owing = pending_reviewers(
+            self.tournament,
+            [league for league in leagues if not r_league_ids or league.pk in r_league_ids],
+            item=r_values.get("r_document"),
+        )
+        if owing and self.staff.everything:  # only hosts may message people (mail scope)
+            ctx["remind_reviewers_url"] = (
+                reverse("tournament:mail_compose", kwargs={"slug": self.tournament.slug})
+                + "?"
+                + urlencode(
+                    [
+                        ("reviewers", ",".join(str(user.pk) for user in owing)),
+                        *(("league", pk) for pk in sorted(r_league_ids)),
+                        *([("item", r_values["r_document"])] if r_values.get("r_document") else []),
+                    ]
+                )
+            )
         ctx["r_bar"] = filter_bar_context(
             r_spec,
             r_state,
