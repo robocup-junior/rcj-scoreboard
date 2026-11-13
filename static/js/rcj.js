@@ -575,6 +575,7 @@
     action.className = "btn " + (danger ? "btn-danger" : "btn-primary");
     cancel.textContent = opts.cancel || "Cancel";
     if (opts.single) cancel.hidden = true;
+    if (opts.actionDisabled) action.disabled = true; // set before focus; accept() refuses it
     node.classList.toggle("rcj-danger", danger);
 
     // Where it goes: next to the clicked button, else near the top. The scrim covers the frame only.
@@ -592,7 +593,7 @@
       node.style.top = Math.round(r.bottom + (root.scrollY || 0) + 6) + "px";
       node.style.left = Math.max(8, Math.min(Math.round(r.left + (root.scrollX || 0)), doc.documentElement.clientWidth - 440)) + "px";
     }
-    node.show();
+    if (opts.modal && node.showModal) node.showModal(); else node.show();
 
     return new Promise(function (resolve) {
       var done = false;
@@ -608,6 +609,7 @@
         resolve(result);
       }
       function accept() {
+        if (action.disabled) return;
         var ticks = {};
         var missing = null;
         Object.keys(tickBoxes).forEach(function (k) {
@@ -638,7 +640,7 @@
       action.addEventListener("click", accept);
       cancel.addEventListener("click", function () { finish(none); });
       doc.addEventListener("keydown", onKey, true);
-      (danger ? cancel : action).focus({ preventScroll: true });
+      (danger || action.disabled ? cancel : action).focus({ preventScroll: true });
     });
   };
   dialog.confirm = function (opts) {
