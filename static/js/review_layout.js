@@ -67,27 +67,30 @@
     var width = parseInt(recall("review:divider"), 10);
     if (isNaN(width)) width = null;
 
-    function apply() {
-      if (width === null) {
-        panes.style.removeProperty("--doc-w");
-        return;
-      }
+    function bounds() {
       var total = panes.clientWidth - divider.offsetWidth;
-      var px = desktop.matches ? clampDivider(width, total) : width;
+      var half = Math.round(total / 2);
+      return { total: total, min: total < 2 * MIN_PANE ? half : MIN_PANE, max: total < 2 * MIN_PANE ? half : Math.round(total - MIN_PANE) };
+    }
+
+    // Nothing saved: half and half. The ARIA values always follow what is on screen.
+    function apply() {
+      var b = bounds();
+      var px = clampDivider(width === null ? b.total / 2 : width, b.total);
       panes.style.setProperty("--doc-w", px + "px");
       divider.setAttribute("aria-valuenow", String(Math.round(px)));
-      divider.setAttribute("aria-valuemin", String(MIN_PANE));
-      divider.setAttribute("aria-valuemax", String(Math.max(MIN_PANE, Math.round(total - MIN_PANE))));
+      divider.setAttribute("aria-valuemin", String(b.min));
+      divider.setAttribute("aria-valuemax", String(b.max));
     }
 
     function set(px, save) {
-      width = clampDivider(px, panes.clientWidth - divider.offsetWidth);
+      width = clampDivider(px, bounds().total);
       apply();
       if (save) remember("review:divider", Math.round(width));
     }
 
     function current() {
-      return panes.querySelector('[data-pane="document"]').getBoundingClientRect().width;
+      return parseInt(divider.getAttribute("aria-valuenow"), 10);
     }
 
     divider.addEventListener("pointerdown", function (e) {
@@ -109,10 +112,15 @@
     divider.addEventListener("pointerup", stop);
     divider.addEventListener("pointercancel", stop);
     divider.addEventListener("keydown", function (e) {
-      var delta = e.key === "ArrowLeft" ? -STEP : e.key === "ArrowRight" ? STEP : 0;
-      if (!delta) return;
+      var b = bounds();
+      var to = e.key === "ArrowLeft" ? current() - STEP
+        : e.key === "ArrowRight" ? current() + STEP
+        : e.key === "Home" ? b.min
+        : e.key === "End" ? b.max
+        : null;
+      if (to === null) return;
       e.preventDefault();
-      set((width === null ? current() : width) + delta, true);
+      set(to, true);
     });
     root.addEventListener("resize", apply);
     apply();
@@ -194,9 +202,17 @@
     }
 
     var scores = panes.querySelector('[data-pane="scores"]');
+    // Only when focus moves into a different rubric section; moving about inside one leaves the
+    // document where the reviewer is reading.
+    var inside = null;
     scores.addEventListener("focusin", function (e) {
       var section = e.target.closest("[data-block-title]");
-      if (section) link(section.dataset.blockTitle);
+      if (!section || section === inside) return;
+      inside = section;
+      link(section.dataset.blockTitle);
+    });
+    scores.addEventListener("focusout", function (e) {
+      if (inside && !(e.relatedTarget && inside.contains(e.relatedTarget))) inside = null;
     });
     // `toggle` does not bubble: listen while it travels down.
     scores.addEventListener("toggle", function (e) {
@@ -245,7 +261,10 @@
     if (form && label) wireProgress(form, label);
   }
 
-  var api = { normalizeTitle: normalizeTitle, findSection: findSection, clampDivider: clampDivider };
+  var api = {
+    normalizeTitle: normalizeTitle, findSection: findSection, clampDivider: clampDivider,
+    wireDivider: wireDivider,
+  };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;

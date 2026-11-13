@@ -112,3 +112,29 @@ def test_no_document_pane_when_unassigned_reviewer(client, world):
     assert 'role="tablist"' not in html
     assert 'data-pane="scores"' in html
     assert "has-doc" not in html
+
+
+def test_submitted_review_page_is_read_only_with_progress_and_no_submit(client, world):
+    Review.objects.create(
+        submission=world["submission"],
+        reviewer=world["reviewer"].user,
+        scores={str(q.id): 3 for q in world["questions"][:12]},
+        submitted_at=timezone.now(),
+    )
+    html = _get(client, world)
+    assert "data-review-form" not in html and "data-review-submit" not in html
+    assert "data-autosave-status" not in html
+    assert "<fieldset" in html and " disabled" in html
+    assert re.search(r"data-review-progress[^>]*>\s*12 of 18 scored", html)
+    assert 'data-pane="document"' in html and "data-divider" in html
+
+
+def test_archived_tournament_page_is_read_only(client, world):
+    tournament = world["tournament"]
+    tournament.is_archived = True
+    tournament.archived_at = timezone.now()
+    tournament.save()
+    html = _get(client, world)
+    assert "data-review-form" not in html and "data-review-submit" not in html
+    assert re.search(r"data-review-progress[^>]*>\s*0 of 18 scored", html)
+    assert "data-review-bar" in html
