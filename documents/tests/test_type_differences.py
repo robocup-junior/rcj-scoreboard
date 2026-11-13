@@ -30,7 +30,7 @@ def league():
 
 
 def test_the_diff_is_empty_right_after_seeding(league):
-    for key in ("tdp", "poster", "video", "journal"):
+    for key in ("tdp", "poster", "video"):
         config, _ = seed_item(league, key)
         assert type_differences(config) == []
 
@@ -83,7 +83,7 @@ def test_the_hub_names_the_template_and_calls_a_changed_document_custom(client, 
     config.late_penalty_percent = 10
     config.save()
     html = client.get(hub).content.decode()
-    assert "Custom (from Poster)" in html and "Update from template" in html
+    assert "Custom (from Poster (PDF upload))" in html and "Update from template" in html
 
 
 def test_the_diff_sees_a_changed_rubric_title_description_and_required_flag(league):

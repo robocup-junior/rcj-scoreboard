@@ -156,9 +156,8 @@ class SurveyFileAnswerFactory(factory.django.DjangoModelFactory):
 
 SITE_TYPE_NAMES = {
     "tdp": "Team description paper",
-    "poster": "Poster",
+    "poster": "Poster (PDF upload)",
     "video": "Short-form video",
-    "journal": "Engineering journal",
     "community_award": "Community award vote",
 }
 #: What a standard document used to be worth in points; seed_standard turns them into weights.
@@ -210,13 +209,13 @@ def seed_item(league, key, tournament=None, deadline=None):
 
 
 def seed_standard(league):
-    """The standard soccer documents (TDP, poster, video, journal) in ``league``, with the
+    """The standard soccer documents (TDP, poster upload, video) in ``league``, with the
     weights of their points share. Returns how many were created."""
     from decimal import ROUND_HALF_UP, Decimal
 
     from documents.models import Document
 
-    created = sum(seed_item(league, key)[1] for key in ("tdp", "poster", "video", "journal"))
+    created = sum(seed_item(league, key)[1] for key in ("tdp", "poster", "video"))
     counting = [
         d
         for d in Document.objects.filter(league=league, counts_toward_ranking=True).order_by(

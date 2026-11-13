@@ -53,7 +53,7 @@ def test_one_row_per_team_and_item_including_the_missing(world):
     _hand_in(alpha, "poster")
     _hand_in(alpha, "tdp", late=True)
     rows = submission_rows(world["tournament"], [world["se"], world["ls"]])
-    assert len(rows) == 3 * 4  # three teams, four items on
+    assert len(rows) == 3 * 3  # three teams, three items on
     by = {(r.team.name, _key(r.config)): r.status for r in rows}
     assert by[("Alpha", "poster")] == "submitted"
     assert by[("Alpha", "tdp")] == "late"
@@ -104,17 +104,21 @@ def test_filters_and_chip_counts(world, client):
     alpha, _beta, _gamma = world["teams"]
     _hand_in(alpha, "poster")
     rows = submission_rows(world["tournament"], [world["se"], world["ls"]])
-    base, shown = filter_rows(rows, leagues={world["se"].pk}, item="Poster", status="missing")
+    base, shown = filter_rows(
+        rows, leagues={world["se"].pk}, item="Poster (PDF upload)", status="missing"
+    )
     assert [r.team.name for r in shown] == ["Beta"] and len(base) == 2
     base, _ = filter_rows(rows, required_only=True)
-    assert {_key(r.config) for r in base} == {"tdp", "poster"}
+    assert {_key(r.config) for r in base} == {"tdp"}
     _, shown = filter_rows(rows, query="gam")
     assert {r.team.name for r in shown} == {"Gamma"}
-    page = client.get(_url(world["tournament"]), {"status": "missing", "item": "Poster"})
+    page = client.get(
+        _url(world["tournament"]), {"status": "missing", "item": "Poster (PDF upload)"}
+    )
     html = page.content.decode()
     assert page.status_code == 200
     assert "Beta" in html and "Gamma" in html and "Alpha" not in html
-    assert "2 of 12 rows" in html and "Missing 2" not in html
+    assert "2 of 9 rows" in html and "Missing 2" not in html
 
 
 def test_several_leagues_come_in_as_repeated_league_parameters(world, client):

@@ -14,11 +14,14 @@ from documents.types import add_document, copy_to_tournament, update_from_templa
 
 pytestmark = pytest.mark.django_db
 
-SITE_NAMES = {
+POSTER = "Poster (PDF upload)"
+SOCCER_2026_NAMES = {
     "Team description paper",
+    "Team description paper (PDF upload)",
     "Poster",
+    POSTER,
     "Short-form video",
-    "Engineering journal",
+    "Short-form video (video upload)",
     "Community award vote",
 }
 
@@ -36,11 +39,11 @@ def _login(client, tournament, *, superuser=False):
     return user
 
 
-def test_the_bundled_library_has_the_five_2026_soccer_types():
+def test_the_bundled_library_has_the_soccer_2026_types():
     ensure_site_library()
-    types = DocumentType.objects.filter(tournament__isnull=True, year=2026)
-    assert {t.name for t in types} == SITE_NAMES
-    assert all(t.year == 2026 and t.audience == "soccer" and t.source_id is None for t in types)
+    types = DocumentType.objects.filter(tournament__isnull=True, year=2026, audience="soccer")
+    assert {t.name for t in types} == SOCCER_2026_NAMES
+    assert all(t.source_id is None for t in types)
     tdp = _site("Team description paper")
     assert tdp.requirement == "required" and tdp.hand_in == "form" and tdp.counts_toward_ranking
     assert [q["title"] for b in tdp.rubric for q in b["questions"]][:4] == [
@@ -49,17 +52,17 @@ def test_the_bundled_library_has_the_five_2026_soccer_types():
         "Software",
         "Presentation",
     ]
-    assert _site("Engineering journal").unscored
+    assert _site("Technical description paper (Line & Maze)").audience == "rescue"
 
 
 def test_only_superuser_edits_site_library(client, tournament):
-    poster = _site("Poster")
+    poster = _site(POSTER)
     _login(client, tournament)
     edit = reverse("documents:type_edit", kwargs={"pk": poster.pk})
     assert client.get(reverse("documents:types")).status_code == 403
     assert client.post(edit, {"name": "Hacked"}).status_code == 403
     poster.refresh_from_db()
-    assert poster.name == "Poster"
+    assert poster.name == POSTER
 
     admin = UserFactory(is_superuser=True, is_staff=True)
     client.force_login(admin)
@@ -68,7 +71,7 @@ def test_only_superuser_edits_site_library(client, tournament):
 
 
 def test_copy_from_library_creates_editable_tournament_copies(client, tournament):
-    poster, video = _site("Poster"), _site("Short-form video")
+    poster, video = _site(POSTER), _site("Short-form video")
     _login(client, tournament)
     url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
     for site in (poster, video):
@@ -105,7 +108,7 @@ def test_copy_from_library_creates_editable_tournament_copies(client, tournament
     copy.refresh_from_db()
     assert copy.name == "Poster (ours)" and copy.max_file_mb == 5 and copy.formats == ["pdf"]
     poster.refresh_from_db()
-    assert poster.name == "Poster" and poster.max_file_mb == 20
+    assert poster.name == POSTER and poster.max_file_mb == 20
 
 
 def _json(value):
@@ -114,12 +117,12 @@ def _json(value):
 
 
 def test_add_document_from_type_copies_settings_and_rubric(tournament, league):
-    (copy,) = copy_to_tournament([_site("Poster")], tournament)
+    (copy,) = copy_to_tournament([_site(POSTER)], tournament)
     document = add_document(league, copy)
     assert document.type_id == copy.pk and document.league == league
-    assert document.name == "Poster" and document.hand_in == "file"
-    assert document.file_formats == ["pdf", "png", "jpg"] and document.max_file_mb == 20
-    assert document.requirement == "required"
+    assert document.name == POSTER and document.hand_in == "file"
+    assert document.file_formats == ["pdf"] and document.max_file_mb == 20
+    assert document.requirement == "optional"
     assert document.counts_toward_ranking and document_max_points(document) == 30
     questions = [q for b in document.review_blocks.all() for q in b.questions.all()]
     assert questions and all(q.levels for q in questions)
@@ -128,7 +131,7 @@ def test_add_document_from_type_copies_settings_and_rubric(tournament, league):
 
 
 def test_editing_type_leaves_documents_unchanged(tournament, league):
-    (copy,) = copy_to_tournament([_site("Poster")], tournament)
+    (copy,) = copy_to_tournament([_site(POSTER)], tournament)
     document = add_document(league, copy)
     copy.hand_in, copy.max_file_mb, copy.rubric = "link", 1, []
     copy.save()
@@ -138,7 +141,7 @@ def test_editing_type_leaves_documents_unchanged(tournament, league):
 
 
 def test_update_from_template_restores_settings(tournament, league):
-    (copy,) = copy_to_tournament([_site("Poster")], tournament)
+    (copy,) = copy_to_tournament([_site(POSTER)], tournament)
     document = add_document(league, copy)
     document.hand_in, document.max_file_mb = "link", 1
     document.save()
@@ -170,7 +173,7 @@ def test_new_league_gets_no_documents_or_types_by_itself(client, tournament):
 
 def test_the_type_pages_render_for_hosts_and_the_superuser(client, tournament):
     _login(client, tournament)
-    copy_to_tournament([_site("Poster")], tournament)
+    copy_to_tournament([_site(POSTER)], tournament)
     page = client.get(reverse("documents:tournament_types", kwargs={"slug": tournament.slug}))
     html = page.content.decode()
     assert page.status_code == 200 and "Copy to tournament" in html and "copy of Poster" in html
@@ -181,10 +184,10 @@ def test_the_type_pages_render_for_hosts_and_the_superuser(client, tournament):
 
 
 def test_copying_twice_creates_no_duplicate(tournament):
-    site = [_site("Poster")]
+    site = [_site(POSTER)]
     assert len(copy_to_tournament(site, tournament)) == 1
     assert copy_to_tournament(site, tournament) == []
-    assert DocumentType.objects.filter(tournament=tournament, name="Poster").count() == 1
+    assert DocumentType.objects.filter(tournament=tournament, name=POSTER).count() == 1
 
 
 def test_a_rescue_committee_does_not_see_or_touch_soccer_types(client, tournament):
@@ -194,10 +197,10 @@ def test_a_rescue_committee_does_not_see_or_touch_soccer_types(client, tournamen
     user = UserFactory()
     StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
     client.force_login(user)
-    (soccer_copy,) = copy_to_tournament([_site("Poster")], tournament)
+    (soccer_copy,) = copy_to_tournament([_site(POSTER)], tournament)
     url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
     html = client.get(url).content.decode()
-    assert "<td>Poster</td>" not in html and "copy of Poster" not in html
+    assert f"<td>{POSTER}</td>" not in html and f"copy of {POSTER}" not in html
     edit = reverse(
         "documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": soccer_copy.pk}
     )
@@ -239,7 +242,7 @@ def test_a_committee_cannot_file_a_type_under_another_sport(client, tournament):
 
 def test_the_template_edit_page_is_the_document_settings_form(client, tournament):
     _login(client, tournament)
-    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    copy = copy_to_tournament([_site(POSTER)], tournament)[0]
     url = reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
     html = client.get(url).content.decode()
     assert 'id="document-config-form"' in html and "data-block-builder" in html
@@ -296,7 +299,7 @@ def test_the_template_editor_has_the_rubric_as_a_tab_and_saves_it_with_the_setti
     client, tournament
 ):
     _login(client, tournament)
-    copy = copy_to_tournament([_site("Poster")], tournament)[0]
+    copy = copy_to_tournament([_site(POSTER)], tournament)[0]
     edit = _edit_url(tournament, copy)
     page = client.get(edit + "?tab=rubric")
     assert page.context["tab"] == "rubric"
