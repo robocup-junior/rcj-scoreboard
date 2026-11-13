@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
+from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, Team
 from core.roles import Cap
@@ -161,6 +162,7 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             return self._redirect()
         return render(request, self.template_name, self._context(form, rubric), status=400)
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "update_from_template":
             part = request.POST.get("part")
@@ -389,6 +391,7 @@ class ItemFilesView(DocumentScopedMixin, View):
             }
         )
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         config = self.config
         allowed = {key for key, _label, can in self._folders() if can}
@@ -439,6 +442,7 @@ class ItemDeleteView(DocumentScopedMixin, TemplateView):
         )
         return ctx
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         config = self.config
         name = config.name
@@ -472,6 +476,7 @@ class ItemResetView(DocumentScopedMixin, TemplateView):
         )
         return ctx
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         config = self._config()
         updated_from_template(request, config)

@@ -211,3 +211,16 @@ def test_team_access_keeps_enabled_and_public_columns(client, tournament, league
     assert response.status_code == 302
     submission = config.submissions.get(team=team)
     assert submission.public and not submission.enabled
+
+
+def test_rescue_committee_adds_a_document_from_an_everyone_template(client, tournament, hub_url):
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    template = DocumentType.objects.create(tournament=tournament, name="Common", audience="")
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.committee")
+    client.force_login(user)
+    response = client.post(
+        hub_url, {"action": "add_item", "league": rescue.pk, "type": template.pk}
+    )
+    assert response.status_code == 302
+    assert Document.objects.get(name="Common").league_id == rescue.pk

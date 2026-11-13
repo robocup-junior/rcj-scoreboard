@@ -98,7 +98,7 @@ from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
-SOCCER, RESCUE = Sport.SOCCER.value, Sport.RESCUE.value
+SOCCER, RESCUE, ONSTAGE = Sport.SOCCER.value, Sport.RESCUE.value, Sport.ONSTAGE.value
 
 
 class Outcome(enum.Enum):
@@ -541,6 +541,19 @@ OBJECT_SPORT_404_ON_POST = frozenset(
     {"documents:tournament_type_edit", "documents:tournament_type_update"}
 )
 
+# Event pages whose per-event rule needs a league the caller may schedule (``can_edit_event``),
+# past the gate that only asks for ``schedule.edit`` somewhere. The world's leagues are soccer's
+# and rescue's, so a caller whose only schedule right is in another sport (OnStage) is refused.
+NEEDS_SCHEDULABLE_LEAGUE = frozenset(
+    {
+        "tournament:team_event_edit",
+        "tournament:team_event_cancel",
+        "tournament:team_event_reinstate",
+        "tournament:team_event_discard",
+        "tournament:team_event_delete",
+    }
+)
+
 # A folder for that sport's committee and hosts, or one for hosts only: past the gate, a caller
 # without the capability in the object's sport gets a 403.
 HOST_ONLY_403: frozenset[str] = frozenset()
@@ -610,7 +623,7 @@ EXCEPTIONS: dict[str, Rule] = {
             c.referee_linked
             or any(
                 {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
-                for sport in (SOCCER, RESCUE)
+                for sport in (SOCCER, RESCUE, ONSTAGE)
             )
         ),
         "organizers, a committee (the world's request names no league), or a referee of the "
@@ -622,7 +635,7 @@ EXCEPTIONS: dict[str, Rule] = {
             c.referee_linked
             or any(
                 {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
-                for sport in (SOCCER, RESCUE)
+                for sport in (SOCCER, RESCUE, ONSTAGE)
             )
         ),
         "organizers, a committee, or a referee of the tournament (referees_may_decide_requests is on "
@@ -1153,11 +1166,15 @@ def _gate_outcome(
         if rule.get_only and method != "GET":
             return Outcome.ALLOW
         return Outcome.ALLOW if rule.allows(caller, world) else rule.denied
-    return (
-        Outcome.ALLOW
-        if CAPABILITIES[route.name].cap(method) in caller.caps(_scope_sport(route, sport))
-        else Outcome.FORBIDDEN
-    )
+    if CAPABILITIES[route.name].cap(method) not in caller.caps(_scope_sport(route, sport)):
+        return Outcome.FORBIDDEN
+    if (
+        route.name in NEEDS_SCHEDULABLE_LEAGUE
+        and not caller.everything
+        and not any(Cap.SCHEDULE_EDIT in caller.caps(sp) for sp in (SOCCER, RESCUE))
+    ):
+        return Outcome.FORBIDDEN
+    return Outcome.ALLOW
 
 
 def observed_outcome(response, *, login_path="/accounts/login/") -> Outcome:

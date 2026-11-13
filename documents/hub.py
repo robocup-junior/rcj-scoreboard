@@ -16,6 +16,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
+from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team, tournament_tz
 from core.roles import Cap
@@ -66,6 +67,7 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
     def get(self, request, *args, **kwargs):
         return render(request, self.template_name, self._context())
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         team_pk = request.POST.get("team_pk", "")
         if not team_pk.isdigit():
@@ -340,6 +342,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         url = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
         return redirect(f"{url}?sport={self.sport}" if self.sport else url)
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
         if action == "add_item":
