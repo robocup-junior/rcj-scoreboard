@@ -354,7 +354,7 @@ def who_label(entry: LogEntry) -> str:
     email = entry.actor.email if entry.actor is not None else entry.actor_email
     data = entry.additional_data or {}
     if portal := data.get("via_portal"):
-        # A private link has no actor; an account-mode contact is named as well.
+        # The signed-in contact, or the staff member viewing as the team, is named too.
         team = portal.get("name") or f"team {portal.get('team')}"
         return f"{email} (team portal of {team})" if email else f"Team portal ({team})"
     if not email:

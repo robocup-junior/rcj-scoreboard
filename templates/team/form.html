@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
 <div class="team-ui team-workspace team-editor">
   {% include "crud/_breadcrumbs.html" %}{% include "_back_link.html" %}
-  <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>Keep the team details and contact list up to date.</p></div>{% if object %}<div class="team-editor-primary-actions"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk %}">Public team schedule</a></div>{% endif %}</header>
+  <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>Keep the team details and contact list up to date.</p></div>{% if object %}<div class="team-editor-primary-actions"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk %}">Public team schedule</a>{% team_portal_actions object %}</div>{% endif %}</header>
   {% if object %}{% team_publication_note object %}{% endif %}
   <form method="post" novalidate id="team-edit-form">
     {% csrf_token %}{% include "_next_field.html" %}{% include "_error_summary.html" %}
@@ -20,7 +20,7 @@
       <div class="team-details-grid">{% for field in form %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}</div>
     </section>
     <section class="team-edit-section" aria-labelledby="team-contacts-title">
-      <div class="team-edit-section-head"><div><h2 id="team-contacts-title">Team contacts</h2><p>Each address receives team messages and can sign in to My teams{% if object.league.league_type == 'rescue' or league.league_type == 'rescue' %} and this team's portal{% endif %}.</p></div><span class="team-contact-count" id="contact-count" aria-live="polite"></span></div>
+      <div class="team-edit-section-head"><div><h2 id="team-contacts-title">Team contacts</h2><p>Each address receives team messages and can sign in to My teams and this team's portal.</p></div><span class="team-contact-count" id="contact-count" aria-live="polite"></span></div>
       <p class="team-contact-privacy">Discord handles and phone numbers are optional, need the contact's consent, and are visible only to organizers, committees, admins and scorekeepers. They are deleted when the tournament is archived unless you tick "Also keep them after the tournament is archived".</p>
       {{ contact_formset.management_form }}
       <div id="team-contacts">{% for contact in contact_formset %}{% include "team/_contact_row.html" %}{% endfor %}</div>

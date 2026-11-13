@@ -64,6 +64,9 @@ from documents.tests.factories import (
     DocumentFactory,
     SubmissionFactory,
     SubmissionFileFactory,
+    SurveyAnswerFactory,
+    SurveyFactory,
+    SurveyFileAnswerFactory,
     seed_item,
     tournament_type,
 )
@@ -142,6 +145,10 @@ class Route:
             return (SOCCER,)
         if self.name in BLOCK_OWNER_ROUTES or self.name == "cabinet:team":
             return (SOCCER, RESCUE)  # a team's folder, in either sport
+        if self.name in PORTAL_RESCUE_ONLY:
+            return (RESCUE,)  # the world's one Cabinet file and survey are a rescue team's
+        if self.name in PORTAL:
+            return (SOCCER, RESCUE)  # a team's own pages, in either sport
         if self.name == "cabinet:file":
             return (RESCUE,)  # the world's one cabinet file is a rescue team's
         module = self.view.__module__ if self.view else ""
@@ -444,6 +451,10 @@ CAPABILITIES = {
     "cabinet:league": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:team": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "cabinet:file": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "surveys:list": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "surveys:edit": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "surveys:answers": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "surveys:answer_file": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "documents:hub": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
@@ -577,11 +588,33 @@ OBJECT_SPORT_403: dict[str, tuple[Cap, str | None]] = {
     "cabinet:league": (Cap.TEAM_RESOURCES, None),
     "cabinet:team": (Cap.TEAM_RESOURCES, None),
     "cabinet:file": (Cap.TEAM_RESOURCES, RESCUE),
+    # The world's survey targets the Rescue league.
+    "surveys:edit": (Cap.TEAM_RESOURCES, RESCUE),
+    "surveys:answers": (Cap.TEAM_RESOURCES, RESCUE),
+    "surveys:answer_file": (Cap.TEAM_RESOURCES, RESCUE),
 }
 
 # Views whose URL carries a credential (a key or a signed-in team) instead of a role: no
 # visibility check, identical for every caller. A wrong credential is a 404.
 TOKEN: frozenset[str] = frozenset({"documents:answer_image"})
+
+# A team's own pages: signed in as a contact of the team, or staff who may view as team. A
+# visitor goes to the sign-in page (on a private tournament too: the tournament is not what
+# opens them); anyone else is told the team is not there. The matrix has no team contacts: it
+# asks the staff, and ``test_portal.py`` asks the contacts.
+PORTAL = frozenset(
+    {
+        "portal:home",
+        "portal:calendar",
+        "portal:cabinet",
+        "portal:cabinet_file",
+        "portal:document",
+        "portal:document_upload_image",
+        "portal:survey",
+    }
+)
+PORTAL_RESCUE_ONLY = frozenset({"portal:cabinet_file", "portal:survey"})
+VIEW_AS_TEAM_CAPS = frozenset({Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE})
 
 
 @dataclass(frozen=True)
@@ -870,6 +903,8 @@ class World:
     answer_image: object
     review_file: dict  # sport -> an uploaded file of that sport's team for the sport's document
     cabinet_file: object  # a rescue team's Cabinet folder file
+    survey: object  # a survey of the Rescue league
+    survey_file: object  # a rescue team's file answer to it
 
 
 def _team_event(tournament, league, team):
@@ -932,6 +967,8 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         for sport, team in ((SOCCER, so_team), (RESCUE, rl_team))
     }
 
+    survey = SurveyFactory(tournament=tournament, leagues=[rl])
+
     from soccer.tests.factories import InspectionChecklistFactory
 
     return World(
@@ -993,6 +1030,10 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         site_type=doc_type.source,
         review_file=review_file,
         cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),
+        survey=survey,
+        survey_file=SurveyFileAnswerFactory(
+            answer=SurveyAnswerFactory(survey=survey, team=rl_team)
+        ),
         answer_image=SubmissionImage.objects.create(
             submission=review_file[RESCUE].submission,
             question_id="q",
@@ -1005,6 +1046,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 _PK_KINDS = [
     ("/documents/types/<int:pk>/", "doc_type"),
     ("/documents/<int:pk>/", "item"),
+    ("/surveys/<int:pk>/", "survey"),
     ("/inspection/checklists/<int:pk>/", "inspection_checklist"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
@@ -1067,6 +1109,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "contact_kind": world.contact_kind,
             "item": world.item[sport],
             "doc_type": world.doc_type,
+            "survey": world.survey,
         }[kind].pk
 
     values = {
@@ -1088,6 +1131,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
         "key": world.answer_image.access_key,
+        "survey_pk": world.survey.pk,
     }
     kwargs = {}
     for name in route.kwarg_names:
@@ -1099,7 +1143,11 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             kwargs[name] = world.team[sport].pk
         elif name == "file_pk":
             kwargs[name] = (
-                world.cabinet_file if "/cabinet/" in path else world.review_file[sport]
+                world.survey_file
+                if "/surveys/" in path
+                else world.cabinet_file
+                if "/cabinet/" in path
+                else world.review_file[sport]
             ).pk
         elif name in values:
             kwargs[name] = values[name]
@@ -1147,6 +1195,8 @@ def route_class(route: Route) -> str:
     assert view is not None, f"{route.label}: a function view; classify it in the matrix"
     if route.name in TOKEN:
         return "token"
+    if route.name in PORTAL:
+        return "portal"
     if route.name in EXCEPTIONS:
         return "exception"
     if route.name in PUBLIC:
@@ -1206,6 +1256,12 @@ def _gate_outcome(
     klass = route_class(route)
     if klass == "token":
         return Outcome.ALLOW
+    if klass == "portal":
+        if caller.anonymous:
+            return Outcome.LOGIN
+        if caller.everything or VIEW_AS_TEAM_CAPS & caller.caps(sport):
+            return Outcome.ALLOW
+        return Outcome.NOT_FOUND
     if caller.anonymous and not public:
         return Outcome.NOT_FOUND
     if klass == "public":
@@ -1299,7 +1355,7 @@ def test_every_route_is_classified():
             problems.append(f"{route.label}: in PUBLIC but not a PublicOrMemberMixin view")
         if klass == "capability" and view.required_caps is None:
             problems.append(f"{route.label}: CapabilityRequiredMixin view without required_caps")
-        if klass in ("exception", "token") and issubclass(view, CapabilityRequiredMixin):
+        if klass in ("exception", "token", "portal") and issubclass(view, CapabilityRequiredMixin):
             problems.append(f"{route.label}: plain capability view listed in {klass.upper()}")
     for route in GLOBAL_ROUTES:
         if _global_kind(route) is None:
@@ -1308,6 +1364,7 @@ def test_every_route_is_classified():
     for table, label in (
         (PUBLIC, "PUBLIC"),
         (TOKEN, "TOKEN"),
+        (PORTAL, "PORTAL"),
         (set(EXCEPTIONS), "EXCEPTIONS"),
         (set(CAPABILITIES), "CAPABILITIES"),
     ):
@@ -1562,6 +1619,40 @@ def test_an_undisclosed_ranking_is_staff_only(kind, settings, tmp_path):
         got = observed_outcome(send(client, "get", url))
         if got != (Outcome.ALLOW if sees else Outcome.NOT_FOUND):
             wrong.append(f"GET {route.label} {url}: {got.name}")
+    assert not wrong, f"{kind}:\n" + "\n".join(wrong)
+
+
+# A survey that reaches every team (no league targeted) also reaches the soccer teams, so only
+# hosts and admins manage it; a committee holds the capability but not this survey.
+_SURVEY_ROUTES = ("surveys:edit", "surveys:answers", "surveys:answer_file")
+
+
+@pytest.mark.parametrize("kind", list(CALLERS))
+def test_a_survey_for_every_team_is_host_only(kind, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(True)
+    open_survey = SurveyFactory(tournament=world.tournament)  # untargeted
+    world.survey = open_survey
+    world.survey_file = SurveyFileAnswerFactory(
+        answer=SurveyAnswerFactory(survey=open_survey, team=world.team[RESCUE])
+    )
+    caller = CALLERS[kind]
+    client = new_client(kind, world)
+    wrong = []
+    for route in TOURNAMENT_ROUTES:
+        if route.name not in _SURVEY_ROUTES:
+            continue
+        url = url_for(route, route_kwargs(route, world, RESCUE))
+        want = (
+            Outcome.LOGIN
+            if caller.anonymous
+            else Outcome.ALLOW
+            if caller.everything
+            else Outcome.FORBIDDEN
+        )
+        got = observed_outcome(send(client, "get", url))
+        if got != want:
+            wrong.append(f"GET {route.label} {url}: expected {want.name}, got {got.name}")
     assert not wrong, f"{kind}:\n" + "\n".join(wrong)
 
 

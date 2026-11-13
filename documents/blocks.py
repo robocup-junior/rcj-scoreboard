@@ -52,13 +52,27 @@ def builder_can_load(blocks):
     )
 
 
-def render_blocks(config, submission, version=None):
-    """``config``'s blocks with a hand-in's answers and files on each question, for read-only
-    pages (a template cannot index a dict by a variable key). ``version`` shows one kept
-    ``SubmissionVersion`` instead of the live answers; its files point at the live row of the
-    same question, which is what the review download URL takes."""
-    live = {f.question_id: f for f in submission.files.all()}
-    answers = version.answers if version is not None else submission.answers
+def choice_options(question, team=None):
+    """The options of a ``choice`` question as ``team`` sees them: an option imported from the
+    team list (it has a ``team_id``) is left out for that team itself when the question says a
+    team cannot choose its own team. Options typed by hand are never left out."""
+    options = question.get("options") or []
+    if team is not None and question.get("exclude_own_team"):
+        return [o for o in options if o.get("team_id") != team.pk]
+    return list(options)
+
+
+def render_blocks(config, submission, version=None, *, errors=None, answers=None):
+    """``config``'s blocks with a hand-in's answers and files on each question, for the pages
+    that show or edit it (a template cannot index a dict by a variable key). ``version`` shows
+    one kept ``SubmissionVersion`` instead of the live answers; its files point at the live row
+    of the same question, which is what the review download URL takes. ``answers`` stands in for
+    the live answers and ``errors`` (question id to messages) marks questions: a rejected POST
+    is shown again with what the team typed."""
+    live = {f.question_id: f for f in submission.files.all()} if submission.pk else {}
+    if answers is None:
+        answers = version.answers if version is not None else submission.answers
+    errors = errors or {}
     blocks = []
     for block in config.blocks or []:
         questions = []
@@ -73,9 +87,17 @@ def render_blocks(config, submission, version=None):
                     if kept and qid in live
                     else None
                 )
-            entry = {**question, "answer": answers.get(qid, ""), "file": file}
+            entry = {
+                **question,
+                "answer": answers.get(qid, ""),
+                "file": file,
+                "errors": errors.get(qid) or [],
+            }
             if question.get("type") == "choice":
+                entry["options"] = choice_options(question, submission.team)
+                entry["picked"] = choice_keys(entry["answer"])
                 entry["picked_labels"] = choice_labels(question, entry["answer"])
+                entry["pick_many"] = (question.get("max_choices") or 1) > 1
             questions.append(entry)
         blocks.append({**block, "questions": questions})
     return blocks

@@ -1,10 +1,12 @@
 """factory-boy factories for the documents models."""
 
+import copy
 import io
 from datetime import timedelta
 
 import factory
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
@@ -312,3 +314,61 @@ def set_mentor(team, email):
     from core.models import TeamContact
 
     return TeamContact.objects.create(team=team, email=email, kind=TeamContact.Kind.MENTOR)
+
+
+def team_contact(team, *, kind="mentor"):
+    """A user registered as a contact of ``team``: who may sign in to its portal."""
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    team.contacts.create(email=user.email, kind=kind)
+    return user
+
+
+def portal_home_url(tournament, team):
+    return reverse("portal:home", kwargs={"slug": tournament.slug, "team_pk": team.pk})
+
+
+def team_document_url(tournament, team, document=None, name="document"):
+    """A portal page of the team's document (default: the first one of its league)."""
+    document = document or first_document(team.league)
+    return reverse(
+        f"portal:{name}",
+        kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": document.pk},
+    )
+
+
+def team_survey_url(tournament, team, survey):
+    return reverse(
+        "portal:survey",
+        kwargs={"slug": tournament.slug, "team_pk": team.pk, "survey_pk": survey.pk},
+    )
+
+
+def setup_document(question, document_kwargs=None):
+    """One league with a single-question document, one team with a contact, and (optionally) a
+    pre-created Submission. Returns ``(tournament, team, contact)``; the contact is a user."""
+    from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
+
+    tournament = TournamentFactory(is_public=False)
+    league = make_rescue_league(tournament)
+    blocks = [{"block_id": "b1", "title": "Block", "questions": [copy.deepcopy(question)]}]
+    document = DocumentFactory(league=league, blocks=blocks)
+    team = TeamFactory(league=league)
+    if document_kwargs is not None:
+        SubmissionFactory(team=team, document=document, **document_kwargs)
+    return tournament, team, team_contact(team)
+
+
+def setup_survey(question, survey_kwargs=None, league=None, team=None):
+    """One tournament with a single-question enabled tournament-wide survey (no leagues or teams
+    set), one team with a contact. Returns ``(tournament, league, team, survey, contact)``."""
+    from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
+
+    tournament = TournamentFactory(is_public=False)
+    league = league or make_rescue_league(tournament)
+    team = team or TeamFactory(league=league)
+    kwargs = {"tournament": tournament, "questions": [copy.deepcopy(question)]}
+    kwargs.update(survey_kwargs or {})
+    survey = SurveyFactory(**kwargs)
+    return tournament, league, team, survey, team_contact(team)

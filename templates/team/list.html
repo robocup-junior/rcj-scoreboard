@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras %}
+{% load form_extras team_tags %}
 
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
@@ -62,6 +62,7 @@
                 <a class="btn btn-sm btn-outline-danger"
                    href="{% url 'tournament:team_delete' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Delete</a>
               {% endif %}
+              {% team_portal_actions team %}
             </span>
           </td>
           {% endif %}

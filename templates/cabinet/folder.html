@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load team_tags %}
 
 {% block topbar_crumbs_extra %}
   {# the folder below the tool: a league's, a team's, a sport's teams, everyone's #}
@@ -14,16 +15,18 @@
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
+{% if team %}<p>{% team_portal_actions team %}</p>{% endif %}
 {% if folder_teams %}
 <div class="panel">
   <div class="panel-head"><div class="panel-title">Teams{% if league %} in this league{% endif %} <span class="muted">&middot; {{ folder_teams|length }}</span></div></div>
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Teams">
-      <thead><tr><th>Team</th></tr></thead>
+      <thead><tr><th>Team</th><th style="text-align:right">Actions</th></tr></thead>
       <tbody>
         {% for folder_team in folder_teams %}
         <tr>
           <td class="stack-title">{{ folder_team.name }}{% if everyone %} <span class="muted">&middot; {{ folder_team.league.abbrev }}</span>{% endif %}</td>
+          <td class="stack-actions" style="text-align:right">{% team_portal_actions folder_team %}</td>
         </tr>
         {% endfor %}
       </tbody>

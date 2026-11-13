@@ -1,12 +1,24 @@
-"""Tournament-scoped Documents and Cabinet URLs.
+"""Tournament-scoped Documents, Cabinet, team portal and Surveys URLs.
 
-Mounted under ``/t/<slug:slug>/``: one set of pages for every sport. The site template library sits
-beside them, without a tournament.
+Mounted under ``/t/<slug:slug>/``: one set of pages for every sport, in four namespaces. The site
+template library sits beside them, without a tournament.
 """
 
 from django.urls import include, path
 
-from documents import answer_images, cabinet, hub, items, review, reviewers, submissions, type_views
+from documents import (
+    answer_images,
+    cabinet,
+    hub,
+    items,
+    portal,
+    review,
+    reviewers,
+    submissions,
+    submit,
+    surveys,
+    type_views,
+)
 
 # A league's documents are addressed by pk under the league (``leagues/<abbrev>/documents/<pk>/``).
 documents_urls = [
@@ -87,6 +99,38 @@ cabinet_urls = [
     path("cabinet/files/<int:file_pk>/", cabinet.CabinetServeView.as_view(), name="file"),
 ]
 
+_TEAM = "team/<int:team_pk>/"
+
+#: The team's own pages: a signed-in contact of the team, or staff via View as team. No token.
+portal_urls = [
+    path(_TEAM, portal.TeamPortalHomeView.as_view(), name="home"),
+    path(_TEAM + "calendar/", portal.TeamPortalCalendarView.as_view(), name="calendar"),
+    path(_TEAM + "cabinet/", cabinet.TeamCabinetView.as_view(), name="cabinet"),
+    path(
+        _TEAM + "cabinet/files/<int:file_pk>/",
+        cabinet.TeamCabinetDownloadView.as_view(),
+        name="cabinet_file",
+    ),
+    path(_TEAM + "documents/<int:pk>/", submit.DocumentFormView.as_view(), name="document"),
+    path(
+        _TEAM + "documents/<int:pk>/upload-image/",
+        submit.AnswerImageUploadView.as_view(),
+        name="document_upload_image",
+    ),
+    path(_TEAM + "survey/<int:survey_pk>/", surveys.SurveyFormView.as_view(), name="survey"),
+]
+
+surveys_urls = [
+    path("surveys/", surveys.SurveyListView.as_view(), name="list"),
+    path("surveys/<int:pk>/edit/", surveys.SurveyBuilderView.as_view(), name="edit"),
+    path("surveys/<int:pk>/answers/", surveys.SurveyAnswersView.as_view(), name="answers"),
+    path(
+        "surveys/<int:pk>/answers/files/<int:file_pk>/",
+        surveys.SurveyFileServeView.as_view(),
+        name="answer_file",
+    ),
+]
+
 #: The site template library: no tournament in the URL, superusers only.
 site_urls = [
     path("document-types/", type_views.SiteTypesView.as_view(), name="types"),
@@ -99,4 +143,6 @@ site_urls = [
 NAMESPACES = {
     "documents": [path("t/<slug:slug>/", include(documents_urls)), *site_urls],
     "cabinet": [path("t/<slug:slug>/", include(cabinet_urls))],
+    "portal": [path("t/<slug:slug>/", include(portal_urls))],
+    "surveys": [path("t/<slug:slug>/", include(surveys_urls))],
 }

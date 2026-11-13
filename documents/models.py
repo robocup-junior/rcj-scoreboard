@@ -830,8 +830,8 @@ class Submission(models.Model):
 
 class SubmissionVersion(models.Model):
     """One kept save of a team hand-in (C-MAT-1): the answers and the file list as saved, with
-    when, by whom (``saved_by`` is None when a team contact saved it in the portal) and
-    whether it was after the deadline. ``files`` is ``[{"question_id", "name",
+    when, by whom (``saved_by`` is the staff member who saved it viewing as the team, None
+    when a team contact did) and whether it was after the deadline. ``files`` is ``[{"question_id", "name",
     "original_name"}]``, ``name`` being the storage name. The newest row equals the live
     document; the on-time version is the newest one that is not ``late``."""
 

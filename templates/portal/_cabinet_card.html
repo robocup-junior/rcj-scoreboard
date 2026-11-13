@@ -1,0 +1,1 @@
+{% if has_cabinet %}<div class="team-shared-files"><h3>Shared files</h3><p>Handouts and files from the host, shared with your team or league.</p><a class="btn btn-outline-secondary" href="{% url 'portal:cabinet' slug=tournament.slug team_pk=team.pk %}">Open Cabinet</a></div>{% endif %}

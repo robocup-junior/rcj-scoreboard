@@ -50,6 +50,7 @@ from core.tests.test_access_matrix import (
     send,
     url_for,
 )
+from documents.portal import TeamPortalMixin
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -144,11 +145,22 @@ READ_ONLY = frozenset(
         "documents:answer_image",
         "cabinet:browse",  # a listing
         "cabinet:file",  # a download
+        "surveys:answer_file",  # a download
+        "portal:home",
+        "portal:cabinet",
+        "portal:cabinet_file",
     }
 )
 
 LOCKED = frozenset(
     {
+        "surveys:list",
+        "surveys:edit",
+        "surveys:answers",
+        "portal:calendar",
+        "portal:document",
+        "portal:document_upload_image",
+        "portal:survey",
         "cabinet:everyone",
         "cabinet:sport",
         "cabinet:league",
@@ -478,7 +490,9 @@ def test_every_route_has_an_archive_rule():
             problems.append(f"{route.label}: sets allow_when_archived but is not in ALLOWED")
         if homes == ["ALLOWED"] and not opted_out:
             problems.append(f"{route.label}: in ALLOWED but does not set allow_when_archived")
-        if unsafe and not issubclass(view, (RoleRequiredMixin, PublicOrMemberMixin)):
+        if unsafe and not issubclass(
+            view, (RoleRequiredMixin, PublicOrMemberMixin, TeamPortalMixin)
+        ):
             problems.append(f"{route.label}: handles {', '.join(unsafe)} outside every lock point")
     for route in GLOBAL_ROUTES:
         if _root_rule(route) is None:
@@ -497,7 +511,15 @@ def test_inventory_sees_the_whole_resolver():
     prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
     assert {"admin", "api", "accounts"} <= prefixes
     namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {"tournament", "soccer", "rescue", "documents", "cabinet"}
+    assert namespaces == {
+        "tournament",
+        "soccer",
+        "rescue",
+        "documents",
+        "cabinet",
+        "portal",
+        "surveys",
+    }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 

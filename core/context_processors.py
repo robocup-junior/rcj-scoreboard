@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # URL namespaces mounted under /t/<slug>/ whose `slug` kwarg names a tournament.
 _TOURNAMENT_SCOPED_NAMESPACES = frozenset(
-    {"tournament", "soccer", "rescue", "documents", "cabinet"}
+    {"tournament", "soccer", "rescue", "documents", "cabinet", "portal", "surveys"}
 )
 
 _EMPTY_NAV = {
@@ -67,19 +67,22 @@ _EMPTY_NAV = {
 
 
 def _shared_page_sport(request, match) -> str | None:
-    """The sport of a documents or Cabinet page: its ``?sport=``, else the league its URL names;
-    None for a page about the whole tournament."""
-    if match is None or match.namespace not in ("documents", "cabinet"):
+    """The sport of a documents, Cabinet or surveys page: its ``?sport=``, else the sport or league
+    its URL names (a team folder: the team's league); None for a page about the whole
+    tournament."""
+    if match is None or match.namespace not in ("documents", "cabinet", "surveys"):
         return None
-    sport = request.GET.get("sport")
+    sport = request.GET.get("sport") or match.kwargs.get("sport")
     if sport in League.Type.values:
         return sport
     kwargs = match.kwargs
-    if not kwargs.get("abbrev"):
+    leagues = League.objects.filter(tournament__slug=kwargs.get("slug"))
+    if kwargs.get("abbrev"):
+        leagues = leagues.filter(abbrev__iexact=kwargs["abbrev"])
+    elif kwargs.get("team_pk"):
+        leagues = leagues.filter(teams__pk=kwargs["team_pk"])
+    else:
         return None
-    leagues = League.objects.filter(
-        tournament__slug=kwargs.get("slug"), abbrev__iexact=kwargs["abbrev"]
-    )
     return leagues.values_list("league_type", flat=True).first()
 
 

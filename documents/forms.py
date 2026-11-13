@@ -1,14 +1,17 @@
-"""Forms for documents: the editor, a team's access row, the Cabinet picker upload and templates."""
+"""Forms for documents: the editor, a team's access row, the Cabinet picker upload, templates and
+surveys."""
 
 import json
+from datetime import timedelta
 
 from django import forms
+from django.utils import timezone
 
 from core.forms import PICTURE_EXTENSIONS
 from core.forms.datetime import localize_datetime_fields
 from core.models import League, Team, tournament_tz
 from core.richtext import sanitize_host_html
-from core.widgets import PickList
+from core.widgets import PickList, team_league_group
 from documents.deadlines import AOE_VALUE, zone_groups, zone_regions, zone_tz
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
@@ -16,7 +19,9 @@ from documents.models import (
     DocumentType,
     Reviewer,
     Submission,
+    Survey,
     validate_blocks_shape,
+    validate_questions_shape,
 )
 from documents.types import default_blocks
 
@@ -398,6 +403,182 @@ class DocumentFileUploadForm(forms.Form):
         if not content_type_ok(content_type):
             raise forms.ValidationError(
                 f"Invalid file type for this question (got {content_type or 'unknown'})."
+            )
+        return upload
+
+
+class AnswerImageUploadForm(forms.Form):
+    """Validates one inline image dropped/pasted/uploaded into a rich-text
+    ``input``-answer's Quill editor (``AnswerImageUploadView``).
+    Same picture allowlist as ``DocumentFileUploadForm``'s ``picture``
+    rule -- these are the same kind of upload (a competitor-supplied image),
+    just embedded inline in an answer rather than answering a dedicated
+    ``picture``-type question."""
+
+    MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+    file = forms.ImageField()
+
+    def clean_file(self):
+        upload = self.cleaned_data["file"]
+        if upload.size > self.MAX_IMAGE_BYTES:
+            raise forms.ValidationError(
+                f"Image is too large (max {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
+            )
+        name = (upload.name or "").lower()
+        if not any(name.endswith(ext) for ext in PICTURE_EXTENSIONS):
+            raise forms.ValidationError(
+                f"Invalid image extension (expected one of {sorted(PICTURE_EXTENSIONS)})."
+            )
+        return upload
+
+
+class SurveyCreateForm(forms.ModelForm):
+    """Name a brand-new survey. Creation is deliberately bound to the
+    builder: this form
+    only exists so 'Create a new survey' can mint a row and redirect
+    straight into the builder, never a standalone create form. ``opens_at``/
+    ``deadline`` have no model default (required DateTimeFields), so this
+    form seeds them with a sensible "open now, due in 30 days" pair --
+    the host adjusts both in the builder immediately afterwards."""
+
+    class Meta:
+        model = Survey
+        fields = ["name"]
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament
+
+    def save(self, commit=True):
+        now = timezone.now()
+        self.instance.tournament = self.tournament
+        self.instance.opens_at = now
+        self.instance.deadline = now + timedelta(days=30)
+        return super().save(commit=commit)
+
+
+class SurveyBuilderForm(forms.ModelForm):
+    """Host-facing builder for one Survey's settings + targeting +
+    questions (``documents/surveys.py``'s ``SurveyBuilderView``).
+    Questions are edited as raw JSON in a
+    textarea with strict server-side shape validation on save
+    (``validate_questions_shape``), not a rich client-side builder.
+    ``leagues``/``teams`` are scoped to this survey's tournament's leagues/teams
+    (of any sport, #402) -- both may be left empty, which targets the whole
+    tournament (see ``Survey.targets_team``); ``require_targets`` (set for
+    callers who are not hosts) makes at least one of them mandatory, and
+    ``allowed_leagues`` (a League queryset, set for them too) narrows the choices to
+    the leagues they manage, so a committee never targets another sport's teams."""
+
+    questions_json = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 20, "class": "font-monospace", "spellcheck": "false"}),
+        label="Questions (JSON)",
+        help_text=(
+            'A JSON array of questions: [{"question_id": "...", "type": "input|select|'
+            'scale|file|teamVote|explanationOnly", "title": "...", "description": "...", '
+            '"scale": {"least": 1, "most": 5}, "options": [{"key": "...", "label": '
+            '"..."}], "teamvote_leagues": [1, 2]}]. Mint a unique string id for every '
+            "question_id yourself (e.g. a UUID) -- this id is how team answers and uploaded "
+            "files are addressed. Every question except explanationOnly is required to answer."
+        ),
+    )
+
+    class Meta:
+        model = Survey
+        fields = [
+            "name",
+            "top_description",
+            "enabled",
+            "opens_at",
+            "deadline",
+            "allow_reedit",
+            "leagues",
+            "teams",
+        ]
+        widgets = {
+            "top_description": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, tournament, require_targets=False, allowed_leagues=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament
+        self.require_targets = require_targets
+        localize_datetime_fields(self, tournament, "opens_at", "deadline")
+        # Widget must be swapped in BEFORE the queryset assignment below:
+        # ModelMultipleChoiceField's `queryset` setter propagates choices
+        # onto `self.widget` as it runs, so assigning a new widget
+        # afterwards would silently discard them (widget.choices stays
+        # empty, rendering an empty checkbox list with no error).
+        self.fields["leagues"].widget = forms.CheckboxSelectMultiple()
+        leagues = tournament.leagues.all()
+        if allowed_leagues is not None:
+            leagues = leagues.filter(pk__in=[league.pk for league in allowed_leagues])
+        self.fields["leagues"].queryset = leagues.order_by("abbrev")
+        self.fields["leagues"].required = False
+        self.fields["teams"].widget = PickList(group_by=team_league_group)
+        self.fields["teams"].queryset = (
+            Team.objects.filter(league__in=leagues)
+            .select_related("league")
+            .order_by("league__abbrev", "name")
+        )
+        self.fields["teams"].required = False
+        if self.instance.pk and not self.is_bound:
+            self.fields["questions_json"].initial = json.dumps(self.instance.questions, indent=2)
+
+    def clean_questions_json(self):
+        raw = (self.cleaned_data.get("questions_json") or "").strip() or "[]"
+        try:
+            questions = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise forms.ValidationError(f"Invalid JSON: {exc}") from exc
+        errors = validate_questions_shape(questions)
+        if errors:
+            raise forms.ValidationError(errors)
+        return questions
+
+    def clean(self):
+        cleaned = super().clean()
+        opens_at, deadline = cleaned.get("opens_at"), cleaned.get("deadline")
+        if opens_at and deadline and opens_at >= deadline:
+            self.add_error("deadline", "Deadline must be after the opening time.")
+        if (
+            self.require_targets
+            and "leagues" in cleaned
+            and "teams" in cleaned
+            and not cleaned["leagues"]
+            and not cleaned["teams"]
+        ):
+            self.add_error(
+                "leagues",
+                "Pick at least one league or team: an untargeted survey reaches every team.",
+            )
+        return cleaned
+
+    def save(self, commit=True):
+        self.instance.tournament = self.tournament
+        self.instance.questions = self.cleaned_data["questions_json"]
+        return super().save(commit=commit)
+
+
+class SurveyFileUploadForm(forms.Form):
+    """Validates one ``file``-type survey question's upload: a single
+    application-agnostic 20 MB cap (see ``documents/surveys.py``'s module
+    docstring for why, unlike Documents' per-type allowlist). ``MAX_FILE_BYTES``
+    is a class attribute, not a nested dict, so a test can shrink it via
+    monkeypatch without fabricating an oversized upload -- mirrors
+    ``DocumentFileUploadForm``."""
+
+    MAX_FILE_BYTES = 20 * 1024 * 1024
+
+    file = forms.FileField()
+
+    def clean_file(self):
+        upload = self.cleaned_data["file"]
+        if upload.size > self.MAX_FILE_BYTES:
+            raise forms.ValidationError(
+                f"File is too large (max {self.MAX_FILE_BYTES // (1024 * 1024)} MB)."
             )
         return upload
 

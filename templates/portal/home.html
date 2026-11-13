@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{# The team portal is the team's own page, outside the staff sidebar: no trail. #}
+{% block topbar_crumbs %}{% endblock %}
+{% load static survey_tags document_tags %}
+{% block title %}{{ team.name }} · Team Portal{% endblock %}
+{% block content %}
+{% include "portal/_view_as_banner.html" %}
+<link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
+<div class="team-ui team-workspace team-portal">
+  <header class="team-portal-heading"><div><p class="team-event-name">{{ tournament.name }}</p><h1>{{ team.name }}</h1><p>{{ team.league.name }}</p></div>{% if not view_as_team %}<a class="btn btn-outline-secondary" href="{% url 'core:my_teams' %}">Switch team</a>{% endif %}</header>
+  {% if not view_as_team %}<p class="team-account-note">You are using your signed-in account.</p>{% endif %}
+  <div class="team-portal-columns">
+    <div>{% include "team/_schedule.html" %}
+      {% include "ical/_personal_link.html" with cal=calendar action_url=calendar_action_url archived=tournament.is_archived host_only=True is_host=calendar_is_host heading="Add your schedule to your calendar" who="your team's" %}
+    </div>
+    <section class="team-task-section" aria-labelledby="team-tasks-title"><div class="team-schedule-heading"><h2 id="team-tasks-title">Team tasks</h2><span>For {{ team.name }}</span></div>
+      {% with surveys=team|targeted_surveys team_docs=team|team_documents %}
+        {% if team_docs or surveys %}<div class="team-task-list">{% include "portal/_item_cards.html" %}{% include "portal/_survey_card.html" %}</div>{% else %}<div class="team-schedule-empty"><h3>No forms available right now</h3><p>The host will make documents and surveys available here when they are ready.</p></div>{% endif %}
+      {% endwith %}
+      {% include "portal/_cabinet_card.html" %}
+    </section>
+  </div>
+</div>
+{% endblock %}
