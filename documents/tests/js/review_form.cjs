@@ -101,6 +101,15 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   await Promise.all([t.saver.change('q:1', null, true), t.saver.change('c:12', 'note', true)]);
   out.independent = t.calls.map(c => c.body);
 
+  // (f) the version the page shows goes along with each save, so the server can refuse a stale first save.
+  const seen = [];
+  const versioned = buildSend({
+    fetch: (url, init) => { seen.push(JSON.parse(init.body)); return Promise.resolve({status: 200, json: () => Promise.resolve({})}); },
+    url: '/save/', csrf: () => 'tok', version: () => '12',
+  });
+  await versioned('q:5', 3);
+  out.versioned = seen[0];
+
   // Scoring aids (pure functions).
   const levels = [{first: 1, last: 2, description: 'weak'}, {first: 3, last: 4, description: 'ok'}];
   out.range = {

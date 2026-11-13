@@ -23,7 +23,12 @@ from documents.models import (
     sync_reviewer_rows,
 )
 from documents.rubric import sync_review_blocks
-from documents.tests.factories import SubmissionFileFactory, seed_item, set_mentor
+from documents.tests.factories import (
+    SubmissionFileFactory,
+    post_review_submit,
+    seed_item,
+    set_mentor,
+)
 from soccer.models import RefereeTeamConflict
 from soccer.tests.factories import RefereeFactory
 
@@ -108,7 +113,9 @@ def _save_all(client, world, scores):
 
 
 def _submit(client, world):
-    return client.post(_url(world, "submit", team_pk=world["team"].pk))
+    return post_review_submit(
+        client, _url(world, "submit", team_pk=world["team"].pk), world["document"]
+    )
 
 
 def test_a_soccer_reviewer_scores_with_the_level_picker(client, world):

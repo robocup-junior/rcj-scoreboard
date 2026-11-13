@@ -15,6 +15,7 @@ from documents.tests.factories import (
     ReviewerFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
+    post_review_submit,
 )
 
 pytestmark = pytest.mark.django_db
@@ -71,12 +72,13 @@ def _page(client, world, team):
 
 
 def _submit(client, world, team):
+    submission = next(s for s in world["submissions"] if s.team_id == team.pk)
     Review.objects.update_or_create(
-        submission=next(s for s in world["submissions"] if s.team_id == team.pk),
+        submission=submission,
         reviewer=world["user"],
         defaults={"scores": {str(world["question"].id): 4}},
     )
-    return client.post(_url(world, "submit", team))
+    return post_review_submit(client, _url(world, "submit", team), submission)
 
 
 def test_prev_next_follow_my_reviews_order(client, world):
@@ -121,7 +123,9 @@ def test_submit_and_next_button_only_while_an_unfinished_team_remains(client, wo
 
 def test_submit_missing_returns_400_list(client, world):
     client.force_login(world["user"])
-    response = client.post(_url(world, "submit", world["teams"][0]))
+    response = post_review_submit(
+        client, _url(world, "submit", world["teams"][0]), world["submissions"][0]
+    )
     assert response.status_code == 400
     assert response.json()["missing"] == [
         {

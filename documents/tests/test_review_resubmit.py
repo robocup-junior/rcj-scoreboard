@@ -28,6 +28,7 @@ from documents.tests.factories import (
     ReviewFactory,
     ReviewQuestionFactory,
     SubmissionFileFactory,
+    post_review_submit,
 )
 
 pytestmark = pytest.mark.django_db
@@ -131,10 +132,16 @@ def _post(client, world, page, body=None):
     )
 
 
-def _score(client, world, value):
-    return _post(
-        client, world, "save", {"kind": "score", "key": str(world["question"].id), "value": value}
-    )
+def _score(client, world, value, version=None):
+    body = {"kind": "score", "key": str(world["question"].id), "value": value}
+    if version is not None:
+        body["version"] = version
+    return _post(client, world, "save", body)
+
+
+def _submit_page(client, world):
+    """Submit as the page does, saying which (newest) version it shows."""
+    return post_review_submit(client, _url(world, "submit"), world["submission"])
 
 
 def _doc_block(html, block_id):
@@ -171,6 +178,31 @@ def test_changed_block_ids_file_name_alone_marks_the_block(world):
     )
     assert changed_block_ids(world["config"], old, new) == {"b_poster"}
     assert changed_block_ids(world["config"], new, old) == {"b_poster"}
+
+
+def test_changed_block_ids_treats_every_empty_answer_alike(world):
+    """A question cleared, never filled or stored as ""/[]/None/blank text is no change; a
+    scale answer of 0 is an answer."""
+    config = world["config"]
+    config.blocks = [
+        {
+            "block_id": "b",
+            "title": "B",
+            "questions": [
+                {"question_id": "q_text", "type": "input", "title": "Text"},
+                {"question_id": "q_pick", "type": "choice", "title": "Pick", "options": []},
+                {"question_id": "q_scale", "type": "scale", "title": "Scale"},
+            ],
+        }
+    ]
+    missing = SubmissionVersion(answers={})
+    for empty in ("", "   ", [], None):
+        blank = SubmissionVersion(answers={"q_text": empty, "q_pick": empty})
+        assert changed_block_ids(config, missing, blank) == set()
+        assert changed_block_ids(config, blank, missing) == set()
+    zero = SubmissionVersion(answers={"q_scale": 0})
+    assert changed_block_ids(config, missing, zero) == {"b"}
+    assert changed_block_ids(config, zero, SubmissionVersion(answers={"q_scale": 1})) == {"b"}
 
 
 def test_resubmit_reopens_submitted_reviews_keeping_scores_and_comments(world):
@@ -346,17 +378,17 @@ def test_stale_tab_save_after_resubmit(client, world):
     review that is still submitted gets the refusal message, nothing is dropped silently."""
     client.force_login(world["user"])
     assert _score(client, world, 3).status_code == 200  # the page a tab was opened on
-    assert _post(client, world, "submit").status_code == 200
+    assert _submit_page(client, world).status_code == 200
     _resubmit(world, q_text="<p>Two</p>")
 
-    saved = _score(client, world, 5)  # the stale tab keeps scoring
+    saved = _score(client, world, 5, version=world["first"].pk)  # the stale tab keeps scoring
 
     assert saved.status_code == 200 and saved.json()["saved"] is True
     review = Review.objects.get()
     assert review.scores == {str(world["question"].id): 5}
     assert review.submitted_at is None and review.changed_at is not None
 
-    assert _post(client, world, "submit").status_code == 200  # submitted again ...
+    assert _submit_page(client, world).status_code == 200  # submitted again ...
     refused = _score(client, world, 2)  # ... another tab still saves
     assert refused.status_code == 409
     assert "submitted" in refused.json()["error"] and "reopen" in refused.json()["error"]
@@ -379,3 +411,33 @@ def test_stale_tab_submit_after_resubmit_is_refused(client, world):
     assert f'data-version="{newest.pk}"' in client.get(_url(world, "team")).content.decode()
     assert _post(client, world, "submit", {"version": newest.pk}).status_code == 200
     assert Review.objects.get().reviewed_version == newest
+
+
+def test_stale_tab_first_save_after_resubmit_is_refused(client, world):
+    """The save that gives a review its version must not record a version the page never
+    showed: nothing is created, the message says why; from the fresh page it works."""
+    client.force_login(world["user"])
+    assert f'data-version="{world["first"].pk}"' in client.get(_url(world, "team")).content.decode()
+    newest = _resubmit(world, q_text="<p>Two</p>")
+
+    stale = _score(client, world, 4, version=world["first"].pk)
+
+    assert stale.status_code == 409 and "newer version" in stale.json()["error"]
+    assert not Review.objects.exists()
+    fresh = _score(client, world, 4, version=newest.pk)
+    assert fresh.status_code == 200
+    assert Review.objects.get().reviewed_version == newest
+
+
+def test_stale_first_save_keeps_a_half_done_review_working(client, world):
+    """A review that already has its version keeps taking saves from an old page, and keeps
+    Changed (its version is not moved to the newest)."""
+    review = _review(world)
+    _resubmit(world, q_text="<p>Two</p>")
+    client.force_login(world["user"])
+
+    assert _score(client, world, 6, version=world["first"].pk).status_code == 200
+
+    review.refresh_from_db()
+    assert review.scores == {str(world["question"].id): 6}
+    assert review.reviewed_version == world["first"]

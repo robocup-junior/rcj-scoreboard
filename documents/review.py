@@ -149,8 +149,9 @@ class ReviewRejected(Exception):
 COMMENT_MAX_LENGTH = 5000
 SUBMITTED_MESSAGE = "This review was submitted. Ask an organiser to reopen it."
 NEWER_VERSION_MESSAGE = (
-    "The team handed in a newer version. Reload the page to see what changed, then submit again."
+    "The team handed in a newer version. Reload the page to see what changed, then continue."
 )
+OUTDATED_PAGE_MESSAGE = "This page is out of date. Reload it, then submit again."
 
 
 def save_review_item(review, allowed_block_ids, config, kind, key, value) -> None:
@@ -372,6 +373,17 @@ class _ReviewWriteView(_ReviewTeamMixin, View):
             raise ReviewRejected("Could not read the request.")
         return body
 
+    @staticmethod
+    def _shown_version(request) -> str | None:
+        """The ``version`` (pk of the newest version the page showed) of a JSON body; ``None``
+        when the caller does not say (no body, not a JSON object, no ``version``)."""
+        try:
+            body = json.loads(request.body)
+        except ValueError:
+            return None
+        shown = body.get("version") if isinstance(body, dict) else None
+        return None if shown in (None, "") else str(shown)
+
     def _write(self, request, apply):
         """Lock or create the caller's review, run ``apply(review, rows_or_None)``, save."""
         _team, submission, allowed_block_ids = self.load_team(request)
@@ -390,12 +402,22 @@ class _ReviewWriteView(_ReviewTeamMixin, View):
 
 
 class ReviewSaveView(_ReviewWriteView):
-    """One score or comment of a draft review, saved as the reviewer works."""
+    """One score or comment of a draft review, saved as the reviewer works. A save into a review
+    that already has its ``reviewed_version`` is always welcome, also from a page that shows an
+    older version than the newest (a reopened review is meant to be worked on). The save that
+    gives a review its ``reviewed_version`` is refused when the page shows another version than
+    the newest: it would record changes the reviewer never saw as seen."""
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
         def apply(review, allowed_block_ids):
             body = self._json(request)
+            newest = review.submission.submitted_version()
+            if review.reviewed_version_id is None:
+                shown = self._shown_version(request)
+                if shown is not None and shown != str(newest.pk):
+                    transaction.set_rollback(True)  # a review created by this call is not kept
+                    return JsonResponse({"error": NEWER_VERSION_MESSAGE}, status=409)
             save_review_item(
                 review,
                 allowed_block_ids,
@@ -405,7 +427,7 @@ class ReviewSaveView(_ReviewWriteView):
                 body.get("value"),
             )
             if review.reviewed_version_id is None:
-                review.reviewed_version = review.submission.submitted_version()
+                review.reviewed_version = newest
             review.save()
             rows = _review_questions(self.config, allowed_block_ids)
             scored = sum(1 for row in rows if str(row["question"].id) in review.scores)
@@ -416,28 +438,19 @@ class ReviewSaveView(_ReviewWriteView):
 
 class ReviewSubmitView(_ReviewWriteView):
     """Submit the review: every required question must be scored; from then on it is final
-    until an organiser reopens it, or the team hands in a newer version. A page that shows an
-    older version than the newest (``{"version": <pk>}`` in the body) is refused: submitting
-    would mark changes the reviewer never saw as reviewed."""
-
-    @staticmethod
-    def _shown_version(request) -> str | None:
-        """The ``version`` of a JSON body; ``None`` when the caller does not say (no body, or
-        not a JSON object)."""
-        try:
-            body = json.loads(request.body)
-        except ValueError:
-            return None
-        shown = body.get("version") if isinstance(body, dict) else None
-        return None if shown in (None, "") else str(shown)
+    until an organiser reopens it, or the team hands in a newer version. The page says which
+    version it shows (``{"version": <pk>}`` in the body) and the submit is refused when that is
+    not the newest, or when it says nothing (an old cached script): submitting would mark
+    changes the reviewer never saw as reviewed."""
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
         def apply(review, allowed_block_ids):
             shown = self._shown_version(request)
-            if shown is not None and shown != str(review.submission.submitted_version().pk):
+            if shown is None or shown != str(review.submission.submitted_version().pk):
                 transaction.set_rollback(True)  # a review created by this call is not kept
-                return JsonResponse({"error": NEWER_VERSION_MESSAGE}, status=409)
+                message = NEWER_VERSION_MESSAGE if shown else OUTDATED_PAGE_MESSAGE
+                return JsonResponse({"error": message}, status=409)
             rows = _review_questions(self.config, allowed_block_ids)
             missing = submit_review(review, rows)
             if missing:
