@@ -1,0 +1,472 @@
+"""The Status tab: one row per team and document, missing ones included, with status chips and
+filters, and each reviewer's progress. The "Message the selected teams" button is shown but not
+linked (Task 10 connects messages; it reads ``pending_reviewers``)."""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from django.views.generic import TemplateView
+
+from core.models import Team
+from core.picklists import league_filter_groups
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    leagues_cleaner,
+    resolve_filters,
+    sport_key,
+)
+from core.sports import STATUS_LIST, STATUS_REVIEWERS_LIST
+from documents.conflicts import conflict_reasons
+from documents.hub import DocumentsTabMixin
+from documents.models import (
+    Document,
+    Review,
+    ReviewAssignment,
+    ReviewBlock,
+    ReviewQuestion,
+    Submission,
+)
+from documents.scoring import question_top
+
+STATUSES = (
+    ("missing", "Missing"),
+    ("submitted", "Handed in"),
+    ("late", "Handed in late"),
+    ("reviewed", "Reviewed"),
+)
+
+
+@dataclass
+class ReviewerProgress:
+    """One reviewer's part in one team's document: the sections they are assigned (every
+    section of a team-less assignment, for this team), how far they are, and any conflict."""
+
+    reviewer: object  # the core.User
+    sections: list[str]
+    state: str  # "not_started", "in_progress", "submitted" or "skipped" (an unconfirmed conflict)
+    answered: int = 0
+    total: int = 0
+    submitted_at: object = None
+    conflict: str = ""
+    conflict_confirmed: bool = False
+
+    @property
+    def expected(self) -> bool:
+        """Whether the reviewer is meant to review this team (a conflict that no host confirmed
+        leaves the team out of their work)."""
+        return self.state != "skipped"
+
+    @property
+    def missing(self) -> bool:
+        return self.expected and self.state != "submitted"
+
+
+@dataclass
+class SubmissionRow:
+    team: Team
+    config: Document
+    status: str
+    deadline: object
+    handed_in_at: object
+    reviewers: list[ReviewerProgress] = field(default_factory=list)
+    #: The average of the submitted reviews' totals (None: no submitted review), out of
+    #: ``max_points``, the most the document's rubric can give.
+    points: Decimal | None = None
+    reviews_counted: int = 0
+    max_points: Decimal = Decimal(0)
+
+    @property
+    def reviewers_expected(self) -> int:
+        return sum(1 for r in self.reviewers if r.expected)
+
+    @property
+    def reviewers_done(self) -> int:
+        return sum(1 for r in self.reviewers if r.state == "submitted")
+
+    @property
+    def reviewers_missing(self) -> bool:
+        """Handed in, and at least one assigned reviewer has not submitted."""
+        return self.status != "missing" and any(r.missing for r in self.reviewers)
+
+
+def _is_answered(value) -> bool:
+    return value is not None and value != ""
+
+
+def _review_total(scores, question_ids) -> Decimal:
+    """One review's points: the sum of its answers to the document's questions."""
+    return sum(
+        (Decimal(str(scores[q])) for q in question_ids if _is_answered(scores.get(q))),
+        Decimal(0),
+    )
+
+
+class _ReviewerProgressIndex:
+    """Everything the per-reviewer progress of the documents ``configs`` needs, read in four
+    queries (assignments, rubric blocks with their questions, reviews, and the teams' conflicts
+    per reviewer and league), whatever the number of rows."""
+
+    def __init__(self, configs, teams_by_league, reviews):
+        self.teams_by_league = teams_by_league
+        self.reviews = reviews  # {(submission pk, user pk): (scores, submitted_at)}
+        blocks = ReviewBlock.objects.filter(document__in=configs).prefetch_related("questions")
+        self.blocks = {b.pk: b for b in blocks}
+        self.block_order = {b.pk: (b.order, b.pk) for b in blocks}
+        #: {document pk: {None | team pk: {Reviewer: set of block ids}}}
+        self.assigned = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
+        #: {(document pk, team pk, Reviewer pk)} of conflicts a host confirmed
+        self.confirmed = set()
+        for a in ReviewAssignment.objects.filter(review_block__document__in=configs).select_related(
+            "reviewer__user"
+        ):
+            document_id = self.blocks[a.review_block_id].document_id
+            self.assigned[document_id][a.team_id][a.reviewer].add(a.review_block_id)
+            if a.conflict_confirmed:
+                self.confirmed.add((document_id, a.team_id, a.reviewer.pk))
+        self._conflicts = {}
+
+    def _conflict_of(self, config, user, team) -> str:
+        key = (user.pk, config.league_id)
+        if key not in self._conflicts:
+            self._conflicts[key] = conflict_reasons(
+                user, config.league, self.teams_by_league.get(config.league_id, [])
+            )
+        return "; ".join(self._conflicts[key].get(team.pk, []))
+
+    def progress(self, config, team, submission) -> list[ReviewerProgress]:
+        by_team = self.assigned.get(config.pk)
+        if not by_team:
+            return []
+        blocks_of = defaultdict(set)  # Reviewer -> block ids, for this team
+        for scope in (None, team.pk):
+            for reviewer, block_ids in by_team.get(scope, {}).items():
+                blocks_of[reviewer] |= block_ids
+        out = []
+        for reviewer, block_ids in sorted(blocks_of.items(), key=lambda kv: kv[0].user.email):
+            user = reviewer.user
+            ordered = sorted(block_ids, key=self.block_order.__getitem__)
+            sections = [self.blocks[b].title for b in ordered]
+            question_ids = [str(q.pk) for b in ordered for q in self.blocks[b].questions.all()]
+            reasons = self._conflict_of(config, user, team)
+            confirmed = (config.pk, team.pk, reviewer.pk) in self.confirmed
+            scores, submitted_at = self.reviews.get(
+                (submission.pk, user.pk) if submission else None, ({}, None)
+            )
+            answered = sum(1 for q in question_ids if _is_answered(scores.get(q)))
+            if reasons and not confirmed:
+                state = "skipped"
+            elif submitted_at:
+                state = "submitted"
+            elif answered:
+                state = "in_progress"
+            else:
+                state = "not_started"
+            out.append(
+                ReviewerProgress(
+                    reviewer=user,
+                    sections=sections,
+                    state=state,
+                    answered=answered,
+                    total=len(question_ids),
+                    submitted_at=submitted_at,
+                    conflict=reasons,
+                    conflict_confirmed=bool(reasons) and confirmed,
+                )
+            )
+        return out
+
+
+def submission_rows(
+    tournament, leagues, filters=None, *, with_reviewers=False
+) -> list[SubmissionRow]:
+    """Every (team, document) pair of ``leagues`` for documents that are on: handed in, late,
+    or missing. ``filters`` (a dict of ``league`` ids, ``item``, ``required``, ``q``, ``status``;
+    all optional) narrows them as ``filter_rows`` does. ``with_reviewers`` adds each row's
+    per-reviewer progress (``SubmissionRow.reviewers``)."""
+    configs = list(
+        Document.objects.on()
+        .filter(tournament=tournament, league__in=leagues)
+        .select_related("league__tournament")
+        .order_by("league__order", "league__name", "order", "id")
+    )
+    teams = defaultdict(list)
+    for team in (
+        Team.objects.filter(league__in={c.league_id for c in configs})
+        .select_related("league")
+        .order_by("name")
+    ):
+        teams[team.league_id].append(team)
+    documents = {
+        (s.document_id, s.team_id): s for s in Submission.objects.filter(document__in=configs)
+    }
+    # "Reviewed": at least one reviewer has submitted their review of the hand-in.
+    reviews = {
+        (submission_id, user_id): (scores, submitted_at)
+        for submission_id, user_id, scores, submitted_at in Review.objects.filter(
+            submission__document__in=configs
+        ).values_list("submission_id", "reviewer_id", "scores", "submitted_at")
+    }
+    reviewed = {key[0] for key, (_scores, submitted_at) in reviews.items() if submitted_at}
+    # Each document's question ids and the most its rubric can give.
+    question_ids = defaultdict(list)
+    max_points = defaultdict(Decimal)
+    for question in ReviewQuestion.objects.filter(
+        review_block__document__in=configs
+    ).select_related("review_block"):
+        question_ids[question.review_block.document_id].append(str(question.pk))
+        max_points[question.review_block.document_id] += question_top(question)
+    totals = defaultdict(list)  # submission pk -> the submitted reviews' totals
+    submission_document = {d.pk: d.document_id for d in documents.values()}
+    for (submission_id, _user_id), (scores, submitted_at) in reviews.items():
+        if submitted_at:
+            ids = question_ids[submission_document[submission_id]]
+            totals[submission_id].append(_review_total(scores or {}, ids))
+    index = _ReviewerProgressIndex(configs, teams, reviews) if with_reviewers else None
+    rows = []
+    for config in configs:
+        for team in teams[config.league_id]:
+            document = documents.get((config.pk, team.pk))
+            counted = totals.get(document.pk, []) if document else []
+            if document is not None and document.submitted_at:
+                status = (
+                    "reviewed"
+                    if document.pk in reviewed
+                    else "late"
+                    if document.late
+                    else "submitted"
+                )
+            else:
+                status = "missing"
+            rows.append(
+                SubmissionRow(
+                    team=team,
+                    config=config,
+                    status=status,
+                    deadline=(document.deadline if document else None) or config.default_deadline,
+                    handed_in_at=document.submitted_at if document else None,
+                    reviewers=index.progress(config, team, document) if index else [],
+                    points=sum(counted, Decimal(0)) / len(counted) if counted else None,
+                    reviews_counted=len(counted),
+                    max_points=max_points[config.pk],
+                )
+            )
+    if filters:
+        rows = filter_rows(
+            rows,
+            leagues=filters.get("league", ()),
+            item=filters.get("item"),
+            required_only=bool(filters.get("required")),
+            query=filters.get("q", ""),
+            status=filters.get("status"),
+        )[1]
+    return rows
+
+
+def pending_reviewers(tournament, leagues, document=None) -> dict:
+    """``{reviewer user: [(team, document), ...]}`` of the reviews still to do in ``leagues``
+    (of ``document``, a ``Document`` or its pk, when given): handed-in hand-ins whose assigned
+    reviewer has not submitted. A reviewer with nothing left is not listed; a team that has not
+    handed in, or that a conflict leaves the reviewer out of, owes nothing."""
+    document_id = getattr(document, "pk", document)
+    pending = {}
+    for row in submission_rows(tournament, leagues, with_reviewers=True):
+        if row.status == "missing" or (document_id and row.config.pk != int(document_id)):
+            continue
+        for progress in row.reviewers:
+            if progress.missing:
+                pending.setdefault(progress.reviewer, []).append((row.team, row.config))
+    return pending
+
+
+def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", status=None):
+    """The rows left by the page's filters (the status chip is applied last, so the chip counts
+    show what each status would leave of the other filters)."""
+    query = (query or "").strip().lower()
+    out = [
+        r
+        for r in rows
+        if (not leagues or r.team.league_id in leagues)
+        and (item is None or r.config.name == item)
+        and (not required_only or r.config.requirement == Document.Requirement.REQUIRED)
+        and (not query or query in r.team.name.lower())
+    ]
+    return out, ([r for r in out if r.status == status] if status else out)
+
+
+REVIEW_STATES = (
+    ("done", "Done"),
+    ("in_progress", "In progress"),
+    ("not_started", "Not started"),
+)
+_STATE_OF = {"submitted": "done", "in_progress": "in_progress", "not_started": "not_started"}
+
+
+def reviewer_table(rows, *, leagues=(), query="", item=None, state=None) -> list[dict]:
+    """The per-reviewer view of ``rows``: for each reviewer, the handed-in documents they are to
+    review, with their progress, and how many are done. A team that has not handed in has
+    nothing to review yet and is left out, as is one the reviewer is left out of by a conflict.
+
+    ``leagues`` and ``item`` narrow the rows, ``query`` the reviewers (name or email), and
+    ``state`` (one of ``REVIEW_STATES``) the lines listed, and with them the reviewers shown.
+    The counts are those of the reviewer's work in the rows kept, whatever the state."""
+    query = (query or "").strip().lower()
+    by_reviewer: dict[int, dict] = {}
+    for row in rows:
+        if row.status == "missing":
+            continue
+        if (leagues and row.team.league_id not in leagues) or (
+            item is not None and row.config.name != item
+        ):
+            continue
+        for progress in row.reviewers:
+            user = progress.reviewer
+            if not progress.expected or (
+                query and query not in f"{user.get_full_name()} {user.email}".lower()
+            ):
+                continue
+            entry = by_reviewer.setdefault(user.pk, {"reviewer": user, "lines": [], "done": 0})
+            entry["lines"].append({"row": row, "progress": progress})
+            entry["done"] += progress.state == "submitted"
+    out = []
+    for entry in sorted(by_reviewer.values(), key=lambda e: e["reviewer"].email):
+        entry["total"] = len(entry["lines"])
+        entry["left"] = entry["total"] - entry["done"]
+        if state:
+            entry["lines"] = [
+                line for line in entry["lines"] if _STATE_OF.get(line["progress"].state) == state
+            ]
+        if entry["lines"]:
+            out.append(entry)
+    return out
+
+
+class SubmissionsView(DocumentsTabMixin, TemplateView):
+    """Two filter bars, each saved per user and sport (``core.saved_filters``): the hand-ins
+    (``league``, ``item``, ``status``, ``q``, ``required``) and the reviewers (``r_`` fields).
+    Each bar carries the other's choice as hidden inputs, so the URL always names both."""
+
+    template_name = "documents/submissions.html"
+    active_tab = "submissions"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        sport = self.sport
+        leagues = self.leagues()
+        mine = {league.pk for league in leagues}
+        rows = submission_rows(self.tournament, leagues, with_reviewers=True)
+        item_names = sorted({r.config.name for r in rows})
+        r_item_names = sorted(
+            {r.config.name for r in rows if r.reviewers and r.status != "missing"}
+        )
+
+        spec = FilterSpec(
+            key=sport_key(STATUS_LIST, sport),
+            fields={
+                "league": leagues_cleaner(self.tournament, within=mine),
+                "item": lambda raw: raw if raw in item_names else None,
+                "status": lambda raw: raw if raw in dict(STATUSES) else None,
+                "q": clean_text,
+                "required": lambda raw: raw if raw == "1" else None,
+            },
+            multi=frozenset({"league"}),
+            carry=("sport",),
+        )
+        r_spec = FilterSpec(
+            key=sport_key(STATUS_REVIEWERS_LIST, sport),
+            fields={
+                "r_league": leagues_cleaner(self.tournament, within=mine),
+                "r_q": clean_text,
+                "r_document": lambda raw: raw if raw in r_item_names else None,
+                "r_status": lambda raw: raw if raw in dict(REVIEW_STATES) else None,
+            },
+            multi=frozenset({"r_league"}),
+            carry=("sport",),
+            clear_param="r_clear",
+        )
+        state = resolve_filters(self.request, self.tournament, spec)
+        r_state = resolve_filters(self.request, self.tournament, r_spec)
+        values, r_values = state.values, r_state.values
+
+        league_ids = {league.pk for league in values.get("league", [])}
+        r_league_ids = {league.pk for league in r_values.get("r_league", [])}
+        status = values.get("status")
+        item = values.get("item")
+        base, shown = filter_rows(
+            rows,
+            leagues=league_ids,
+            item=item,
+            required_only="required" in values,
+            query=values.get("q", ""),
+            status=status,
+        )
+        reviewer_rows = reviewer_table(
+            rows,
+            leagues=r_league_ids,
+            query=r_values.get("r_q", ""),
+            item=r_values.get("r_document"),
+            state=r_values.get("r_status"),
+        )
+        r_narrowed = r_league_ids or any(r_values.get(k) for k in ("r_q", "r_document", "r_status"))
+        reviewer_total = len(reviewer_table(rows)) if r_narrowed else len(reviewer_rows)
+        ctx.update(
+            {
+                "rows": shown,
+                "reviewer_table": reviewer_rows,
+                "league_groups": league_filter_groups(leagues),
+                "selected_leagues": sorted(league_ids),
+                "r_selected_leagues": sorted(r_league_ids),
+                "r_q": r_values.get("r_q", ""),
+                "r_document": r_values.get("r_document", ""),
+                "r_state": r_values.get("r_status", ""),
+                "review_states": REVIEW_STATES,
+                "r_item_names": r_item_names,
+                "status_chips": [
+                    {
+                        "key": key,
+                        "label": label,
+                        "count": sum(1 for r in base if r.status == key),
+                        "on": status == key,
+                    }
+                    for key, label in STATUSES
+                ],
+                "total": len(base),
+                "status": status or "",
+                "item_names": item_names,
+                "item": item or "",
+                "required": "required" in values,
+                "q": values.get("q", ""),
+                "other_raw": r_state.raw,
+                "r_other_raw": state.raw,
+                **filter_bar_context(
+                    spec,
+                    state,
+                    shown=len(shown),
+                    total=len(rows),
+                    noun="row",
+                    q_label="Team",
+                    choices=(
+                        ("item", "Document", {name: name for name in item_names}),
+                        ("status", "Status", dict(STATUSES)),
+                        ("required", "Show", {"1": "Required documents only"}),
+                    ),
+                ),
+            }
+        )
+        ctx["r_bar"] = filter_bar_context(
+            r_spec,
+            r_state,
+            shown=len(reviewer_rows),
+            total=reviewer_total,
+            noun="reviewer",
+            q_label="Volunteer",
+            league_field="r_league",
+            q_field="r_q",
+            choices=(
+                ("r_document", "Document", {name: name for name in r_item_names}),
+                ("r_status", "Status", dict(REVIEW_STATES)),
+            ),
+        )
+        return ctx

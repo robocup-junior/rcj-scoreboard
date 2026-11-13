@@ -137,6 +137,8 @@ EXPECTED_GATES = {
         "soccer:award_ranking_override",
         "soccer:award_ranking_gameplay_override",
         "documents:hub",
+        "documents:submissions",
+        "documents:reviewers",
         "documents:import_teams",
         "documents:tournament_types",
         "documents:tournament_type_edit",
