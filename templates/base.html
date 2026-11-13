@@ -12,9 +12,10 @@
     <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
   </head>
   <body>
-    <div class="app{% if not request.user.is_authenticated %} nosidebar{% endif %}">
+    <div class="app{% block app_class %}{% if not request.user.is_authenticated %} nosidebar{% endif %}{% endblock %}">
 
       <header class="topbar">
+        {% block nav_toggle %}
         {% if request.user.is_authenticated %}
           <button type="button" class="nav-toggle"
                   aria-label="Open navigation menu"
@@ -22,6 +23,7 @@
             <span aria-hidden="true">☰</span>
           </button>
         {% endif %}
+        {% endblock %}
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">R</span>
           <a class="brand-name" href="/">rcj</a>
@@ -95,12 +97,14 @@
         {% endif %}
       </header>
 
+      {% block sidebar %}
       {% if request.user.is_authenticated %}
         <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="Primary navigation">
           {% include "_sidebar.html" %}
         </aside>
         <div class="nav-scrim"></div>
       {% endif %}
+      {% endblock %}
 
       <main class="main">
         {% if messages %}

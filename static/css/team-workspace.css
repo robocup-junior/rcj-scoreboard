@@ -182,3 +182,18 @@
 .team-editor .team-section-heading > div:first-child { flex: 1 1 260px; }
 .team-editor-primary-actions .row-actions > :not(:first-child),
 .team-editor .team-access-note .row-actions > :first-child { display: none; }
+
+/* Portal tabs: Overview, Files */
+.team-portal .page-tabs { margin-top: 18px; }
+.team-portal-stack { display: grid; gap: 16px; min-width: 0; }
+.team-portal .panel { margin-left: 0; margin-right: 0; }
+.team-portal-note { padding: 14px 16px; margin: 0; }
+.team-event-list, .team-file-list { list-style: none; margin: 0; padding: 0; }
+.team-event-list li { display: grid; grid-template-columns: 112px minmax(0,1fr); gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.team-event-list li:last-child, .team-file-list li:last-child { border-bottom: 0; }
+.team-event-list time strong { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.team-event-list time span { display: block; font-size: 12px; color: var(--ink-2); }
+.team-event-list p { font-size: 12.5px; margin-top: 2px; }
+.team-file-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.team-file-list a { overflow-wrap: anywhere; font-weight: 500; }
+.team-file-meta { margin-left: auto; font-size: 12px; color: var(--ink-2); }

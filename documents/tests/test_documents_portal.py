@@ -66,7 +66,7 @@ def _submit(client, team):
 
 def test_home_lists_the_materials_that_are_on(client, team):
     _set(team, "video", requirement="optional")
-    page = client.get(_url(team, None, name="home"))
+    page = client.get(_url(team, None, name="documents"))
     assert page.status_code == 200
     html = page.content.decode()
     for label in ("Team description paper", "Poster", "Short-form video"):
@@ -82,7 +82,7 @@ def test_link_hand_in_before_the_deadline_is_on_time(client, team):
     assert document.answers == {"link": "https://youtu.be/abc"}
     assert document.submitted_at is not None and not document.late
     assert document.penalty_percent == 0
-    html = client.get(_url(team, None, name="home")).content.decode()
+    html = client.get(_url(team, None, name="documents")).content.decode()
     assert "Handed in" in html
 
 
@@ -130,7 +130,7 @@ def test_portal_card_shows_the_deadline_in_the_tournament_timezone(client, team)
     tournament.save(update_fields=["timezone"])
     deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
     _set(team, "video", default_deadline=deadline)
-    html = client.get(_url(team, None, name="home")).content.decode()
+    html = client.get(_url(team, None, name="documents")).content.decode()
     assert "Due" in html and "Sat 20 Nov 18:00 Europe/Berlin" in html
 
 

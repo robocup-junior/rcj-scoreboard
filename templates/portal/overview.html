@@ -1,0 +1,62 @@
+{% extends "portal/base.html" %}
+{% load ui tz document_tags %}
+
+{% block portal_content %}
+<div class="team-portal-columns">
+  <div class="team-portal-stack">
+    {% card title="To do" id="portal-todo" flush=True %}
+      {% if required_count %}{% card_pills %}<span class="pill {% if handed_in_count == required_count %}ok{% else %}accent{% endif %}">{{ handed_in_count }} of {{ required_count }} submitted</span>{% endcard_pills %}{% endif %}
+      {% if todo %}
+        <div class="team-task-list">
+          {% for row in todo %}
+            <a class="team-task" href="{{ row.url }}">
+              <div><h3>{{ row.config.name }}{% if not row.required %} <span class="pill ok">Optional</span>{% endif %}</h3>
+                <p><span class="pill {{ row.pill }}">{{ row.label }}</span>{% if row.status.total %} {{ row.status.answered }} of {{ row.status.total }} question{{ row.status.total|pluralize }} answered.{% endif %}{% if row.deadline %} Due {% deadline_label row.deadline row.config tournament %}{% if row.closed %} (closed){% endif %}{% endif %}</p>
+              </div>
+              <span class="team-task-action">{{ row.action }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      {% elif required_count %}
+        {% card_empty "Everything is submitted." %}
+      {% else %}
+        {% card_empty "Nothing is required of your team right now." %}
+      {% endif %}
+    {% endcard %}
+    {% if handed_in %}
+      {% card title="Handed in" id="portal-handed-in" count=handed_in|length flush=True %}
+        <div class="team-task-list">
+          {% for row in handed_in %}
+            <a class="team-task" href="{{ row.url }}">
+              <div><h3>{{ row.config.name }}</h3><p><span class="pill {{ row.pill }}">{{ row.label }}</span></p></div>
+              <span class="team-task-action">{{ row.action }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      {% endcard %}
+    {% endif %}
+    {% if new_file_count %}
+      {% card title="Files" id="portal-new-files" %}
+        <p class="team-portal-note"><a href="{% url 'portal:files' slug=tournament.slug team_pk=team.pk %}">{{ new_file_count }} new file{{ new_file_count|pluralize }} from organisers</a></p>
+      {% endcard %}
+    {% endif %}
+  </div>
+  <div class="team-portal-stack">
+    {% card title="Coming up" id="portal-events" %}
+      {% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'portal:schedule' slug=tournament.slug team_pk=team.pk %}">Full schedule</a>{% endcard_actions %}
+      {% if events %}
+        <ul class="team-event-list">
+          {% for row in events %}
+            <li>
+              <time datetime="{{ row.when|date:'c' }}">{% timezone tournament.timezone %}<strong>{{ row.when|date:"H:i" }}</strong> <span>{{ row.when|date:"D j M" }}</span>{% endtimezone %}</time>
+              <div><h3>{{ row.title }}</h3><p>{{ row.venue }}{% if row.round %} · {{ row.round }}{% endif %}</p></div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        {% card_empty "Nothing is scheduled yet." %}
+      {% endif %}
+    {% endcard %}
+  </div>
+</div>
+{% endblock %}

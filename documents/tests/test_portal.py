@@ -64,7 +64,9 @@ def _pages(team):
         "answer_file": team_document_url(tournament, team, document, "answer_file"),
         "answer_file_remove": team_document_url(tournament, team, document, "answer_file_remove"),
         "submit": team_document_url(tournament, team, document, "submit"),
-        "cabinet": reverse("portal:cabinet", kwargs=base),
+        "documents": reverse("portal:documents", kwargs=base),
+        "files": reverse("portal:files", kwargs=base),
+        "schedule": reverse("portal:schedule", kwargs=base),
         "cabinet_file": reverse("portal:cabinet_file", kwargs={**base, "file_pk": file.pk}),
     }
 
@@ -182,26 +184,27 @@ def test_a_contact_has_no_staff_rights_or_deadline_bypass(client, team):
     assert client.get(reverse("cabinet:browse", kwargs={"slug": slug})).status_code == 403
 
 
-def test_portal_home_keeps_schedule(client, team):
+def test_portal_schedule_keeps_schedule(client, team):
     client.force_login(team_contact(team))
 
-    html = client.get(portal_url(team)).content.decode()
+    html = client.get(_pages(team)["schedule"]).content.decode()
 
     assert "Your schedule" in html and "No runs or matches scheduled yet" in html
     assert "Add your schedule to your calendar" in html and "Create calendar link" in html
-    assert "Team tasks" in html and "For Alpha" in html
+    html = client.get(portal_url(team)).content.decode()
     assert "Switch team" in html and reverse("core:my_teams") in html
 
 
-def test_the_portal_home_lists_documents_and_the_cabinet(client, team):
+def test_the_portal_lists_documents_and_files(client, team):
     tournament = team.league.tournament
-    CabinetFileFactory(tournament=tournament, team=team)
+    file = CabinetFileFactory(tournament=tournament, team=team)
     client.force_login(team_contact(team))
 
-    html = client.get(portal_url(team)).content.decode()
+    docs = client.get(_pages(team)["documents"]).content.decode()
+    files = client.get(_pages(team)["files"]).content.decode()
 
-    assert Document.objects.get(league=team.league).name in html
-    assert "Shared files" in html and "Open Cabinet" in html
+    assert Document.objects.get(league=team.league).name in docs
+    assert file.original_name in files
 
 
 def test_the_team_makes_its_calendar_link_from_its_portal(client, team):
@@ -212,7 +215,7 @@ def test_the_team_makes_its_calendar_link_from_its_portal(client, team):
 
     link = links.active_link(team.league.tournament, "team", team=team)
     assert link is not None
-    html = client.get(portal_url(team)).content.decode()
+    html = client.get(_pages(team)["schedule"]).content.decode()
     assert link.token in html and "Open in calendar app" in html
 
 
@@ -239,7 +242,7 @@ def test_the_cabinet_lists_only_what_the_team_can_see(client, team):
     client.force_login(team_contact(team))
     base = {"slug": tournament.slug, "team_pk": team.pk}
 
-    html = client.get(reverse("portal:cabinet", kwargs=base)).content.decode()
+    html = client.get(reverse("portal:files", kwargs=base)).content.decode()
     assert "own.pdf" in html and "other.pdf" not in html
     ok = client.get(reverse("portal:cabinet_file", kwargs={**base, "file_pk": own.pk}))
     assert ok.status_code == 200

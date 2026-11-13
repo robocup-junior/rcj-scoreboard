@@ -9,9 +9,10 @@ read-only in its portal (the bottom of this module).
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
@@ -31,8 +32,8 @@ from core.saved_filters import (
 )
 from core.sports import CABINET_LIST
 from documents.forms import CabinetFileUploadForm
-from documents.models import CabinetFile, items_for_team
-from documents.portal import TeamPortalMixin
+from documents.models import CabinetFile
+from documents.portal import TeamPortalMixin, files_seen_at, mark_files_seen
 from documents.scope import leagues_for
 
 
@@ -331,23 +332,22 @@ def team_cabinet_files(team):
     return CabinetFile.objects.filter(Q(league=team.league) | Q(team=team) | _wide_folders(team))
 
 
-class TeamCabinetView(TeamPortalMixin, View):
-    """Read-only merged listing of every folder the team can see."""
+class TeamFilesView(TeamPortalMixin, View):
+    """The Files tab: one plain list of every folder the team can see, newest first. A file is
+    **New** for this visitor when it was added since they last opened this tab (per person: the
+    team's other contacts keep their own mark)."""
 
-    template_name = "portal/cabinet.html"
+    portal_tab = "files"
+    template_name = "portal/files.html"
 
     def get(self, request, *args, **kwargs):
-        files = (
-            team_cabinet_files(self.team)
-            .select_related("league", "team")
-            .prefetch_related(
-                Prefetch(
-                    "linked_by_items",
-                    queryset=items_for_team(self.team, on=True),
-                    to_attr="team_items",
-                )
-            )
-        )
+        opened = timezone.now()
+        seen = files_seen_at(request.user, self.tournament)
+        files = list(team_cabinet_files(self.team).order_by("-created_at", "-pk"))
+        for cabinet_file in files:
+            cabinet_file.is_new = seen is None or cabinet_file.created_at > seen
+        if not self.tournament.is_archived:
+            mark_files_seen(request.user, self.tournament, opened)
         return render(request, self.template_name, self.portal_context(files=files))
 
 
