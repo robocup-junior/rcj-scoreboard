@@ -611,6 +611,7 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             view_date=view_date,
             date_query=f"?date={view_date.isoformat()}",
             is_past=view_date <= today,
+            is_today=view_date == today,
             new_inspection_query="?"
             + urlencode({"new": 1, **({"match": match.code} if match else {})}),
             can_start_new=view_date == today and not self.tournament.is_archived,
