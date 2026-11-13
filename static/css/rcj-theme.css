@@ -152,6 +152,8 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   .app { grid-template-columns: 1fr; }
   .main { grid-column: 1; }
   .topbar .crumbs, .topbar .kbar { display: none; }
+  /* "rcj / scoreboard" gives way to "rcj" so the top bar (menu, strip, account, Sign out) fits 390 px. */
+  .topbar .brand-slash, .topbar .brand-sub { display: none; }
   .app.nav-ready .nav-toggle { display: inline-flex; }
   .sidebar {
     position: fixed;
@@ -230,6 +232,14 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .crumbs .sep { color: var(--line-2); }
 .crumbs .cur { color: var(--ink); }
 .topbar-spacer { flex: 1; }
+/* The test-mode strip names itself in full on wide bars and as "Test mode" on phones (the
+   title keeps the explanation), so it never pushes the page wider than the screen. */
+#test-mode-strip { flex: 0 1 auto; min-width: 0; white-space: nowrap; margin-left: 8px; }
+.test-mode-short { display: none; }
+@media (max-width: 700px) {
+  .test-mode-long { display: none; }
+  .test-mode-short { display: inline; }
+}
 /* Outlined, so it does not compete with a page's own primary action; same height as .kbar. */
 .topbar-enter-results {
   display: inline-flex;
@@ -2929,6 +2939,8 @@ video.review-file-viewer { max-height: 70vh; background: #000; }
 .score-opt:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #fff; position: relative; z-index: 1; }
 .score-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2; }
 fieldset:disabled .score-opt { cursor: default; opacity: .75; }
+/* A 0-6 scale stays on one row at 390 px (the bar is about 290 px wide there). */
+@media (max-width: 480px) { .score-opt, .score-reset { min-width: 28px; padding: 0 4px; } }
 fieldset:disabled .score-reset { display: none; }
 .score-bar.is-invalid .score-opt { border-color: var(--danger); }
 /* The review form's switch hides the list of every range description (the chosen range's own

@@ -1,5 +1,5 @@
 """Browser flow of the documents app: add a document from a template, hand it in as the team via
-View as team, then see it on the status page, the review page and the Ranking tab."""
+View as team, then see it on the status page, the Open view and the Ranking tab."""
 
 import json
 import re
@@ -43,10 +43,11 @@ def test_add_from_template_hand_in_as_team_review_page_and_ranking(host_page, sm
     assert submission.answers == {"link": "https://youtu.be/abc"}
     assert submission.versions.count() == 1
 
-    # 3. The status page lists the hand-in, the review page opens for the team.
+    # 3. The status page lists the hand-in, the organizer's Open view opens for the team (the
+    # review page itself is for assigned reviewers only).
     page.goto(f"/t/{slug}/documents/status/")
     expect(page.get_by_text("Wolves").first).to_be_visible()
-    page.goto(f"/t/{slug}/leagues/SMK/documents/{document.pk}/review/{team.pk}/")
+    page.goto(f"/t/{slug}/leagues/SMK/documents/{document.pk}/team/{team.pk}/")
     expect(page.get_by_text("Wolves").first).to_be_visible()
 
     # 4. The Ranking tab loads for the league.
