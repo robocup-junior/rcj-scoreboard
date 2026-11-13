@@ -444,7 +444,6 @@ _SETUP_PARTS = [
     ("stages", "stage", "stages"),
     ("fields", "field", "fields"),
     ("referee_eligibilities", "referee eligibility", "referee eligibilities"),
-    ("inspection_custom_items", "custom inspection item", "custom inspection items"),
     ("schedule_overrides", "schedule override", "schedule overrides"),
     ("volunteer_roles", "volunteer role", "volunteer roles"),
     ("team_events", "calendar item", "calendar items"),

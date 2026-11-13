@@ -114,6 +114,9 @@ def _migrate(targets):
 def old_apps():
     apps = _migrate(BEFORE)
     yield apps
+    # 0068 refuses to drop a table that still holds custom items (NB-57): clear them first.
+    before = _migrate([("soccer", "0067_merge_inspection_and_labels")])
+    before.get_model("soccer", "InspectionCustomItem").objects.all().delete()
     _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 
@@ -243,6 +246,9 @@ MIGRATION_63 = "soccer.0063_inspection_profile_from_points"
 def apps_at_62():
     apps = _migrate(BEFORE_63)
     yield apps
+    # 0068 refuses to drop a table that still holds custom items (NB-57): clear them first.
+    before = _migrate([("soccer", "0067_merge_inspection_and_labels")])
+    before.get_model("soccer", "InspectionCustomItem").objects.all().delete()
     _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 

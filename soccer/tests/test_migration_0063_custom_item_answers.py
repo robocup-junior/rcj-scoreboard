@@ -21,7 +21,14 @@ def _migrate(targets):
     return executor.loader.project_state(targets).apps
 
 
+BEFORE_RETIRED = [("soccer", "0067_merge_inspection_and_labels")]
+
+
 def _leaf():
+    """Forward to today's schema. 0068 refuses to drop a table that still holds custom items
+    (NB-57), so they are removed first, as the hosts' databases have none."""
+    apps = _migrate(BEFORE_RETIRED)
+    apps.get_model("soccer", "InspectionCustomItem").objects.all().delete()
     _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 
@@ -121,30 +128,9 @@ def _assert_answer_visible(client, inspection_pk, key, label):
             assert "comparison" in rows[0], "the comparison leaves the recorded answer out"
 
 
-# W3-C6 claim 1 (status/09-W3-C6-CHECK.txt item 7): the league's own checklist existed before
-# 0062, so 0062 pinned the inspection to it and 0063 added no host-added items to it.
-@pytest.mark.xfail(
-    strict=True, reason="W3-C6: recorded answers for old custom items hidden; fix pending"
-)
-def test_custom_answer_stays_visible_when_the_league_already_had_a_checklist(old_apps, client):
-    pk, key, label = _league_with_custom_answer(old_apps, custom_category="", own_checklist=True)
-    _leaf()
-    _assert_answer_visible(client, pk, key, label)
-
-
-# W3-C6 claim 2 (item 8): the check was for "vision"; the league's category is "infrared" now
-# (changed after recording), so 0063 skipped it when it made the league's checklist.
-@pytest.mark.xfail(
-    strict=True, reason="W3-C6: recorded answers for old custom items hidden; fix pending"
-)
-def test_custom_answer_stays_visible_when_its_category_no_longer_matches(old_apps, client):
-    pk, key, label = _league_with_custom_answer(
-        old_apps, custom_category="vision", own_checklist=False
-    )
-    _leaf()
-    _assert_answer_visible(client, pk, key, label)
-
-
+# clause: NB-57.9
+# NB-57 statement 9: the two expected-failure tests (old answers hidden in two special cases)
+# were removed with the custom items; this ordinary case documents 0063's conversion and stays.
 def test_custom_answer_is_visible_in_the_ordinary_case(old_apps, client):
     """Control: an all-category check of a league with no checklist is copied and shown."""
     pk, key, label = _league_with_custom_answer(old_apps, custom_category="", own_checklist=False)

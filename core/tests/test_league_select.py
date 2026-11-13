@@ -20,7 +20,7 @@ from core.tests.factories import (
 from core.views import league as league_views
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.stage_plan import StageSpec, create_stage_plan, knockout_spec
-from soccer.tests.factories import MatchFactory, RefereeFactory
+from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -469,17 +469,13 @@ def test_a_created_rescue_league_is_not_locked_by_its_provisioned_stages(host_cl
 
 
 def test_unticking_a_league_with_referee_setup_asks_and_lists_it_first(host_client, tournament):
-    # V5-4: a plain league (no stages) with a custom inspection item still asks.
-    from soccer.models import InspectionCustomItem
-
+    # V5-4: a plain league (no stages) with a referee eligibility still asks.
     league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
-    InspectionCustomItem.objects.create(
-        tournament=tournament, league=league, label="Bring a spare ball"
-    )
+    RefereeLeagueEligibilityFactory(referee=RefereeFactory(tournament=tournament), league=league)
     asked = _save(host_client, tournament)
     body = asked.content.decode()
     assert _abbrevs(tournament) == ["SV"]
-    assert "1 custom inspection item" in body
+    assert "1 referee eligibility" in body
     assert "Remove and save" in body
     assert _messages(_save(host_client, tournament, confirm=True)) == ["Removed SV."]
     assert _abbrevs(tournament) == []
