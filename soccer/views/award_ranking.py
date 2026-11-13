@@ -153,7 +153,7 @@ class AwardScoreEntryView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateVi
     For reviewers and the committee (``documents.review``). Every change is audited (the
     ``AwardScore`` rows are registered), and the ranking reads the rows, so a saved score is in
     the award ranking at once. A reviewer cannot score a team they have a conflict of interest
-    with (the materials conflict rules). Hosts are not bound by it: a host scoring a conflicted
+    with (the documents conflict rules). Hosts are not bound by it: a host scoring a conflicted
     team sees a conflict warning on the row, and the audit entry notes the conflict. The form posts every cell but only the ones
     the person changed are written, and a cell somebody else changed meanwhile is reported and
     kept, so two people entering scores for different teams never overwrite each other."""

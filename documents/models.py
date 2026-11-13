@@ -38,7 +38,7 @@ DOCUMENT_QUESTION_TYPES = frozenset(
         "url",
     }
 )
-#: ``file`` takes the formats and size the material's config allows (soccer materials);
+#: ``file`` takes the formats and size the document allows (soccer documents);
 #: the others keep their fixed per-type rules (Rescue).
 DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip", "file"})
 
@@ -797,7 +797,7 @@ class Submission(models.Model):
             return True
         if deadline >= (at or timezone.now()):
             return True
-        # Past the deadline: soccer materials accept the hand-in and mark it late; Rescue
+        # Past the deadline: soccer documents accept the hand-in and mark it late; Rescue
         # (and a host's hard close) refuses.
         return config.late_policy == Document.LatePolicy.ACCEPT_LATE
 

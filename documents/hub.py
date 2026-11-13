@@ -17,6 +17,7 @@ from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team, tournament_tz
 from core.roles import Cap
@@ -69,8 +70,8 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        team_pk = request.POST.get("team_pk", "")
-        if not team_pk.isdigit():
+        team_pk = parse_pk(request.POST.get("team_pk"))
+        if team_pk is None:
             raise Http404
         team = get_object_or_404(Team, pk=team_pk, league=self.league)
         # An unsaved stand-in until the form is valid: a rejected post creates no row.
@@ -369,7 +370,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
 
     def _item(self, pk):
         """The document ``pk``, when the caller configures its league."""
-        return self._scoped_items().filter(pk=pk if str(pk).isdigit() else 0).first()
+        return self._scoped_items().filter(pk=parse_pk(pk) or 0).first()
 
     def _set_requirement(self, request):
         config = self._item(request.POST.get("item"))
@@ -536,7 +537,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             raise Http404
         offered = templates_for_league(league)
         raw = request.POST.get("type") or ""
-        doc_type = offered.filter(pk=raw).first() if raw.isdigit() else None
+        doc_type = offered.filter(pk=parse_pk(raw)).first() if parse_pk(raw) else None
         if raw and doc_type is None:
             raise Http404  # a type that is not on offer
         name = (request.POST.get("name") or "").strip()

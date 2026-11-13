@@ -11,6 +11,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
+from core.ids import parse_pk
 from core.models import League
 from core.shorturl import SiteAdminRequiredMixin
 from documents.forms import DocumentTypeForm
@@ -111,7 +112,7 @@ class _ListPage(_TypePages):
             if sports is not None
             else "",
         )
-        messages.success(request, f"Added the template {created.name}.")
+        messages.success(request, f"Created the template {created.name}.")
         return redirect(self.edit_url(created))
 
     def list_url(self):
@@ -293,7 +294,7 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         if request.POST.get("action") != "copy":
             return self.create(request)
         pk = request.POST.get("type", "")
-        site = self.library().filter(pk=pk).first() if pk.isdigit() else None
+        site = self.library().filter(pk=parse_pk(pk)).first() if parse_pk(pk) else None
         if site is None:
             messages.error(request, "That template is not in the library.")
             return redirect(self.list_url())

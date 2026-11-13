@@ -14,6 +14,7 @@ from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
 from core.audit import audit_context
+from core.ids import parse_pk
 from core.picklists import league_filter_groups
 from core.roles import Cap
 from core.saved_filters import (
@@ -64,7 +65,7 @@ class AssignmentActions:
     def _document(self, raw) -> Document:
         """The posted document: 404 for none, 403 for one of a league the caller does not
         configure."""
-        if not str(raw or "").isdigit():
+        if parse_pk(raw) is None:
             raise Http404
         config = get_object_or_404(
             Document.objects.select_related("league__tournament"),
@@ -172,17 +173,17 @@ class AssignmentActions:
         all-teams assignment) only, or every team when none is posted."""
         config = self._document(request.POST.get("document"))
         raw = request.POST.get("reviewer", "")
-        if not raw.isdigit():
+        if parse_pk(raw) is None:
             raise Http404
-        reviewer = get_object_or_404(Reviewer, pk=raw, league=config.league)
+        reviewer = get_object_or_404(Reviewer, pk=parse_pk(raw), league=config.league)
         rows = ReviewAssignment.objects.filter(review_block__document=config).filter(
             reviewer=reviewer
         )
         team = request.POST.get("team", "")
         if team == "all":
             rows = rows.filter(team__isnull=True)
-        elif team.isdigit():
-            rows = rows.filter(team_id=team)
+        elif parse_pk(team) is not None:
+            rows = rows.filter(team_id=parse_pk(team))
         elif team:
             raise Http404
         with transaction.atomic():
@@ -230,9 +231,8 @@ class AssignmentActions:
                 "league": leagues_cleaner(self.tournament, within=mine),
                 "document": lambda raw: (
                     raw
-                    if raw.isdigit()
-                    and len(raw) < 19
-                    and Document.objects.filter(pk=raw, league__in=mine).exists()
+                    if parse_pk(raw) is not None
+                    and Document.objects.filter(pk=parse_pk(raw), league__in=mine).exists()
                     else None
                 ),
             },

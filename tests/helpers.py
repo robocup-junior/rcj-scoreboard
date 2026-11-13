@@ -114,7 +114,7 @@ CALLER_KINDS = (
     "superuser",
     "inactive_superuser",
     *ROLES,  # one StaffGrant of that role
-    "reviewer_row",  # hand-added DocumentReviewer rows, no reviewer grant
+    "reviewer_row",  # a Reviewer row mirroring a grant
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
 )

@@ -3,8 +3,8 @@
 What is copied is the *setup*, never the people or the results: leagues (with their catalog key,
 scoring and daily hours), the schedule template and each league's overrides, soccer stages with
 their configs and seed links, tables with their leagues and availability windows, event blocks,
-the inspection profile and checklist amendments, the saved mail texts (the hand-in link and
-reminder purposes), and the Rescue rounds, fields and ranking
+the inspection profile and checklist amendments, the saved mail texts (the document
+reminder), and the Rescue rounds, fields and ranking
 settings. Dates map by day index (the source's day 1 is the target's day 1); a window or block on
 a day the target does not have is dropped and reported.
 
@@ -376,7 +376,7 @@ def _copy_inspection(source, target, leagues, report) -> None:
 
 def _copy_mail_texts(source, target, report) -> None:
     """The tournament's saved mail texts (one per purpose, glossary "Outgoing mails"), so the next
-    event opens the same hand-in link and reminder texts. Sent mail is never copied."""
+    event opens the same document reminder text. Sent mail is never copied."""
     for text in MailTemplate.objects.filter(tournament=source).exclude(purpose="").order_by("pk"):
         MailTemplate.objects.create(**_values(text, tournament_id=target.pk))
         report.add("message text")

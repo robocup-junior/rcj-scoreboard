@@ -915,7 +915,7 @@ def test_portal_file_upload_forms_are_not_nested_in_main_form(client):
     assert parser.nested is False
     by_name = {c["attrs"].get("name"): c for c in parser.controls}
     main = parser.owner(by_name["q_text"])
-    submit = next(c for c in parser.controls if c["tag"] == "button" and c["text"] == "Submit")
+    submit = next(c for c in parser.controls if c["tag"] == "button" and c["text"] == "Save")
     assert parser.owner(submit) == main
     assert not any(c["attrs"].get("name") == "upload_question_id" for c in parser.owned_by(main))
 

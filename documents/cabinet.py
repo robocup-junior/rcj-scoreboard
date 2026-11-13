@@ -16,6 +16,7 @@ from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
 from core.picklists import league_filter_groups
@@ -216,9 +217,9 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
         self._resolve_folder()
         delete_pk = request.POST.get("delete")
         if delete_pk:
-            if not delete_pk.isdigit():
+            if parse_pk(delete_pk) is None:
                 raise Http404
-            return self._delete(request, delete_pk)
+            return self._delete(request, parse_pk(delete_pk))
         return self._upload(request)
 
     def _delete(self, request, delete_pk):

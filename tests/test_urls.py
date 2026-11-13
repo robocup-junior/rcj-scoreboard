@@ -155,7 +155,6 @@ EXPECTED_GATES = {
         "documents:teams",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=rescue)": {},
-    "CapabilityRequiredMixin(RESCUE_TEAM_SERVICES; sport=rescue)": {},
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
         "cabinet:browse",
         "cabinet:everyone",

@@ -4,7 +4,7 @@
             + the hand-entered interview, sportsmanship and community scores
 
 No normalization and no weighting (the 2026 RCJ "Award Criteria and Rubrics"). Ties go to the
-better gameplay place. Materials that are review-only are listed, not added.
+better gameplay place. Documents that are review-only are listed, not added.
 """
 
 from dataclasses import dataclass, field

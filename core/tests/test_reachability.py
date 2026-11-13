@@ -87,10 +87,6 @@ UNLINKED: dict[str, str] = {
         "data feed: the teams JSON behind a choice question's 'Import teams' dialog "
         "(templates/documents/_block_builder.html data-import-teams-url)"
     ),
-    "documents:reset": (
-        "'Update from template' link of the Documents hub, drawn only on a document that "
-        "differs from its template (templates/documents/hub.html); the world's are unchanged"
-    ),
     "documents:review_file": (
         "file download: linked from the review form's file questions once a submission "
         "answers one (templates/documents/_review_submission_blocks.html:11)"
@@ -98,10 +94,6 @@ UNLINKED: dict[str, str] = {
     "portal:cabinet_file": (
         "file download: linked from the team's Cabinet page per file "
         "(templates/portal/cabinet.html:36)"
-    ),
-    "cabinet:sport": (
-        "the 'All <sport> teams' card of the Cabinet, drawn on the sport-filtered Cabinet "
-        "(?sport=, the sport tool of the sidebar); the crawl follows paths, not queries"
     ),
     "tournament:calendar_data": ("data feed: JSON for the calendar component"),
     "tournament:calendar_marks": (
@@ -165,12 +157,6 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
 
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
-STAFF_REVIEW_CALLERS = tuple(
-    f"{kind}-{visibility}"
-    for kind in ("host", "region_admin", "superuser", "rescue.committee", "soccer.committee")
-    for visibility in ("private", "public")
-)
-
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     "tournament:league_list": (
         (
@@ -246,16 +232,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         "the 'Open Cabinet' card shows on a team portal that has Cabinet files; the world's one "
         "file is a rescue team's, whose portal a soccer committee cannot open "
         "(templates/portal/_cabinet_card.html)",
-    ),
-    "documents:review_queue": (
-        STAFF_REVIEW_CALLERS,
-        "staff open the review pages as reviewers; hosts and committees follow Submissions, and "
-        "the reviewers' own link is My reviews",
-    ),
-    "documents:review_team": (
-        STAFF_REVIEW_CALLERS,
-        "staff open the review pages as reviewers; hosts and committees follow Submissions, and "
-        "the reviewers' own link is My reviews",
     ),
 }
 
@@ -688,6 +664,7 @@ def reach_world(public: bool):
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
     * a message sent today: the "View" button of the outgoing list (``mail_detail``);
+    * a soccer document edited after it was made from its template (``documents:reset``);
     * a survey question for the file the world's team answered with: the Answers table links
       the download only in the column of a file question (``survey_answer_file``).
     """
@@ -697,6 +674,10 @@ def reach_world(public: bool):
 
     world = build_world(public)
     league = world.league[SOCCER]
+    # A document edited after it was made from its template: the hub's "Update from template".
+    changed = world.item[SOCCER]
+    changed.late_penalty_percent = 7
+    changed.save(update_fields=["late_penalty_percent"])
 
     # StageFactory's default ``order`` is a per-process sequence that grows with every test the
     # worker has run, so fixed orders (50/60/70) fell behind the world's stages and the Swiss
@@ -744,6 +725,8 @@ def _key(path: str, sports_by_abbrev: dict[str, str]):
         return None
     kwargs = match.kwargs
     sport = sports_by_abbrev.get(kwargs.get("abbrev")) or kwargs.get("sport")
+    if match.view_name == "cabinet:sport":
+        sport = None  # one screen for every sport (the matrix lists it without a sport)
     return match.view_name, sport
 
 
@@ -766,7 +749,11 @@ def _crawl(client, world, sports_by_abbrev):
         if not response.get("Content-Type", "").startswith("text/html"):
             continue
         for href in _LINK.findall(response.content.decode()):
-            target = urlsplit(href).path
+            parts = urlsplit(href)
+            target = parts.path
+            # The sport tools of the sidebar open a page through ``?sport=``: that is a
+            # different screen (the Cabinet's "All <sport> teams" card), so it is followed.
+            fetch = f"{target}?{parts.query}" if "sport=" in parts.query else target
             # "Home" is in everyone's sidebar; the tournament pages it lists (an assigned
             # referee's own matches) are two clicks from the dashboard.
             if target == HOME:
@@ -778,10 +765,10 @@ def _crawl(client, world, sports_by_abbrev):
                 continue
             if key := _key(target, sports_by_abbrev):
                 linked.add(key)
-            if target in seen or _NO_FETCH.search(target):
+            if fetch in seen or _NO_FETCH.search(target):
                 continue
-            seen.add(target)
-            queue.append((target, depth + 1))
+            seen.add(fetch)
+            queue.append((fetch, depth + 1))
     return linked
 
 
