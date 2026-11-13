@@ -1,0 +1,114 @@
+"""The review page's layout: two panes with a divider, an outline entry per document section,
+phone tabs, the progress bar, and rubric sections that carry their title for linking."""
+
+import re
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
+from documents.models import Review
+from documents.tests.factories import (
+    DocumentFactory,
+    ReviewAssignmentFactory,
+    ReviewBlockFactory,
+    ReviewerFactory,
+    ReviewQuestionFactory,
+    SubmissionFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+DOC_BLOCKS = [
+    {"block_id": "intro", "title": "1. Introduction", "questions": []},
+    {"block_id": "robot", "title": "Robot design", "questions": []},
+]
+
+
+@pytest.fixture
+def world():
+    tournament = TournamentFactory()
+    league = make_rescue_league(tournament)
+    config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=DOC_BLOCKS)
+    block = ReviewBlockFactory(league=league, document=config, title="Robot Design!")
+    questions = [
+        ReviewQuestionFactory(review_block=block, scale_least=1, scale_most=6) for _ in range(18)
+    ]
+    team = TeamFactory(league=league, name="Alpha")
+    submission = SubmissionFactory(team=team, document=config, submitted_at=timezone.now())
+    reviewer = ReviewerFactory(league=league)
+    return {
+        "tournament": tournament,
+        "league": league,
+        "config": config,
+        "block": block,
+        "questions": questions,
+        "team": team,
+        "submission": submission,
+        "reviewer": reviewer,
+    }
+
+
+def _get(client, world):
+    client.force_login(world["reviewer"].user)
+    url = reverse(
+        "documents:review_team",
+        kwargs={
+            "slug": world["tournament"].slug,
+            "abbrev": world["league"].abbrev,
+            "pk": world["config"].pk,
+            "team_pk": world["team"].pk,
+        },
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def test_page_has_two_panes_divider_and_outline_entry_per_block(client, world):
+    html = _get(client, world)
+    assert "data-review-panes" in html
+    assert 'data-pane="document"' in html and 'data-pane="scores"' in html
+    assert re.search(r'data-divider[^>]*role="separator"|role="separator"[^>]*data-divider', html)
+    outline = re.search(r"<nav[^>]*data-outline.*?</nav>", html, re.S).group(0)
+    assert re.findall(r'href="#block-([^"]+)"', outline) == ["intro", "robot"]
+    for block_id in ("intro", "robot"):
+        assert f'id="block-{block_id}"' in html
+        assert f'data-block-id="{block_id}"' in html
+
+
+def test_progress_line_reads_12_of_18_scored(client, world):
+    Review.objects.create(
+        submission=world["submission"],
+        reviewer=world["reviewer"].user,
+        scores={str(q.id): 3 for q in world["questions"][:12]},
+    )
+    html = _get(client, world)
+    progress = re.search(r"data-review-bar.*?data-review-progress[^>]*>([^<]*)<", html, re.S)
+    assert progress.group(1).strip() == "12 of 18 scored"
+
+
+def test_rubric_blocks_carry_title_for_linking(client, world):
+    html = _get(client, world)
+    assert 'data-block-title="Robot Design!"' in html
+    assert 'data-block-title="1. Introduction"' in html
+
+
+def test_phone_tabs_and_bar_present(client, world):
+    html = _get(client, world)
+    tablist = re.search(r'<div[^>]*role="tablist".*?</div>', html, re.S).group(0)
+    assert re.findall(r'role="tab"[^>]*>\s*([A-Za-z]+)\s*<', tablist) == ["Document", "Scores"]
+    assert "data-review-bar" in html
+    assert "data-review-submit" in html
+
+
+def test_no_document_pane_when_unassigned_reviewer(client, world):
+    other = ReviewerFactory(league=world["league"])
+    ReviewAssignmentFactory(review_block=world["block"], reviewer=other)
+    html = _get(client, world)
+    assert 'data-pane="document"' not in html
+    assert "data-outline" not in html and "data-divider" not in html
+    assert 'role="tablist"' not in html
+    assert 'data-pane="scores"' in html
+    assert "has-doc" not in html

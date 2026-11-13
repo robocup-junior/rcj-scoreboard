@@ -313,6 +313,12 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 "back_url": back_url,
                 "back_label": back_label,
                 "questions": rendered,
+                "scored": sum(1 for row in rendered if row["value"] != ""),
+                "total_questions": len(rendered),
+                "outline": [
+                    {"id": block["block_id"], "title": block.get("title") or ""}
+                    for block in answer_blocks or []
+                ],
                 "answer_blocks": answer_blocks,
                 "versions": versions,
                 "shown_version": shown,

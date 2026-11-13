@@ -2868,12 +2868,35 @@ details.panel > summary::after {
 details.panel[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
 details.card-block:not([open]) > summary { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { details.panel > summary::after { transition: none; } }
-/* Review form: the team's submission left, the rubric right, each scrolling on its own. */
-.review-split.has-doc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.review-split.has-doc > div { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto; }
+/* Review form: the team's document left, the rubric right, each scrolling on its own, with a
+   draggable divider (review_layout.js sets --doc-w); below 992 px two tabs, Document | Scores. */
+.review-panes { overflow-anchor: none; }
+.review-tabs, .review-divider { display: none; }
+.review-panes.has-doc { display: grid; grid-template-columns: var(--doc-w, minmax(0, 1fr)) 8px minmax(0, 1fr); align-items: start; }
+.review-panes.has-doc > .review-pane { overflow-y: auto; height: calc(100vh - 330px); min-width: 0; }
+.review-panes.has-doc > .review-pane[data-pane="document"] { padding-right: 8px; }
+.review-panes.has-doc > .review-pane[data-pane="scores"] { padding-left: 8px; }
+.review-divider { display: block; align-self: stretch; cursor: col-resize; touch-action: none; border-radius: 4px; background: var(--line); }
+.review-divider:hover, .review-divider:focus-visible, .review-panes.is-dragging .review-divider { background: var(--accent); outline: 0; }
+.review-panes.is-dragging { user-select: none; }
+.review-outline { position: sticky; top: 0; z-index: 3; display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; padding: 6px 0; margin-bottom: 8px; background: var(--bg, #fff); border-bottom: 1px solid var(--line); font-size: 13px; }
+.review-outline a { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; }
+.review-outline a:hover { background: var(--accent-soft); }
+.review-doc-block { border-radius: 6px; transition: background-color .4s; }
+.review-doc-block.is-linked { background: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); }
+.review-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; margin-top: 8px; background: var(--bg, #fff); border-top: 1px solid var(--line); }
+.review-progress { font-weight: 600; font-variant-numeric: tabular-nums; }
+.review-bar [data-autosave-status] { flex: 1 1 auto; }
+.review-bar .btn { margin-left: auto; }
 @media (max-width: 991.98px) {
-  .review-split.has-doc { display: block; }
-  .review-split.has-doc > div { position: static; max-height: none; overflow: visible; }
+  .review-panes.has-doc { display: block; }
+  .review-panes.has-doc > .review-pane { height: auto; overflow: visible; padding: 0; }
+  .review-panes.has-doc > .review-pane.is-inactive { display: none; }
+  .review-panes.has-doc > .review-divider { display: none; }
+  .review-panes.has-doc > .review-tabs { display: flex; gap: 4px; position: sticky; top: 48px; z-index: 6; margin-bottom: 12px; background: var(--bg, #fff); border-bottom: 1px solid var(--line); }
+  .review-tab { flex: 1; height: 44px; padding: 0 12px; border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-weight: 600; color: var(--mute); cursor: pointer; }
+  .review-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .review-outline { top: 92px; }
 }
 .review-question { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .review-question:last-child { border-bottom: 0; }
@@ -2886,7 +2909,7 @@ details.card-block:not([open]) > summary { border-bottom: 0; }
 .score-numbers { display: flex; flex-wrap: wrap; }
 .score-opt, .score-reset { display: flex; align-items: center; justify-content: center; min-width: 36px; height: 32px; padding: 0 8px;
   border: 1px solid var(--line-2, #d4cdd2); background: #fff; cursor: pointer; font-size: 13px; color: var(--ink); }
-.score-opt { margin: 0 -1px 0 0; }
+.score-opt { margin: 0 -1px 0 0; position: relative; }
 .score-opt.score-range-start { border-left: 2px solid var(--mute); }
 .score-numbers .score-opt:first-child { border-radius: 6px 0 0 6px; }
 .score-numbers .score-opt:last-child { border-radius: 0 6px 6px 0; margin-right: 0; }
@@ -2901,7 +2924,7 @@ fieldset:disabled .score-opt { cursor: default; opacity: .75; }
 fieldset:disabled .score-reset { display: none; }
 .score-bar.is-invalid .score-opt { border-color: var(--danger); }
 /* The review form's switch hides every range description while scoring. */
-.review-split-rubric:has([data-hide-legend]:checked) .score-legend { display: none; }
+.review-pane:has([data-hide-legend]:checked) .score-legend { display: none; }
 /* Sortable table headers (table_sort.js): a button that looks like the header text. */
 .sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; }
 .sort-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
