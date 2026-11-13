@@ -2899,3 +2899,7 @@ fieldset:disabled .score-reset { display: none; }
 .score-bar.is-invalid .score-opt { border-color: var(--danger); }
 /* The review form's switch hides every range description while scoring. */
 .review-split-rubric:has([data-hide-legend]:checked) .score-legend { display: none; }
+/* Sortable table headers (table_sort.js): a button that looks like the header text. */
+.sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; }
+.sort-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.sort-arrow { display: inline-block; min-width: 1em; margin-left: .25em; font-size: .75em; }
