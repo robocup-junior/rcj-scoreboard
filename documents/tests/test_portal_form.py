@@ -250,5 +250,6 @@ def test_the_shipped_submit_script_warns_closes_and_words_the_dialog():
     assert state["formatEmpty"] == ""
     # The conflict preview shows plain text, not the answer's HTML.
     assert state["previewHtml"] == "Fast & small one two"
+    assert state["afterSleep"] == [10, "deadline"]
     assert state["unboundFlush"] == [["a", "typed"]]
     assert state["previewLong"] == 141 and state["previewEmpty"] == "(empty)"

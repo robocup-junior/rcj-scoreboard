@@ -78,6 +78,19 @@ watch.stop();
 stopClock.advance(60 * MIN);
 out.stopped = stopEvents;
 
+// After a sleep (timers never ran) a resync shows the tier that applies now, then the deadline.
+const sleepClock = fakeClock(server);
+const sleepEvents = [];
+const sleeper = createDeadlineWatch({deadlineMs: server + 20 * MIN, serverNowMs: server, now: sleepClock.now,
+  setTimer: sleepClock.setTimer, clearTimer: sleepClock.clearTimer, onTier: m => sleepEvents.push(m), onDeadline: () => sleepEvents.push('deadline')});
+sleepClock.t += 14 * MIN; // the machine slept; no timer fired
+sleeper.resync();
+sleeper.resync(); // a second resync shows nothing new
+sleepClock.t += 7 * MIN;
+sleeper.resync();
+sleeper.resync();
+out.afterSleep = sleepEvents;
+
 // The banner text.
 const base = {minutes: 15, unsubmitted: true, deadline: 'Fri 7 Nov 23:59 AoE', acceptLate: false, penalty: 0};
 out.textUnsubmitted = warningText(base);

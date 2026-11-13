@@ -503,6 +503,8 @@
         box.querySelector("[data-copy-slot]").replaceChildren(area);
         box.hidden = false;
         box.scrollIntoView({ block: "center" });
+        area.focus({ preventScroll: true });
+        area.select();
       },
     });
     function closePage(message) {

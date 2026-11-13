@@ -45,19 +45,43 @@
    */
   function createDeadlineWatch(o) {
     const offset = o.serverNowMs - o.now();
-    const left = o.deadlineMs - (o.now() + offset);
-    const timers = [];
-    if (left <= 0) return { stop: function () {} };
+    let timers = [];
+    let started = false;
+    let ended = false;
+    let shown = null;
 
-    const applying = TIERS.filter(function (m) { return left <= m * 60000; });
-    if (applying.length) o.onTier(applying[applying.length - 1]);
-    TIERS.forEach(function (m) {
-      const wait = left - m * 60000;
-      if (wait > 0 && wait <= MAX_TIMER) timers.push(o.setTimer(function () { o.onTier(m); }, wait));
-    });
-    if (left <= MAX_TIMER) timers.push(o.setTimer(function () { o.onDeadline(); }, left));
+    function showTier(m) {
+      if (m === shown) return;
+      shown = m;
+      o.onTier(m);
+    }
+
+    // Plans from the clock as it is now, so it also repairs a sleep or a throttled background tab.
+    function plan() {
+      timers.forEach(function (t) { o.clearTimer(t); });
+      timers = [];
+      if (ended) return;
+      const left = o.deadlineMs - (o.now() + offset);
+      if (left <= 0) {
+        if (started) {
+          ended = true;
+          o.onDeadline();
+        }
+        return;
+      }
+      started = true;
+      const applying = TIERS.filter(function (m) { return left <= m * 60000; });
+      if (applying.length) showTier(applying[applying.length - 1]);
+      TIERS.forEach(function (m) {
+        const wait = left - m * 60000;
+        if (wait > 0 && wait <= MAX_TIMER) timers.push(o.setTimer(function () { showTier(m); }, wait));
+      });
+      if (left <= MAX_TIMER) timers.push(o.setTimer(plan, left));
+    }
+    plan();
     return {
-      stop: function () { timers.forEach(function (t) { o.clearTimer(t); }); },
+      stop: function () { ended = true; timers.forEach(function (t) { o.clearTimer(t); }); },
+      resync: plan,
     };
   }
 
@@ -158,9 +182,11 @@
     const unsubmitted = function () { return !submittedAt || changed; };
     const serverNow = function () { return Date.now() + (serverNowMs - loadedAt); };
     const loadedAt = Date.now();
+    // "Fri 7 Nov 23:59 AoE · Sat 8 Nov 12:59 your time" reads "Fri 7 Nov 23:59 AoE (Sat 8 Nov 12:59 your time)".
     const deadlineText = function () {
       const span = form.querySelector(".portal-form-intro .deadline");
-      return span ? span.textContent.trim() : new Date(deadlineMs).toLocaleString();
+      const text = span ? span.textContent.trim() : new Date(deadlineMs).toLocaleString();
+      return text.replace(/ · (.*)$/, " ($1)");
     };
     const isLate = function () { return !isNaN(deadlineMs) && deadlineMs < serverNow(); };
 
@@ -174,7 +200,8 @@
       if (!submittedAt) button.textContent = "Submit…";
       else if (changed) button.textContent = "Submit changes…";
       else button.textContent = "Submitted ✓";
-      button.disabled = !editable || form.classList.contains("is-closed") || busy || (!!submittedAt && !changed);
+      // Not disabled while the dialog is open: the dialog returns focus to this button.
+      button.disabled = !editable || form.classList.contains("is-closed") || (!!submittedAt && !changed);
       renderBanner();
     }
 
@@ -198,8 +225,9 @@
       });
     }
 
+    let watch = null;
     if (editable && !isNaN(deadlineMs) && banner) {
-      createDeadlineWatch({
+      watch = createDeadlineWatch({
         deadlineMs: deadlineMs,
         serverNowMs: serverNowMs,
         now: function () { return Date.now(); },
@@ -220,6 +248,9 @@
             banner.hidden = true;
           }
         },
+      });
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") watch.resync();
       });
     }
 
@@ -299,10 +330,10 @@
           const ask = root.rcj.dialog.ask({
             title: ui.title, body: ui.body, lines: ui.lines, action: ui.action, cancel: ui.cancel,
             ticks: ui.ticks, tone: ui.blocked ? "red" : undefined,
+            modal: true, actionDisabled: ui.blocked,
           });
           const open = root.rcj.dialog.current;
           if (open) {
-            open.node.querySelector('[data-rcj="action"]').disabled = ui.blocked;
             const tick = open.node.querySelector(".rcj-tick input");
             if (tick) tick.checked = share ? share.checked : false;
           }
@@ -315,6 +346,9 @@
             submittedAt = res.data.submitted_at;
             changed = false;
             if (share) share.checked = !!answer.ticks.share;
+            busy = false;
+            refresh();
+            if (button.disabled && share && !share.disabled) share.focus(); // the button just went off
             return;
           }
           if (res.status === 400 && res.data.missing) continue; // an answer went missing meanwhile
