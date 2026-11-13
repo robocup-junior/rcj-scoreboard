@@ -149,7 +149,7 @@ def test_the_hub_offers_each_league_its_own_templates(client, tournament, league
     DocumentType.objects.create(tournament=tournament, name="For rescue", audience="rescue")
     DocumentType.objects.create(tournament=tournament, name="For soccer", audience="soccer")
     html = client.get(hub_url).content.decode()
-    card = {lg: html.split(f'<div class="panel-title">{lg.abbrev} ')[1] for lg in (league, rescue)}
+    card = {lg: html.split(f'-title">{lg.abbrev} ')[1] for lg in (league, rescue)}
     soccer_card = card[league].split("</details>")[0]
     rescue_card = card[rescue].split("</details>")[0]
     assert "From template: For soccer" in soccer_card and "For rescue" not in soccer_card

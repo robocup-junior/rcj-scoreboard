@@ -157,13 +157,11 @@
         if (!next || !now || next.hasAttribute("data-swap-root") !== now.hasAttribute("data-swap-root")) {
           throw new Error("no swap region");
         }
+        // The URL changes first: scripts that run on the swap (content:swapped) read it.
+        if (options.push) history.pushState({ tabSwap: true }, "", page.url);
+        else if (options.filter) history.replaceState(history.state, "", page.url);
         apply(doc, next, options.filter ? snapshot(now) : null, sent);
-        if (options.push) {
-          history.pushState({ tabSwap: true }, "", page.url);
-          window.scrollTo(0, 0);
-        } else if (options.filter) {
-          history.replaceState(history.state, "", page.url);
-        }
+        if (options.push) window.scrollTo(0, 0);
       })
       .catch(function (error) {
         if (error && error.name === "AbortError") return; // superseded by a newer request

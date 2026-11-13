@@ -21,6 +21,7 @@ from core.saved_filters import (
     filter_bar_context,
     leagues_cleaner,
     resolve_filters,
+    sport_key,
 )
 from core.shorturl import SiteAdminRequiredMixin
 from core.sports import SITE_TYPES_LIST, TYPES_LIST
@@ -156,23 +157,31 @@ class _ListPage(_TypePages):
             messages.success(request, f"Deleted {chosen.name}.")
         return redirect(self.list_url())
 
+    def audience_choices(self):
+        """The "For" choices of a new template: Everyone first, then the sports in the sidebar's
+        order, limited to those the caller may file under."""
+        sports = self.form_sports()
+        return [
+            (value, label)
+            for value, label in [("", "Everyone"), *League.Type.ordered_choices()]
+            if sports is None or value in sports
+        ]
+
     def create(self, request):
         name = (request.POST.get("name") or "").strip()
         if not name:
             messages.error(request, "Give the new template a name.")
             return redirect(self.list_url())
-        sports = self.form_sports()
+        offered = [value for value, _ in self.audience_choices()]
+        posted = request.POST.get("audience")
+        # A committee files its new template under its own sport (it edits only those).
+        audience = posted if posted in offered else (offered[0] if offered else "")
         created = DocumentType.objects.create(
             tournament=self.scope_tournament(),
             name=name,
             hand_in=Document.HandIn.FORM,
             blocks=default_blocks(Document.HandIn.FORM, name),
-            # A committee files its new template under its own sport: it edits only those.
-            audience=next(
-                (value for value, _ in League.Type.ordered_choices() if value in sports), ""
-            )
-            if sports is not None
-            else "",
+            audience=audience,
         )
         messages.success(request, f"Created the template {created.name}.")
         return redirect(self.edit_url(created))
@@ -369,14 +378,29 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
     MAX_LEAGUES_NAMED = 3
 
     def league_choices(self):
-        return self.leagues(all_sports=True)
+        return self.leagues()
+
+    def _in_sport(self, qs):
+        """Inside ``?sport=``, the templates usable there: Everyone's and that sport's."""
+        return qs.filter(audience__in=["", self.sport]) if self.sport else qs
+
+    def types(self):
+        return self._in_sport(super().types())
+
+    def library(self):
+        return self._in_sport(super().library())
+
+    def list_url(self):
+        url = super().list_url()
+        return f"{url}?sport={self.sport}" if self.sport else url
 
     def filter_spec(self):
         mine = {league.pk for league in self.league_choices()}
         return FilterSpec(
-            key=TYPES_LIST,
+            key=sport_key(TYPES_LIST, self.sport),
             fields={"q": clean_text, "league": leagues_cleaner(self.tournament, within=mine)},
             multi=frozenset({"league"}),
+            carry=("sport",),
         )
 
     def narrow(self, qs, values):
@@ -389,7 +413,14 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         return qs
 
     def filter_context(self):
-        return {"league_groups": league_filter_groups(self.league_choices())}
+        offered = self.audience_choices()
+        values = [value for value, _ in offered]
+        chosen = self.sport if self.sport in values else (values[0] if values else "")
+        return {
+            "league_groups": league_filter_groups(self.league_choices()),
+            "new_for_choices": offered,
+            "new_for": chosen,
+        }
 
     def bar_context(self, spec, state, *, shown, total):
         context = super().bar_context(spec, state, shown=shown, total=total)

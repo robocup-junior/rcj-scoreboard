@@ -1,6 +1,6 @@
 {# {% card %}: the .panel look; a collapsible card is a <details> whose summary is the head (its actions sit in a bar under it, visible while open). #}
 {% if collapsible %}
-<details class="panel card-block{% if muted %} card-muted{% endif %}"{% if id %} id="{{ id }}" aria-labelledby="{{ id }}-title"{% endif %}{% if not collapsed %} open{% endif %}>
+<details class="panel card-block{% if muted %} card-muted{% endif %}"{% if id %} id="{{ id }}" aria-labelledby="{{ id }}-title"{% endif %}{% if remember %} data-remember-key="{{ id }}"{% endif %}{% if not collapsed %} open{% endif %}>
   <summary class="panel-head">
     <div class="card-heading">
       <div class="panel-title"{% if id %} id="{{ id }}-title"{% endif %}>{{ title }}{% if subtitle %} <span class="muted">{{ subtitle }}</span>{% endif %}{% if count is not None %} <span class="muted">&middot; <span data-card-count>{{ count }}</span></span>{% endif %}</div>

@@ -1,6 +1,7 @@
 """P-M6': the materials view: tabs, the deadline bar, inline cells, the league prompts."""
 
 import datetime
+import re
 
 import pytest
 from django.urls import reverse
@@ -57,8 +58,9 @@ def test_hub_league_cards_are_collapsible(client, tournament, league, host, hub_
     second = LeagueFactory(tournament=tournament, abbrev="SF", league_type="soccer")
     html = client.get(hub_url).content.decode()
     for lg in (league, second):
-        assert f'<div class="panel-title">{lg.abbrev} ' in html
+        assert f'-title">{lg.abbrev} ' in html
     assert html.count('<details class="panel card-block"') == 2
+    assert all(f'data-remember-key="league-{lg.pk}"' in html for lg in (league, second))
 
 
 def test_an_empty_league_offers_the_standard_types_to_add(
@@ -203,7 +205,7 @@ def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missin
     seed_standard(league)
     html = client.get(hub_url).content.decode()
     assert "No reviewers" in html and "Links not sent" not in html and "<details" in html
-    assert '<details class="panel card-block" open>' in html
+    assert re.search(r'<details class="panel card-block"[^>]* open>', html)
     ids = [str(c.pk) for c in Document.objects.filter(league=league)]
     client.post(hub_url, _bar(tournament, ids))
     StaffGrantFactory(user=UserFactory(), tournament=tournament, role="soccer.reviewer")

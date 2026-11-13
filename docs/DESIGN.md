@@ -277,6 +277,7 @@ ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), sl
 | `title`, `subtitle`, `count` | Head: title, a muted second text, `· count` |
 | `id` | `id` of the card; its title gets `{id}-title` (`aria-labelledby`) |
 | `collapsible`, `collapsed` | A `<details>` with the chevron; open unless `collapsed` |
+| `remember` | With `collapsible` and an `id`: the user's open/collapsed choice is kept in `localStorage` per page path, `?sport=` and card `id` (`static/js/cards_remember.js`, loaded by the base template, re-applied after a `tab_swap` swap). Untouched cards keep the server's `collapsed`; give each card a stable `id` (a league's pk, not its position) |
 | `flush` | No body padding: for a table or `.card-intro` that runs edge to edge |
 | `muted` | A quiet card (a one-line summary such as the leagues without a ranking) |
 

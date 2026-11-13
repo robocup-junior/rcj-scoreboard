@@ -28,7 +28,8 @@
 
 {% if rows %}
   {% for row in rows %}
-  {% card title=row.league.abbrev subtitle=row.league.name collapsible=True collapsed=row.done %}
+  {% with pk=row.league.pk|stringformat:"s" %}
+  {% card title=row.league.abbrev subtitle=row.league.name id="league-"|add:pk collapsible=True collapsed=row.done remember=True %}
     {% card_pills %}
       {% if row.done %}
         <span class="pill ok">Set up</span>
@@ -137,6 +138,7 @@
       {% endif %}
     </div>
   {% endcard %}
+  {% endwith %}
   {% endfor %}
 {% endif %}
 {% if not has_leagues %}
