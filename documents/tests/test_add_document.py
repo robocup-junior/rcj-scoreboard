@@ -115,20 +115,6 @@ def test_add_item_from_a_template_and_blank_and_duplicate_names(
     assert Document.objects.filter(league=league, name__iexact="safety form").count() == 1
 
 
-def test_delete_asks_first_and_names_the_hand_ins(client, tournament, league):
-    _login(client, tournament)
-    config, _ = seed_item(league, "poster")
-    url = reverse(
-        "documents:delete",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
-    )
-    html = client.get(url).content.decode()
-    assert "alert-danger" in html and "Poster" in html
-    assert Document.objects.filter(pk=config.pk).exists()
-    client.post(url)
-    assert not Document.objects.filter(pk=config.pk).exists()
-
-
 def test_add_document_offers_everyone_and_own_sport_templates_only(tournament):
     from documents.types import templates_for_league
 

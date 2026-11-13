@@ -171,7 +171,9 @@ def test_a_template_add_stays_on_the_hub_and_an_empty_one_opens_the_editor(
     assert resp.status_code == 302 and Document.objects.filter(league=league).count() == 2
 
 
-def test_delete_is_on_the_hub_row_and_returns_to_the_hub(client, tournament, league, hub_url):
+def test_delete_asks_in_a_pop_up_on_the_hub_row_and_returns_to_the_hub(
+    client, tournament, league, hub_url
+):
     _host(client, tournament)
     config, _ = seed_item(league, "poster")
     delete = reverse(
@@ -180,9 +182,13 @@ def test_delete_is_on_the_hub_row_and_returns_to_the_hub(client, tournament, lea
     )
     back = f"{hub_url}?sport=soccer"
     hub = client.get(back).content.decode()
-    assert f'href="{delete}?next={quote(back)}">Delete</a>' in hub
-    confirm = client.get(f"{delete}?{urlencode({'next': back})}").content.decode()
-    assert f'href="{back}"' in confirm  # Cancel goes back to the hub view
+    assert f'action="{delete}"' in hub
+    assert (
+        f'data-confirm="Delete {config.name} from {league.abbrev}?' in hub
+        and "set its requirement to Off" in hub
+    )
+    assert client.get(delete).status_code == 405  # no confirmation page any more
+    assert Document.objects.filter(pk=config.pk).exists()
     resp = client.post(delete, {"next": back})
     assert resp.status_code == 302 and resp["Location"] == back
     assert not Document.objects.filter(pk=config.pk).exists()
