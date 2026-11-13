@@ -443,3 +443,34 @@ def test_stale_first_save_keeps_a_half_done_review_working(client, world):
     review.refresh_from_db()
     assert review.scores == {str(world["question"].id): 6}
     assert review.reviewed_version == world["first"]
+
+
+def test_status_and_open_view_say_changed_like_my_reviews(client, world):
+    from core.models import TournamentMembership
+    from core.tests.factories import UserFactory
+
+    _review(world, submitted_at=timezone.now())
+    _resubmit(world, q_pick=["b"])
+    slug = world["tournament"].slug
+    client.force_login(world["user"])
+    my_reviews = client.get(reverse("documents:my_reviews", kwargs={"slug": slug})).content.decode()
+    assert '<span class="pill accent">Changed</span>' in my_reviews
+
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
+    client.force_login(host)
+    status = client.get(reverse("documents:submissions", kwargs={"slug": slug})).content.decode()
+    assert '<span class="pill accent">Changed</span>' in status
+    assert "In progress &middot;" not in status and "In progress ·" not in status
+    overview = client.get(
+        reverse(
+            "documents:review_overview",
+            kwargs={
+                "slug": slug,
+                "abbrev": world["league"].abbrev,
+                "pk": world["config"].pk,
+                "team_pk": world["team"].pk,
+            },
+        )
+    ).content.decode()
+    assert '<span class="pill accent">Changed</span>' in overview
