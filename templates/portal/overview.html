@@ -37,7 +37,7 @@
     {% endif %}
     {% if new_file_count %}
       {% card title="Files" id="portal-new-files" %}
-        <p class="team-portal-note"><a href="{% url 'portal:files' slug=tournament.slug team_pk=team.pk %}">{{ new_file_count }} new file{{ new_file_count|pluralize }} from organisers</a></p>
+        <p class="team-portal-note"><a href="{% url 'portal:files' slug=tournament.slug team_pk=team.pk %}">{{ new_file_count }} new file{{ new_file_count|pluralize }} from organizers</a></p>
       {% endcard %}
     {% endif %}
   </div>

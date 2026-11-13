@@ -227,7 +227,7 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
         block = ReviewBlockFactory(league=league, document=document)
         question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=7)
         ReviewFactory(
-            submission=SubmissionFactory(team=team, document=document),
+            submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),
             reviewer=reviewer,
             scores={str(question.id): 7},
             submitted_at=timezone.now(),
@@ -268,7 +268,9 @@ def _review(team, document, question, level, *, reviewer, submitted=True, penalt
     from documents.tests.factories import ReviewFactory, SubmissionFactory
 
     submission = Submission.objects.filter(team=team, document=document).first() or (
-        SubmissionFactory(team=team, document=document, penalty_percent=penalty)
+        SubmissionFactory(
+            team=team, document=document, penalty_percent=penalty, submitted_at=timezone.now()
+        )
     )
     return ReviewFactory(
         submission=submission,
