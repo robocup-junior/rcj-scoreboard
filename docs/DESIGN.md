@@ -192,7 +192,7 @@ partial rather than reaching for these directly.
 ### Sports: sidebar tree and overview page
 `core/sports.py` holds one entry per sport: its overview URL and the tools
 every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
-Surveys, Volunteers; Soccer: Enter results, Referees, Inspection
+Volunteers; Soccer: Enter results, Referees, Inspection
 modules, Volunteers), each gated on one `Cap`. Two consumers read it, so a new
 sport-wide page is one `Tool(...)` line, not template edits:
 

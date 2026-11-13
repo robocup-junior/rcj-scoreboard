@@ -4,7 +4,7 @@ The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
 with named volumes for the database and for uploaded files (robot photos,
-Rescue cabinet/document/survey uploads).
+Rescue cabinet/document uploads).
 House style matches `rcj-slot-manager`.
 
 ## One-time setup
@@ -68,7 +68,6 @@ House style matches `rcj-slot-manager`.
      |---|---|---|
      | everything else (answer images 5 MB) | 10 MB | `12m` |
      | `leagues/<abbrev>/inspection/teams/<pk>/robots/<n>/photos/` (robot photos, kept as originals) | 20 MB | `25m` |
-     | `team/<pk>/survey/<pk>/` (portal survey file) | 20 MB | `25m` |
      | `cabinet/everyone/`, `cabinet/sport/<sport>/`, `cabinet/league/<abbrev>/`, `cabinet/team/<pk>/` (host Cabinet uploads) | 100 MB | `105m` |
      | `leagues/<abbrev>/documents/<pk>/files/` (Cabinet picker upload in the description editor) | 100 MB | `105m` |
      | `team/<pk>/documents/<pk>/` (portal hand-in: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
@@ -101,10 +100,6 @@ House style matches `rcj-slot-manager`.
      }
      location ~ ^/t/[^/]+/leagues/[^/]+/documents/\d+/files/$ {
          client_max_body_size 105m;       # Cabinet picker upload
-         proxy_pass http://127.0.0.1:8000;
-     }
-     location ~ ^/t/[^/]+/team/\d+/survey/\d+/$ {
-         client_max_body_size 25m;
          proxy_pass http://127.0.0.1:8000;
      }
      location ~ ^/t/[^/]+/leagues/[^/]+/inspection/teams/\d+/robots/\d+/photos/$ {
@@ -211,7 +206,7 @@ House style matches `rcj-slot-manager`.
   ends well inside gunicorn's 30 s worker timeout. Under load the same input can return a
   different, equally good plan, because the search stops on the clock. Whole-event planning
   waits for the background worker (#184).
-- **Uploaded files** (robot photos, Rescue cabinet, document and survey
+- **Uploaded files** (robot photos, Rescue cabinet, document
   uploads) live in the `media_data` volume mounted at `/data/media`
   (`MEDIA_ROOT`). They are private tournament content served through
   authorization-checked Django views — the proxy must NOT serve `/media/`

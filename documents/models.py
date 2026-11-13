@@ -1,4 +1,4 @@
-"""Documents, reviews, Cabinet and surveys: the sport-neutral models.
+"""Documents, reviews, and Cabinet: the sport-neutral models.
 
 A document belongs to one league; a team hands it in (``Submission``, one per team and
 document) and reviewers score it (``Review``). Views and helpers live in the sibling modules."""
@@ -16,7 +16,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from core.audit import audit_register, created_changes, log_bulk, not_yet_logged
-from core.models import League, StaffGrant, Team
+from core.models import League, StaffGrant
 from core.roles import REVIEWER_ROLES
 from core.storage import delete_storage_file_on_commit
 
@@ -48,8 +48,7 @@ DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip", "fil
 MINIMUM_REVIEWER = 5
 
 #: ``question_id`` is stored in ``CharField(max_length=64)`` columns
-#: (``SubmissionFile``/``SubmissionImage`` here,
-#: ``documents.models.SurveyFileAnswer``) -- longer ids would pass on SQLite
+#: (``SubmissionFile``/``SubmissionImage``) -- longer ids would pass on SQLite
 #: and fail with a DataError on PostgreSQL, so the shape validators reject
 #: them up front.
 QUESTION_ID_MAX_LENGTH = 64
@@ -309,241 +308,9 @@ def _delete_cabinet_file(sender, instance, **kwargs):
     delete_storage_file_on_commit(instance.file, "cabinet file")
 
 
-#: Mirrors ``models/survey.js``'s ``QUESTION_TYPES``.
-SURVEY_QUESTION_TYPES = frozenset(
-    {"explanationOnly", "input", "select", "scale", "file", "teamVote"}
-)
-
-
-def validate_questions_shape(questions):
-    """Validate the shape of a ``Survey.questions`` JSON tree.
-
-    Returns a list of human-readable error strings (empty = valid). Does
-    not mutate ``questions``. Every question needs a unique string
-    ``question_id`` + a ``type`` in ``SURVEY_QUESTION_TYPES`` + ``title``,
-    plus type-specific shape (``scale`` needs ``scale.least < scale.most``,
-    ``select`` needs a non-empty ``options`` array of ``{key, label}``,
-    ``teamVote``'s optional ``teamvote_leagues`` must be a JSON array of
-    league ids when present).
-
-    Question ids are minted by whoever authors the JSON (a UUID hex is a
-    good default) -- there is no rich client-side builder here, see this
-    module's docstring. At most ``QUESTION_ID_MAX_LENGTH`` characters (the
-    ``SurveyFileAnswer.question_id`` column width).
-    """
-    errors = []
-    if not isinstance(questions, list):
-        return ["questions must be a JSON array."]
-
-    seen_ids = set()
-    for i, question in enumerate(questions):
-        prefix = f"Question {i + 1}"
-        if not isinstance(question, dict):
-            errors.append(f"{prefix}: must be a JSON object.")
-            continue
-
-        qid = question.get("question_id")
-        if not qid or not isinstance(qid, str):
-            errors.append(
-                f"{prefix}: missing or invalid 'question_id' (must be a non-empty string)."
-            )
-        elif len(qid) > QUESTION_ID_MAX_LENGTH:
-            errors.append(
-                f"{prefix}: 'question_id' must be at most {QUESTION_ID_MAX_LENGTH} characters."
-            )
-        elif qid in seen_ids:
-            errors.append(f"{prefix}: duplicate question_id '{qid}'.")
-        else:
-            seen_ids.add(qid)
-
-        qtype = question.get("type")
-        if qtype not in SURVEY_QUESTION_TYPES:
-            errors.append(
-                f"{prefix}: invalid 'type' {qtype!r} (must be one of {sorted(SURVEY_QUESTION_TYPES)})."
-            )
-
-        if not question.get("title") or not isinstance(question.get("title"), str):
-            errors.append(f"{prefix}: missing or invalid 'title'.")
-
-        description = question.get("description")
-        if description is not None and not isinstance(description, str):
-            errors.append(f"{prefix}: 'description' must be a string if set.")
-
-        if qtype == "scale":
-            scale = question.get("scale")
-            if (
-                not isinstance(scale, dict)
-                or not isinstance(scale.get("least"), int)
-                or not isinstance(scale.get("most"), int)
-                or scale.get("least") >= scale.get("most")
-            ):
-                errors.append(
-                    f"{prefix}: 'scale' questions require "
-                    "{'least': int, 'most': int} with least < most."
-                )
-
-        if qtype == "select":
-            options = question.get("options")
-            if not isinstance(options, list) or not options:
-                errors.append(f"{prefix}: 'select' questions require a non-empty 'options' array.")
-            else:
-                for k, option in enumerate(options):
-                    if (
-                        not isinstance(option, dict)
-                        or not option.get("key")
-                        or not option.get("label")
-                    ):
-                        errors.append(
-                            f"{prefix}, option {k + 1}: requires non-empty 'key' and 'label'."
-                        )
-
-        if qtype == "teamVote":
-            leagues = question.get("teamvote_leagues")
-            if leagues is not None and (
-                not isinstance(leagues, list) or not all(isinstance(x, int) for x in leagues)
-            ):
-                errors.append(
-                    f"{prefix}: 'teamvote_leagues' must be a JSON array of league ids if set."
-                )
-
-    return errors
-
-
 def survey_answer_file_path(instance, filename):
-    """media/surveys/<tournament_id>/team/<team_id>/<question_id prefix>/<filename>
-
-    See ``UPLOAD_PATH_QUESTION_ID_CHARS``."""
-    team = instance.answer.team
-    qdir = instance.question_id[:UPLOAD_PATH_QUESTION_ID_CHARS]
-    return f"surveys/{team.league.tournament_id}/team/{team.id}/{qdir}/{filename}"
-
-
-class Survey(models.Model):
-    """One survey/questionnaire, targeted at some subset of a tournament's
-    leagues/teams (or the whole tournament -- see this module's docstring
-    for the "both empty" fix). ``questions`` is the question tree; see
-    ``validate_questions_shape`` for its required shape."""
-
-    tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="surveys"
-    )
-    leagues = models.ManyToManyField("core.League", blank=True, related_name="targeted_surveys")
-    teams = models.ManyToManyField("core.Team", blank=True, related_name="targeted_surveys")
-    name = models.CharField(max_length=200)
-    top_description = models.TextField(blank=True, default="")
-    enabled = models.BooleanField(default=False)
-    opens_at = models.DateTimeField()
-    deadline = models.DateTimeField()
-    allow_reedit = models.BooleanField(default=False)
-    questions = models.JSONField(default=list)
-
-    def __str__(self):
-        return self.name
-
-    def save(self, *args, **kwargs):
-        # Skips validation on Django's raw save() path; run the invariants
-        # explicitly so malformed questions cannot persist programmatically.
-        # Mirrors Document.save()/clean().
-        self.clean()
-        super().save(*args, **kwargs)
-
-    def clean(self):
-        errors = validate_questions_shape(self.questions)
-        if errors:
-            raise ValidationError({"questions": errors})
-        if self.opens_at and self.deadline and self.opens_at >= self.deadline:
-            raise ValidationError({"deadline": "Deadline must be after the opening time."})
-
-    def is_open(self, *, at=None):
-        return self.opens_at <= (at or timezone.now())
-
-    def deadline_passed(self, *, at=None):
-        return self.deadline < (at or timezone.now())
-
-    def is_writable(self, *, at=None):
-        at = at or timezone.now()
-        return self.is_open(at=at) and not self.deadline_passed(at=at)
-
-    def targets_team(self, team):
-        """A team is targeted when its league is in ``leagues`` or it is in ``teams``; with
-        neither set, every team of the tournament is."""
-        has_targets = self.leagues.exists() or self.teams.exists()
-        if not has_targets:
-            return team.league.tournament_id == self.tournament_id
-        return (
-            self.leagues.filter(pk=team.league_id).exists()
-            or self.teams.filter(pk=team.pk).exists()
-        )
-
-    def targeted_teams(self):
-        """Every team this survey is visible to, for the host answers-review
-        table (including teams that haven't answered yet)."""
-        has_targets = self.leagues.exists() or self.teams.exists()
-        base = Team.objects.filter(league__tournament_id=self.tournament_id)
-        if not has_targets:
-            return base.order_by("league__abbrev", "name")
-        return (
-            base.filter(
-                models.Q(league__in=self.leagues.all())
-                | models.Q(pk__in=self.teams.values_list("pk", flat=True))
-            )
-            .distinct()
-            .order_by("league__abbrev", "name")
-        )
-
-
-class SurveyAnswer(models.Model):
-    """One team's answers to one survey. ``fixed`` is the resubmission
-    lock (set on a qualifying full submit unless the survey allows
-    re-editing); ``submitted_at`` independently records "has ever
-    submitted" for the answered-or-not portal badge -- see module
-    docstring for why these are separate fields."""
-
-    survey = models.ForeignKey(Survey, on_delete=models.CASCADE, related_name="answers")
-    team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="survey_answers")
-    fixed = models.BooleanField(default=False)
-    answers = models.JSONField(default=dict)
-    submitted_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["survey", "team"], name="documents_surveyanswer_one_per_team"
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.team}'s answer to {self.survey}"
-
-
-class SurveyFileAnswer(models.Model):
-    """One uploaded file answering a ``file``-type question. Re-uploading
-    the same question replaces (delete+recreate) rather than accumulating,
-    mirroring ``SubmissionFile``."""
-
-    answer = models.ForeignKey(SurveyAnswer, on_delete=models.CASCADE, related_name="files")
-    question_id = models.CharField(max_length=64)
-    file = models.FileField(upload_to=survey_answer_file_path)
-    original_name = models.CharField(max_length=255)
-    uploaded_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["answer", "question_id"], name="documents_surveyfileanswer_one_per_question"
-            ),
-        ]
-
-    def __str__(self):
-        return self.original_name
-
-
-@receiver(post_delete, sender=SurveyFileAnswer)
-def _delete_survey_file_answer(sender, instance, **kwargs):
-    """Remove the storage object when a SurveyFileAnswer row is deleted
-    (including the delete+recreate upsert on re-upload, and the host
-    "delete this team's answer" action)."""
-    delete_storage_file_on_commit(instance.file, "survey file answer")
+    """Kept only because migration ``0001_initial`` names it; surveys are gone."""
+    raise NotImplementedError
 
 
 def submission_file_path(instance, filename):
@@ -1219,14 +986,12 @@ for _model, _path in (
     (ReviewBlock, "league__tournament"),
     (ReviewQuestion, "review_block__league__tournament"),
     (ReviewAssignment, "review_block__league__tournament"),
-    # Cabinet files and surveys are logged too (user, 2026-11-08); the site template library
+    # Cabinet files are logged too (user, 2026-11-08); the site template library
     # (DocumentType) is not.
     (CabinetFile, "tournament"),
-    (SurveyAnswer, "survey__tournament"),
     (DocumentSettings, "tournament"),
 ):
     audit_register(_model, tournament=_path)
-audit_register(Survey, tournament="tournament", m2m_fields={"leagues", "teams"})
 
 
 @receiver(post_save, sender=League)

@@ -116,6 +116,9 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:documents:submissions.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "route:documents:submissions.r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "route:documents:teams.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    # User OK 2026-11-13: the template filters' name search is a free-text search, not a pick.
+    "tpl:templates/documents/_type_filter_controls.html:q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "route:documents:tournament_types.q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
 }
 
 ALLOWED_ROW_TICKS: dict[str, str] = {
@@ -163,6 +166,8 @@ NOT_ENTITY: dict[str, str] = {
         f"tpl:templates/{path}": reason
         for path, reason in {
             "activity/_filter_controls.html:source": f"{_D} D-15: Source is a short list of kinds (MV-1 a keeps it single)",
+            "documents/_type_filter_controls.html:audience": f"{_D} D-15: For is Everyone plus the sports, a short list (user OK 2026-11-13)",
+            "documents/_type_list.html:audience": f"{_D} D-15: For is Everyone plus the sports, a short list (user OK 2026-11-13)",
             "activity/_filter_controls.html:what": f"{_D} D-15: What is a short list of kinds",
             "calendar/page.html:stage": f"{_D} C-18: a stage, not an entity of the list (the page goes with W3-A15)",
             "calendar/referees.html:experience": "experience level of a referee: a short list",
@@ -199,7 +204,6 @@ NOT_ENTITY: dict[str, str] = {
             "documents/hub.html:type": "documents port: a template to add a document from",
             "documents/hub.html:zone": "documents port: time zone of a deadline",
             "portal/document.html:{{ question.question_id }}": "documents port: a choice question's own options in a team's hand-in",
-            "portal/survey.html:{{ question.question_id }}": "documents port: a choice question's own options in a survey answer",
             "volunteer/_type_select.html:row_type_{{ volunteer.pk }}": "conversion pending: volunteer.js reads select[data-row-type]; needs JS changes and single-choice pick list support",
         }.items()
     },

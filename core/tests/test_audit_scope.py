@@ -68,7 +68,6 @@ UNAUDITED = {
     "documents.DocumentType": "the document templates: the site library has no tournament to log under",
     "documents.SubmissionImage": "inline image upload; the answer change itself is logged",
     "documents.SubmissionVersion": "a copy of each hand-in save; the hand-in change itself is logged",
-    "documents.SurveyFileAnswer": "team-authored upload",
 }
 #: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.
 UNLOGGED_LINKS = {
@@ -108,7 +107,6 @@ UNAUDITED_KEYS = (
     "documents.DocumentType",
     "documents.SubmissionImage",
     "documents.SubmissionVersion",
-    "documents.SurveyFileAnswer",
 )
 
 

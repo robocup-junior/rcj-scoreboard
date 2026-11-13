@@ -165,10 +165,6 @@ EXPECTED_GATES = {
         "cabinet:league",
         "cabinet:sport",
         "cabinet:team",
-        "surveys:answer_file",
-        "surveys:answers",
-        "surveys:edit",
-        "surveys:list",
     },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
@@ -458,7 +454,6 @@ EXPECTED_GATES = {
         "portal:document",
         "portal:document_upload_image",
         "portal:home",
-        "portal:survey",
     },
     "SiteAdminRequiredMixin": {
         "documents:type_edit",

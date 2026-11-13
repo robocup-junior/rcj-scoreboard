@@ -199,10 +199,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
     ),
-    "surveys:list": (
-        ("onstage.committee-private", "onstage.committee-public"),
-        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
-    ),
     "soccer:inspection_checklists": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
@@ -664,9 +660,7 @@ def reach_world(public: bool):
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
     * a message sent today: the "View" button of the outgoing list (``mail_detail``);
-    * a soccer document edited after it was made from its template (``documents:reset``);
-    * a survey question for the file the world's team answered with: the Answers table links
-      the download only in the column of a file question (``survey_answer_file``).
+    * a soccer document edited after it was made from its template (``documents:reset``).
     """
     from django.utils import timezone
 
@@ -706,9 +700,6 @@ def reach_world(public: bool):
     OutboundEmailFactory(
         tournament=world.tournament, team=world.team[SOCCER], status="sent", sent_at=timezone.now()
     )
-    question_id = world.survey_file.question_id
-    world.survey.questions = [{"question_id": question_id, "type": "file", "title": "Team photo"}]
-    world.survey.save()
     return world
 
 

@@ -1,5 +1,5 @@
 """The team portal: where a signed-in team contact (or staff, via View as team) opens a team's
-documents, surveys, Cabinet files, schedule and calendar link.
+documents, Cabinet files, schedule and calendar link.
 
 There is no private link: ``/t/<slug>/team/<team_pk>/`` needs a visitor who is a registered
 contact of that team (``core.team_contacts.linked_teams``), or staff who may view as team. An
@@ -70,8 +70,8 @@ class TeamPortalMixin:
 
     The visitor must be signed in. A registered contact of the team is the team. Staff who may
     view as team (``can_view_as_team``) see the same portal under a banner, may act in it, and
-    are recorded as themselves with the team named; the deadline, per-team "enabled" and
-    survey gates do not stop them. Both are checked afresh on every request; a contact has no
+    are recorded as themselves with the team named; the deadline and per-team "enabled"
+    gates do not stop them. Both are checked afresh on every request; a contact has no
     staff rights, whatever they open.
     """
 
@@ -146,7 +146,7 @@ class TeamPortalMixin:
 
 
 class TeamPortalHomeView(TeamPortalMixin, View):
-    """The team's page: its schedule and calendar link, then the documents and surveys available
+    """The team's page: its schedule and calendar link, then the documents available
     to it ("Team tasks") and its Cabinet files."""
 
     template_name = "portal/home.html"
