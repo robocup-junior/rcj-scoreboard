@@ -92,9 +92,12 @@ UNLINKED: dict[str, str] = {
         "answers one (templates/documents/_review_submission_blocks.html:11)"
     ),
     "documents:review_save": (
-        "API: saves one score or comment of the review page, fetched by static/js/review_form.js"
+        "API: saves one score or comment of the review page, fetched by static/js/review_form.js "
+        "(user OK 2026-11-13)"
     ),
-    "documents:review_submit": ("API: submits the review, fetched by static/js/review_form.js"),
+    "documents:review_submit": (
+        "API: submits the review, fetched by static/js/review_form.js (user OK 2026-11-13)"
+    ),
     "portal:answer_file": (
         "file download: linked from the team's document page per uploaded file "
         "(templates/portal/document.html; user OK 2026-11-13)"
