@@ -120,6 +120,8 @@ ALLOWED_TEXT: dict[str, str] = {
     # User OK 2026-11-13: the template filters' name search is a free-text search, not a pick.
     "tpl:templates/documents/_type_filter_controls.html:q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
     "route:documents:tournament_types.q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "tpl:templates/documents/_answers_controls.html:q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
+    "route:documents:answers.q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
 }
 
 ALLOWED_ROW_TICKS: dict[str, str] = {
@@ -202,6 +204,8 @@ NOT_ENTITY: dict[str, str] = {
             "documents/_reviewer_status_controls.html:r_status": "documents port: review status",
             "documents/_reviewers_controls.html:document": "documents port: a document of the tournament",
             "documents/_status_controls.html:item": "documents port: a document of the tournament",
+            "documents/_answers_controls.html:document": "Answers tab: a document of the tournament, like the Status filter (user OK 2026-11-13)",
+            "documents/_answers_controls.html:block": f"{_D} D-15: a block name of a document, a short list (user OK 2026-11-13)",
             "documents/_status_controls.html:status": "documents port: hand-in status",
             "documents/hub.html:requirement": "documents port: Required / Optional / Off",
             "documents/hub.html:type": "documents port: a template to add a document from",
