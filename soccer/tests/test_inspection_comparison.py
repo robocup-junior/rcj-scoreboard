@@ -34,6 +34,7 @@ def test_legacy_items_without_profile(host_client, league):
 
 # clause: IN-04.4
 # clause: TP-02.12
+# clause: IN-04.ro-7
 @pytest.mark.parametrize("past", [False, True])
 def test_compare_definitions_preserves_record(inspector_client, team, profile, past):
     assert inspector_client.post(robot_url(team), FULL_PASS).status_code == 302
@@ -60,13 +61,10 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile, p
     initial = inspector_client.get(robot_url(team), {"date": day})
     assert initial.status_code == 200
     page = initial.content.decode()
-    if past:
-        assert "Compare with the checklist today (v2)" in page
-        assert "Showing the record as recorded." in page
-        assert '<th scope="col" data-comparison-cell hidden>In v2 today</th>' in page
-    else:
-        assert f"compare={record.pk}" in page
-        assert "Compare with today" in page
+    # IN-04.ro-7: today's record is read-only, so it offers the comparison like an earlier day's
+    assert "Compare with the checklist today (v2)" in page
+    assert "Showing the record as recorded." in page
+    assert '<th scope="col" data-comparison-cell hidden>In v2 today</th>' in page
     response = inspector_client.get(robot_url(team), {"date": day, "compare": record.pk})
     assert response.status_code == 200
     page = response.content.decode()

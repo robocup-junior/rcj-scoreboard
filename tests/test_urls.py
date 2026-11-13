@@ -272,7 +272,6 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SOCCER_INSPECTION_OVERRIDE)": {
         "soccer:robot_inspection_clear",
-        "soccer:robot_inspection_delete",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_module_delete",

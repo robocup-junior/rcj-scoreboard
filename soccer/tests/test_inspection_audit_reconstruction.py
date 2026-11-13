@@ -360,8 +360,8 @@ def test_resaving_the_same_day_leaves_the_first_save_fully_in_the_log(world):
     after = snapshot(second)
     assert after["result"] == "fail" and after["notes"] == "second look"
     assert after["answers"]["battery_v"]["inputs"]["mode"] == "measured"
-    # A Fail leaves the Conditional's condition rows as they were.
-    assert [c["text"] for c in after["conditions"]] == ["Tape the handle", "Re-weigh"]
+    # A new inspection starts empty: the Conditional's condition rows are gone (still in the log).
+    assert after["conditions"] == []
 
     # The first save, rebuilt from the log alone, is complete...
     rebuilt = rebuild(first.pk, at)
@@ -449,53 +449,44 @@ def test_the_version_row_keeps_the_criteria_through_every_edit_and_the_delete_fl
     assert json.loads(created.changes_dict["items"][1]) == v1.items  # even the log holds the items
 
 
-# --- case 3: the committee edits a past day, the committee deletes ---------------------------------
+# --- case 3: nobody edits an earlier day or deletes a record (IN-04.ro-2, ro-3) -----------------
 
 
-def _past_day(world):
-    today = tournament_today(world.tournament)
-    world.tournament.start_date = today - dt.timedelta(days=3)
-    world.tournament.end_date = today + dt.timedelta(days=2)
-    world.tournament.save()
-    return (today - dt.timedelta(days=1)).isoformat()
+def _record_of_yesterday(world):
+    """A recorded inspection of an earlier day (moved there without the app)."""
+    from tests.audit_guard import unlogged_writes
+
+    first = save(world.committee, world.team, FIRST)
+    yesterday = tournament_today(world.tournament) - dt.timedelta(days=1)
+    with unlogged_writes("test data: the inspection is moved to yesterday"):
+        Inspection.objects.filter(pk=first.pk).update(inspection_date=yesterday)
+    return Inspection.objects.get(pk=first.pk), yesterday.isoformat()
 
 
 # clause: IN-04.audit-3
-def test_the_committee_correcting_a_past_day_leaves_the_earlier_record_in_the_log(world):
-    day = _past_day(world)
-    first = save(world.committee, world.team, FIRST, date=day)
+# clause: IN-04.ro-2
+def test_the_committee_cannot_correct_a_past_day(world):
+    first, day = _record_of_yesterday(world)
     before = snapshot(first)
     at = mark()
-    corrected = save(world.committee2, world.team, SECOND, date=day)
-    assert corrected.pk == first.pk and corrected.result == "fail"
-    rebuilt = rebuild(first.pk, at)
-    assert_same(rebuilt, before)
-    assert rebuilt["last_actor"] == world.committee.user.pk
-    assert rebuild(first.pk, mark())["last_actor"] == world.committee2.user.pk
+    resp = world.committee2.post(robot_url(world.team), {**SECOND, "date": day})
+    assert resp.status_code == 403
+    assert snapshot(first) == before
+    assert not LogEntry.objects.filter(pk__gt=at).exists()  # nothing was written
 
 
 # clause: IN-04.audit-3
-def test_the_committee_deleting_a_record_leaves_it_in_the_log_in_full(world):
-    day = _past_day(world)
-    first = save(world.committee, world.team, FIRST, date=day)
-    corrected = save(world.committee2, world.team, SECOND, date=day)
-    before = snapshot(corrected)
+# clause: IN-04.ro-3
+def test_the_committee_cannot_delete_a_record(world):
+    first, day = _record_of_yesterday(world)
+    before = snapshot(first)
     at = mark()
     resp = world.committee.post(
-        robot_url(world.team, name="soccer:robot_inspection_delete"),
-        {"date": day, "inspection": first.pk},
+        robot_url(world.team) + "inspection/delete/", {"date": day, "inspection": first.pk}
     )
-    assert resp.status_code == 302
-    assert not Inspection.objects.filter(pk=first.pk).exists()
-    assert_same(rebuild(first.pk, at), before)  # rebuilt from the earlier entries
-    # The delete entries carry the content on their own (no need for the earlier entries).
-    gone = rebuild(first.pk, None, only_deletes=True)
-    assert_same(gone, before)
-    deleted = LogEntry.objects.get(
-        content_type=_ct(Inspection), object_pk=str(first.pk), action=DELETE
-    )
-    assert deleted.actor_id == world.committee.user.pk
-    assert deleted.additional_data["tournament_id"] == world.tournament.pk
+    assert resp.status_code == 404
+    assert snapshot(first) == before
+    assert not LogEntry.objects.filter(pk__gt=at).exists()
 
 
 # --- case 4: clearing and confirming conditions ---------------------------------------------------
@@ -659,14 +650,69 @@ def test_removing_a_match_keeps_its_pregame_inspection_in_the_log(tournament, le
     _removed_with(at, Match, match.pk, inspection, before, tournament, host)
 
 
-# The log says the match, robot or team was deleted, and the inspection's own entry names that
-# row, but nothing on the inspection's entries says "removed because its parent was removed".
+def _pregame_world(tournament, league, stage, **match_kw):
+    LeagueInspectionProfileFactory(
+        league=league, category="entry_ir", robots_per_team=1, mode="every_game"
+    )
+    team = TeamFactory(league=league)
+    RobotFactory(team=team, number=1)
+    match = MatchFactory(
+        stage=stage,
+        home_team=team,
+        scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
+        **match_kw,
+    )
+    inspector = staff_client(tournament, "soccer.inspector")
+    inspection = save(inspector, team, FIRST, match=match.code)
+    return match, inspection, snapshot(inspection), host_client_for(tournament)
+
+
 # clause: IN-04.audit-5
-@pytest.mark.xfail(
-    strict=True,
-    reason="audit gap: a cascaded delete entry carries no marker naming the cascade or its "
-    "cause; the link to the removed robot/team/match is only inferable from the record's FK",
-)
+# clause: IN-04.ro-11
+def test_deleting_a_stage_keeps_its_matches_pregame_inspection_in_the_log(
+    tournament, league, stage
+):
+    match, inspection, before, host = _pregame_world(tournament, league, stage)
+    at = mark()
+    resp = host.post(
+        reverse(
+            "tournament:stage_delete",
+            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+    )
+    assert resp.status_code == 302, resp.content[:300]
+    assert not Match.objects.filter(pk=match.pk).exists()
+    _removed_with(at, Match, match.pk, inspection, before, tournament, host)
+    entry = LogEntry.objects.get(
+        content_type=_ct(Inspection), object_pk=str(inspection.pk), action=DELETE, pk__gt=at
+    )
+    assert entry.additional_data.get("removed_with") == "match", entry.additional_data
+
+
+# clause: IN-04.audit-5
+# clause: IN-04.ro-11
+def test_discarding_a_swiss_round_keeps_its_matches_pregame_inspection_in_the_log(
+    tournament, league, stage
+):
+    from core.models import StageRound
+    from soccer.fixtures.common import actor_context
+    from soccer.fixtures.swiss import discard_unpaired_rounds
+    from soccer.models import STAGE_TYPE_SWISS
+    from soccer.tests.factories import make_soccer_stage
+
+    stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, league=league)
+    round_ = StageRound.objects.create(stage=stage, index=2, paired_at=None)
+    match, inspection, before, host = _pregame_world(tournament, league, stage, stage_round=round_)
+    at = mark()
+    with actor_context(host.user):
+        assert discard_unpaired_rounds(stage) == 1
+    assert not Match.objects.filter(pk=match.pk).exists()
+    _removed_with(at, Match, match.pk, inspection, before, tournament, host)
+
+
+# The inspection's own delete entry says what it was removed with (robot, team or match).
+# clause: IN-04.audit-5
+# clause: IN-04.ro-10
 def test_a_cascade_delete_entry_itself_says_it_was_removed_by_the_cascade(world):
     inspection = _loaded_robot(world)
     robot = inspection.robot
@@ -681,7 +727,7 @@ def test_a_cascade_delete_entry_itself_says_it_was_removed_by_the_cascade(world)
     entry = LogEntry.objects.get(
         content_type=_ct(Inspection), object_pk=str(inspection.pk), action=DELETE, pk__gt=at
     )
-    assert any("cascade" in key or "removed_with" in key for key in entry.additional_data)
+    assert entry.additional_data["removed_with"] == "robot"
 
 
 # --- case 6: an archived tournament -------------------------------------------------------------------

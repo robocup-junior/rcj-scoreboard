@@ -443,9 +443,9 @@ class TestPages:
         assert (battery.value_number, battery.passed) == (Decimal("7.40"), True)
         assert battery.inputs == {"mode": "cells", "cell_type": "lipo", "cells": 2}
 
-        # Editing shows the inspector's own inputs again, not the computed voltage.
+        # A recorded inspection is shown read-only (IN-04.ro-1), the inspector's inputs as given.
         again = inspector_client.get(url).content.decode()
-        assert 'name="crit_battery_v_cells"' in again and 'value="2"' in again
+        assert 'name="crit_battery_v_cells"' not in again and "2 x LiPo" in again
         yesterday = Inspection.objects.get().inspection_date - datetime.timedelta(days=1)
         with unlogged_writes("test data: the inspection is moved to yesterday"):
             Inspection.objects.update(inspection_date=yesterday)
@@ -465,4 +465,6 @@ class TestPages:
         battery = InspectionMeasurement.objects.get(criterion_key="battery_v")
         assert (battery.value_number, battery.passed) == (Decimal("12.60"), True)
         again = inspector_client.get(url).content.decode()
-        assert 'value="lipo" selected' in again or 'selected value="lipo"' in again
+        assert 'name="crit_battery_v_measured"' not in again and "12.60" in again
+        fresh = inspector_client.get(url, {"new": 1}).content.decode()  # IN-04.ro-4: empty
+        assert 'name="crit_battery_v_measured"' in fresh and 'value="12.60"' not in fresh

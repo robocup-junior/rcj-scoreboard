@@ -9,7 +9,6 @@ from django.urls import reverse
 from core.models import tournament_tz
 from core.tests.factories import TeamFactory
 from soccer.inspection import tournament_today
-from soccer.models import Inspection
 from soccer.tests.factories import (
     InspectionFactory,
     LeagueInspectionProfileFactory,
@@ -127,18 +126,12 @@ def test_clear_form_submits_the_inspection_it_displays(host_client, records, pag
     assert forms[0]["inputs"].get("inspection") == str(expected.pk)
 
 
-def test_every_visible_delete_control_confirms_and_names_an_inspection(host_client, records):
+# clause: IN-04.ro-3
+def test_no_page_offers_to_delete_an_inspection(host_client, records):
     team, robot, _matches, inspections = records
-    daily = InspectionFactory(robot=robot, inspection_date=inspections[0].inspection_date)
-    response = host_client.get(robot_url(team))
-    assert response.status_code == 200
-    action = robot_url(team, name="soccer:robot_inspection_delete")
-    forms = [form for form in Forms(response.content.decode()).forms if form["action"] == action]
-    assert len(forms) == 3
-    assert {form["inputs"].get("inspection") for form in forms} == {
-        str(row.pk) for row in [daily, *inspections]
-    }
-    assert all(form["confirmed"] for form in forms)
-    assert (
-        Inspection.objects.filter(pk__in=[daily.pk, *(row.pk for row in inspections)]).count() == 3
-    )
+    InspectionFactory(robot=robot, inspection_date=inspections[0].inspection_date)
+    for query in ("", f"?date={inspections[0].inspection_date.isoformat()}"):
+        response = host_client.get(robot_url(team) + query)
+        assert response.status_code == 200
+        assert "inspection/delete" not in response.content.decode()
+        assert "Yes, delete this inspection" not in response.content.decode()

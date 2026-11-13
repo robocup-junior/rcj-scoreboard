@@ -532,9 +532,9 @@ class TestRecording:
         page = html(resp)
         assert "Checklist saved for robot 1" in page
         assert robot_url(team, 2) in page
-        # The breadcrumb's bare <a href>; the sidebar's dashboard link carries a class.
+        # The saved record is shown read-only; its breadcrumb keeps the day on screen.
         dashboard = league_url("soccer:inspection_dashboard", profile.league)
-        assert f'<a href="{dashboard}">Robots</a>' in page
+        assert f'<a href="{dashboard}?date=' in page and ">Robots</a>" in page
 
 
 class TestConditionsAndKicker:
@@ -563,24 +563,20 @@ class TestConditionsAndKicker:
         page = html(inspector_client.get(robot_url(team), follow=True))
         assert "Checklist saved for robot 1 (Conditional, 2 conditions open)" in page
 
-    def test_resaving_keeps_the_met_state_of_unchanged_conditions(
-        self, inspector_client, profile, team
-    ):
+    # clause: IN-04.ro-4
+    def test_a_new_inspection_carries_no_condition_over(self, inspector_client, profile, team):
         self.post(inspector_client, team, conditions="Tape the handle\nCover the gears")
         inspection = Inspection.objects.get()
         tape = inspection.conditions.get(text="Tape the handle")
         tape.met_at = timezone.now()
         tape.save()
-        self.post(inspector_client, team, conditions="tape the handle\nCover the gears\nNew one")
+        self.post(inspector_client, team, conditions="tape the handle\nNew one")
         assert [(c.text, c.is_met) for c in inspection.conditions.all()] == [
-            ("Tape the handle", True),
-            ("Cover the gears", False),
+            ("tape the handle", False),
             ("New one", False),
         ]
-        self.post(inspector_client, team, conditions="Tape the handle")
-        assert inspection.conditions.count() == 1
         inspection.refresh_from_db()
-        assert not inspection.is_open_conditional  # every remaining condition is met
+        assert inspection.is_open_conditional
 
     def test_recording_pass_afterwards_no_longer_counts_the_conditions(
         self, inspector_client, profile, team
@@ -589,7 +585,7 @@ class TestConditionsAndKicker:
         inspector_client.post(robot_url(team), FULL_PASS)
         inspection = Inspection.objects.get()
         assert inspection.result == PASS and not inspection.is_open_conditional
-        assert inspection.conditions.count() == 1  # kept, but not counted
+        assert inspection.conditions.count() == 0  # a new inspection starts empty
 
     def test_edit_page_shows_the_saved_conditions(self, inspector_client, profile, team):
         self.post(inspector_client, team, conditions="Tape the handle")
@@ -603,7 +599,7 @@ class TestConditionsAndKicker:
         kicker = InspectionMeasurement.objects.get(criterion_key="kicker_compliant")
         assert (kicker.value_choice, kicker.passed) == ("none", True)
         page = html(inspector_client.get(robot_url(team)))
-        assert "No kicker" in page and 'value="none" selected' in page
+        assert "No kicker" in page and 'name="crit_kicker_compliant"' not in page
 
     def test_a_failing_kicker_contradicts_pass(self, inspector_client, profile, team):
         resp = inspector_client.post(robot_url(team), {**FULL_PASS, "crit_kicker_compliant": "no"})
