@@ -571,7 +571,10 @@ class Inspection(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.robot} on {self.inspection_date}: {self.result}"
+        # No result in the name: Activity shows it beside the audit entries of the record's
+        # rows and measures it when the page is drawn, so it would label an earlier
+        # inspection's rows with the result of the one that replaced it.
+        return f"{self.robot} on {self.inspection_date}"
 
     def clean(self):
         if self.for_match_id is None:

@@ -753,3 +753,23 @@ def test_an_archived_tournament_keeps_the_inspection_entries_readable(world):
     assert page.status_code == 200
     assert {e.pk for e in mine} & {e.pk for e in page.context["page_obj"]}
     assert_same(rebuild(first.pk, at), before)
+
+
+# clause: IN-04.audit-1
+def test_rows_of_a_replaced_inspection_are_not_titled_with_the_new_result(world, tournament):
+    first = save(world.inspector, world.team, FIRST)
+    assert first.result == "conditional"
+    at = mark()
+    save(world.inspector2, world.team, SECOND)  # replaces it: now a Fail
+    ct = ContentType.objects.get_for_model(InspectionMeasurement)
+    deletes = LogEntry.objects.filter(pk__gt=at, content_type=ct, action=DELETE)
+    assert deletes.exists()
+    for entry in deletes:  # the title of the row itself
+        assert "fail" not in entry.object_repr and "conditional" not in entry.object_repr
+    # The record the row belongs to, as Activity names it beside the row (read at view time).
+    named = str(Inspection.objects.get(pk=first.pk))
+    assert "fail" not in named.lower() and "conditional" not in named.lower()
+    page = world.host.get(
+        reverse("tournament:activity", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert f"on {first.inspection_date}: fail" not in page
