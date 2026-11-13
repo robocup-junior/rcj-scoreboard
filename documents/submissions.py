@@ -32,9 +32,11 @@ from documents.models import (
     Submission,
 )
 from documents.scoring import question_top
+from documents.submit import status_of
 
 STATUSES = (
     ("missing", "Missing"),
+    ("draft", "Draft"),
     ("submitted", "Handed in"),
     ("late", "Handed in late"),
     ("reviewed", "Reviewed"),
@@ -79,6 +81,15 @@ class SubmissionRow:
     points: Decimal | None = None
     reviews_counted: int = 0
     max_points: Decimal = Decimal(0)
+    #: A draft's progress, ``(answered, total)`` questions (None unless ``status`` is "draft").
+    draft_progress: tuple[int, int] | None = None
+    #: Handed in, and the team's live draft has since changed (not submitted yet).
+    unsubmitted_changes: bool = False
+
+    @property
+    def handed_in(self) -> bool:
+        """Submitted at least once; a draft is not a hand-in and reviewers never see it."""
+        return self.status not in ("missing", "draft")
 
     @property
     def reviewers_expected(self) -> int:
@@ -91,7 +102,7 @@ class SubmissionRow:
     @property
     def reviewers_missing(self) -> bool:
         """Handed in, and at least one assigned reviewer has not submitted."""
-        return self.status != "missing" and any(r.missing for r in self.reviewers)
+        return self.handed_in and any(r.missing for r in self.reviewers)
 
 
 def _is_answered(value) -> bool:
@@ -202,7 +213,10 @@ def submission_rows(
     ):
         teams[team.league_id].append(team)
     documents = {
-        (s.document_id, s.team_id): s for s in Submission.objects.filter(document__in=configs)
+        (s.document_id, s.team_id): s
+        for s in Submission.objects.filter(document__in=configs).prefetch_related(
+            "files", "versions"
+        )
     }
     # "Reviewed": at least one reviewer has submitted their review of the hand-in.
     reviews = {
@@ -232,6 +246,12 @@ def submission_rows(
         for team in teams[config.league_id]:
             document = documents.get((config.pk, team.pk))
             counted = totals.get(document.pk, []) if document else []
+            progress, changed = None, False
+            if document is not None:
+                state = status_of(document)
+                changed = state["key"] == "changed"
+                if state["key"] == "draft":
+                    progress = (state["answered"], state["total"])
             if document is not None and document.submitted_at:
                 status = (
                     "reviewed"
@@ -241,7 +261,7 @@ def submission_rows(
                     else "submitted"
                 )
             else:
-                status = "missing"
+                status = "draft" if progress else "missing"
             rows.append(
                 SubmissionRow(
                     team=team,
@@ -253,6 +273,8 @@ def submission_rows(
                     points=sum(counted, Decimal(0)) / len(counted) if counted else None,
                     reviews_counted=len(counted),
                     max_points=max_points[config.pk],
+                    draft_progress=progress,
+                    unsubmitted_changes=changed,
                 )
             )
     if filters:
@@ -275,7 +297,7 @@ def pending_reviewers(tournament, leagues, document=None, *, item=None) -> dict:
     document_id = getattr(document, "pk", document)
     pending = {}
     for row in submission_rows(tournament, leagues, with_reviewers=True):
-        if row.status == "missing" or (document_id and row.config.pk != int(document_id)):
+        if not row.handed_in or (document_id and row.config.pk != int(document_id)):
             continue
         if item and row.config.name != item:
             continue
@@ -369,7 +391,7 @@ def reviewer_table(rows, *, leagues=(), query="", item=None, state=None) -> list
     query = (query or "").strip().lower()
     by_reviewer: dict[int, dict] = {}
     for row in rows:
-        if row.status == "missing":
+        if not row.handed_in:
             continue
         if (leagues and row.team.league_id not in leagues) or (
             item is not None and row.config.name != item
@@ -412,9 +434,7 @@ class SubmissionsView(DocumentsTabMixin, TemplateView):
         mine = {league.pk for league in leagues}
         rows = submission_rows(self.tournament, leagues, with_reviewers=True)
         item_names = sorted({r.config.name for r in rows})
-        r_item_names = sorted(
-            {r.config.name for r in rows if r.reviewers and r.status != "missing"}
-        )
+        r_item_names = sorted({r.config.name for r in rows if r.reviewers and r.handed_in})
 
         spec = FilterSpec(
             key=sport_key(STATUS_LIST, sport),
