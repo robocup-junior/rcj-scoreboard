@@ -458,6 +458,7 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
             response = FileResponse(file, filename=kept["original_name"], as_attachment=True)
         else:
             response = _ranged_inline(request, file, content_type)
+            response["X-Frame-Options"] = "SAMEORIGIN"  # the review page embeds it
         response["X-Content-Type-Options"] = "nosniff"
         return response
 

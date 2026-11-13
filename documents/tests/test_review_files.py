@@ -101,6 +101,8 @@ def test_pdf_inline_disposition_and_type(client, world):
     assert inline["Content-Disposition"].startswith("inline")
     assert inline["X-Content-Type-Options"] == "nosniff"
     assert _body(plain) == PDF
+    assert inline["X-Frame-Options"] == "SAMEORIGIN"  # the page embeds it; plain stays DENY
+    assert plain["X-Frame-Options"] == "DENY"
     assert plain["Content-Disposition"].startswith("attachment")
     assert plain["X-Content-Type-Options"] == "nosniff"
 
