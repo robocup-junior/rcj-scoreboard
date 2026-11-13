@@ -264,3 +264,41 @@ def test_delete_page_records_sentence_agrees_with_count(
     assert Inspection.objects.count() == count
     page = host_client.get(u("inspection_checklist_delete", tournament, pk=c.pk)).content.decode()
     assert expected in page
+
+
+# clause: INS-17.confirm
+def test_delete_page_says_what_will_be_disabled_when_no_inspections_is_chosen(
+    host_client, tournament, league
+):
+    other_league = LeagueFactory(tournament=tournament)
+    old = seed_checklist(tournament, "infrared", "Old")
+    InspectionPointFactory(league=league, checklist=old, name="Daily inspection")
+    InspectionPointFactory(league=other_league, checklist=old, name="Morning check")
+    page = host_client.get(u("inspection_checklist_delete", tournament, pk=old.pk)).content.decode()
+    assert f"This will disable Daily inspection ({league.abbrev}). Are you sure?" in page
+    assert f"This will disable Morning check ({other_league.abbrev}). Are you sure?" in page
+    assert page.count("data-disable-line>") == 2
+    assert "inspection point" not in page.lower()
+
+
+# clause: INS-17.confirm
+def test_delete_page_names_a_single_affected_inspection_without_a_league(
+    host_client, tournament, league
+):
+    old = seed_checklist(tournament, "infrared", "Old")
+    InspectionPointFactory(league=league, checklist=old, name="Daily inspection")
+    page = host_client.get(u("inspection_checklist_delete", tournament, pk=old.pk)).content.decode()
+    assert "This will disable Daily inspection. Are you sure?" in page
+
+
+# clause: INS-17.singular
+def test_delete_page_reads_this_league_when_exactly_one_league_is_affected(
+    host_client, tournament, league
+):
+    old = seed_checklist(tournament, "infrared", "Old")
+    InspectionPointFactory(league=league, checklist=old)
+    page = host_client.get(u("inspection_checklist_delete", tournament, pk=old.pk)).content.decode()
+    assert "This league will switch to:" in page and "These leagues will switch to:" not in page
+    InspectionPointFactory(league=LeagueFactory(tournament=tournament), checklist=old)
+    page = host_client.get(u("inspection_checklist_delete", tournament, pk=old.pk)).content.decode()
+    assert "These leagues will switch to:" in page and "This league will switch to:" not in page
