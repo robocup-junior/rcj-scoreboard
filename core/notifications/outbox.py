@@ -188,8 +188,10 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
     )
     if tournament.is_archived:
         return "Tournament archived."
-    if not _is_notification(delivery):
-        return ""  # composed mail follows the host's send, not the notification switches
+    if not _is_notification(delivery) or delivery.kind == Kind.REVIEW_DIGEST:
+        # Composed mail follows the host's send, the review digest the reviewer's role: neither
+        # follows the schedule notification switches or opt-ins.
+        return ""
     if conf is None:
         conf = NotificationSettings.objects.filter(tournament=tournament).first()
     if conf is None or not conf.enabled:

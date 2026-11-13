@@ -37,6 +37,7 @@ from documents.models import (
     items_for_team,
 )
 from documents.portal import AUTOSAVE_CHOICES, TeamPortalMixin, autosave_seconds
+from documents.review_changes import reopen_reviews
 
 
 class AnswerRejected(Exception):
@@ -247,7 +248,8 @@ def submit(submission, user, *, share=None):
     ``submitted_at`` (the one place that does). ``user`` is the staff member submitting as the
     team, ``None`` for a contact. A submit after the deadline is marked late with the
     document's penalty. ``share`` (when not ``None``) sets ``Submission.public``. Submitting a
-    draft that equals the last version again (a double click) adds no version."""
+    draft that equals the last version again (a double click) adds no version. A newer version
+    (not the first) hands the reviews on it back to their reviewers (``reopen_reviews``)."""
     missing = required_missing(submission)
     if missing:
         return SubmitResult(missing)
@@ -272,6 +274,8 @@ def submit(submission, user, *, share=None):
     submission.submitted_at = now
     submission.save(update_fields=[*fields, "submitted_at"])
     version = submission.record_version(saved_by=user, late=late, at=now)
+    if current is not None:
+        reopen_reviews(submission, version, now=now)
     return SubmitResult([], now, late, version)
 
 

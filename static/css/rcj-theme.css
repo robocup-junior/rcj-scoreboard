@@ -2884,6 +2884,8 @@ details.card-block:not([open]) > summary { border-bottom: 0; }
 .review-outline a:hover { background: var(--accent-soft); }
 .review-doc-block { border-radius: 6px; transition: background-color .4s; }
 .review-doc-block.is-linked { background: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); }
+.review-doc-block.is-changed { padding-left: 10px; border-left: 3px solid var(--accent); }
+.review-outline a.is-changed::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .review-file-viewer { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; }
 object.review-file-viewer { height: 70vh; }
 video.review-file-viewer { max-height: 70vh; background: #000; }

@@ -123,9 +123,17 @@ class OutboundEmail(models.Model):
         CHANGE = "change", "Change notice"
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
+        REVIEW_DIGEST = "review_digest", "Review digest"
 
-    #: Kinds the notifier queues and sends (everything but composed mail).
-    NOTIFICATION_KINDS = (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE, Kind.FOLLOW_CONFIRM)
+    #: Kinds the notifier queues and sends (everything but composed mail). The review digest
+    #: goes to reviewers, who never opt in: it ignores the schedule notification switches.
+    NOTIFICATION_KINDS = (
+        Kind.WELCOME,
+        Kind.REMINDER,
+        Kind.CHANGE,
+        Kind.FOLLOW_CONFIRM,
+        Kind.REVIEW_DIGEST,
+    )
     #: Kinds the runaway fuse (``NOTIFY_EMAILS_PER_HOUR``) counts. Welcome mail follows a
     #: host's recorded consent and follow confirmations have their own limit.
     FUSED_KINDS = (Kind.REMINDER, Kind.CHANGE)

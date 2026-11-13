@@ -46,6 +46,12 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   block them, and a missing open proves nothing. No "delivered" signal exists without a
   provider callback; none is wired up. Open and click data of mails sent for an archived
   tournament keep being recorded, as for composed mail (see above).
+- **Review digest mail** (reviewing design, 2026-11-13). A document reviewer gets one message
+  at 23:59 tournament time on a day a team handed in a newer version of a document they
+  review, listing team, document and time. It goes to the account's address because of the
+  reviewer role, not an opt-in: it ignores the schedule notification switches and has no
+  unsubscribe link (the role is the grant; organizers remove it). It is tracked and says so,
+  like other notification mail, and shows in the organizer-only delivery log.
 - **Schedule-email consent** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
   Decided 2026-10-29: an organizer may opt a team contact in on their behalf, minors included. The
   team form needs a second tick ("the contact, or their guardian for a minor, agreed"), and
