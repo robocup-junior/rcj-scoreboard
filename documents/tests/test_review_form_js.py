@@ -49,3 +49,37 @@ def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
         {"kind": "score", "key": "1", "value": None},
         {"kind": "comment", "key": "12", "value": "note"},
     ]
+
+
+def test_scoring_aids_range_keys_dialog_and_switch_default():
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    script = Path(__file__).parent / "js" / "review_form.cjs"
+    state = json.loads(
+        subprocess.run(["node", str(script)], capture_output=True, text=True, check=True).stdout
+    )
+    assert state["range"] == {
+        "inside": {"first": 3, "last": 4, "description": "ok"},
+        "outside": None,
+        "plain": None,
+        "unscored": None,
+    }
+    assert state["keys"] == {
+        "three": 3,
+        "nine": None,
+        "zeroOn": 0,
+        "zeroOff": None,
+        "letter": None,
+        "ten": 10,
+        "oneAlone": 1,
+        "tenOffScale": None,
+    }
+    two = state["dialog"]["two"]
+    assert two["blocked"] is True and two["title"] == "Required questions are not scored"
+    assert two["body"] == ["2 required questions have no score yet."]
+    assert two["lines"] == ["Q1 (Robot)", "Q2 (Team)"]
+    assert two["action"] == "Submit" and two["cancel"] == "Keep scoring"
+    none = state["dialog"]["none"]
+    assert none["blocked"] is False and none["title"] == "Submit this review?"
+    assert none["body"] == ["An organiser can reopen it if you need a change."]
+    assert state["showRanges"] == [True, False, True]

@@ -87,8 +87,8 @@
 <div class="panel">
   <div class="panel-body">
     <label class="form-check form-switch d-flex justify-content-end gap-2 small muted mb-2">
-      <input class="form-check-input" type="checkbox" role="switch" data-hide-legend>
-      <span class="form-check-label">Hide range descriptions</span>
+      <input class="form-check-input" type="checkbox" role="switch" data-show-ranges checked>
+      <span class="form-check-label">Show all range descriptions</span>
     </label>
     {% url 'documents:review_save' slug=tournament.slug abbrev=league.abbrev pk=document.pk team_pk=team.pk as save_url %}
     {% url 'documents:review_submit' slug=tournament.slug abbrev=league.abbrev pk=document.pk team_pk=team.pk as submit_url %}
@@ -108,7 +108,7 @@
         <div class="mb-3" data-block-title="{{ block.grouper.title }}">
           <div class="fw-bold mb-2">{{ block.grouper.title }}</div>
           {% for row in block.list %}
-            <div class="review-question">
+            <div class="review-question" data-question="{{ row.question.id }}" data-title="{{ row.question.title }}"{% if row.question.required %} data-required{% endif %} data-levels="{{ row.question|levels_json }}">
               <div>
                 {{ row.question.title }}{% if row.question.required %} <span class="text-danger">*</span>{% endif %}
                 {% if row.question.description %}<div class="muted small">{{ row.question.description|safe }}</div>{% endif %}
@@ -117,21 +117,22 @@
               {% if groups.0.description or groups|length > 1 %}
                 <ul class="score-legend">
                   {% for group in groups %}{% if group.description %}
-                    <li><span class="score-legend-range">{{ group.first }}{% if group.last != group.first %}&ndash;{{ group.last }}{% endif %}</span> {{ group.description }}</li>
+                    <li id="range-{{ row.question.id }}-{{ group.first }}"><span class="score-legend-range">{{ group.first }}{% if group.last != group.first %}&ndash;{{ group.last }}{% endif %}</span> {{ group.description }}</li>
                   {% endif %}{% endfor %}
                 </ul>
               {% endif %}
               <fieldset class="score-bar{% if row.errors %} is-invalid{% endif %}" aria-label="{{ row.question.title }}">
                 <div class="score-numbers">
                   {% for group in groups %}{% for points in group.numbers %}
-                    <label class="score-opt{% if forloop.first and not forloop.parentloop.first %} score-range-start{% endif %}"{% if group.description %} title="{{ group.description }}"{% endif %}>
-                      <input type="radio" name="{{ row.question.id }}" data-question-id="{{ row.question.id }}" value="{{ points }}"{% if row.value|stringformat:"s" == points|stringformat:"s" %} checked{% endif %}>
+                    <label class="score-opt{% if forloop.first and not forloop.parentloop.first %} score-range-start{% endif %}"{% if group.description %} title="{{ group.description }}" data-range="{{ group.description }}"{% endif %}>
+                      <input type="radio" name="{{ row.question.id }}" data-question-id="{{ row.question.id }}"{% if group.description %} aria-describedby="range-{{ row.question.id }}-{{ group.first }}"{% endif %} value="{{ points }}"{% if row.value|stringformat:"s" == points|stringformat:"s" %} checked{% endif %}>
                       <span class="score-num">{{ points }}</span>
                     </label>
                   {% endfor %}{% endfor %}
                 </div>
                 <button type="button" class="score-reset" data-score-reset title="Remove the score" aria-label="Remove the score for {{ row.question.title }}">&#x21BA;</button>
               </fieldset>
+              <div class="score-range muted small" aria-live="polite" data-score-range></div>
               {% endwith %}
               {% if row.errors %}<div class="text-danger small">{{ row.errors|join:", " }}</div>{% endif %}
             </div>
@@ -145,10 +146,17 @@
 </div>
 </div>
 <div class="review-bar" data-review-bar>
+  <span class="review-nav">
+    {% if prev_url %}<a class="btn" href="{{ prev_url }}" rel="prev">Previous team</a>{% else %}<button type="button" class="btn" disabled>Previous team</button>{% endif %}
+    {% if next_url %}<a class="btn" href="{{ next_url }}" rel="next">Next team</a>{% else %}<button type="button" class="btn" disabled>Next team</button>{% endif %}
+  </span>
   <span class="review-progress" data-review-progress>{{ scored }} of {{ total_questions }} scored</span>
   {% if not review.submitted_at and not tournament.is_archived %}
   <span class="muted small" data-autosave-status aria-live="polite">Every score is saved as you click it.</span>
-  <button type="button" class="btn btn-primary" data-review-submit>Submit review</button>
+  <span class="review-submit">
+    <button type="button" class="btn{% if not next_unfinished_url %} btn-primary{% endif %}" data-review-submit>Submit</button>
+    {% if next_unfinished_url %}<button type="button" class="btn btn-primary" data-review-submit data-and-next>Submit and next team</button>{% endif %}
+  </span>
   {% endif %}
 </div>
 <script src="{% static 'js/portal_form.js' %}"></script>
