@@ -29,7 +29,7 @@
           <tr>
             <td>{{ row.label }}</td>
             <td class="text-end" data-sort-value="{{ row.votes }}">{{ row.votes }}</td>
-            <td data-sort-value="{{ row.percent }}"><div class="vote-bar" style="--share: {{ row.percent }}%" aria-hidden="true"></div></td>
+            <td data-sort-value="{{ row.percent }}"><div class="vote-track" aria-hidden="true"><div class="vote-bar" style="--share: {{ row.percent }}%"></div></div></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -39,13 +39,13 @@
       <p class="muted mb-0">No votes yet.</p>
     {% endif %}
     {% if section.voters %}
-    <h4 class="h6 mt-3 mb-2">Why?</h4>
+    <h4 class="h6 mt-3 mb-2">Each team's vote</h4>
     <ul class="list-unstyled mb-0">
     {% for voter in section.voters %}
       <li class="mb-2">
         <strong>{{ voter.team.name }}</strong> <span class="muted">voted</span> {{ voter.picked }}
         {% for answer in voter.others %}
-          <div><span class="muted">{{ answer.title }}:</span> {% if answer.html %}<span class="ql-editor p-0 d-inline">{{ answer.value|safe }}</span>{% else %}{{ answer.value }}{% endif %}</div>
+          <div><span class="muted">{{ answer.title }}{% if answer.title|last != "?" %}:{% endif %}</span> {% if answer.html %}<span class="ql-editor p-0 d-inline">{{ answer.value|safe }}</span>{% else %}{{ answer.value }}{% endif %}</div>
         {% endfor %}
       </li>
     {% endfor %}
