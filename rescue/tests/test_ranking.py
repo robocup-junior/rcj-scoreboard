@@ -213,6 +213,7 @@ def test_compute_ranking_normalized_document_mode_blends_games_and_document_scor
 
     from documents.tests.factories import (
         DocumentFactory,
+        ReviewAssignmentFactory,
         ReviewBlockFactory,
         ReviewerFactory,
         ReviewFactory,
@@ -233,12 +234,11 @@ def test_compute_ranking_normalized_document_mode_blends_games_and_document_scor
         counts_toward_ranking=True,
         score_mode="absolute",
     )
-    question = ReviewQuestionFactory(
-        review_block=ReviewBlockFactory(league=league, document=document),
-        scale_least=0,
-        scale_most=10,
-    )
-    reviewer = ReviewerFactory(league=league).user
+    block = ReviewBlockFactory(league=league, document=document)
+    question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
+    row = ReviewerFactory(league=league)
+    ReviewAssignmentFactory(review_block=block, reviewer=row)
+    reviewer = row.user
     for team, points in ((team_a, 5), (team_b, 10)):
         ReviewFactory(
             submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),

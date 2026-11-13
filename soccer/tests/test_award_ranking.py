@@ -200,6 +200,7 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
 
     from documents.tests.factories import (
         DocumentFactory,
+        ReviewAssignmentFactory,
         ReviewBlockFactory,
         ReviewerFactory,
         ReviewFactory,
@@ -209,7 +210,8 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
 
     team = TeamFactory(league=league, name="A")
     monkeypatch.setattr(ar, "gameplay_places", lambda lg: {team.pk: 28})  # no gameplay points
-    reviewer = ReviewerFactory(league=league).user
+    row = ReviewerFactory(league=league)
+    reviewer = row.user
     scored = {}
     for name, counts, unscored in (
         ("TDP", True, False),
@@ -225,6 +227,7 @@ def test_the_total_adds_the_documents_that_count_and_lists_the_others(league, mo
             scoring={"unscored": unscored},
         )
         block = ReviewBlockFactory(league=league, document=document)
+        ReviewAssignmentFactory(review_block=block, reviewer=row)
         question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=7)
         ReviewFactory(
             submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),
@@ -264,8 +267,16 @@ def _scored_document(league, name="Poster", **fields):
 def _review(team, document, question, level, *, reviewer, submitted=True, penalty=0):
     from django.utils import timezone
 
-    from documents.models import Submission
-    from documents.tests.factories import ReviewFactory, SubmissionFactory
+    from documents.models import Reviewer, Submission
+    from documents.tests.factories import (
+        ReviewAssignmentFactory,
+        ReviewFactory,
+        SubmissionFactory,
+    )
+
+    row = Reviewer.objects.get(user=reviewer, league=document.league)
+    if not row.block_assignments.filter(review_block=question.review_block).exists():
+        ReviewAssignmentFactory(review_block=question.review_block, reviewer=row)
 
     submission = Submission.objects.filter(team=team, document=document).first() or (
         SubmissionFactory(
