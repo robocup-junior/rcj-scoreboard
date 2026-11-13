@@ -29,3 +29,17 @@ def test_section_matching_and_divider_limits():
     assert state["low"] == 280 and state["high"] == 720 and state["inside"] == 500
     assert state["custom"] == 100
     assert state["narrow"] == 250  # too narrow for two panes: halfway
+    # The divider always reports its position: halfway when nothing is saved, Home/End/arrows move it.
+    assert state["fresh"] == {
+        "aria-valuenow": "500",
+        "aria-valuemin": "280",
+        "aria-valuemax": "720",
+        "var": "500px",
+    }
+    assert (state["home"], state["end"], state["left"]) == ("280", "720", "704")
+    assert state["saved"] == "704"
+    assert state["remembered"]["now"] == "704"  # the saved width is used on the next visit
+    narrow = state[
+        "narrowDivider"
+    ]  # too narrow for two panes: the value stays inside its own range
+    assert narrow["aria-valuemin"] == narrow["aria-valuemax"] == narrow["aria-valuenow"] == "200"
