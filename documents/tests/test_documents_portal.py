@@ -1,6 +1,7 @@
 """The team portal for soccer teams: hand-ins and the late rule, as a signed-in team contact."""
 
 import datetime
+import json
 import zoneinfo
 from datetime import timedelta
 
@@ -51,6 +52,18 @@ def _set(team, kind, **fields):
     config.save()
 
 
+def _answer(client, team, value):
+    return client.post(
+        _url(team, "video", name="answer"),
+        json.dumps({"question_id": "link", "value": value}),
+        content_type="application/json",
+    )
+
+
+def _submit(client, team):
+    return client.post(_url(team, "video", name="submit"), "{}", content_type="application/json")
+
+
 def test_home_lists_the_materials_that_are_on(client, team):
     _set(team, "video", requirement="optional")
     page = client.get(_url(team, None, name="home"))
@@ -63,8 +76,8 @@ def test_home_lists_the_materials_that_are_on(client, team):
 
 def test_link_hand_in_before_the_deadline_is_on_time(client, team):
     _set(team, "video", default_deadline=timezone.now() + timedelta(days=1))
-    response = client.post(_url(team, "video"), {"link": "https://youtu.be/abc"})
-    assert response.status_code == 302
+    assert _answer(client, team, "https://youtu.be/abc").status_code == 200
+    assert _submit(client, team).status_code == 200
     document = Submission.objects.get(document=_config(team, "video"))
     assert document.answers == {"link": "https://youtu.be/abc"}
     assert document.submitted_at is not None and not document.late
@@ -83,7 +96,8 @@ def test_a_late_hand_in_is_accepted_marked_late_and_penalised(client, team):
     )
     page = client.get(_url(team, "video")).content.decode()
     assert "still accepted and marked late" in page and "20% penalty" in page
-    assert client.post(_url(team, "video"), {"link": "https://example.org/v"}).status_code == 302
+    assert _answer(client, team, "https://example.org/v").status_code == 200
+    assert _submit(client, team).status_code == 200
     document = Submission.objects.get(document=_config(team, "video"))
     assert document.late and document.penalty_percent == 20
     assert document.answers["link"] == "https://example.org/v"
@@ -91,8 +105,8 @@ def test_a_late_hand_in_is_accepted_marked_late_and_penalised(client, team):
 
 def test_a_hard_close_refuses_after_the_deadline(client, team):
     _set(team, "video", default_deadline=timezone.now() - timedelta(hours=1), late_policy="closed")
-    response = client.post(_url(team, "video"), {"link": "https://example.org/v"})
-    assert response.status_code == 403
+    response = _answer(client, team, "https://example.org/v")
+    assert response.status_code == 409
     assert not Submission.objects.filter(
         document=_config(team, "video"), submitted_at__isnull=False
     ).exists()
@@ -106,7 +120,7 @@ def test_a_team_deadline_wins_over_the_leagues(client, team):
         document=_config(team, "video"),
         deadline=timezone.now() - timedelta(days=1),
     )
-    assert client.post(_url(team, "video"), {"link": "https://example.org/v"}).status_code == 403
+    assert _answer(client, team, "https://example.org/v").status_code == 409
 
 
 def test_portal_card_shows_the_deadline_in_the_tournament_timezone(client, team):
@@ -124,7 +138,7 @@ def test_off_material_is_not_found_and_a_bad_link_is_refused(client, team):
     _set(team, "video", requirement="off")
     assert client.get(_url(team, "video")).status_code == 404
     _set(team, "video", requirement="optional")
-    response = client.post(_url(team, "video"), {"link": "javascript:alert(1)"})
+    response = _answer(client, team, "javascript:alert(1)")
     assert response.status_code == 400
     assert not Submission.objects.filter(
         document=_config(team, "video"), submitted_at__isnull=False
@@ -136,7 +150,7 @@ def test_staff_viewing_as_the_team_after_the_deadline_is_marked_late(client, tea
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=team.league.tournament, role="host")
     client.force_login(host)  # not a contact: staff, viewing as the team
-    url = _url(team, "video")
-    assert client.post(url, {"link": "https://example.org/v"}).status_code == 302
+    assert _answer(client, team, "https://example.org/v").status_code == 200
+    assert _submit(client, team).status_code == 200
     document = Submission.objects.get(document=_config(team, "video"))
     assert document.late

@@ -453,6 +453,10 @@ EXPECTED_GATES = {
         "portal:calendar",
         "portal:document",
         "portal:document_upload_image",
+        "portal:answer",
+        "portal:answer_file",
+        "portal:answer_file_remove",
+        "portal:submit",
         "portal:home",
     },
     "SiteAdminRequiredMixin": {

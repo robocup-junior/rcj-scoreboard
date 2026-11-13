@@ -37,7 +37,7 @@ def _document(league, name, weight, ratings, *, counts=True):
     reviewer = ReviewerFactory(league=league)
     for team, rating in ratings.items():
         ReviewFactory(
-            submission=SubmissionFactory(team=team, document=document),
+            submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),
             reviewer=reviewer.user,
             scores={str(question.id): rating},
             submitted_at=timezone.now(),

@@ -1,5 +1,6 @@
 """View as team: staff open a team's portal and act as the team, under a banner."""
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -101,6 +102,18 @@ def test_the_banner_names_the_page_it_leads_back_to(client):
         assert f'<a href="{back}">Back to {label}</a>' in html, back
 
 
+def _save(client, url, value):
+    return client.post(
+        url + "answer/",
+        json.dumps({"question_id": "q_text", "value": value}),
+        content_type="application/json",
+    )
+
+
+def _submit(client, url):
+    return client.post(url + "submit/", "{}", content_type="application/json")
+
+
 def test_view_as_team_banner_and_audit_actor(client):
     tournament, team, _contact, url = _setup()
     host = _host(tournament)
@@ -108,7 +121,7 @@ def test_view_as_team_banner_and_audit_actor(client):
 
     page = client.get(url)
     assert _BANNER.format(team=team.name) in page.content.decode()
-    assert client.post(url, {"q_text": "hello"}).status_code == 302
+    assert _save(client, url, "hello").status_code == 200
 
     entry = LogEntry.objects.filter(additional_data__as_team=True).first()
     assert entry.additional_data["as_team"] is True
@@ -120,7 +133,8 @@ def test_host_upload_is_audited_as_host_for_team(client):
     host = _host(tournament)
     client.force_login(host)
 
-    assert client.post(url, {"q_text": "hello"}).status_code == 302
+    assert _save(client, url, "hello").status_code == 200
+    assert _submit(client, url).status_code == 200
 
     entries = LogEntry.objects.filter(additional_data__as_team=True)
     assert entries.exists()
@@ -136,9 +150,10 @@ def test_team_writes_are_not_marked_as_team(client):
     _tournament, team, contact, url = _setup()
     client.force_login(contact)
 
-    resp = client.post(url, {"q_text": "hello"})
+    resp = _save(client, url, "hello")
 
-    assert resp.status_code == 302
+    assert resp.status_code == 200
+    assert _submit(client, url).status_code == 200
     assert not LogEntry.objects.filter(additional_data__as_team=True).exists()
     entry = LogEntry.objects.filter(additional_data__source="portal").first()
     assert entry is not None and entry.actor == contact
@@ -150,7 +165,8 @@ def test_host_late_submission_is_marked_late(client):
     tournament, team, _contact, url = _setup(deadline=deadline)
     client.force_login(_host(tournament))
 
-    assert client.post(url, {"q_text": "hello"}).status_code == 302
+    assert _save(client, url, "hello").status_code == 200
+    assert _submit(client, url).status_code == 200
 
     submission = Submission.objects.get(team=team)
     assert submission.late is True

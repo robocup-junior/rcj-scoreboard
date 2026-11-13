@@ -32,10 +32,6 @@
   </div>
 </div>
 
-{% if editable %}
-<form method="post" enctype="multipart/form-data" novalidate>
-  {% csrf_token %}
-{% endif %}
   {% for block in blocks %}
     <div class="panel">
       <div class="panel-head">
@@ -54,7 +50,7 @@
             {% elif not editable %}
               {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
                 <div>
-                  {% if question.file %}{{ question.file.original_name }}{% else %}<span class="muted">No file uploaded.</span>{% endif %}
+                  {% if question.file %}<a href="{% url 'portal:answer_file' slug=tournament.slug team_pk=team.pk pk=config.pk %}?question_id={{ question.question_id }}">{{ question.file.original_name }}</a>{% else %}<span class="muted">No file uploaded.</span>{% endif %}
                 </div>
               {% elif question.type == "select" %}
                 <div>
@@ -112,29 +108,16 @@
                   min="{{ question.scale.least }}" max="{{ question.scale.most }}" value="{{ question.answer }}">
               {% elif question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
                 <input type="file" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control">
-                {% if question.file %}<div class="form-text">Current file: {{ question.file.original_name }}</div>{% endif %}
+                {% if question.file %}<div class="form-text">Current file: <a href="{% url 'portal:answer_file' slug=tournament.slug team_pk=team.pk pk=config.pk %}?question_id={{ question.question_id }}">{{ question.file.original_name }}</a></div>{% endif %}
               {% endif %}
             {% endif %}
 
-            {% if question.errors %}
-              <div class="invalid-feedback d-block">
-                {% for e in question.errors %}{{ e }}<br>{% endfor %}
-              </div>
-            {% endif %}
           </div>
         {% endfor %}
       </div>
     </div>
   {% endfor %}
 
-  {% if editable %}
-    <div class="panel">
-      <div class="panel-body">
-        <button type="submit" class="btn btn-primary">Save</button>
-      </div>
-    </div>
-  </form>
-  {% endif %}
 <link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
 <script src="{% static 'js/quill.min.js' %}"></script>
 <script src="{% static 'js/rich_text_editor.js' %}"></script>

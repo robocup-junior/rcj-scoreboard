@@ -6,7 +6,6 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from django.db.models import Q
 from django.urls import reverse
 from django.utils.http import urlencode
 from django.views.generic import TemplateView
@@ -290,8 +289,8 @@ def missing_documents(tournament, names=None) -> dict[int, list[str]]:
     """``{team pk: [document names]}`` of the documents each team still has to hand in, for the
     documents that are on. ``names`` narrows it to those names (blank: every document). A team
     that has handed in everything is a key with an empty list, so the caller can tell
-    "complete" from "has no documents". A hand-in counts once it has a time, an answer or a
-    file."""
+    "complete" from "has no documents". A hand-in counts once it is submitted; a draft does
+    not."""
     documents = Document.objects.on().filter(tournament=tournament)
     if names:
         documents = documents.filter(name__in=names)
@@ -299,9 +298,9 @@ def missing_documents(tournament, names=None) -> dict[int, list[str]]:
     for document in documents.order_by("order", "id"):
         by_league.setdefault(document.league_id, []).append(document)
     handed_in = set(
-        Submission.objects.filter(document__in=documents)
-        .filter(Q(submitted_at__isnull=False) | ~Q(answers={}) | Q(files__isnull=False))
-        .values_list("team_id", "document_id")
+        Submission.objects.filter(document__in=documents, submitted_at__isnull=False).values_list(
+            "team_id", "document_id"
+        )
     )
     return {
         team_id: [

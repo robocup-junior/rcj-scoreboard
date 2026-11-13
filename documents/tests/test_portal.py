@@ -2,6 +2,7 @@
 View as team, an anonymous visitor is sent to the sign-in, everyone else gets a 404."""
 
 import datetime
+import json
 from urllib.parse import quote, urlparse
 
 import pytest
@@ -59,6 +60,10 @@ def _pages(team):
         "calendar": reverse("portal:calendar", kwargs=base),
         "document": team_document_url(tournament, team, document),
         "upload_image": team_document_url(tournament, team, document, "document_upload_image"),
+        "answer": team_document_url(tournament, team, document, "answer"),
+        "answer_file": team_document_url(tournament, team, document, "answer_file"),
+        "answer_file_remove": team_document_url(tournament, team, document, "answer_file_remove"),
+        "submit": team_document_url(tournament, team, document, "submit"),
         "cabinet": reverse("portal:cabinet", kwargs=base),
         "cabinet_file": reverse("portal:cabinet_file", kwargs={**base, "file_pk": file.pk}),
     }
@@ -145,7 +150,14 @@ def test_every_signed_in_contact_page_opens(client, team, tmp_path, settings):
     settings.MEDIA_ROOT = tmp_path
     client.force_login(team_contact(team))
     for name, url in _pages(team).items():
-        if name in ("calendar", "upload_image"):
+        if name in (
+            "calendar",
+            "upload_image",
+            "answer",
+            "answer_file",
+            "answer_file_remove",
+            "submit",
+        ):
             continue  # POST-only
         response = client.get(url)
         assert response.status_code == 200, name
@@ -161,9 +173,10 @@ def test_a_contact_has_no_staff_rights_or_deadline_bypass(client, team):
     document.late_policy = "closed"
     document.save()
 
-    resp = client.post(_pages(team)["document"], {"q_text": "Must not save"})
+    body = json.dumps({"question_id": "q_text", "value": "Must not save"})
+    resp = client.post(_pages(team)["answer"], body, content_type="application/json")
 
-    assert resp.status_code == 403
+    assert resp.status_code == 409
     assert not StaffGrant.objects.filter(user=user).exists()
     slug = team.league.tournament.slug
     assert client.get(reverse("cabinet:browse", kwargs={"slug": slug})).status_code == 403
@@ -263,7 +276,11 @@ def test_an_archived_tournament_opens_read_only_and_writes_nothing(client, team)
 
     assert client.get(pages["home"]).status_code == 200
     assert client.get(pages["document"]).status_code == 200
-    assert client.post(pages["document"], {"q_text": "late"}).status_code == 423
+    assert client.post(pages["answer"], "{}", content_type="application/json").status_code == 423
+    assert client.post(pages["submit"], "{}", content_type="application/json").status_code == 423
+    remove = client.post(pages["answer_file_remove"], "{}", content_type="application/json")
+    assert remove.status_code == 423
+    assert client.post(pages["answer_file"], {}).status_code == 423
     assert client.post(pages["calendar"], {"action": "create"}).status_code == 423
     assert not Submission.objects.exists()
 
@@ -328,10 +345,12 @@ def test_a_contacts_file_hand_in_is_saved_for_the_team(client, team):
     ]
     document.save()
     pdf = SimpleUploadedFile("t.pdf", b"%PDF-1.4 x", content_type="application/pdf")
+    pages = _pages(team)
 
-    resp = client.post(team_document_url(team.league.tournament, team, document), {"q_pdf": pdf})
+    uploaded = client.post(pages["answer_file"], {"question_id": "q_pdf", "file": pdf})
+    submitted = client.post(pages["submit"], "{}", content_type="application/json")
 
-    assert resp.status_code == 302
+    assert uploaded.status_code == 200 and submitted.status_code == 200
     submission = Submission.objects.get(team=team)
     assert submission.files.count() == 1
     assert submission.versions.get().saved_by is None

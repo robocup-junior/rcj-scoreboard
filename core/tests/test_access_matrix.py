@@ -601,6 +601,10 @@ PORTAL = frozenset(
         "portal:cabinet_file",
         "portal:document",
         "portal:document_upload_image",
+        "portal:answer",
+        "portal:answer_file",
+        "portal:answer_file_remove",
+        "portal:submit",
     }
 )
 PORTAL_RESCUE_ONLY = frozenset({"portal:cabinet_file"})
@@ -950,10 +954,15 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     doc_type = tournament_type(tournament, "poster")
     review_file = {
         sport: SubmissionFileFactory(
-            submission=SubmissionFactory(team=team, document=item[sport]), question_id="q"
+            submission=SubmissionFactory(
+                team=team, document=item[sport], submitted_at=datetime.datetime.now(datetime.UTC)
+            ),
+            question_id="q",
         )
         for sport, team in ((SOCCER, so_team), (RESCUE, rl_team))
     }
+    for stored in review_file.values():
+        stored.submission.record_version()  # the submitted version holds the file reviewers get
 
     from soccer.tests.factories import InspectionChecklistFactory
 
@@ -1121,9 +1130,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         elif name == "team_pk":
             kwargs[name] = world.team[sport].pk
         elif name == "file_pk":
-            kwargs[name] = (
-                world.cabinet_file if "/cabinet/" in path else world.review_file[sport]
-            ).pk
+            kwargs[name] = world.cabinet_file.pk
+        elif name == "question_id":
+            kwargs[name] = world.review_file[sport].question_id
         elif name in values:
             kwargs[name] = values[name]
         else:

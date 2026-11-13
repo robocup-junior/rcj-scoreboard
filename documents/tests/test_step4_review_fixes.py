@@ -54,9 +54,10 @@ def test_a_review_file_is_only_served_under_its_own_material_url(client, host, l
     team = TeamFactory(league=league)
     tdp, _ = seed_item(league, "tdp")
     seed_item(league, "poster")
-    document = Submission.objects.create(team=team, document=tdp)
+    document = Submission.objects.create(team=team, document=tdp, submitted_at=timezone.now())
     stored = SubmissionFileFactory(submission=document, question_id="q1")
-    kwargs = {"team_pk": team.pk, "file_pk": stored.pk}
+    document.record_version()
+    kwargs = {"team_pk": team.pk, "question_id": stored.question_id}
     served = client.get(_review_url(league, "file", "tdp", **kwargs))
     assert served.status_code == 200
     # Close only the streamed file handle: ``served.close()`` fires request_finished, which closes
@@ -347,18 +348,31 @@ def _pdf(content=b"%PDF-1.4 one"):
     return SimpleUploadedFile("poster.pdf", content, content_type="application/pdf")
 
 
+def _answer(client, url, value):
+    return client.post(
+        url + "answer/",
+        json.dumps({"question_id": "link", "value": value}),
+        content_type="application/json",
+    )
+
+
+def _submit(client, url):
+    return client.post(url + "submit/", "{}", content_type="application/json")
+
+
 def test_a_double_submit_of_a_link_keeps_one_version(client, league):
     seed_item(league, "video")
     team = TeamFactory(league=league)
     url = _portal(client, league, team, "video")
-    first = client.post(url, {"link": "https://example.org/v"})
-    second = client.post(url, {"link": "https://example.org/v"})
-    assert first.status_code == second.status_code == 302
+    assert _answer(client, url, "https://example.org/v").status_code == 200
+    first, second = _submit(client, url), _submit(client, url)
+    assert first.status_code == second.status_code == 200
     document = Submission.objects.get(
         document__league=league, document__type__name=SITE_TYPE_NAMES["video"]
     )
     assert document.versions.count() == 1
-    client.post(url, {"link": "https://example.org/other"})
+    _answer(client, url, "https://example.org/other")
+    _submit(client, url)
     assert document.versions.count() == 2  # a real change is still a new version
 
 
@@ -366,37 +380,26 @@ def test_a_double_submit_of_an_upload_neither_errors_nor_duplicates(client, leag
     seed_item(league, "poster")
     team = TeamFactory(league=league)
     url = _portal(client, league, team, "poster")
-    assert client.post(url, {"file": _pdf()}).status_code == 302
-    assert client.post(url, {"file": _pdf()}).status_code == 302
+    upload = url + "answer-file/"
+    assert client.post(upload, {"question_id": "file", "file": _pdf()}).status_code == 200
+    assert _submit(client, url).status_code == _submit(client, url).status_code == 200
     document = Submission.objects.get(
         document__league=league, document__type__name=SITE_TYPE_NAMES["poster"]
     )
     assert document.versions.count() == 1 and document.files.count() == 1
     # A different file under the same name is a change: kept as a new version.
-    assert client.post(url, {"file": _pdf(b"%PDF-1.4 two")}).status_code == 302
+    two = {"question_id": "file", "file": _pdf(b"%PDF-1.4 two")}
+    assert client.post(upload, two).status_code == 200
+    assert _submit(client, url).status_code == 200
     assert document.versions.count() == 2 and document.files.count() == 1
     with document.files.get().file.open("rb") as handle:
         assert handle.read() == b"%PDF-1.4 two"
 
 
-def test_the_legacy_first_version_is_backfilled_once(client, league):
+def test_a_contacts_submit_stays_anonymous(client, league):
     seed_item(league, "video")
     team = TeamFactory(league=league)
-    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["video"])
-    document = Submission.objects.create(
-        team=team,
-        document=config,
-        answers={"link": "https://old.example.org"},
-        submitted_at=timezone.now(),
-    )
     url = _portal(client, league, team, "video")
-    client.post(url, {"link": "https://new.example.org"})
-    client.post(url, {"link": "https://new.example.org"})
-    assert document.versions.count() == 2  # the legacy hand-in, then the new one
-
-
-def test_a_contacts_save_stays_anonymous(client, league):
-    seed_item(league, "video")
-    team = TeamFactory(league=league)
-    client.post(_portal(client, league, team, "video"), {"link": "https://example.org/v"})
+    _answer(client, url, "https://example.org/v")
+    _submit(client, url)
     assert Submission.objects.get(document__league=league).versions.get().saved_by is None

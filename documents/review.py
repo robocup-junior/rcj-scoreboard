@@ -117,13 +117,8 @@ class ReviewQueueView(_ReviewerOrHostRequiredMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         submissions = (
-            Submission.objects.filter(document=self.config)
+            Submission.objects.filter(document=self.config, submitted_at__isnull=False)
             .select_related("team")
-            .annotate(
-                has_files=models.Exists(
-                    SubmissionFile.objects.filter(submission=models.OuterRef("pk"))
-                )
-            )
             .order_by("team__name")
         )
         mine = {
@@ -336,10 +331,11 @@ class ReviewFormView(_ReviewerOrHostRequiredMixin, View):
         allowed_block_ids=None,
     ):
         rows = rows if rows is not None else _review_questions(self.config, allowed_block_ids)
-        # The team's hand-in, read-only, for reviewers whose assignments cover this team
-        # (hosts always).
+        # The team's submitted hand-in, read-only, for reviewers whose assignments cover this
+        # team (hosts always). The team's draft is never shown.
         covered = _covers_team(allowed_block_ids)
-        answer_blocks = render_blocks(self.config, submission) if covered else None
+        newest = submission.submitted_version() if covered else None
+        answer_blocks = render_blocks(self.config, submission, newest) if newest else None
         versions, shown = [], None
         if covered:
             on_time = submission.on_time_version()
@@ -388,38 +384,39 @@ class ReviewFormView(_ReviewerOrHostRequiredMixin, View):
 
 
 class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
-    """Stream one team's uploaded file to a host or to a reviewer whose assignments cover that
-    team (the rule that shows the answers on ``ReviewFormView``). A file of another document or
-    team, or a reviewer not covering the team, is a 404; a conflicted reviewer gets a 403."""
+    """Stream one team's submitted file for a file question to a host or to a reviewer whose
+    assignments cover that team (the rule that shows the answers on ``ReviewFormView``): the
+    file of the newest version, or of ``?version=<pk>``. Never the team's draft. A team without
+    that file, or a reviewer not covering the team, is a 404; a conflicted reviewer gets a 403."""
 
     def get(self, request, *args, **kwargs):
-        document_file = get_object_or_404(
-            SubmissionFile.objects.select_related("submission__team"),
-            pk=kwargs["file_pk"],
-            submission__team_id=kwargs["team_pk"],
-            submission__team__league=self.league,
-            submission__document=self.config,
+        submission = get_object_or_404(
+            Submission.objects.select_related("team"),
+            team_id=kwargs["team_pk"],
+            team__league=self.league,
+            document=self.config,
         )
-        team = document_file.submission.team
+        team = submission.team
         if not self.can_configure_docs() and not _covers_team(
             _assigned_block_ids(request.user, self.config, team=team)
         ):
             raise Http404
         _refuse_if_conflicted(request.user, self.config, team)
-        file_field, filename = document_file.file, document_file.original_name
-        if request.GET.get("version"):
-            # One kept version's file of this question (kept in storage while a version has it).
-            if not request.GET["version"].isdecimal():
+        if wanted := request.GET.get("version"):
+            if not wanted.isdecimal():
                 raise Http404
-            version = get_object_or_404(
-                document_file.submission.versions, pk=request.GET["version"]
-            )
-            kept = version.file_for(document_file.question_id)
-            if kept is None:
-                raise Http404
-            file_field = SubmissionFile(file=kept["name"]).file
-            filename = kept["original_name"]
+            version = get_object_or_404(submission.versions, pk=wanted)
+        else:
+            version = submission.submitted_version()
+        kept = version.file_for(kwargs["question_id"]) if version else None
+        if kept is None:
+            raise Http404
+        # Kept in storage while a version has it, whatever the team's draft does.
         try:
-            return FileResponse(file_field.open("rb"), filename=filename, as_attachment=True)
+            return FileResponse(
+                SubmissionFile(file=kept["name"]).file.open("rb"),
+                filename=kept["original_name"],
+                as_attachment=True,
+            )
         except FileNotFoundError as exc:
             raise Http404("Document file is missing from storage.") from exc

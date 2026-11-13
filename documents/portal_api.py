@@ -1,0 +1,212 @@
+"""The JSON endpoints behind a team's document page: save one answer, upload or remove one file,
+and Submit. Same access as the page (``TeamPortalMixin``: a contact of the team, or staff via
+View as team); every write runs under the tournament lock and is audited by the portal's
+``audit_context``. What they do to the draft and to the submitted version is in
+``documents.submit``."""
+
+import json
+
+from django.http import FileResponse, Http404, JsonResponse
+from django.urls import reverse
+from django.views.generic import View
+
+from core.archive import locks_tournament
+from core.roles import Cap
+from documents.models import Submission, SubmissionFile, items_for_team
+from documents.portal import TeamPortalMixin
+from documents.submit import (
+    AnswerRejected,
+    remove_answer_file,
+    save_answer,
+    submit,
+    upload_answer_file,
+)
+
+
+def _error(message, status=400):
+    return JsonResponse({"error": message}, status=status)
+
+
+class _DraftEndpoint(TeamPortalMixin, View):
+    """A write on one document of the team: ``self.submission`` is its row, locked, once
+    ``load`` found the document on and still open for editing."""
+
+    http_method_names = ["post"]
+
+    def load(self):
+        """The locked submission, or the JSON response that refuses the write: 404 when the
+        document is not on for the team, 409 when it can no longer be edited (the deadline of a
+        closed document passed, or the team is switched off; staff viewing as the team may still
+        edit)."""
+        config = items_for_team(self.team, on=True).filter(pk=self.kwargs["pk"]).first()
+        if config is None:
+            return _error("This document is not available.", 404)
+        Submission.objects.get_or_create(team=self.team, document=config)
+        submission = (
+            Submission.objects.select_for_update()
+            .select_related("document", "team")
+            .get(team=self.team, document=config)
+        )
+        if not (self.staff_can(Cap.DOCS_CONFIGURE) or submission.is_editable(config)):
+            if submission.enabled:
+                return _error(
+                    "The deadline has passed. This document can no longer be changed.", 409
+                )
+            return _error("This document is not open for your team.", 409)
+        self.submission = submission
+        return None
+
+    @staticmethod
+    def json_body(request):
+        """The request's JSON object (empty body: ``{}``), or ``None`` when it is not one."""
+        if request.content_type != "application/json":
+            return None
+        try:
+            data = json.loads(request.body or b"{}")
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+
+class AnswerView(_DraftEndpoint):
+    """POST ``{"question_id", "value", "base_revision"}``: save one question of the draft. 200
+    ``{"saved_at", "revision", "conflict", "current"}``; ``conflict`` is true when someone else
+    saved that question since ``base_revision`` (this save still stands and ``current`` is the
+    answer it replaced)."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        if refusal := self.load():
+            return refusal
+        data = self.json_body(request)
+        question_id = data.get("question_id") if data else None
+        if not isinstance(question_id, str):
+            return _error("Send the question_id and its value.")
+        base = data.get("base_revision")
+        try:
+            result = save_answer(
+                self.submission,
+                question_id,
+                data.get("value"),
+                base_revision=base if isinstance(base, str) else None,
+            )
+        except AnswerRejected as exc:
+            return _error(str(exc))
+        return JsonResponse(
+            {
+                "saved_at": result.saved_at.isoformat(),
+                "revision": result.revision,
+                "conflict": result.conflict,
+                "current": result.current,
+            }
+        )
+
+
+class AnswerFileView(_DraftEndpoint):
+    """POST multipart ``question_id`` and ``file``: keep the file as the draft answer (format and
+    size checked first). 200 ``{"name", "size", "url", "revision"}``. GET ``?question_id=``
+    downloads the draft file."""
+
+    http_method_names = ["get", "post"]
+
+    def file_url(self, question_id):
+        base = reverse(
+            "portal:answer_file",
+            kwargs={
+                "slug": self.tournament.slug,
+                "team_pk": self.team.pk,
+                "pk": self.kwargs["pk"],
+            },
+        )
+        return f"{base}?question_id={question_id}"
+
+    def get(self, request, *args, **kwargs):
+        question_id = request.GET.get("question_id")
+        if not question_id:
+            return _error("Name the question_id.")
+        stored = SubmissionFile.objects.filter(
+            submission__team=self.team,
+            submission__document__pk=self.kwargs["pk"],
+            submission__document__league=self.team.league,
+            question_id=question_id,
+        ).first()
+        if stored is None:
+            raise Http404
+        try:
+            return FileResponse(
+                stored.file.open("rb"), filename=stored.original_name, as_attachment=True
+            )
+        except FileNotFoundError as exc:
+            raise Http404("The file is missing from storage.") from exc
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        if refusal := self.load():
+            return refusal
+        question_id = request.POST.get("question_id")
+        upload = request.FILES.get("file")
+        if not question_id or upload is None:
+            return _error("Send the question_id and a file.")
+        try:
+            stored, revision = upload_answer_file(self.submission, question_id, upload)
+        except AnswerRejected as exc:
+            return _error(str(exc))
+        return JsonResponse(
+            {
+                "name": stored.original_name,
+                "size": stored.file.size,
+                "url": self.file_url(question_id),
+                "revision": revision,
+            }
+        )
+
+
+class AnswerFileRemoveView(_DraftEndpoint):
+    """POST ``{"question_id"}``: remove the draft file of that question. 200
+    ``{"revision"}``."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        if refusal := self.load():
+            return refusal
+        data = self.json_body(request)
+        question_id = data.get("question_id") if data else None
+        if not isinstance(question_id, str):
+            return _error("Send the question_id.")
+        try:
+            revision = remove_answer_file(self.submission, question_id)
+        except AnswerRejected as exc:
+            return _error(str(exc))
+        return JsonResponse({"revision": revision})
+
+
+class SubmitView(_DraftEndpoint):
+    """POST ``{"share": bool}``: submit the draft, which is what reviewers see from then on.
+    200 ``{"submitted_at", "late", "version"}``; 400 ``{"missing": [{"question_id", "title",
+    "block_title"}]}`` while required answers are missing (nothing is submitted)."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        if refusal := self.load():
+            return refusal
+        data = self.json_body(request)
+        if data is None:
+            return _error("Send a JSON object.")
+        share = data.get("share")
+        try:
+            result = submit(
+                self.submission,
+                request.user if self.viewing_as_staff else None,
+                share=share if isinstance(share, bool) else None,
+            )
+        except AnswerRejected as exc:
+            return _error(str(exc))
+        if result.missing:
+            return JsonResponse({"missing": result.missing}, status=400)
+        return JsonResponse(
+            {
+                "submitted_at": result.submitted_at.isoformat(),
+                "late": result.late,
+                "version": result.version.pk,
+            }
+        )

@@ -133,12 +133,14 @@ def _vote(team, config, *keys, why=""):
         answers["why"] = why
     from django.utils import timezone
 
-    return Submission.objects.create(
+    submission = Submission.objects.create(
         team=team,
         document=config,
         answers=answers,
         submitted_at=timezone.now(),
     )
+    submission.record_version()
+    return submission
 
 
 def test_the_results_count_the_votes_and_list_the_whys(client, tournament, host, world):

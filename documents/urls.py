@@ -12,6 +12,7 @@ from documents import (
     hub,
     items,
     portal,
+    portal_api,
     ranking_view,
     review,
     reviewers,
@@ -85,7 +86,7 @@ documents_urls = [
         name="review_team",
     ),
     path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/files/<int:file_pk>/",
+        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/files/<str:question_id>/",
         review.ReviewFileServeView.as_view(),
         name="review_file",
     ),
@@ -118,6 +119,18 @@ portal_urls = [
         submit.AnswerImageUploadView.as_view(),
         name="document_upload_image",
     ),
+    path(_TEAM + "documents/<int:pk>/answer/", portal_api.AnswerView.as_view(), name="answer"),
+    path(
+        _TEAM + "documents/<int:pk>/answer-file/",
+        portal_api.AnswerFileView.as_view(),
+        name="answer_file",
+    ),
+    path(
+        _TEAM + "documents/<int:pk>/answer-file/remove/",
+        portal_api.AnswerFileRemoveView.as_view(),
+        name="answer_file_remove",
+    ),
+    path(_TEAM + "documents/<int:pk>/submit/", portal_api.SubmitView.as_view(), name="submit"),
 ]
 
 #: The site template library: no tournament in the URL, superusers only.
