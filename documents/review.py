@@ -453,7 +453,7 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
             file = SubmissionFile(file=kept["name"]).file.open("rb")
         except FileNotFoundError as exc:
             raise Http404("Document file is missing from storage.") from exc
-        content_type = _inline_type(self.config, kwargs["question_id"], kept["name"])
+        content_type = inline_type(kept["name"])
         if request.GET.get("inline") != "1" or content_type is None:
             response = FileResponse(file, filename=kept["original_name"], as_attachment=True)
         else:
@@ -462,28 +462,16 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
         return response
 
 
-#: What may be shown in the browser: question type -> the Content-Types it may be served as.
-#: Everything else (pictures, zips, HTML, SVG, ...) is only ever a download.
-_INLINE_TYPES = {
-    "pdf": {"application/pdf"},
-    "movie": {"video/mp4", "video/webm", "video/quicktime"},
-}
+#: The only Content-Types shown in the browser. Whatever a question's type, anything else
+#: (pictures, zips, HTML, SVG, ...) is only ever a download.
+_INLINE_TYPES = frozenset({"application/pdf", "video/mp4", "video/webm", "video/quicktime"})
 
 
-def _inline_type(config, question_id, stored_name):
-    """The Content-Type to show ``question_id``'s file with, from its stored name; ``None`` when
-    the question's type or the file's type is not allowed inline."""
-    question_type = next(
-        (
-            q.get("type")
-            for block in config.blocks or []
-            for q in block.get("questions", [])
-            if q.get("question_id") == question_id
-        ),
-        None,
-    )
+def inline_type(stored_name):
+    """The Content-Type to show the file ``stored_name`` with, guessed from its name; ``None``
+    when it is not on the inline allowlist."""
     guessed = mimetypes.guess_type(stored_name)[0]
-    return guessed if guessed in _INLINE_TYPES.get(question_type, ()) else None
+    return guessed if guessed in _INLINE_TYPES else None
 
 
 def _parse_range(header, size):

@@ -94,3 +94,12 @@ def score_groups(question):
 def comment_of(comments, key):
     """The review's comment on rubric block ``key`` (or ``"overall"``), "" if none."""
     return (comments or {}).get(str(key), "")
+
+
+@register.filter(name="inline_kind")
+def inline_kind(file_name):
+    """How the review page shows a file: ``"pdf"``, ``"video"`` or ``""`` (download only)."""
+    from documents.review import inline_type
+
+    content_type = inline_type(file_name) or ""
+    return "video" if content_type.startswith("video/") else "pdf" if content_type else ""

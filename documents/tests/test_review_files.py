@@ -191,6 +191,18 @@ def test_page_embeds_pdf_in_object_and_video_in_player(client, world):
     assert "?inline=1" not in html.split("code.zip")[0].rsplit("<a ", 1)[-1]
 
 
+def test_a_file_question_with_a_pdf_is_embedded_too(client, world):
+    _store(world, "q_file", "poster.pdf", PDF)
+    _submit(world)
+    client.force_login(world["reviewer"].user)
+
+    html = client.get(reverse("documents:review_team", kwargs=_kwargs(world))).content.decode()
+
+    assert (
+        f'<object class="review-file-viewer" data="{_file_url(world, "q_file")}?inline=1"' in html
+    )
+
+
 def test_old_version_inline_uses_that_versions_file(client, world):
     _store(world, "q_pdf", "old.pdf", PDF + b"-old")
     _submit(world)
