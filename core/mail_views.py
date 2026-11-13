@@ -50,6 +50,7 @@ from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
 from core.html_text import html_to_text
+from core.ids import parse_pk
 from core.mail_models import TEST_MODE_REASON
 from core.mail_texts import ensure_mail_texts, render_preview
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
@@ -324,6 +325,14 @@ def _recipients(teams, *, mentors_only) -> tuple[dict, int]:
     return recipients, skipped
 
 
+def _limit_reviews(view, rule):
+    """ "Remind reviewers" names open reviews of the caller's own mail leagues only."""
+    reviews = rule.get("reviews")
+    if reviews:
+        mine = set(view.mail_leagues().values_list("pk", flat=True))
+        reviews["leagues"] = [pk for pk in reviews["leagues"] if pk in mine]
+
+
 class MailComposeView(_MailScopeMixin, View):
     """GET: team picker (plain multi-select checkboxes — Teams' filter-chip
     UI has not landed in ``templates/team/list_all.html`` yet, so there is
@@ -371,10 +380,10 @@ class MailComposeView(_MailScopeMixin, View):
 
     def _draft(self, request):
         draft_id = request.POST.get("draft") or request.GET.get("draft")
-        if not (draft_id or "").isdigit():
+        if parse_pk(draft_id) is None:
             return None
         drafts = Mailing.objects.filter(
-            pk=int(draft_id), tournament=self.tournament, status=Mailing.Status.DRAFT
+            pk=parse_pk(draft_id), tournament=self.tournament, status=Mailing.Status.DRAFT
         )
         if not self.staff.everything:
             drafts = drafts.filter(created_by=request.user)
@@ -415,8 +424,8 @@ class MailComposeView(_MailScopeMixin, View):
         of that purpose, to the league's teams (or only the listed ones). A reminder to a whole
         league starts on "still has to hand in"; one to listed teams reaches exactly those."""
         text = ensure_mail_texts(self.tournament)[purpose]
-        league = self.tournament.leagues.filter(pk=request.GET.get("league") or 0).first()
-        wanted = {int(v) for v in request.GET.getlist("teams") if v.isdigit()}
+        league = self.tournament.leagues.filter(pk=parse_pk(request.GET.get("league")) or 0).first()
+        wanted = {pk for v in request.GET.getlist("teams") if (pk := parse_pk(v)) is not None}
         reminder = purpose == MailTemplate.Purpose.HANDIN_REMINDER and not wanted
         return {
             "subject": text.subject,
@@ -435,13 +444,13 @@ class MailComposeView(_MailScopeMixin, View):
         from documents.submissions import pending_reviewers
 
         listed = {
-            int(v)
+            pk
             for raw in request.GET.getlist("reviewers")
             for v in raw.split(",")
-            if v.strip().isdigit()
+            if (pk := parse_pk(v)) is not None
         }
         leagues = self.mail_leagues()
-        league_ids = [int(v) for v in request.GET.getlist("league") if v.isdigit()]
+        league_ids = [pk for v in request.GET.getlist("league") if (pk := parse_pk(v)) is not None]
         if league_ids:
             leagues = leagues.filter(pk__in=league_ids)
         item = request.GET.get("item") or ""
@@ -488,7 +497,9 @@ class MailComposeView(_MailScopeMixin, View):
             return self._purpose_initial(request, request.GET["purpose"])
         if request.GET.getlist("teams"):
             # ``?teams=``: the hand-in filter page's "Mail the selected teams".
-            wanted = sorted(int(v) for v in request.GET.getlist("teams") if v.isdigit())
+            wanted = sorted(
+                pk for v in request.GET.getlist("teams") if (pk := parse_pk(v)) is not None
+            )
             return {"audience": self._team_audience(wanted), "handin": "any"}
         template_id = request.GET.get("template")
         if not template_id:
@@ -605,6 +616,7 @@ class MailComposeView(_MailScopeMixin, View):
 
         if "audience" in request.POST or "teams_shown" in request.POST:
             rule = rule_from_post(request.POST, self.tournament)
+            _limit_reviews(self, rule)
             rule["scope"] = self._scope()
             shown = request.POST.get("teams_shown") and True
             if shown:
@@ -915,7 +927,8 @@ class MailRecipientsView(_MailScopeMixin, View):
         from core.mail_recipients import evaluate, rule_from_post
 
         rule = rule_from_post(request.POST, self.tournament)
-        excluded = {int(v) for v in request.POST.getlist("excluded") if v.isdigit()}
+        _limit_reviews(self, rule)
+        excluded = {pk for v in request.POST.getlist("excluded") if (pk := parse_pk(v)) is not None}
         scope = {
             "leagues": list(self.mail_leagues().values_list("pk", flat=True)),
             "referees": self.staff.everything or "soccer" in self.mail_sports(),

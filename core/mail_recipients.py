@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from core.ids import parse_pk
 from core.models import League, Team, TeamContact, Tournament
 
 HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE = "any", "missing", "complete"
@@ -239,7 +240,7 @@ def rule_from_post(post, tournament=None) -> dict:
         "items": [i for i in post.getlist("items") if i],
         "excluded": [],
     }
-    leagues = [int(v) for v in post.getlist("review_league") if v.isdigit()]
+    leagues = [pk for v in post.getlist("review_league") if (pk := parse_pk(v)) is not None]
     item = post.get("review_item") or ""
     if leagues or item:
         # "Remind reviewers": the reviews the message's ``${open_reviews}`` names.

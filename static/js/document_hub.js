@@ -1,4 +1,4 @@
-// The Items tab of the materials area: rows save themselves when their select or date changes,
+// The Documents hub: rows save themselves when their select or date changes,
 // the tick column counts for the deadline bar, and the bar's shortcuts fill its date, time and zone.
 (function () {
   "use strict";

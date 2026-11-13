@@ -31,7 +31,7 @@ def test_add_from_template_hand_in_as_team_review_queue_and_ranking(host_page, s
     page.goto(f"/t/{slug}/team/{team.pk}/documents/{document.pk}/")
     expect(page.get_by_text("You are viewing as Wolves")).to_be_visible()
     page.locator('input[name="link"]').fill("https://youtu.be/abc")
-    page.get_by_role("button", name="Submit").click()
+    page.get_by_role("button", name="Save").click()
     submission = Submission.objects.get(document=document, team=team)
     assert submission.answers == {"link": "https://youtu.be/abc"}
 
@@ -60,4 +60,5 @@ def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, 
     apply.click()
     page.wait_for_url("**/documents/")
     assert Document.objects.filter(league=smoke.league, default_deadline__isnull=False).count() == 4
+    expect(page.get_by_text(re.compile("AoE")).first).to_be_visible()
     assert_no_console_errors(page)

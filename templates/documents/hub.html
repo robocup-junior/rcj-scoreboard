@@ -98,6 +98,7 @@
               <td>
                 <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:settings' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Edit</a>
                 <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:teams' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Teams</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:review_queue' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Review</a>
                 {% if cell.rubric_missing %}<div class="doc-hint">Not configured yet: rubric missing</div>{% endif %}
               </td>
             </tr>

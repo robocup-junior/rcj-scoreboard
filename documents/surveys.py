@@ -16,6 +16,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team
 from core.roles import Cap
@@ -216,11 +217,11 @@ class SurveyAnswersView(SurveyStaffMixin, TemplateView):
         survey = self._survey()
         team_pk = request.POST.get("delete_team_pk")
         if team_pk:
-            if not team_pk.isdigit():
+            if parse_pk(team_pk) is None:
                 raise Http404
             # Only current targets: a retargeted survey keeps answers of teams no longer shown.
             SurveyAnswer.objects.filter(
-                survey=survey, team__in=survey.targeted_teams(), team_id=team_pk
+                survey=survey, team__in=survey.targeted_teams(), team_id=parse_pk(team_pk)
             ).delete()
             messages.success(request, "Answer deleted.")
         return redirect("surveys:answers", slug=self.tournament.slug, pk=survey.pk)
@@ -388,8 +389,10 @@ def _validate_answers(survey, answer, team, request):
             # Only a valid candidate is kept: _render_questions looks the
             # voted team up by this value.
             if (
-                not raw.isdigit()
-                or not _teamvote_candidates(survey, question, team).filter(pk=raw).exists()
+                parse_pk(raw) is None
+                or not _teamvote_candidates(survey, question, team)
+                .filter(pk=parse_pk(raw))
+                .exists()
             ):
                 answers.pop(qid, None)
                 errors[qid] = ["Select a valid team."]

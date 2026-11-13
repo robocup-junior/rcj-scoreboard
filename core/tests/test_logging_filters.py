@@ -1,9 +1,6 @@
-import io
 import logging
 
 import pytest
-from django.conf import settings
-from pythonjsonlogger.json import JsonFormatter
 
 from core.logging_filters import RedactPathTokens
 
@@ -27,21 +24,6 @@ def test_redacts_referee_token(msg, args):
     message = _filtered_message(msg, args)
     assert "sel.secret" not in message
     assert "/r/[redacted]" in message
-
-
-@pytest.mark.parametrize(
-    "msg, args",
-    [
-        ("GET /rescue/team/7/tok-SECRET/ HTTP/1.1", None),
-        ("%s: %s", ("Forbidden", "/rescue/team/7/tok-SECRET/document/upload-image/")),
-        ("%(path)s", ({"path": "/prefix/rescue/team/7/tok-SECRET/survey/3/"},)),
-        ("%s", ("/rescue/team/7/tok-SECRET",)),
-    ],
-)
-def test_redacts_team_portal_token_and_keeps_the_rest_of_the_path(msg, args):
-    message = _filtered_message(msg, args)
-    assert "tok-SECRET" not in message
-    assert "/rescue/team/7/[redacted]" in message
 
 
 @pytest.mark.parametrize(
@@ -87,36 +69,14 @@ def test_leaves_non_token_paths_alone():
 def test_request_repr_is_redacted_on_a_copy_not_the_original_record():
     class FakeRequest:
         def __repr__(self):
-            return "<WSGIRequest: GET '/rescue/team/7/tok-SECRET/'>"
+            return "<WSGIRequest: GET '/r/sel.secret'>"
 
     request = FakeRequest()
     record = logging.LogRecord("x", logging.WARNING, "", 0, "x", None, None)
     record.request = request
     filtered = RedactPathTokens().filter(record)
-    assert filtered.request == "<WSGIRequest: GET '/rescue/team/7/[redacted]/'>"
+    assert filtered.request == "<WSGIRequest: GET '/r/[redacted]'>"
     assert record.request is request
-
-
-@pytest.mark.django_db
-def test_portal_4xx_through_django_request_logs_no_token(client):
-    """A real 404 on a portal URL, formatted like production (JSON, with
-    the `request` extra), never writes the token."""
-    stream = io.StringIO()
-    handler = logging.StreamHandler(stream)
-    handler.setFormatter(JsonFormatter(settings.LOGGING["formatters"]["json"]["format"]))
-    handler.addFilter(RedactPathTokens())
-    logger = logging.getLogger("django.request")
-    logger.addHandler(handler)
-    try:
-        response = client.get("/rescue/team/999999/tok-SECRET/document/")
-    finally:
-        logger.removeHandler(handler)
-
-    assert response.status_code == 404
-    output = stream.getvalue()
-    assert "Not Found: /rescue/team/999999/[redacted]/document/" in output
-    assert "<WSGIRequest: GET '/rescue/team/999999/[redacted]/document/'>" in output
-    assert "tok-SECRET" not in output
 
 
 @pytest.mark.parametrize(

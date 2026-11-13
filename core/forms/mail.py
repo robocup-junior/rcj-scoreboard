@@ -80,8 +80,8 @@ class MailComposeForm(forms.Form):
     #: is sent ("Nobody would get this mail"), the live list shows it before.
     audience = AudienceField(required=False, label="Who gets it")
     mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
-    #: Set when the text came from a saved text (hand-in link, reminder): the sent rows then
-    #: carry that mail type, and the Materials hub derives "sent" from them.
+    #: Set when the text came from a saved text (the document reminder): the sent rows then
+    #: carry that mail type, and the Documents hub derives "sent" from them.
     purpose = forms.ChoiceField(
         required=False, choices=MailTemplate.Purpose.choices, widget=forms.HiddenInput
     )
