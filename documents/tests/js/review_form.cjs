@@ -2,7 +2,7 @@
 // against a fake fetch: retries with backoff, network errors, auth, 409 and independent items.
 const path = require('node:path');
 const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/portal_form.js'));
-const {buildSend, statusText} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
+const {buildSend, statusText, rangeFor, keyToScore, submitDialog, showRangesDefault} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
 
 function make(replies) {
   const calls = [];
@@ -100,6 +100,30 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   t.saver.init('c:12', '', '');
   await Promise.all([t.saver.change('q:1', null, true), t.saver.change('c:12', 'note', true)]);
   out.independent = t.calls.map(c => c.body);
+
+  // Scoring aids (pure functions).
+  const levels = [{first: 1, last: 2, description: 'weak'}, {first: 3, last: 4, description: 'ok'}];
+  out.range = {
+    inside: rangeFor({levels}, 4),
+    outside: rangeFor({levels}, 6),
+    plain: rangeFor({levels: []}, 3),
+    unscored: rangeFor({levels}, null),
+  };
+  const six = [1, 2, 3, 4, 5, 6];
+  out.keys = {
+    three: keyToScore('3', six),
+    nine: keyToScore('9', six),
+    zeroOn: keyToScore('0', [0, 1, 2, 3, 4, 5]),
+    zeroOff: keyToScore('0', six),
+    letter: keyToScore('a', six),
+    ten: keyToScore('0', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], '1'),
+    oneAlone: keyToScore('1', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+    tenOffScale: keyToScore('0', six, '1'),
+  };
+  const two = submitDialog({missing: [{title: 'Q1', block_title: 'Robot'}, {title: 'Q2', block_title: 'Team'}], progress: {scored: 3, total: 5}});
+  const none = submitDialog({missing: [], progress: {scored: 5, total: 5}});
+  out.dialog = {two, none};
+  out.showRanges = [showRangesDefault(null), showRangesDefault('0'), showRangesDefault('1')];
 
   console.log(JSON.stringify(out));
 })();

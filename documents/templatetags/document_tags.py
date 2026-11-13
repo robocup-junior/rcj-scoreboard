@@ -43,6 +43,22 @@ def reviewers_url(context, pk=None):
     return reviewers_path(context["tournament"], document=pk or match.kwargs["pk"])
 
 
+@register.filter(name="levels_json")
+def levels_json(question):
+    """The rubric ranges of ``question`` as JSON for the review page script
+    (``[{"first", "last", "description"}]``; ``[]`` for a plain scale)."""
+    import json
+
+    from documents.scoring import level_ranges
+
+    return json.dumps(
+        [
+            {"first": first, "last": last, "description": level.get("description", "")}
+            for first, last, level in level_ranges(question.levels)
+        ]
+    )
+
+
 @register.filter(name="score_groups")
 def score_groups(question):
     """The numbers a reviewer can click for ``question``, low to high, grouped by the rubric

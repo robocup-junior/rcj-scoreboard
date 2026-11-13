@@ -175,7 +175,8 @@ def test_submit_sets_submitted_at_and_reviewed_version(client, world):
     _save(client, world, "score", world["required"].id, 5)
     response = client.post(_url(world, "submit"))
     assert response.status_code == 200
-    assert response.json()["next_url"] is None and response.json()["submitted_at"]
+    assert response.json()["next_url"].endswith("/documents/my-reviews/")
+    assert response.json()["submitted_at"]
     review = Review.objects.get()
     assert review.submitted_at is not None
     assert review.reviewed_version == world["submission"].submitted_version()

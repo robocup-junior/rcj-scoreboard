@@ -32,7 +32,7 @@ from documents.models import (
     Submission,
     SubmissionFile,
 )
-from documents.review_todo import review_cards
+from documents.review_todo import neighbours, next_unfinished, review_cards, rows_for
 from documents.scoring import allowed_scores
 
 
@@ -219,6 +219,13 @@ class _ReviewTeamMixin(_ReviewerOrHostRequiredMixin):
     """The team of a review URL, only when it handed in a version; a reviewer sees what their
     assignments cover."""
 
+    def back_link(self, request) -> tuple[str, str]:
+        """Where "back" goes and what it is called: My reviews for a reviewer, else Status."""
+        slug = self.tournament.slug
+        if Reviewer.objects.filter(user=request.user, league__tournament=self.tournament).exists():
+            return reverse("documents:my_reviews", kwargs={"slug": slug}), "My reviews"
+        return reverse("documents:submissions", kwargs={"slug": slug}), "Status"
+
     def load_team(self, request):
         """``(team, submission, allowed_block_ids)``. Writes nothing."""
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
@@ -285,12 +292,10 @@ class ReviewFormView(_ReviewTeamMixin, View):
                     "blocks": render_blocks(self.config, submission, chosen["version"]),
                 }
         errors = errors or {}
-        if Reviewer.objects.filter(user=request.user, league__tournament=self.tournament).exists():
-            back_url = reverse("documents:my_reviews", kwargs={"slug": self.tournament.slug})
-            back_label = "My reviews"
-        else:
-            back_url = reverse("documents:submissions", kwargs={"slug": self.tournament.slug})
-            back_label = "Status"
+        back_url, back_label = self.back_link(request)
+        todo = rows_for(request.user, self.config)
+        before, after = neighbours(todo, team.pk)
+        unfinished = next_unfinished(todo, after_team_id=team.pk)
         rendered = [
             {
                 "question": row["question"],
@@ -312,6 +317,9 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 "review": review,
                 "back_url": back_url,
                 "back_label": back_label,
+                "prev_url": before.url if before else None,
+                "next_url": after.url if after else None,
+                "next_unfinished_url": unfinished.url if unfinished else None,
                 "questions": rendered,
                 "scored": sum(1 for row in rendered if row["value"] != ""),
                 "total_questions": len(rendered),
@@ -397,7 +405,15 @@ class ReviewSubmitView(_ReviewWriteView):
                 transaction.set_rollback(True)  # a review created by this call is not kept
                 return JsonResponse({"missing": missing}, status=400)
             review.save()
-            return JsonResponse({"submitted_at": review.submitted_at.isoformat(), "next_url": None})
+            following = next_unfinished(
+                rows_for(request.user, self.config), after_team_id=int(self.kwargs["team_pk"])
+            )
+            return JsonResponse(
+                {
+                    "submitted_at": review.submitted_at.isoformat(),
+                    "next_url": following.url if following else self.back_link(request)[0],
+                }
+            )
 
         return self._write(request, apply)
 

@@ -2887,7 +2887,8 @@ details.card-block:not([open]) > summary { border-bottom: 0; }
 .review-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; margin-top: 8px; background: var(--bg, #fff); border-top: 1px solid var(--line); }
 .review-progress { font-weight: 600; font-variant-numeric: tabular-nums; }
 .review-bar [data-autosave-status] { flex: 1 1 auto; }
-.review-bar .btn { margin-left: auto; }
+.review-nav, .review-submit { display: flex; gap: 8px; }
+.review-submit { margin-left: auto; }
 @media (max-width: 991.98px) {
   .review-panes.has-doc { display: block; }
   .review-panes.has-doc > .review-pane { height: auto; overflow: visible; padding: 0; }
@@ -2923,8 +2924,12 @@ details.card-block:not([open]) > summary { border-bottom: 0; }
 fieldset:disabled .score-opt { cursor: default; opacity: .75; }
 fieldset:disabled .score-reset { display: none; }
 .score-bar.is-invalid .score-opt { border-color: var(--danger); }
-/* The review form's switch hides every range description while scoring. */
-.review-pane:has([data-hide-legend]:checked) .score-legend { display: none; }
+/* The review form's switch hides the list of every range description (the chosen range's own
+   line stays); a range's description also shows on hover (title) and on keyboard focus. */
+.review-pane:has([data-show-ranges]:not(:checked)) .score-legend { display: none; }
+.score-range { min-height: 1.3em; }
+.score-opt[data-range]:has(input:focus-visible)::after { content: attr(data-range); position: absolute; left: 0; top: 100%; z-index: 3; margin-top: 6px; padding: 4px 8px; width: max-content; max-width: 260px;
+  border-radius: 6px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 400; text-align: left; white-space: normal; }
 /* Sortable table headers (table_sort.js): a button that looks like the header text. */
 .sort-button { all: unset; cursor: pointer; font: inherit; color: inherit; }
 .sort-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
