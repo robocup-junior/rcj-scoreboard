@@ -158,6 +158,7 @@ EXPECTED_GATES = {
         "documents:reset",
         "documents:teams",
         "documents:review_reopen",
+        "documents:review_overview",
         "documents:review_clear_conflict",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=rescue)": {},

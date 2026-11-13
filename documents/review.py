@@ -8,6 +8,7 @@ have a conflict of interest with (``documents.conflicts``), unless a host confir
 import json
 import mimetypes
 import re
+from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
@@ -28,7 +29,7 @@ from core.mixins import (
     RoleRequiredMixin,
     TournamentScopedMixin,
 )
-from core.models import Team
+from core.models import Team, User
 from core.nav import safe_next_url
 from core.roles import Cap
 from documents.blocks import render_blocks
@@ -39,13 +40,15 @@ from documents.models import (
     ReviewAssignment,
     ReviewBlock,
     Reviewer,
+    ReviewQuestion,
     Submission,
     SubmissionFile,
 )
 from documents.review_changes import changed_block_ids, reopen_returned
 from documents.review_mail import notify_reopen_request, send_reopened
 from documents.review_todo import neighbours, next_unfinished, review_cards, rows_for
-from documents.scoring import allowed_scores
+from documents.scoring import allowed_scores, question_top
+from documents.submissions import ReviewerProgress
 
 
 def review_path(page, tournament, league, *, pk, **extra):
@@ -645,6 +648,202 @@ class ReviewConflictView(_ReviewTeamMixin, View):
             review.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
         messages.success(request, f"Conflict declared. {team.name} is off your list.")
         return redirect(reverse("documents:my_reviews", kwargs={"slug": self.tournament.slug}))
+
+
+class ReviewOverviewView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """The organizers' read-only "Open" page of one team's hand-in: the newest submitted version
+    beside a table of every reviewer's scores (one column each, plus the average of the reviews
+    that count) and comments. Reviews that do not count (a declared conflict, an unassigned or
+    removed reviewer) stay visible, greyed with the reason. Writes nothing; only for a team that
+    handed in."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    template_name = "documents/review_overview.html"
+
+    @cached_property
+    def config(self):
+        return get_object_or_404(Document, league=self.league, pk=self.kwargs["pk"])
+
+    def get(self, request, *args, **kwargs):
+        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        submission = Submission.objects.filter(document=self.config, team=team).first()
+        newest = submission.submitted_version() if submission else None
+        if newest is None:
+            raise Http404("This team has not submitted this document.")
+        columns = self._columns(team, submission)
+        blocks = list(
+            ReviewBlock.objects.filter(document=self.config).prefetch_related("questions")
+        )
+        score_blocks, overall = _score_table(blocks, columns)
+        outline = []
+        answer_blocks = render_blocks(self.config, submission, newest)
+        for block in answer_blocks:
+            block["changed"] = False
+            outline.append({"id": block["block_id"], "title": block.get("title") or ""})
+        return render(
+            request,
+            self.template_name,
+            {
+                "tournament": self.tournament,
+                "league": self.league,
+                "document": self.config,
+                "team": team,
+                "submission": submission,
+                "newest_late": newest.late,
+                "answer_blocks": answer_blocks,
+                "outline": outline,
+                "columns": columns,
+                "score_blocks": score_blocks,
+                "overall": overall,
+                "totals": _totals_row(columns, blocks),
+                "status_url": _status_url(self),
+                "score_url": review_path(
+                    "team", self.tournament, self.league, pk=self.config.pk, team_pk=team.pk
+                ),
+            },
+        )
+
+    def _columns(self, team, submission) -> list[dict]:
+        """One column per reviewer who is assigned to this team or has a review of it, by email."""
+        assigned: dict[int, set] = {}
+        for user_id, block_id in ReviewAssignment.objects.filter(
+            models.Q(team=team) | models.Q(team__isnull=True),
+            review_block__document=self.config,
+        ).values_list("reviewer__user_id", "review_block_id"):
+            assigned.setdefault(user_id, set()).add(block_id)
+        reviews = {r.reviewer_id: r for r in Review.objects.filter(submission=submission)}
+        user_ids = set(assigned) | set(reviews)
+        holders = set(
+            Reviewer.objects.filter(league=self.league, user_id__in=user_ids).values_list(
+                "user_id", flat=True
+            )
+        )
+        question_count = ReviewQuestion.objects.filter(review_block__document=self.config).count()
+        question_ids = {
+            str(pk)
+            for pk in ReviewQuestion.objects.filter(review_block__document=self.config).values_list(
+                "pk", flat=True
+            )
+        }
+        users = User.objects.filter(pk__in=user_ids).order_by("email")
+        columns = []
+        for user in users:
+            review = reviews.get(user.pk)
+            reason, unassigned = "", False
+            if review and review.conflict_declared_at:
+                reason = "Declared a conflict" + (
+                    f": {review.conflict_reason}" if review.conflict_reason else ""
+                )
+            elif review and (review.unassigned_at or user.pk not in assigned):
+                unassigned = True
+                reason = (
+                    "No longer assigned to this team"
+                    if user.pk in holders
+                    else "No longer a reviewer"
+                )
+            scores = (review.scores if review else None) or {}
+            answered = sum(1 for q in question_ids if scores.get(q) not in (None, ""))
+            if review and review.conflict_declared_at:
+                state = "conflict_declared"
+            elif review and review.submitted_at:
+                state = "submitted"
+            elif answered:
+                state = "in_progress"
+            else:
+                state = "not_started"
+            progress = ReviewerProgress(
+                reviewer=user,
+                state=state,
+                answered=answered,
+                total=_assigned_question_count(self.config, assigned.get(user.pk))
+                or question_count,
+                submitted_at=review.submitted_at if review else None,
+                conflict_reason=review.conflict_reason if review else "",
+                reopen_requested=bool(
+                    review and review.reopen_requested_at and review.submitted_at
+                ),
+            )
+            columns.append(
+                {
+                    "user": user,
+                    "name": user.get_full_name() or user.email,
+                    "review": review,
+                    "progress": progress,
+                    "scores": scores,
+                    "comments": (review.comments if review else None) or {},
+                    "reason": reason,
+                    "counts": bool(review and review.submitted_at and not reason),
+                    "can_reopen_or_clear": not unassigned,
+                }
+            )
+        return columns
+
+
+def _assigned_question_count(config, block_ids) -> int:
+    if not block_ids:
+        return 0
+    return ReviewQuestion.objects.filter(
+        review_block__document=config, review_block_id__in=block_ids
+    ).count()
+
+
+def _mean(values):
+    return sum(values, Decimal(0)) / len(values) if values else None
+
+
+def _score_table(blocks, columns):
+    """``(blocks, overall)`` for the scores table: per block its questions (a cell per column
+    and the average of the counting reviews that answered) and the comments on it, in column
+    order; ``overall`` is the overall comments."""
+    score_blocks = []
+    for block in blocks:
+        questions = []
+        for question in block.questions.all():
+            cells, counted = [], []
+            for column in columns:
+                raw = column["scores"].get(str(question.pk))
+                value = None if raw in (None, "") else Decimal(str(raw)).normalize()
+                cells.append({"value": value, "uncounted": bool(column["reason"])})
+                if value is not None and column["counts"]:
+                    counted.append(value)
+            questions.append(
+                {
+                    "question": question,
+                    "cells": cells,
+                    "average": _mean(counted),
+                    "top": question_top(question),
+                }
+            )
+        comments = [
+            (column["name"], text, bool(column["reason"]))
+            for column in columns
+            if (text := column["comments"].get(str(block.pk), "")).strip()
+        ]
+        score_blocks.append({"block": block, "questions": questions, "comments": comments})
+    overall = [
+        (column["name"], text, bool(column["reason"]))
+        for column in columns
+        if (text := column["comments"].get("overall", "")).strip()
+    ]
+    return score_blocks, overall
+
+
+def _totals_row(columns, blocks) -> dict:
+    """Each column's total (the sum of its scores to this document's questions; ``None`` with no
+    score) and the average of the counting reviews' totals."""
+    ids = [str(q.pk) for block in blocks for q in block.questions.all()]
+    cells, counted = [], []
+    for column in columns:
+        values = [
+            Decimal(str(column["scores"][q]))
+            for q in ids
+            if column["scores"].get(q) not in (None, "")
+        ]
+        total = sum(values, Decimal(0)) if values else None
+        cells.append({"value": total, "uncounted": bool(column["reason"])})
+        if total is not None and column["counts"]:
+            counted.append(total)
+    return {"cells": cells, "average": _mean(counted)}
 
 
 class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):

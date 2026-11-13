@@ -462,6 +462,7 @@ CAPABILITIES = {
     "documents:files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:review_reopen": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "documents:review_overview": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:review_clear_conflict": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:reset": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:teams": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),

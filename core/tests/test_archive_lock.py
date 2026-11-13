@@ -142,6 +142,7 @@ READ_ONLY = frozenset(
         "documents:answers",
         "documents:my_reviews",
         "documents:review_team",
+        "documents:review_overview",
         "documents:review_file",
         "documents:import_teams",
         "documents:answer_image",
