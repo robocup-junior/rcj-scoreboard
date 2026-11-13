@@ -50,3 +50,32 @@ def builder_can_load(blocks):
         and all(isinstance(question, dict) for question in block["questions"])
         for block in blocks
     )
+
+
+def render_blocks(config, submission, version=None):
+    """``config``'s blocks with a hand-in's answers and files on each question, for read-only
+    pages (a template cannot index a dict by a variable key). ``version`` shows one kept
+    ``SubmissionVersion`` instead of the live answers; its files point at the live row of the
+    same question, which is what the review download URL takes."""
+    live = {f.question_id: f for f in submission.files.all()}
+    answers = version.answers if version is not None else submission.answers
+    blocks = []
+    for block in config.blocks or []:
+        questions = []
+        for question in block.get("questions", []):
+            qid = question["question_id"]
+            if version is None:
+                file = live.get(qid)
+            else:
+                kept = version.file_for(qid)
+                file = (
+                    {"pk": live[qid].pk, "original_name": kept["original_name"]}
+                    if kept and qid in live
+                    else None
+                )
+            entry = {**question, "answer": answers.get(qid, ""), "file": file}
+            if question.get("type") == "choice":
+                entry["picked_labels"] = choice_labels(question, entry["answer"])
+            questions.append(entry)
+        blocks.append({**block, "questions": questions})
+    return blocks

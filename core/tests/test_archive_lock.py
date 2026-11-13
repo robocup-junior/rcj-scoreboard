@@ -136,6 +136,9 @@ READ_ONLY = frozenset(
         "soccer:volunteers",
         "rescue:volunteers",
         "documents:submissions",
+        "documents:my_reviews",
+        "documents:review_queue",
+        "documents:review_file",
         "documents:import_teams",
         "documents:results",
         "documents:answer_image",
@@ -146,6 +149,7 @@ LOCKED = frozenset(
     {
         "documents:hub",
         "documents:reviewers",
+        "documents:review_team",
         "documents:settings",
         "documents:files",
         "documents:delete",

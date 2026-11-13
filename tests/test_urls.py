@@ -7,6 +7,7 @@ from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
 from core.views.volunteer_peers import _PeerRolesGate
 from core.views.volunteer_request import _VolunteerRequestDeciderMixin
+from documents.review import _ReviewerOrHostRequiredMixin
 from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
 
@@ -32,6 +33,7 @@ def test_apps_use_their_own_appconfig_classes():
 # Most specific first: the first gate found in a view's MRO names its access rule.
 GATES = (
     MatchEditAccessMixin,
+    _ReviewerOrHostRequiredMixin,
     _VolunteerRequestDeciderMixin,
     _PeerRolesGate,
     mixins.CapabilityRequiredMixin,
@@ -356,6 +358,11 @@ EXPECTED_GATES = {
         "tournament:notification_reminders",
         "tournament:setup_reminders",
     },
+    "_ReviewerOrHostRequiredMixin": {
+        "documents:review_file",
+        "documents:review_queue",
+        "documents:review_team",
+    },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",
     },
@@ -456,6 +463,7 @@ EXPECTED_GATES = {
         "core:notify_follow",
         "core:shortlink_redirect",
         "documents:answer_image",  # the image key in the URL is the credential
+        "documents:my_reviews",  # signed in with a reviewer row (404 for anyone else)
         "healthz",
         "referee_app_link",
         "soccer_api:match_detail",

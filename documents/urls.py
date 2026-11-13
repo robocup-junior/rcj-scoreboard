@@ -6,13 +6,14 @@ beside them, without a tournament.
 
 from django.urls import include, path
 
-from documents import answer_images, hub, items, reviewers, submissions, type_views
+from documents import answer_images, hub, items, review, reviewers, submissions, type_views
 
 # A league's documents are addressed by pk under the league (``leagues/<abbrev>/documents/<pk>/``).
 documents_urls = [
     path("documents/", hub.DocumentsHubView.as_view(), name="hub"),
     path("documents/status/", submissions.SubmissionsView.as_view(), name="submissions"),
     path("documents/reviewers/", reviewers.ReviewersView.as_view(), name="reviewers"),
+    path("documents/my-reviews/", review.MyReviewsView.as_view(), name="my_reviews"),
     path("documents/import-teams/", items.ImportTeamsView.as_view(), name="import_teams"),
     path(
         "documents/types/",
@@ -59,6 +60,21 @@ documents_urls = [
         "leagues/<str:abbrev>/documents/<int:pk>/teams/",
         hub.DocumentTeamsView.as_view(),
         name="teams",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/review/",
+        review.ReviewQueueView.as_view(),
+        name="review_queue",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/",
+        review.ReviewFormView.as_view(),
+        name="review_team",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/files/<int:file_pk>/",
+        review.ReviewFileServeView.as_view(),
+        name="review_file",
     ),
 ]
 

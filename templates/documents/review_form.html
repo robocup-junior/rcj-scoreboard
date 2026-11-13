@@ -1,0 +1,145 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz document_tags %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% review_url 'queue' league %}">Review queue</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ team.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}Review &middot; {{ team.name }}{% endblock %}
+
+{% block tournament_content %}
+{% if review.submitted_at %}
+  {# Plain .alert (neutral): this is information, and the theme's #}
+  {# .alert-info reads like an error under the green "Review submitted." #}
+  <div class="alert">
+    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). A submitted review can no longer be changed.
+  </div>
+{% endif %}
+
+{% include "_error_summary.html" with summary_errors=form_errors %}
+
+<div class="review-split{% if answer_blocks is not None %} has-doc{% endif %}">
+{% if answer_blocks is not None %}
+<div class="review-split-doc">
+{# The team's submission, read-only -- mirrors document_portal.html's #}
+{# read-only branch; files link to the authorized review download view. #}
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Submission{% if submission.late %} &middot; Latest (late){% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% include "documents/_review_submission_blocks.html" with blocks=answer_blocks version=None %}
+  </div>
+</div>
+{% if versions|length > 1 %}
+<div class="panel" id="versions">
+  <div class="panel-head">
+    <div class="panel-title">Versions ({{ versions|length }})</div>
+  </div>
+  <div class="panel-body">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Saved</th><th>By</th><th></th><th></th></tr></thead>
+      <tbody>
+      {% for row in versions %}
+        <tr{% if row.on_time %} class="table-success"{% endif %}>
+          <td>{% timezone tournament.timezone %}{{ row.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}</td>
+          <td>{% if row.version.saved_by %}{{ row.version.saved_by.get_full_name|default:row.version.saved_by.get_username }} (staff){% else %}Team{% endif %}</td>
+          <td>
+            {% if forloop.first %}<span class="badge text-bg-secondary">Latest</span>{% endif %}
+            {% if row.on_time %}<span class="badge text-bg-success">On-time version</span>{% endif %}
+            {% if row.version.late %}<span class="badge text-bg-warning">Late</span>{% endif %}
+          </td>
+          <td>{% if not forloop.first %}<a href="?version={{ row.version.pk }}#shown-version">Open</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% if shown_version %}
+<div class="panel" id="shown-version">
+  <div class="panel-head">
+    <div class="panel-title">Version of {% timezone tournament.timezone %}{{ shown_version.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}{% if shown_version.on_time %} &middot; On-time version{% endif %}{% if shown_version.version.late %} &middot; Late{% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% include "documents/_review_submission_blocks.html" with blocks=shown_version.blocks version=shown_version.version %}
+  </div>
+</div>
+{% endif %}
+</div>
+{% endif %}
+<div class="review-split-rubric">
+<div class="panel">
+  <div class="panel-body">
+    <label class="form-check form-switch d-flex justify-content-end gap-2 small muted mb-2">
+      <input class="form-check-input" type="checkbox" role="switch" data-hide-legend>
+      <span class="form-check-label">Hide range descriptions</span>
+    </label>
+    <form method="post"{% if not review.submitted_at and not tournament.is_archived %} data-review-autosave{% endif %}>
+      <fieldset class="border-0 p-0 m-0"{% if review.submitted_at or tournament.is_archived %} disabled{% endif %}>
+      {% csrf_token %}
+      {% if not questions %}
+        <div class="panel-empty">
+          {% if unassigned %}
+            You have not been assigned any review blocks yet in this league.
+          {% else %}
+            This league has no review blocks configured yet.
+          {% endif %}
+        </div>
+      {% endif %}
+      {% regroup questions by block as block_groups %}
+      {% for block in block_groups %}
+        <div class="mb-3">
+          <div class="fw-bold mb-2">{{ block.grouper.title }}</div>
+          {% for row in block.list %}
+            <div class="review-question">
+              <div>
+                {{ row.question.title }}{% if row.question.required %} <span class="text-danger">*</span>{% endif %}
+                {% if row.question.description %}<div class="muted small">{{ row.question.description|safe }}</div>{% endif %}
+              </div>
+              {% with groups=row.question|score_groups %}
+              {% if groups.0.description or groups|length > 1 %}
+                <ul class="score-legend">
+                  {% for group in groups %}{% if group.description %}
+                    <li><span class="score-legend-range">{{ group.first }}{% if group.last != group.first %}&ndash;{{ group.last }}{% endif %}</span> {{ group.description }}</li>
+                  {% endif %}{% endfor %}
+                </ul>
+              {% endif %}
+              <fieldset class="score-bar{% if row.errors %} is-invalid{% endif %}" aria-label="{{ row.question.title }}">
+                <div class="score-numbers">
+                  {% for group in groups %}{% for points in group.numbers %}
+                    <label class="score-opt{% if forloop.first and not forloop.parentloop.first %} score-range-start{% endif %}"{% if group.description %} title="{{ group.description }}"{% endif %}>
+                      <input type="radio" name="{{ row.question.id }}" value="{{ points }}"{% if row.value|stringformat:"s" == points|stringformat:"s" %} checked{% endif %}>
+                      <span class="score-num">{{ points }}</span>
+                    </label>
+                  {% endfor %}{% endfor %}
+                </div>
+                <button type="button" class="score-reset" data-score-reset title="Remove the score" aria-label="Remove the score for {{ row.question.title }}">&#x21BA;</button>
+              </fieldset>
+              {% endwith %}
+              {% if row.errors %}<div class="text-danger small">{{ row.errors|join:", " }}</div>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+      </fieldset>
+      {% if not review.submitted_at and not tournament.is_archived %}
+      <div class="d-flex gap-2 align-items-center">
+        <noscript><button type="submit" name="action" value="draft" class="btn btn-outline-secondary">Save</button></noscript>
+        <button type="submit" name="action" value="submit" class="btn btn-primary"
+                data-confirm-button="Submit this review? After submitting you can no longer change it." data-confirm-label="Submit">Submit review</button>
+        <span class="muted small" data-autosave-status aria-live="polite">Every score is saved as you click it.</span>
+      </div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+</div>
+</div>
+<script src="{% static 'js/review_autosave.js' %}" defer></script>
+{% endblock %}
