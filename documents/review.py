@@ -5,12 +5,13 @@ Who may review what is set on the Reviewers tab (``documents.reviewers``): a ``R
 gives a reviewer rubric sections, for all teams or some. A reviewer is never shown a team they
 have a conflict of interest with (``documents.conflicts``), unless a host confirmed them for it."""
 
-from django.contrib import messages
+import json
+
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
-from django.db import models
+from django.db import models, transaction
 from django.http import FileResponse, Http404, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -215,108 +216,116 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
         return ctx
 
 
-class ReviewFormView(_ReviewerOrHostRequiredMixin, View):
-    """One team's scoring form: the team's hand-in beside one clickable score bar per rubric
-    question of the sections the caller is assigned to (a host sees every section, and so does
-    a reviewer while nobody is assigned in this document). Every click saves the draft in the
-    background (``action=autosave``, answered with JSON); ``action=submit`` stamps
-    ``submitted_at``, and from then on the review is final. Only submitted reviews count in
-    the scores."""
+class ReviewRejected(Exception):
+    """A review save the server refuses; the message is shown to the reviewer."""
 
-    template_name = "documents/review_form.html"
 
-    def _load(self, request):
-        """``(team, submission, review, allowed_block_ids)``: the start of ``get`` and ``post``."""
+COMMENT_MAX_LENGTH = 5000
+SUBMITTED_MESSAGE = "This review was submitted. Ask an organiser to reopen it."
+
+
+def save_review_item(review, allowed_block_ids, config, kind, key, value) -> None:
+    """Apply one change to ``review`` in memory (the caller saves): ``kind="score"`` sets or, for
+    an empty ``value``, removes the score of question ``key``; ``kind="comment"`` does the same
+    for the comment of rubric section ``key`` (or ``"overall"``). Only sections the reviewer is
+    assigned to (``allowed_block_ids``, ``None`` = all) can be touched; anything else raises
+    ``ReviewRejected``."""
+    if kind == "score":
+        question = next(
+            (
+                row["question"]
+                for row in _review_questions(config, allowed_block_ids)
+                if str(row["question"].id) == str(key)
+            ),
+            None,
+        )
+        if question is None:
+            raise ReviewRejected("This is not a question you review.")
+        if value is None or (isinstance(value, str) and not value.strip()):
+            review.scores.pop(str(question.id), None)
+            return
+        if isinstance(value, bool) or not (
+            isinstance(value, int) or (isinstance(value, str) and value.strip().isdecimal())
+        ):
+            raise ReviewRejected("Score must be a whole number.")
+        points = int(value)
+        allowed = allowed_scores(question)
+        if points not in allowed:
+            raise ReviewRejected(f"Score must be between {allowed[0]} and {allowed[-1]}.")
+        review.scores[str(question.id)] = points
+    elif kind == "comment":
+        if key != "overall":
+            blocks = ReviewBlock.objects.filter(document=config)
+            if allowed_block_ids is not None:
+                blocks = blocks.filter(id__in=allowed_block_ids)
+            if not str(key).isdecimal() or not blocks.filter(pk=key).exists():
+                raise ReviewRejected("This is not a section you review.")
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            raise ReviewRejected("A comment is text.")
+        if len(value) > COMMENT_MAX_LENGTH:
+            raise ReviewRejected(f"A comment can be at most {COMMENT_MAX_LENGTH} characters.")
+        if value.strip():
+            review.comments[str(key)] = value
+        else:
+            review.comments.pop(str(key), None)
+    else:
+        raise ReviewRejected("Unknown kind of change.")
+
+
+def submit_review(review, rows) -> list[dict]:
+    """Submit ``review`` (the caller saves) unless a required question of ``rows`` has no score:
+    then nothing is set and the missing ones are returned."""
+    missing = [
+        {
+            "question_id": str(row["question"].id),
+            "title": row["question"].title,
+            "block_title": row["block"].title,
+        }
+        for row in rows
+        if row["question"].required and str(row["question"].id) not in review.scores
+    ]
+    if not missing:
+        review.submitted_at = timezone.now()
+        review.reviewed_version = review.submission.submitted_version()
+    return missing
+
+
+class _ReviewTeamMixin(_ReviewerOrHostRequiredMixin):
+    """The team of a review URL, only when it handed in a version; a reviewer sees what their
+    assignments cover."""
+
+    def load_team(self, request):
+        """``(team, submission, allowed_block_ids)``. Writes nothing."""
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
         _refuse_if_conflicted(request.user, self.config, team)
-        if self.tournament.is_archived:
-            # Read-only: show what exists, create nothing (a POST never gets here).
-            submission = get_object_or_404(
-                Submission.objects.filter(document=self.config), team=team
-            )
-            review = Review.objects.filter(
-                submission=submission, reviewer=request.user
-            ).first() or Review(submission=submission, reviewer=request.user)
-        else:
-            submission, _created = Submission.objects.get_or_create(team=team, document=self.config)
-            review, _created = Review.objects.get_or_create(
-                submission=submission, reviewer=request.user
-            )
+        submission = Submission.objects.filter(document=self.config, team=team).first()
+        if submission is None or submission.submitted_version() is None:
+            raise Http404("This team has not submitted this document.")
         allowed_block_ids = (
             None
             if self.can_configure_docs()
             else _assigned_block_ids(request.user, self.config, team=team)
         )
-        return team, submission, review, allowed_block_ids
+        return team, submission, allowed_block_ids
+
+
+class ReviewFormView(_ReviewTeamMixin, View):
+    """One team's scoring page: the team's hand-in beside one clickable score bar per rubric
+    question of the sections the caller is assigned to (a host sees every section, and so does
+    a reviewer while nobody is assigned in this document). Opening it writes nothing and only a
+    team with a submitted version has a page; the first save (``ReviewSaveView``) creates the
+    review. Only submitted reviews count in the scores."""
+
+    template_name = "documents/review_form.html"
 
     def get(self, request, *args, **kwargs):
-        team, submission, review, allowed_block_ids = self._load(request)
+        team, submission, allowed_block_ids = self.load_team(request)
+        review = Review.objects.filter(
+            submission=submission, reviewer=request.user
+        ).first() or Review(submission=submission, reviewer=request.user)
         return self._render(request, team, submission, review, allowed_block_ids=allowed_block_ids)
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        team, submission, review, allowed_block_ids = self._load(request)
-        if allowed_block_ids is not None and not allowed_block_ids:
-            raise PermissionDenied("You are not assigned to review this team.")
-        action = request.POST.get("action")
-        if review.submitted_at:
-            message = "This review was submitted and can no longer be changed."
-            if action == "autosave":
-                return JsonResponse({"error": message}, status=409)
-            messages.error(request, message)
-            return redirect(self.review_page("team", team_pk=team.pk))
-        rows = _review_questions(self.config, allowed_block_ids)
-
-        scores = dict(review.scores)
-        errors = {}
-        for row in rows:
-            question = row["question"]
-            qid = str(question.id)
-            raw = (request.POST.get(qid) or "").strip()
-            if not raw:
-                scores.pop(qid, None)
-                continue
-            try:
-                numeric = int(raw)
-            except ValueError:
-                errors[qid] = ["Score must be a whole number."]
-                continue
-            allowed = allowed_scores(question)
-            if numeric not in allowed:
-                errors[qid] = [f"Score must be between {allowed[0]} and {allowed[-1]}."]
-                continue
-            scores[qid] = numeric
-
-        submit = action == "submit"
-        if submit and any(
-            row["question"].required and str(row["question"].id) not in scores for row in rows
-        ):
-            errors["__all__"] = ["Every required question must be scored before submitting."]
-
-        if errors and action == "autosave":
-            return JsonResponse({"errors": errors}, status=400)
-        if errors:
-            return self._render(
-                request,
-                team,
-                submission,
-                review,
-                rows=rows,
-                errors=errors,
-                status=400,
-                allowed_block_ids=allowed_block_ids,
-            )
-
-        review.scores = scores
-        update_fields = ["scores", "updated_at"]
-        if submit:
-            review.submitted_at = timezone.now()
-            update_fields.append("submitted_at")
-        review.save(update_fields=update_fields)
-        if action == "autosave":
-            return JsonResponse({"saved": True})
-        messages.success(request, "Review submitted." if submit else "Draft saved.")
-        return redirect(self.review_page("team", team_pk=team.pk))
 
     def _render(
         self,
@@ -381,6 +390,79 @@ class ReviewFormView(_ReviewerOrHostRequiredMixin, View):
             },
             status=status,
         )
+
+
+class _ReviewWriteView(_ReviewTeamMixin, View):
+    """A JSON write on one team's review: refused for the unassigned (403), committed under the
+    tournament lock (an archived tournament answers 423), the review row created only here."""
+
+    def _json(self, request):
+        try:
+            body = json.loads(request.body)
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise ReviewRejected("Could not read the request.")
+        return body
+
+    def _write(self, request, apply):
+        """Lock or create the caller's review, run ``apply(review, rows_or_None)``, save."""
+        _team, submission, allowed_block_ids = self.load_team(request)
+        if allowed_block_ids is not None and not allowed_block_ids:
+            raise PermissionDenied("You are not assigned to review this team.")
+        try:
+            with transaction.atomic():
+                review, _created = Review.objects.select_for_update().get_or_create(
+                    submission=submission, reviewer=request.user
+                )
+                if review.submitted_at:
+                    return JsonResponse({"error": SUBMITTED_MESSAGE}, status=409)
+                return apply(review, allowed_block_ids)
+        except ReviewRejected as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+
+
+class ReviewSaveView(_ReviewWriteView):
+    """One score or comment of a draft review, saved as the reviewer works."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        def apply(review, allowed_block_ids):
+            body = self._json(request)
+            save_review_item(
+                review,
+                allowed_block_ids,
+                self.config,
+                body.get("kind"),
+                str(body.get("key", "")),
+                body.get("value"),
+            )
+            if review.reviewed_version_id is None:
+                review.reviewed_version = review.submission.submitted_version()
+            review.save()
+            rows = _review_questions(self.config, allowed_block_ids)
+            scored = sum(1 for row in rows if str(row["question"].id) in review.scores)
+            return JsonResponse({"saved": True, "scored": scored, "total": len(rows)})
+
+        return self._write(request, apply)
+
+
+class ReviewSubmitView(_ReviewWriteView):
+    """Submit the review: every required question must be scored; from then on it is final
+    until an organiser reopens it."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        def apply(review, allowed_block_ids):
+            rows = _review_questions(self.config, allowed_block_ids)
+            missing = submit_review(review, rows)
+            if missing:
+                transaction.set_rollback(True)  # a review created by this call is not kept
+                return JsonResponse({"missing": missing}, status=400)
+            review.save()
+            return JsonResponse({"submitted_at": review.submitted_at.isoformat(), "next_url": None})
+
+        return self._write(request, apply)
 
 
 class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):

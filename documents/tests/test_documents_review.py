@@ -1,6 +1,7 @@
 """#402 PR6: the soccer review flow, the level picker and reviewer conflicts."""
 
 import copy
+import json
 from urllib.parse import urlencode
 
 import pytest
@@ -88,6 +89,23 @@ def _scores(world, value=None):
     return scores
 
 
+def _save(client, world, qid, value):
+    return client.post(
+        _url(world, "save", team_pk=world["team"].pk),
+        json.dumps({"kind": "score", "key": str(qid), "value": value}),
+        content_type="application/json",
+    )
+
+
+def _save_all(client, world, scores):
+    for qid, value in scores.items():
+        assert _save(client, world, qid, value).status_code == 200
+
+
+def _submit(client, world):
+    return client.post(_url(world, "submit", team_pk=world["team"].pk))
+
+
 def test_a_soccer_reviewer_scores_with_the_level_picker(client, world):
     client.force_login(world["reviewer"])
     assert client.get(_url(world, "queue")).status_code == 200
@@ -97,13 +115,12 @@ def test_a_soccer_reviewer_scores_with_the_level_picker(client, world):
     assert "Proficient" in html
     scores = _scores(world, 3)
     # A value that is not one of the levels is refused, with the levels named.
-    bad = client.post(
-        _url(world, "team", team_pk=world["team"].pk),
-        {**scores, "action": "draft"} | {next(iter(scores)): 99},
-    )
-    assert bad.status_code == 400 and "Score must be between" in bad.content.decode()
-    ok = client.post(_url(world, "team", team_pk=world["team"].pk), {**scores, "action": "submit"})
-    assert ok.status_code == 302
+    qid = next(iter(scores))
+    bad = _save(client, world, qid, 99)
+    assert bad.status_code == 400 and "Score must be between" in bad.json()["error"]
+    _save_all(client, world, scores)
+    ok = _submit(client, world)
+    assert ok.status_code == 200
     review = Review.objects.get(submission=world["document"])
     assert review.submitted_at is not None
     assert sorted(set(review.scores.values())) == [
@@ -114,29 +131,27 @@ def test_a_soccer_reviewer_scores_with_the_level_picker(client, world):
 
 def test_each_click_is_saved_as_a_draft_and_bad_points_are_refused(client, world):
     client.force_login(world["reviewer"])
-    url = _url(world, "team", team_pk=world["team"].pk)
     qid, top = next(iter(_scores(world).items()))
-    saved = client.post(url, {qid: top, "action": "autosave"})
-    assert saved.status_code == 200 and saved.json() == {"saved": True}
+    saved = _save(client, world, qid, top)
+    assert saved.status_code == 200 and saved.json()["saved"] is True
     review = Review.objects.get(submission=world["document"])
     assert review.scores == {qid: top} and review.submitted_at is None
-    bad = client.post(url, {qid: 99, "action": "autosave"})
-    assert bad.status_code == 400 and qid in bad.json()["errors"]
+    bad = _save(client, world, qid, 99)
+    assert bad.status_code == 400 and bad.json()["error"]
     review.refresh_from_db()
     assert review.scores == {qid: top}
 
 
 def test_a_submitted_review_can_no_longer_be_changed(client, world):
     client.force_login(world["reviewer"])
-    url = _url(world, "team", team_pk=world["team"].pk)
     scores = _scores(world, 3)
-    assert client.post(url, {**scores, "action": "submit"}).status_code == 302
+    _save_all(client, world, scores)
+    assert _submit(client, world).status_code == 200
     review = Review.objects.get(submission=world["document"])
     submitted_at = review.submitted_at
-    changed = _scores(world, 1)
-    assert client.post(url, {**changed, "action": "autosave"}).status_code == 409
-    assert client.post(url, {**changed, "action": "draft"}).status_code == 302
-    assert client.post(url, {**changed, "action": "submit"}).status_code == 302
+    qid = next(iter(scores))
+    assert _save(client, world, qid, 1).status_code == 409
+    assert _submit(client, world).status_code == 409
     review.refresh_from_db()
     assert review.scores == {k: int(v) for k, v in scores.items()}
     assert review.submitted_at == submitted_at
@@ -148,10 +163,7 @@ def test_a_contact_of_the_team_cannot_review_it(client, world):
     queue = client.get(_url(world, "queue")).content.decode()
     assert "Alpha" not in queue
     assert client.get(_url(world, "team", team_pk=world["team"].pk)).status_code == 403
-    assert (
-        client.post(_url(world, "team", team_pk=world["team"].pk), _scores(world, 1)).status_code
-        == 403
-    )
+    assert _save(client, world, next(iter(_scores(world))), 1).status_code == 403
 
 
 def test_recorded_organization_and_region_conflicts(world):
@@ -432,10 +444,9 @@ def test_a_score_in_a_gap_between_ranges_is_refused(client, world):
     ]
     question.save(update_fields=["levels"])
     client.force_login(world["reviewer"])
-    url = _url(world, "team", team_pk=world["team"].pk)
     qid = str(question.pk)
-    assert client.post(url, {qid: 2, "action": "autosave"}).status_code == 400
-    assert client.post(url, {qid: 5, "action": "autosave"}).status_code == 200
+    assert _save(client, world, qid, 2).status_code == 400
+    assert _save(client, world, qid, 5).status_code == 200
     assert Review.objects.get(submission=world["document"]).scores[qid] == 5
 
 
@@ -499,9 +510,9 @@ def test_an_archived_tournament_shows_the_form_read_only_and_creates_nothing(cli
     world["tournament"].save()
     url = _url(world, "team", team_pk=world["team"].pk)
     page = client.get(url)
-    assert page.status_code == 200 and b"data-review-autosave" not in page.content
+    assert page.status_code == 200 and b"data-review-form" not in page.content
     assert not Review.objects.exists()
-    assert client.post(url, {**_scores(world, 1), "action": "submit"}).status_code == 423
+    assert _save(client, world, next(iter(_scores(world))), 1).status_code == 423
     assert not Review.objects.exists()
 
 

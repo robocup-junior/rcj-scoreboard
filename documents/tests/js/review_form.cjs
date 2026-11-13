@@ -1,0 +1,93 @@
+// Runs the shipped static/js/review_form.js (buildSend, statusText) with PortalForm.createAutosave
+// against a fake fetch: retries with backoff, network errors, auth, 409 and independent items.
+const path = require('node:path');
+const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/portal_form.js'));
+const {buildSend, statusText} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
+
+function make(replies) {
+  const calls = [];
+  const timers = [];
+  const states = [];
+  const refused = [];
+  const fetch = (url, init) => {
+    calls.push({url, body: JSON.parse(init.body), csrf: init.headers['X-CSRFToken']});
+    const r = replies.shift();
+    if (r === 'network') return Promise.reject(new TypeError('offline'));
+    return Promise.resolve({status: r.status, json: () => Promise.resolve(r.data || {})});
+  };
+  const saver = createAutosave({
+    send: buildSend({fetch, url: '/save/', csrf: () => 'tok'}),
+    getDelay: () => 1,
+    setTimer: (fn, ms) => { timers.push({fn, ms}); return timers.length - 1; },
+    clearTimer: id => { if (timers[id]) timers[id].fn = null; },
+    on: {state: s => states.push(statusText(s)), refused: m => refused.push(m)},
+  });
+  return {calls, timers, states, refused, saver};
+}
+const ok = {status: 200, data: {saved: true, scored: 1, total: 2}};
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+(async () => {
+  const out = {};
+
+  // (a) 500 then 200: retried after the delay, the wait doubling, status failed then saved.
+  let t = make([{status: 500}, {status: 500}, ok]);
+  t.saver.init('q:7', null, '');
+  await t.saver.change('q:7', 4, true);
+  out.firstBody = t.calls[0].body;
+  out.csrf = t.calls[0].csrf;
+  out.wait1 = t.timers[t.timers.length - 1].ms;
+  out.afterFirst = t.states[t.states.length - 1];
+  t.timers[t.timers.length - 1].fn();
+  await tick();
+  out.wait2 = t.timers[t.timers.length - 1].ms;
+  t.timers[t.timers.length - 1].fn();
+  await tick();
+  out.calls500 = t.calls.length;
+  out.afterRecover = t.states[t.states.length - 1];
+  out.retriedValue = t.calls[2].body.value;
+
+  // (b) a network error keeps the value and retries.
+  t = make(['network', ok]);
+  t.saver.init('c:overall', '', '');
+  await t.saver.change('c:overall', 'good work', true);
+  out.networkState = t.states[t.states.length - 1];
+  t.timers[t.timers.length - 1].fn();
+  await tick();
+  out.networkBody = t.calls[1].body;
+  out.networkRecovered = t.states[t.states.length - 1];
+
+  // (c) 401 / 403 -> auth.
+  t = make([{status: 403}, {status: 401}]);
+  t.saver.init('q:1', null, '');
+  await t.saver.change('q:1', 2, true);
+  out.auth403 = t.states[t.states.length - 1];
+  t.timers[t.timers.length - 1].fn();
+  await tick();
+  out.auth401 = t.states[t.states.length - 1];
+
+  // (d) 409 -> refused with the server's message, nothing more is sent.
+  t = make([{status: 409, data: {error: 'This review was submitted. Ask an organiser to reopen it.'}}, ok]);
+  t.saver.init('q:1', null, '');
+  await t.saver.change('q:1', 2, true);
+  await t.saver.change('q:1', 3, true);
+  out.refused = t.refused;
+  out.sentAfterRefusal = t.calls.length;
+
+  // 400: the answer is refused and not sent again until it changes.
+  t = make([{status: 400, data: {error: 'Score must be between 1 and 6.'}}, ok]);
+  t.saver.init('q:1', null, '');
+  await t.saver.change('q:1', 9, true);
+  await t.saver.flush('q:1');
+  out.rejectedCalls = t.calls.length;
+  out.rejectedState = t.states[t.states.length - 1];
+
+  // (e) two items save independently; empty score is sent as null.
+  t = make([ok, ok]);
+  t.saver.init('q:1', 3, '');
+  t.saver.init('c:12', '', '');
+  await Promise.all([t.saver.change('q:1', null, true), t.saver.change('c:12', 'note', true)]);
+  out.independent = t.calls.map(c => c.body);
+
+  console.log(JSON.stringify(out));
+})();

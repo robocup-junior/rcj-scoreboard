@@ -664,6 +664,8 @@ EXCEPTIONS: dict[str, Rule] = {
     "documents:review_queue": _DOCS,
     "documents:review_team": _DOCS,
     "documents:review_file": _DOCS,
+    "documents:review_save": _DOCS,
+    "documents:review_submit": _DOCS,
     "documents:my_reviews": Rule(
         lambda c, w: c.reviewer_rows or c.soccer_reviewer_rows,
         "the caller has a reviewer row in this tournament (404 for everyone else, hosts too)",
