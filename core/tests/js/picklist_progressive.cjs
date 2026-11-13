@@ -45,7 +45,7 @@ const btn = new Element(); btn.hidden = true;
 const panel = new Element(), apply = new Element(), pop = new Element({'data-label': 'Teams'});
 const form = {submissions: [], requestSubmit() { this.submissions.push(list.picklist.values()); }};
 pop.nodes = {'[data-pl-pop-btn]': btn, '[data-pl-pop-panel]': panel, '[data-picklist]': list, '[data-pl-apply]': apply};
-pop.closest = k => k === 'form' ? form : null;
+pop.closest = k => k === 'form' ? form : k === '[data-pl-popover]' ? pop : null;
 pop.contains = el => [btn, panel, list, apply].includes(el);
 const document = new Element(); document.readyState = 'complete';
 document.querySelectorAll = k => k === '[data-picklist]' ? [list] : k === '[data-pl-popover]' ? [pop] : [];
@@ -66,6 +66,6 @@ search.value = 'gamma'; search.emit('input'); result.teamSearch = rows.map(r => 
 search.value = 'rescue'; search.emit('input'); result.leagueSearch = rows.map(r => r.hidden);
 search.value = ''; search.emit('input');
 boxes[0].checked = true; list.emit('change', {target: boxes[0]});
-pop.emit('keydown', {key: 'Escape'});
+document.emit('keydown', {key: 'Escape', target: pop}); // the shipped handler is delegated on document
 result.changedSubmissions = form.submissions.length; result.postedValues = form.submissions[0];
 console.log(JSON.stringify(result));
