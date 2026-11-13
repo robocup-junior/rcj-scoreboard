@@ -288,13 +288,26 @@ def used_by(checklist: InspectionChecklist) -> list[str]:
 
 
 @transaction.atomic
-def archive_checklist(checklist: InspectionChecklist, replacement=None) -> int:
+def archive_checklist(
+    checklist: InspectionChecklist, replacement=None, *, no_inspections: bool = False
+) -> int:
     """Delete ``checklist`` from the lists (its versions stay for the records). Points that use
-    it switch to ``replacement`` first; returns how many. Raises ``ValueError`` when points use
-    it and there is no replacement."""
-    points = list(InspectionPoint.objects.filter(checklist=checklist))
-    if points and replacement is None:
+    it switch to ``replacement`` first, or, with ``no_inspections``, are removed the way the
+    setup page's "No inspections" choice removes them (a point with records is switched off and
+    keeps them); returns how many leagues switched. Raises ``ValueError`` when points use it
+    and there is neither."""
+    from soccer.inspection_points import remove_point
+
+    points = list(InspectionPoint.objects.filter(checklist=checklist).select_related("league"))
+    if points and replacement is None and not no_inspections:
         raise ValueError("Pick the checklist these leagues switch to.")
+    if no_inspections:
+        for point in points:
+            if point.active:
+                remove_point(point)
+        checklist.archived = True
+        checklist.save(update_fields=["archived"])
+        return len({p.league_id for p in points if p.active})
     for point in points:
         point.checklist = replacement
         point.save(update_fields=["checklist"])

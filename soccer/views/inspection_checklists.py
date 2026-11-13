@@ -279,7 +279,8 @@ class ChecklistDeleteView(_Base):
         self.require_change(checklist)
         replacement = None
         raw = request.POST.get("replacement", "")
-        if raw:
+        no_inspections = raw == "none"
+        if raw and not no_inspections:
             replacement = get_object_or_404(
                 InspectionChecklist,
                 pk=int(raw) if raw.isdigit() else 0,
@@ -287,11 +288,15 @@ class ChecklistDeleteView(_Base):
                 archived=False,
             )
         try:
-            switched = lists.archive_checklist(checklist, replacement)
+            switched = lists.archive_checklist(
+                checklist, replacement, no_inspections=no_inspections
+            )
         except ValueError as exc:
             return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
         text = f"Deleted {checklist.name}."
-        if switched:
+        if switched and no_inspections:
+            text += f" {switched} league{'s' if switched != 1 else ''} now have No inspections."
+        elif switched:
             text += f" {switched} league{'s' if switched != 1 else ''} now use {replacement}."
         messages.success(request, text)
         return redirect(self.list_url())
