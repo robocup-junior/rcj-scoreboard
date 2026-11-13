@@ -2,6 +2,7 @@
 
 import datetime
 import re
+from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
@@ -87,7 +88,7 @@ def test_a_row_has_an_edit_button_to_the_existing_item_page_and_a_date_field(
     edit = reverse(
         "documents:settings", kwargs={"slug": tournament.slug, "abbrev": "SE", "pk": poster.pk}
     )
-    assert f'href="{edit}">Edit</a>' in html
+    assert f'href="{edit}?next={quote(hub_url)}">Edit</a>' in html
     assert ">Settings</a>" not in html
     assert 'type="date" name="date"' in html and '<option value="">No deadline' not in html
     assert "No deadline &middot; tick the row and use the bar above" in html

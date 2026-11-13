@@ -1,6 +1,7 @@
 """The pages of one document: settings, files, delete, reset, results and the team import."""
 
 import json
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import transaction
@@ -14,6 +15,7 @@ from django.views.generic import TemplateView, View
 from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, Team
+from core.nav import safe_next_url
 from core.roles import Cap
 from documents.blocks import (
     CABINET_LINK_RE,
@@ -34,7 +36,7 @@ from documents.models import (
 from documents.rubric import PostedRubric, points_line, rubric_seed, sync_review_blocks
 from documents.scope import leagues_for
 from documents.scoring import document_max_points
-from documents.tabs import document_tabs, editor_tab, settings_path
+from documents.tabs import TOURNAMENT_BASE, document_tabs, editor_tab, settings_path
 from documents.types import PARTS, update_from_template
 
 PART_NAMES = {"general": "general settings", "blocks": "blocks", "rubric": "rubric"}
@@ -142,7 +144,7 @@ class DocumentScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
 class ItemSettingsView(DocumentScopedMixin, TemplateView):
     """One document of one league: settings, team-facing questions and rubric points."""
 
-    template_name = "documents/settings.html"
+    template_name = "documents/editor.html"
 
     def get(self, request, *args, **kwargs):
         form = DocumentForm(instance=self.config, tournament=self.tournament)
@@ -159,7 +161,7 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
                 if rubric.present:
                     sync_review_blocks(saved, rubric.payload)
             messages.success(request, "Document saved.")
-            return self._redirect()
+            return redirect(self.return_url())
         return render(request, self.template_name, self._context(form, rubric), status=400)
 
     @locks_tournament
@@ -172,10 +174,20 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             return self._redirect()
         return self._save(request)
 
+    def return_url(self):
+        """Where Save and Cancel go: the page the editor was opened from, else the hub."""
+        hub = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
+        sport = self.request.GET.get("sport")
+        return safe_next_url(self.request) or (f"{hub}?sport={sport}" if sport else hub)
+
     def _redirect(self):
+        """Back to this editor (after "Update from template"), on the same tab, keeping ``next``."""
         url = settings_path(self.tournament, self.config)
         tab = editor_tab(self.request.GET.get("tab"))
-        return redirect(url if tab == "general" else f"{url}?tab={tab}")
+        query = {"tab": tab} if tab != "general" else {}
+        if next_url := safe_next_url(self.request):
+            query["next"] = next_url
+        return redirect(f"{url}?{urlencode(query)}" if query else url)
 
     def _context(self, form, rubric=None):
         config = self.config
@@ -187,8 +199,16 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             rubric_errors=rubric.errors if rubric else (),
         )
         ctx = {
+            "is_document": True,
+            "base_template": TOURNAMENT_BASE,
+            "editor_name": config.name,
+            "heading": f"{config.name} \u00b7 {self.league.abbrev}",
+            "blocks_field": "blocks_json",
+            "blocks_auto_id": form["blocks_json"].auto_id,
+            "next_url": safe_next_url(self.request),
+            "cancel_url": self.return_url(),
             "tab": tab,
-            "tabs": document_tabs(config, self.tournament, tab),
+            "editor_tabs": document_tabs(config, self.tournament, tab),
             "tabs_label": "Document editor",
             "tournament": self.tournament,
             "league": self.league,

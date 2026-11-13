@@ -4,6 +4,10 @@ from django.urls import reverse
 
 from core.ui import tab_list
 
+#: The frame of the editor page: a tournament's, or (outside one) the site's.
+TOURNAMENT_BASE = "tournament/_base_tournament.html"
+SITE_BASE = "documents/_site_frame.html"
+
 
 def editor_tab(requested, *, form=None, blocks_field="", rubric_errors=()):
     """The tab an editor opens on: the first one with an error after a failed save, else the one

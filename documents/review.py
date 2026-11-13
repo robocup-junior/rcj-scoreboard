@@ -19,6 +19,7 @@ from django.views.generic import TemplateView, View
 from core.archive import locks_tournament
 from core.mixins import LeagueScopedMixin, RoleRequiredMixin, TournamentScopedMixin
 from core.models import Team
+from core.nav import append_next
 from core.roles import Cap
 from documents.blocks import render_blocks
 from documents.conflicts import conflict_reasons, is_conflicted
@@ -174,7 +175,10 @@ class ReviewQueueView(_ReviewerOrHostRequiredMixin, TemplateView):
                 "league": self.league,
                 "document": self.config,
                 "rows": rows,
-                "rubric_url": settings_path(self.tournament, self.config) + "?tab=rubric",
+                "rubric_url": append_next(
+                    settings_path(self.tournament, self.config) + "?tab=rubric",
+                    request.get_full_path(),
+                ),
                 "is_host": is_host,
                 "assigned_block_titles": assigned_block_titles,
             },

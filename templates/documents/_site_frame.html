@@ -1,0 +1,11 @@
+{# The frame of a page outside any tournament that uses the tournament blocks (tournament_heading, tournament_content): the site template editor. #}
+{% extends "base.html" %}
+
+{% block title %}{% block page_title %}{% endblock %}RCJ Scoreboard{% endblock %}
+
+{% block content %}
+<div class="main-head"><div><h1>{% block tournament_heading %}{% endblock %}</h1></div></div>
+<div class="page">
+  {% block tournament_content %}{% endblock %}
+</div>
+{% endblock %}

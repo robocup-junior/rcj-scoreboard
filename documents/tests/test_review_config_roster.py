@@ -183,7 +183,7 @@ def test_one_post_saves_settings_blocks_and_rubric(client):
     assert (question.title, question.scale_least, question.scale_most) == ("Clarity", 1, 6)
 
 
-def test_a_save_stays_on_the_tab_it_was_made_on(client):
+def test_a_save_returns_to_the_hub_when_nothing_sent_the_host(client):
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     _, url, data = _editor(tournament, league)
@@ -192,7 +192,7 @@ def test_a_save_stays_on_the_tab_it_was_made_on(client):
     resp = client.post(url + "?tab=rubric", data | {"rubric_json": json.dumps(_valid_payload())})
 
     assert resp.status_code == 302
-    assert resp["Location"] == url + "?tab=rubric"
+    assert resp["Location"] == reverse("documents:hub", kwargs={"slug": tournament.slug})
 
 
 def test_a_post_without_rubric_json_leaves_the_rubric_alone(client):
