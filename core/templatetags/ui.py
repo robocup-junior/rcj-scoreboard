@@ -74,6 +74,7 @@ class _CardNode(template.Node):
                 "id": options.get("id", ""),
                 "collapsible": bool(options.get("collapsible", False)),
                 "collapsed": bool(options.get("collapsed", False)),
+                "remember": bool(options.get("remember", False)) and bool(options.get("id")),
                 "flush": bool(options.get("flush", False)),
                 "muted": bool(options.get("muted", False)),
                 "pills": mark_safe(slots.get("pills", "")),
@@ -83,13 +84,23 @@ class _CardNode(template.Node):
         )
 
 
-_CARD_OPTIONS = ("title", "subtitle", "count", "id", "collapsible", "collapsed", "flush", "muted")
+_CARD_OPTIONS = (
+    "title",
+    "subtitle",
+    "count",
+    "id",
+    "collapsible",
+    "collapsed",
+    "remember",
+    "flush",
+    "muted",
+)
 
 
 @register.tag
 def card(parser, token):
-    """``{% card title=… subtitle=… count=… id=… collapsible=False collapsed=False flush=False
-    muted=False %}…{% endcard %}``; ``{% card_pills %}`` and ``{% card_actions %}`` blocks inside
+    """``{% card title=… subtitle=… count=… id=… collapsible=False collapsed=False remember=False
+    flush=False muted=False %}…{% endcard %}``; ``{% card_pills %}`` and ``{% card_actions %}`` blocks inside
     fill the header (anywhere in the body, also inside ``{% if %}``)."""
     bits = token.split_contents()[1:]
     options = {}
