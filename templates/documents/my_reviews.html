@@ -11,7 +11,6 @@
       {% empty %}
         <p class="muted">No documents are on in this league.</p>
       {% endfor %}
-      {% if group.league.league_type == "soccer" %}<p><a class="btn btn-sm" href="{% url 'soccer:award_scores' slug=tournament.slug abbrev=group.league.abbrev %}">Interview, sportsmanship and community scores</a></p>{% endif %}
   {% endcard %}
 {% endfor %}
 {% endblock %}

@@ -132,6 +132,9 @@ EXPECTED_GATES = {
         "tournament:referee_plan_settings",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {},
+    "CapabilityRequiredMixin(DOCS_REVIEW; sport=soccer)": {
+        "soccer:award_landing",
+    },
     "CapabilityRequiredMixin(DOCS_REVIEW)": {
         "soccer:award_scores",
     },

@@ -12,7 +12,12 @@ from django.views.generic import TemplateView, View
 
 from core.archive import lock_tournament, locks_tournament
 from core.audit import audit_context
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    PublicOrMemberMixin,
+    TournamentScopedMixin,
+)
 from core.models import League
 from core.roles import Cap
 from documents.conflicts import conflict_reasons
@@ -360,3 +365,31 @@ class AwardGameplayOverrideView(AwardOverrideView):
     store_key = "gameplay_overrides"
     value_field = "points"
     value_word = "gameplay points"
+
+
+class AwardLandingView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateView):
+    """The Soccer sidebar's Award ranking: each soccer league's ranking and score entry,
+    linked where the caller may open them (the caps of those two views)."""
+
+    required_caps = Cap.DOCS_REVIEW
+    capability_sport = League.Type.SOCCER
+    template_name = "soccer/award_landing.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        disclosed = scoring_for(self.tournament)["disclosed"]
+        rows = []
+        for league in self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by(
+            "order", "name"
+        ):
+            caps = self.staff.caps(league)
+            rows.append(
+                {
+                    "league": league,
+                    "can_rank": disclosed or Cap.RANKING_VIEW_UNDISCLOSED in caps,
+                    "can_score": Cap.DOCS_REVIEW in caps,
+                }
+            )
+        ctx["rows"] = rows
+        ctx["disclosed"] = disclosed
+        return ctx

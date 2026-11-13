@@ -222,6 +222,7 @@ league_patterns = [
 
 urlpatterns = [
     path("soccer/", SportOverviewView.as_view(sport=League.Type.SOCCER), name="landing"),
+    path("soccer/award-ranking/", award_ranking.AwardLandingView.as_view(), name="award_landing"),
     path(
         "soccer/volunteers/",
         SoccerVolunteerListView.as_view(),
