@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load document_tags ui %}
+{% load document_tags ui tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -37,8 +37,7 @@
             <tr>
               <td>{{ row.team.name }}{% if row.conflict %} <span class="pill mute" title="{{ row.conflict|join:'; ' }}">Conflict of interest</span>{% endif %}</td>
               <td>
-                {% if row.submission.answers or row.submission.has_files %}<span class="pill accent">Has answers</span>
-                {% else %}<span class="pill mute">No submission</span>{% endif %}
+                {% timezone tournament.timezone %}{{ row.submission.submitted_at|date:"j M H:i" }}{% endtimezone %}{% if row.submission.late %} <span class="pill mute">Late</span>{% endif %}
               </td>
               <td>
                 {% if row.review.submitted_at %}<span class="pill ok">Submitted</span>

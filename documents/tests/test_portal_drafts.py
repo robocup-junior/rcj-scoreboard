@@ -1,0 +1,494 @@
+"""A team's answers are a draft until Submit: per-question autosave, the Submit version reviewers
+read, and the endpoints' gates."""
+
+import json
+from datetime import timedelta
+
+import pytest
+from auditlog.models import LogEntry
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import TournamentMembership
+from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
+from documents.forms import DocumentFileUploadForm
+from documents.models import Document, Submission, SubmissionFile
+from documents.scoring import compute_document_scores
+from documents.submissions import missing_documents, submission_rows
+from documents.submit import status_of
+from documents.tests.factories import (
+    DocumentFactory,
+    ReviewBlockFactory,
+    ReviewerFactory,
+    ReviewFactory,
+    ReviewQuestionFactory,
+    SubmissionFactory,
+    team_contact,
+    team_document_url,
+)
+
+pytestmark = pytest.mark.django_db
+
+BLOCKS = [
+    {
+        "block_id": "b1",
+        "title": "Robot",
+        "questions": [
+            {
+                "question_id": "q_text",
+                "type": "input",
+                "title": "Describe your robot",
+                "required": True,
+                "max_length": 40,
+            },
+            {
+                "question_id": "q_scale",
+                "type": "scale",
+                "title": "Confidence",
+                "required": True,
+                "scale": {"least": 1, "most": 5},
+            },
+        ],
+    },
+    {
+        "block_id": "b2",
+        "title": "Extras",
+        "questions": [
+            {"question_id": "q_url", "type": "url", "title": "Video link"},
+            {
+                "question_id": "q_pdf",
+                "type": "pdf",
+                "title": "Team description PDF",
+                "required": True,
+            },
+        ],
+    },
+]
+PDF = b"%PDF-1.4 fake"
+
+
+@pytest.fixture
+def team():
+    tournament = TournamentFactory(is_public=False)
+    team = TeamFactory(league=make_rescue_league(tournament), name="Alpha")
+    DocumentFactory(league=team.league, name="TDP", blocks=BLOCKS, requirement="required")
+    return team
+
+
+@pytest.fixture
+def config(team):
+    return Document.objects.get(league=team.league)
+
+
+@pytest.fixture
+def contact(client, team):
+    user = team_contact(team)
+    client.force_login(user)
+    return user
+
+
+def _url(team, name):
+    return team_document_url(team.league.tournament, team, None, name)
+
+
+def _post(client, team, name, payload=None):
+    return client.post(_url(team, name), json.dumps(payload or {}), content_type="application/json")
+
+
+def _save(client, team, question_id, value, base=""):
+    return _post(
+        client,
+        team,
+        "answer",
+        {"question_id": question_id, "value": value, "base_revision": base},
+    )
+
+
+def _upload(client, team, question_id="q_pdf", name="tdp.pdf", data=PDF, ctype="application/pdf"):
+    return client.post(
+        _url(team, "answer_file"),
+        {"question_id": question_id, "file": SimpleUploadedFile(name, data, content_type=ctype)},
+    )
+
+
+def _fill(client, team):
+    assert _save(client, team, "q_text", "<p>Fast robot</p>").status_code == 200
+    assert _save(client, team, "q_scale", 4).status_code == 200
+    assert _upload(client, team).status_code == 200
+
+
+def _submission(team):
+    return Submission.objects.get(team=team)
+
+
+def test_autosave_keeps_draft_without_required_answers(client, team, contact):
+    response = _save(client, team, "q_url", "https://example.org/v")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["conflict"] is False and body["current"] is None
+    assert body["revision"] and body["saved_at"]
+    submission = _submission(team)
+    assert submission.answers == {"q_url": "https://example.org/v"}
+    assert submission.submitted_at is None
+    # Blanking an answer removes it; the draft is not "invalid" for lacking required answers.
+    assert _save(client, team, "q_url", "  ", base=body["revision"]).status_code == 200
+    assert _submission(team).answers == {}
+
+
+def test_autosave_validates_only_the_shape_of_that_question(client, team, contact):
+    for question_id, value in (
+        ("q_text", "x" * 41),
+        ("q_scale", 9),
+        ("q_scale", "many"),
+        ("q_url", "javascript:alert(1)"),
+        ("q_pdf", "text"),
+        ("q_missing", "x"),
+    ):
+        response = _save(client, team, question_id, value)
+        assert response.status_code == 400, (question_id, value)
+        assert response.json()["error"]
+    assert _submission(team).answers == {}
+
+
+def test_autosave_creates_no_version(client, team, contact):
+    _fill(client, team)
+
+    submission = _submission(team)
+    assert submission.versions.count() == 0
+    assert submission.submitted_at is None
+    assert status_of(submission)["key"] == "draft"
+
+
+def test_submit_refuses_missing_required_and_lists_them(client, team, contact):
+    _save(client, team, "q_text", "<p>Fast robot</p>")
+
+    response = _post(client, team, "submit", {"share": False})
+
+    assert response.status_code == 400
+    assert response.json()["missing"] == [
+        {"question_id": "q_scale", "title": "Confidence", "block_title": "Robot"},
+        {"question_id": "q_pdf", "title": "Team description PDF", "block_title": "Extras"},
+    ]
+    submission = _submission(team)
+    assert submission.submitted_at is None and submission.versions.count() == 0
+
+
+def test_submit_creates_version_and_sets_submitted_at(client, team, contact):
+    _fill(client, team)
+
+    response = _post(client, team, "submit", {"share": True})
+
+    assert response.status_code == 200
+    body = response.json()
+    submission = _submission(team)
+    version = submission.versions.get()
+    assert body["version"] == version.pk and body["late"] is False
+    assert submission.submitted_at is not None and not submission.late
+    assert submission.public is True
+    assert version.answers == {"q_text": "<p>Fast robot</p>", "q_scale": 4}
+    assert [f["question_id"] for f in version.files] == ["q_pdf"]
+    assert version.saved_by is None
+    assert status_of(submission) == {"key": "submitted", "answered": 3, "required": 3, "total": 4}
+    # A second click on the same draft adds no version.
+    assert _post(client, team, "submit", {}).status_code == 200
+    assert submission.versions.count() == 1
+
+
+def test_a_blank_form_is_not_submitted(client, team, config, contact):
+    config.blocks = [{"block_id": "b", "title": "B", "questions": [BLOCKS[1]["questions"][0]]}]
+    config.save()
+
+    response = _post(client, team, "submit", {})
+
+    assert response.status_code == 400 and response.json()["error"]
+    assert not Submission.objects.filter(team=team, submitted_at__isnull=False).exists()
+
+
+def test_edit_after_submit_is_changes_not_submitted(client, team, contact):
+    _fill(client, team)
+    _post(client, team, "submit", {})
+    first = _submission(team)
+    submitted_at = first.submitted_at
+
+    _save(client, team, "q_scale", 2)
+
+    submission = _submission(team)
+    assert status_of(submission)["key"] == "changed"
+    assert submission.versions.count() == 1 and submission.submitted_at == submitted_at
+    assert submission.versions.get().answers["q_scale"] == 4  # the kept version is untouched
+
+    assert _post(client, team, "submit", {}).status_code == 200
+    submission = _submission(team)
+    assert submission.versions.count() == 2 and submission.submitted_at > submitted_at
+    assert status_of(submission)["key"] == "submitted"
+
+
+def test_a_replaced_file_is_changes_and_the_submitted_one_stays(client, team, contact):
+    _fill(client, team)
+    _post(client, team, "submit", {})
+    kept = _submission(team).versions.get().files[0]
+
+    assert _upload(client, team, name="new.pdf", data=PDF + b" more").status_code == 200
+
+    submission = _submission(team)
+    assert status_of(submission)["key"] == "changed"
+    assert submission.files.get().original_name == "new.pdf"
+    assert submission.versions.get().files[0] == kept
+    from django.core.files.storage import default_storage
+
+    assert default_storage.exists(kept["name"])
+
+
+def _host(tournament):
+    user = UserFactory()
+    TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
+    return user
+
+
+def test_review_reads_last_submitted_version(client, team, config, contact):
+    _fill(client, team)
+    _post(client, team, "submit", {})
+    _save(client, team, "q_text", "<p>DRAFT-ONLY</p>")
+    assert _upload(client, team, name="draft.pdf", data=PDF + b"!").status_code == 200
+    host = _host(team.league.tournament)
+    client.force_login(host)
+    kwargs = {
+        "slug": team.league.tournament.slug,
+        "abbrev": team.league.abbrev,
+        "pk": config.pk,
+    }
+
+    page = client.get(reverse("documents:review_team", kwargs={**kwargs, "team_pk": team.pk}))
+
+    html = page.content.decode()
+    assert "Fast robot" in html and "DRAFT-ONLY" not in html
+    assert "tdp.pdf" in html and "draft.pdf" not in html
+    file_url = reverse(
+        "documents:review_file", kwargs={**kwargs, "team_pk": team.pk, "question_id": "q_pdf"}
+    )
+    served = client.get(file_url)
+    assert served.status_code == 200 and b"".join(served.streaming_content) == PDF
+    # The queue lists the team because of its submission.
+    queue = client.get(reverse("documents:review_queue", kwargs=kwargs))
+    assert "Alpha" in queue.content.decode()
+
+
+def test_a_draft_only_team_is_not_in_the_queue_nor_its_files_served(client, team, config, contact):
+    _upload(client, team)
+    _save(client, team, "q_text", "<p>DRAFT-ONLY</p>")
+    client.force_login(_host(team.league.tournament))
+    kwargs = {
+        "slug": team.league.tournament.slug,
+        "abbrev": team.league.abbrev,
+        "pk": config.pk,
+    }
+
+    queue = client.get(reverse("documents:review_queue", kwargs=kwargs))
+    served = client.get(
+        reverse(
+            "documents:review_file",
+            kwargs={**kwargs, "team_pk": team.pk, "question_id": "q_pdf"},
+        )
+    )
+    review = client.get(reverse("documents:review_team", kwargs={**kwargs, "team_pk": team.pk}))
+
+    assert "Alpha" not in queue.content.decode()
+    assert served.status_code == 404
+    assert "DRAFT-ONLY" not in review.content.decode()
+
+
+def test_score_and_status_ignore_drafts(client, team, config, contact):
+    other = TeamFactory(league=team.league, name="Bravo")
+    config.counts_toward_ranking = True
+    config.ranking_weight = 100
+    config.save()
+    block = ReviewBlockFactory(league=team.league, document=config, weight=1)
+    question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
+    reviewer = ReviewerFactory(league=team.league)
+    # Alpha submits; Bravo only has a draft that a reviewer nevertheless scored.
+    _fill(client, team)
+    _post(client, team, "submit", {})
+    submission = _submission(team)
+    drafting = SubmissionFactory(team=other, document=config, answers={"q_text": "<p>x</p>"})
+    for scored in (submission, drafting):
+        ReviewFactory(
+            submission=scored,
+            reviewer=reviewer.user,
+            scores={str(question.id): 10},
+            submitted_at=timezone.now(),
+        )
+
+    scores = compute_document_scores(config)
+    rows = {r.team.name: r for r in submission_rows(team.league.tournament, [team.league])}
+
+    assert scores[team.pk]["reviewed"] is True and scores[other.pk]["reviewed"] is False
+    assert scores[other.pk]["score"] == 0
+    assert rows["Alpha"].status == "reviewed" and rows["Bravo"].status == "missing"
+    assert rows["Bravo"].handed_in_at is None
+    missing = missing_documents(team.league.tournament)
+    assert missing[other.pk] == [config.name] and missing[team.pk] == []
+
+
+def test_concurrent_saves_keep_other_questions(client, team, contact):
+    other_contact = team_contact(team, kind="member")
+    second = client.__class__()
+    second.force_login(other_contact)
+
+    # Both tabs opened the page before either saved: each one's base revision is empty.
+    assert _save(client, team, "q_text", "<p>One</p>").status_code == 200
+    assert _save(second, team, "q_url", "https://example.org/b").status_code == 200
+    assert _save(client, team, "q_scale", 3).status_code == 200
+
+    assert _submission(team).answers == {
+        "q_text": "<p>One</p>",
+        "q_url": "https://example.org/b",
+        "q_scale": 3,
+    }
+
+
+def test_same_question_conflict_reports_current_value(client, team, contact):
+    second = client.__class__()
+    second.force_login(team_contact(team, kind="member"))
+    first = _save(client, team, "q_text", "<p>A</p>").json()
+
+    # The other tab still holds the empty revision: its save wins and says it replaced A's.
+    later = _save(second, team, "q_text", "<p>B</p>").json()
+
+    assert later["conflict"] is True and later["current"] == "<p>A</p>"
+    assert _submission(team).answers["q_text"] == "<p>B</p>"
+    # The first tab saves again on its old revision: it sees B's answer.
+    again = _save(client, team, "q_text", "<p>C</p>", base=first["revision"]).json()
+    assert again["conflict"] is True and again["current"] == "<p>B</p>"
+    # Saving on the current revision, or the same value again, is no conflict.
+    fresh = _save(client, team, "q_text", "<p>D</p>", base=again["revision"]).json()
+    assert fresh["conflict"] is False and fresh["current"] is None
+    same = _save(second, team, "q_text", "<p>D</p>").json()
+    assert same["conflict"] is False
+
+
+def test_save_after_closed_deadline_is_refused(client, team, config, contact):
+    _save(client, team, "q_text", "<p>Before</p>")
+    config.default_deadline = timezone.now() - timedelta(minutes=1)
+    config.late_policy = Document.LatePolicy.CLOSED
+    config.save()
+
+    for response in (
+        _save(client, team, "q_text", "<p>After</p>"),
+        _upload(client, team),
+        _post(client, team, "submit", {}),
+        _post(client, team, "answer_file_remove", {"question_id": "q_pdf"}),
+    ):
+        assert response.status_code == 409
+        assert "deadline" in response.json()["error"]
+    submission = _submission(team)
+    assert submission.answers == {"q_text": "<p>Before</p>"}
+    assert not submission.files.exists() and submission.versions.count() == 0
+    page = client.get(_url(team, "document")).content.decode()
+    assert "Submissions closed on" in page and "<textarea" not in page
+
+
+def test_a_team_switched_off_is_refused(client, team, config, contact):
+    Submission.objects.create(team=team, document=config, enabled=False)
+
+    response = _save(client, team, "q_text", "<p>x</p>")
+
+    assert response.status_code == 409 and "not open" in response.json()["error"]
+
+
+def test_accept_late_submit_marks_late_with_penalty(client, team, config, contact):
+    _fill(client, team)
+    config.default_deadline = timezone.now() - timedelta(hours=1)
+    config.late_policy = Document.LatePolicy.ACCEPT_LATE
+    config.late_penalty_percent = 20
+    config.save()
+
+    response = _post(client, team, "submit", {})
+
+    assert response.status_code == 200 and response.json()["late"] is True
+    submission = _submission(team)
+    assert submission.late and submission.penalty_percent == 20
+    assert submission.versions.get().late is True
+    assert status_of(submission)["key"] == "late"
+
+
+def test_upload_rejects_wrong_format_and_size(client, team, contact, monkeypatch):
+    wrong = _upload(client, team, name="notes.txt", data=b"hello", ctype="text/plain")
+    assert wrong.status_code == 400 and "extension" in wrong.json()["error"]
+
+    monkeypatch.setattr(DocumentFileUploadForm, "MAX_PDF_BYTES", 8)
+    big = _upload(client, team)
+    assert big.status_code == 400 and "too large" in big.json()["error"]
+
+    not_a_file = _upload(client, team, question_id="q_text")
+    assert not_a_file.status_code == 400
+    assert not SubmissionFile.objects.exists()
+
+
+def test_a_file_can_be_replaced_removed_and_downloaded_by_the_team(client, team, contact):
+    first = _upload(client, team).json()
+    assert first["name"] == "tdp.pdf" and first["size"] == len(PDF) and first["url"]
+    assert b"".join(client.get(first["url"]).streaming_content) == PDF
+
+    replaced = _upload(client, team, name="v2.pdf", data=PDF + b"2").json()
+    assert replaced["name"] == "v2.pdf" and SubmissionFile.objects.count() == 1
+
+    removed = _post(client, team, "answer_file_remove", {"question_id": "q_pdf"})
+    assert removed.status_code == 200 and removed.json()["revision"]
+    assert not SubmissionFile.objects.exists()
+    assert client.get(first["url"]).status_code == 404
+
+
+def test_the_page_shows_the_draft_and_has_no_form_post(client, team, contact):
+    _save(client, team, "q_text", "<p>Fast robot</p>")
+
+    page = client.get(_url(team, "document"))
+
+    assert page.status_code == 200 and "Fast robot" in page.content.decode()
+    assert "multipart/form-data" not in page.content.decode()
+    assert client.post(_url(team, "document"), {"q_text": "x"}).status_code == 405
+
+
+def test_contact_of_other_team_gets_404_on_endpoints(client, team, contact):
+    stranger = TeamFactory(league=team.league, name="Other")
+    pages = {
+        name: _url(stranger, name)
+        for name in ("answer", "answer_file", "answer_file_remove", "submit")
+    }
+
+    for name, url in pages.items():
+        response = client.post(url, "{}", content_type="application/json")
+        assert response.status_code == 404, name
+    assert client.get(pages["answer_file"] + "?question_id=q_pdf").status_code == 404
+    assert not Submission.objects.filter(team=stranger).exists()
+    # A visitor who is not signed in is sent to sign in, before any lookup.
+    client.logout()
+    for name, url in pages.items():
+        assert client.post(url, "{}", content_type="application/json").status_code == 302, name
+
+
+def test_view_as_team_save_is_audited_as_staff(client, team):
+    host = _host(team.league.tournament)
+    client.force_login(host)
+
+    assert _save(client, team, "q_text", "<p>Fast robot</p>").status_code == 200
+    assert _save(client, team, "q_scale", 4).status_code == 200
+    assert _upload(client, team).status_code == 200
+    assert _post(client, team, "submit", {}).status_code == 200
+
+    entries = LogEntry.objects.filter(additional_data__as_team=True)
+    assert entries.exists()
+    for entry in entries:
+        assert entry.actor == host
+        assert entry.additional_data["team"] == team.pk
+        assert entry.additional_data["source"] == "portal"
+    assert _submission(team).versions.get().saved_by == host
+
+
+def test_a_contacts_save_is_not_marked_as_team(client, team, contact):
+    _save(client, team, "q_text", "<p>x</p>")
+
+    assert not LogEntry.objects.filter(additional_data__as_team=True).exists()
+    entry = LogEntry.objects.filter(additional_data__source="portal").first()
+    assert entry is not None and entry.actor == contact

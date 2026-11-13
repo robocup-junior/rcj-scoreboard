@@ -46,7 +46,8 @@ pytestmark = pytest.mark.django_db
 
 
 def _document_for(team, **kwargs):
-    """A saved Submission for `team`."""
+    """A submitted Submission for `team`."""
+    kwargs.setdefault("submitted_at", timezone.now())
     return SubmissionFactory(team=team, **kwargs)
 
 

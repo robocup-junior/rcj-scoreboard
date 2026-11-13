@@ -62,17 +62,18 @@ def choice_options(question, team=None):
     return list(options)
 
 
-def render_blocks(config, submission, version=None, *, errors=None, answers=None):
+def render_blocks(config, submission, version=None):
     """``config``'s blocks with a hand-in's answers and files on each question, for the pages
-    that show or edit it (a template cannot index a dict by a variable key). ``version`` shows
-    one kept ``SubmissionVersion`` instead of the live answers; its files point at the live row
-    of the same question, which is what the review download URL takes. ``answers`` stands in for
-    the live answers and ``errors`` (question id to messages) marks questions: a rejected POST
-    is shown again with what the team typed."""
-    live = {f.question_id: f for f in submission.files.all()} if submission.pk else {}
-    if answers is None:
-        answers = version.answers if version is not None else submission.answers
-    errors = errors or {}
+    that show it (a template cannot index a dict by a variable key). Without ``version`` it is
+    the live draft (the team's own page); with one it is that kept ``SubmissionVersion``, what
+    reviewers see. A draft question also carries its ``revision``, the token a save sends back
+    as ``base_revision``."""
+    live = (
+        {f.question_id: f for f in submission.files.all()}
+        if version is None and submission.pk
+        else {}
+    )
+    answers = version.answers if version is not None else submission.answers
     blocks = []
     for block in config.blocks or []:
         questions = []
@@ -82,16 +83,12 @@ def render_blocks(config, submission, version=None, *, errors=None, answers=None
                 file = live.get(qid)
             else:
                 kept = version.file_for(qid)
-                file = (
-                    {"pk": live[qid].pk, "original_name": kept["original_name"]}
-                    if kept and qid in live
-                    else None
-                )
+                file = {"original_name": kept["original_name"]} if kept else None
             entry = {
                 **question,
                 "answer": answers.get(qid, ""),
                 "file": file,
-                "errors": errors.get(qid) or [],
+                "revision": submission.answer_revisions.get(qid, ""),
             }
             if question.get("type") == "choice":
                 entry["options"] = choice_options(question, submission.team)

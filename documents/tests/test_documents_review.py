@@ -8,6 +8,7 @@ from auditlog.models import LogEntry
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import NoReverseMatch, reverse
+from django.utils import timezone
 
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
@@ -35,8 +36,12 @@ def world():
     config, _ = seed_item(league, "tdp")
     team = TeamFactory(league=league, name="Alpha")
     document = Submission.objects.create(
-        team=team, document=config, answers={"electrical": "<p>x</p>"}
+        team=team,
+        document=config,
+        answers={"electrical": "<p>x</p>"},
+        submitted_at=timezone.now(),
     )
+    document.record_version()
     reviewer = UserFactory()
     StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
     sync_reviewer_rows(tournament)
@@ -197,7 +202,7 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client,
 
 def test_an_all_teams_assignment_leaves_conflicted_teams_out(client, world):
     other = TeamFactory(league=world["league"], name="Bravo")
-    Submission.objects.create(team=other, document=world["config"])
+    Submission.objects.create(team=other, document=world["config"], submitted_at=timezone.now())
     set_mentor(world["team"], world["reviewer"].email)
     client.force_login(world["reviewer"])
     html = client.get(_url(world, "queue")).content.decode()
@@ -436,7 +441,8 @@ def test_a_score_in_a_gap_between_ranges_is_refused(client, world):
 
 def test_conflicted_reviewer_file_url_is_refused(client, world):
     stored = SubmissionFileFactory(submission=world["document"], question_id="q")
-    url = _url(world, "file", team_pk=world["team"].pk, file_pk=stored.pk)
+    world["document"].record_version()
+    url = _url(world, "file", team_pk=world["team"].pk, question_id=stored.question_id)
     client.force_login(world["reviewer"])
     served = client.get(url)
     assert served.status_code == 200

@@ -81,7 +81,7 @@ def _submitted_reviews(document):
     authorized = set(
         Reviewer.objects.filter(league_id=document.league_id).values_list("user_id", flat=True)
     )
-    submissions = {s.team_id: s for s in document.submissions.all()}
+    submissions = {s.team_id: s for s in document.submissions.filter(submitted_at__isnull=False)}
     reviews = defaultdict(list)
     if submissions:
         for review in Review.objects.filter(

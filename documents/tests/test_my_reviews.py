@@ -3,6 +3,7 @@ entry; the Rescue overview's Documents tool stays with configurers."""
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -82,14 +83,18 @@ def test_a_league_without_documents_says_so(client):
     assert b"No documents are on in this league." in response.content
 
 
-def test_file_only_submission_is_not_shown_as_missing_in_the_queue(client, settings, tmp_path):
+def test_the_queue_lists_submitted_teams_and_not_drafts(client, settings, tmp_path):
     """File questions are stored as ``SubmissionFile`` rows, not in ``answers``: an upload-only
-    submission still counts on the per-document queue."""
+    submission still counts on the per-document queue. A team that only has a draft does not."""
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
     league = make_rescue_league(tournament)
     _team, document = _team_with_document(league, "Alpha")
     SubmissionFileFactory(submission=document)
+    document.submitted_at = timezone.now()
+    document.save()
+    document.record_version()
+    _team_with_document(league, "Drafty")  # a draft: never submitted
     client.force_login(_reviewer(league))
     queue_url = reverse(
         "documents:review_queue",
@@ -101,8 +106,8 @@ def test_file_only_submission_is_not_shown_as_missing_in_the_queue(client, setti
     )
 
     response = client.get(queue_url)
-    assert b"Has answers" in response.content
-    assert b"No submission" not in response.content
+    assert b"Alpha" in response.content
+    assert b"Drafty" not in response.content
 
 
 def test_access_private_tournament(client_for, client, tournament):

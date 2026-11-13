@@ -41,11 +41,18 @@ class DocumentFactory(factory.django.DjangoModelFactory):
 class SubmissionFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "documents.Submission"
+        skip_postgeneration_save = True
 
     team = factory.SubFactory("core.tests.factories.TeamFactory")
     document = factory.LazyAttribute(
         lambda o: DocumentFactory(league=o.team.league, requirement="off")
     )
+
+    @factory.post_generation
+    def submitted_version(self, create, extracted, **kwargs):
+        """A submitted row has the version Submit keeps, as the readers expect."""
+        if create and self.submitted_at and not self.versions.exists():
+            self.record_version(late=self.late, at=self.submitted_at)
 
 
 class SubmissionFileFactory(factory.django.DjangoModelFactory):

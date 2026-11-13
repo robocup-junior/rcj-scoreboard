@@ -8,7 +8,7 @@
               <div class="muted">{{ question.title }}</div>
               {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
                 {% if question.file %}
-                  <a href="{% review_url 'file' league team_pk=team.pk file_pk=question.file.pk %}{% if version %}?version={{ version.pk }}{% endif %}">{{ question.file.original_name }}</a>
+                  <a href="{% review_url 'file' league team_pk=team.pk question_id=question.question_id %}{% if version %}?version={{ version.pk }}{% endif %}">{{ question.file.original_name }}</a>
                 {% else %}
                   <span class="muted">No file uploaded.</span>
                 {% endif %}

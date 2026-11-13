@@ -526,8 +526,10 @@ def items_for_team(team, on=False):
 class Submission(models.Model):
     """One team's hand-in of one document: one row per (team, document). ``enabled`` and
     ``deadline`` (falling back to the document's) gate whether the team can still edit.
-    ``submitted_at``, ``late`` and ``penalty_percent`` are set when the team hands in after
-    the deadline (late hand-ins are accepted and marked); review scoring reads the penalty."""
+    ``answers`` and the ``files`` are the live draft; a Submit copies them into a
+    ``SubmissionVersion`` and sets ``submitted_at``. ``late`` and ``penalty_percent`` are set when
+    the team submits after the deadline (late hand-ins are accepted and marked); review scoring
+    reads the penalty."""
 
     team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="submissions")
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="submissions")
@@ -537,7 +539,13 @@ class Submission(models.Model):
     penalty_percent = models.PositiveSmallIntegerField(
         default=0, validators=[MaxValueValidator(100)]
     )
+    #: The live draft the team edits (per question, saved as it is typed). Reviewers, scores and
+    #: Status never read it: they read the newest ``SubmissionVersion``, written on Submit.
     answers = models.JSONField(default=dict)
+    #: ``{question_id: iso timestamp}`` of the last save of each question's draft answer (text
+    #: answers and file uploads): the revision a second editor compares against.
+    answer_revisions = models.JSONField(default=dict, blank=True)
+    #: Time of the last Submit; null = never submitted (missing).
     submitted_at = models.DateTimeField(null=True, blank=True)
     late = models.BooleanField(default=False)
 
@@ -570,7 +578,7 @@ class Submission(models.Model):
 
     def record_version(self, *, saved_by=None, late=False, at=None):
         """Keep the current answers and file list as a new ``SubmissionVersion`` (C-MAT-1).
-        Call it after a save with content; the files stay in storage while a version refers
+        Called on Submit; the files stay in storage while a version refers
         to them (see ``_delete_submission_file``)."""
         files = [
             {"question_id": f.question_id, "name": f.file.name, "original_name": f.original_name}
@@ -589,13 +597,29 @@ class Submission(models.Model):
         """The last version saved before the deadline (None when there is none)."""
         return self.versions.filter(late=False).order_by("-saved_at", "-pk").first()
 
+    def submitted_version(self):
+        """The newest version: what the team last submitted (None = never submitted). Reviews,
+        scores and Status read this, never ``answers``."""
+        return self.versions.first()
+
+    def has_unsubmitted_changes(self, version=None):
+        """Whether the live draft (answers and files) differs from the newest version. A draft
+        that was never submitted has no version to differ from: False."""
+        version = version or self.submitted_version()
+        if version is None:
+            return False
+        kept = {(f["question_id"], f["name"]) for f in version.files}
+        live = {(f.question_id, f.file.name) for f in self.files.all()}
+        return self.answers != version.answers or live != kept
+
 
 class SubmissionVersion(models.Model):
-    """One kept save of a team hand-in (C-MAT-1): the answers and the file list as saved, with
-    when, by whom (``saved_by`` is the staff member who saved it viewing as the team, None
-    when a team contact did) and whether it was after the deadline. ``files`` is ``[{"question_id", "name",
-    "original_name"}]``, ``name`` being the storage name. The newest row equals the live
-    document; the on-time version is the newest one that is not ``late``."""
+    """One submitted state of a team hand-in (C-MAT-1): the answers and the file list as
+    submitted, with when, by whom (``saved_by`` is the staff member who submitted it viewing as
+    the team, None when a team contact did) and whether it was after the deadline. ``files`` is
+    ``[{"question_id", "name", "original_name"}]``, ``name`` being the storage name. The newest
+    row is what the team last submitted (the live draft may differ); the on-time version is the
+    newest one that is not ``late``."""
 
     submission = models.ForeignKey(Submission, on_delete=models.CASCADE, related_name="versions")
     saved_at = models.DateTimeField()

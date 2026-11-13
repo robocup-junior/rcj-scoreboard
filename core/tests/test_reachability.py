@@ -91,6 +91,10 @@ UNLINKED: dict[str, str] = {
         "file download: linked from the review form's file questions once a submission "
         "answers one (templates/documents/_review_submission_blocks.html:11)"
     ),
+    "portal:answer_file": (
+        "file download: linked from the team's document page per uploaded file "
+        "(templates/portal/document.html:53)"
+    ),
     "portal:cabinet_file": (
         "file download: linked from the team's Cabinet page per file "
         "(templates/portal/cabinet.html:36)"

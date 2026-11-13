@@ -40,7 +40,7 @@ def _scored_document(league, name, weight, scores_by_team, *, counts=True, **fie
     reviewer = ReviewerFactory(league=league)
     for team, rating in scores_by_team.items():
         ReviewFactory(
-            submission=SubmissionFactory(team=team, document=document),
+            submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),
             reviewer=reviewer.user,
             scores={str(question.id): rating},
             submitted_at=timezone.now(),
@@ -113,7 +113,7 @@ def test_five_reviewers_trim_the_highest_and_lowest(league):
     )
     block = ReviewBlockFactory(league=league, document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
-    submission = SubmissionFactory(team=team, document=document)
+    submission = SubmissionFactory(team=team, document=document, submitted_at=timezone.now())
     ratings = [0, 2, 4, 6, 10]
     assert len(ratings) == MINIMUM_REVIEWER
     for rating in ratings:
@@ -136,7 +136,7 @@ def test_below_five_reviewers_the_plain_average_counts(league):
     )
     block = ReviewBlockFactory(league=league, document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
-    submission = SubmissionFactory(team=team, document=document)
+    submission = SubmissionFactory(team=team, document=document, submitted_at=timezone.now())
     for rating in (4, 6, 8):
         ReviewFactory(
             submission=submission,

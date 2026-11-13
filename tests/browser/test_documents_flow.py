@@ -1,6 +1,7 @@
 """Browser flow of the documents app: add a document from a template, hand it in as the team via
 View as team, then see it on the status page, the review queue and the Ranking tab."""
 
+import json
 import re
 
 from playwright.sync_api import expect
@@ -30,10 +31,17 @@ def test_add_from_template_hand_in_as_team_review_queue_and_ranking(host_page, s
     assert f"/team/{team.pk}/" in href
     page.goto(f"/t/{slug}/team/{team.pk}/documents/{document.pk}/")
     expect(page.get_by_text("You are viewing as Wolves")).to_be_visible()
-    page.locator('input[name="link"]').fill("https://youtu.be/abc")
-    page.get_by_role("button", name="Save").click()
+    # The page's own form is rebuilt in the portal redesign; until then the answer and the
+    # Submit go through the JSON endpoints the page will call.
+    token = next(c["value"] for c in page.context.cookies() if c["name"] == "csrftoken")
+    headers = {"X-CSRFToken": token, "Content-Type": "application/json"}
+    base = f"/t/{slug}/team/{team.pk}/documents/{document.pk}/"
+    body = json.dumps({"question_id": "link", "value": "https://youtu.be/abc"})
+    assert page.request.post(base + "answer/", data=body, headers=headers).ok
+    assert page.request.post(base + "submit/", data="{}", headers=headers).ok
     submission = Submission.objects.get(document=document, team=team)
     assert submission.answers == {"link": "https://youtu.be/abc"}
+    assert submission.versions.count() == 1
 
     # 3. The status page lists the hand-in, the review queue lists the team.
     page.goto(f"/t/{slug}/documents/status/")

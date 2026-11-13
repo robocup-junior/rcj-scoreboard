@@ -302,11 +302,14 @@ class ItemResultsView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateVi
         ctx = super().get_context_data(**kwargs)
         config = self._config()
         reached = config.league.teams.count()
-        documents = list(
-            Submission.objects.filter(document=config, submitted_at__isnull=False)
+        # What each team last submitted: the newest version, never its draft.
+        documents = [
+            (submission, submission.submitted_version().answers)
+            for submission in Submission.objects.filter(document=config, submitted_at__isnull=False)
             .select_related("team__league")
+            .prefetch_related("versions")
             .order_by("team__name")
-        )
+        ]
         questions = [
             q
             for block in config.blocks or []
@@ -316,8 +319,8 @@ class ItemResultsView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateVi
         tables = []
         for question in choice_questions(config):
             tally = {}
-            for document in documents:
-                for key in choice_keys(document.answers.get(question["question_id"])):
+            for _document, answers in documents:
+                for key in choice_keys(answers.get(question["question_id"])):
                     tally[key] = tally.get(key, 0) + 1
             labels = {o["key"]: o["label"] for o in question.get("options") or []}
             order = {o["key"]: i for i, o in enumerate(question.get("options") or [])}
@@ -337,10 +340,10 @@ class ItemResultsView(CapabilityRequiredMixin, TournamentScopedMixin, TemplateVi
                 row["percent"] = round(100 * row["votes"] / top) if top else 0
             tables.append({"question": question, "rows": rows})
         votes = []
-        for document in documents:
+        for document, submitted in documents:
             answers = []
             for question in questions:
-                value = document.answers.get(question["question_id"])
+                value = submitted.get(question["question_id"])
                 if question["type"] == "choice":
                     value = ", ".join(choice_labels(question, value))
                 elif question["type"] in DOCUMENT_FILE_QUESTION_TYPES:
