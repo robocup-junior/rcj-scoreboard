@@ -346,6 +346,7 @@ Every filtered list and every table behaves the same way:
 - **Bulk selection** uses a checkbox in the table header (`data-select-rows="<name>"`,
   `static/js/select_rows.js`) that ticks or unticks the visible rows and shows indeterminate
   when only some are ticked; no "Select all" button.
+- **Sortable columns** are `<table data-sortable id="…">` (`static/js/table_sort.js`): headers become buttons (first click descending, `data-sort-type="text"` ascending), numeric cells carry `data-sort-value`, ties keep server order, the choice is remembered per user.
 
 ---
 

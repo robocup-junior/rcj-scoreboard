@@ -15,9 +15,9 @@
   {% if forloop.first %}<p class="card-intro">Interim totals per league: each counting document's score in percent, and the weighted total. Teams without a submitted review count 0.</p>{% endif %}
   {% if card.rows %}
   <div class="table-responsive">
-    <table class="table table-sm" aria-label="Ranking of {{ card.league.abbrev }}">
+    <table class="table table-sm" data-sortable id="ranking-{{ card.league.abbrev|slugify }}" aria-label="Ranking of {{ card.league.abbrev }}">
       <thead><tr>
-        <th scope="col">Team</th>
+        <th scope="col" data-sort-type="text">Team</th>
         {% for document in card.documents %}<th scope="col" class="text-end">{{ document.name }}</th>{% endfor %}
         <th scope="col" class="text-end">Total</th>
       </tr></thead>
@@ -25,8 +25,8 @@
       {% for row in card.rows %}
         <tr>
           <th scope="row">{{ row.team.name }}</th>
-          {% for percent in row.percents %}<td class="text-end">{{ percent|floatformat:2 }}%</td>{% endfor %}
-          <td class="text-end"><strong>{{ row.total|floatformat:2 }}%</strong>{% if not row.reviewed %} <span class="pill mute">not reviewed</span>{% endif %}</td>
+          {% for percent in row.percents %}<td class="text-end" data-sort-value="{{ percent|floatformat:"4u" }}">{{ percent|floatformat:2 }}%</td>{% endfor %}
+          <td class="text-end" data-sort-value="{{ row.total|floatformat:"4u" }}"><strong>{{ row.total|floatformat:2 }}%</strong>{% if not row.reviewed %} <span class="pill mute">not reviewed</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
