@@ -153,3 +153,24 @@ def test_range_switch_label_and_legend_list_present(client, world):
     assert "Hide range descriptions" not in html
     assert 'class="score-legend"' in html
     assert 'data-range="Weak"' in html and "aria-describedby=" in html
+
+
+def test_submit_and_next_wraps_to_an_earlier_unfinished_team(client, world):
+    client.force_login(world["user"])
+    a, b, c = world["teams"]
+    _submit(client, world, b)
+    assert _submit(client, world, c).json()["next_url"] == _url(world, "team", a)
+
+
+def test_declared_conflict_team_is_absent_from_prev_next_and_submit_next(client, world):
+    client.force_login(world["user"])
+    a, _b, c = world["teams"]
+    Review.objects.create(
+        submission=world["submissions"][1],
+        reviewer=world["user"],
+        conflict_declared_at=timezone.now(),
+    )
+    page = _page(client, world, a)
+    assert page.context["next_url"] == _url(world, "team", c)
+    assert page.context["next_unfinished_url"] == _url(world, "team", c)
+    assert _page(client, world, c).context["prev_url"] == _url(world, "team", a)
