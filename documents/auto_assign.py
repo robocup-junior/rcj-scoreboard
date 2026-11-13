@@ -12,6 +12,7 @@ from fractions import Fraction
 from django.db import transaction
 
 from core.audit import audit_context
+from core.models import User
 from core.models_volunteer import Volunteer
 from documents.conflicts import conflict_reasons
 from documents.models import ReviewAssignment, ReviewBlock, Reviewer
@@ -187,17 +188,29 @@ class Proposal:
 
 def _existing(config) -> dict:
     """``{team pk: {reviewer pk}}`` already assigned on any section; an all-teams row covers
-    every team."""
+    every team. A reviewer with a conflict of interest the host did not confirm is left out
+    of that team (they are skipped there), so they do not count toward the target."""
     rows = list(
         ReviewAssignment.objects.filter(review_block__document=config).values_list(
-            "reviewer_id", "team_id"
+            "reviewer_id", "team_id", "conflict_confirmed", "reviewer__user"
         )
     )
-    league_teams = list(config.league.teams.values_list("pk", flat=True))
+    teams = list(config.league.teams.all())
+    league_teams = [t.pk for t in teams]
+    users = {r[0]: r[3] for r in rows}
+    skipped = {}  # reviewer pk -> team pks they are conflicted with
+    for user in set(users.values()):
+        reasons = conflict_reasons(User.objects.get(pk=user), config.league, teams)
+        for reviewer_pk, user_pk in users.items():
+            if user_pk == user:
+                skipped[reviewer_pk] = set(reasons)
+    confirmed = {(r[0], r[1]) for r in rows if r[2] and r[1] is not None}
     covered: dict = {team: set() for team in league_teams}
-    for reviewer_id, team_id in rows:
+    for reviewer_id, team_id, _confirmed, _user in rows:
         for team in league_teams if team_id is None else [team_id]:
-            if team in covered:
+            if team in covered and (
+                team not in skipped[reviewer_id] or (reviewer_id, team) in confirmed
+            ):
                 covered[team].add(reviewer_id)
     return covered
 
