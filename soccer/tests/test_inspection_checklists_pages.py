@@ -1,6 +1,7 @@
 """Checklist management (W3-C2): list, create, copy, edit items, assign, delete, versions."""
 
 import pytest
+from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.tests.factories import TeamFactory
@@ -80,6 +81,94 @@ def test_delete_switches_leagues_and_keeps_versions(host_client, tournament, lea
     point.refresh_from_db()
     old.refresh_from_db()
     assert point.checklist == new and old.archived
+
+
+# clause: INS-17.4
+# clause: INS-17.5
+def test_delete_confirmation_offers_no_inspections_preselected(host_client, tournament, league):
+    old = seed_checklist(tournament, "infrared", "Old")
+    other = seed_checklist(tournament, "vision", "Other")
+    InspectionPointFactory(league=league, checklist=old)
+    page = host_client.get(u("inspection_checklist_delete", tournament, pk=old.pk)).content.decode()
+    assert '<option value="none" selected>No inspections</option>' in page
+    assert page.index("No inspections") < page.index("Other")
+    assert (
+        f'<option value="{other.pk}">Other</option>' in page
+        and "selected" not in page.split("Other</option>")[0].split("No inspections")[1]
+    )
+
+
+# clause: INS-17.4
+def test_delete_last_checklist_via_no_inspections_logs_points_and_deletion(
+    host_client, tournament, league
+):
+    LeagueInspectionProfileFactory(league=league)
+    only = seed_checklist(tournament, "infrared", "Only")
+    point = InspectionPointFactory(league=league, checklist=only)
+    point_id = point.pk
+    url = u("inspection_checklist_delete", tournament, pk=only.pk)
+    assert host_client.post(url, {}).status_code == 400
+    assert host_client.post(url, {"replacement": "none"}).status_code == 302
+    only.refresh_from_db()
+    assert only.archived and not InspectionPoint.objects.filter(pk=point_id).exists()
+    assert (
+        LogEntry.objects.get_for_model(InspectionPoint)
+        .filter(object_pk=str(point_id), action=LogEntry.Action.DELETE)
+        .exists()
+    )
+    assert (
+        LogEntry.objects.get_for_model(InspectionChecklist)
+        .filter(object_pk=str(only.pk), changes__has_key="archived")
+        .exists()
+    )
+
+
+# clause: INS-17.4
+def test_delete_with_no_inspections_keeps_recorded_inspections(host_client, tournament, league):
+    LeagueInspectionProfileFactory(league=league, mode=None, robots_per_team=1)
+    c = seed_checklist(tournament, "infrared", "Recorded")
+    point = InspectionPointFactory(league=league, checklist=c)
+    host_client.post(robot_url(TeamFactory(league=league)), FULL_PASS)
+    record = Inspection.objects.get()
+    version = record.checklist_version
+    url = u("inspection_checklist_delete", tournament, pk=c.pk)
+    assert host_client.post(url, {"replacement": "none"}).status_code == 302
+    point.refresh_from_db()
+    record.refresh_from_db()
+    assert point.active is False and record.checklist_version == version
+    assert (
+        LogEntry.objects.get_for_model(InspectionPoint)
+        .filter(object_pk=str(point.pk), changes__has_key="active")
+        .exists()
+    )
+
+
+# clause: INS-17.4
+def test_delete_can_still_choose_another_checklist_and_logs_it(host_client, tournament, league):
+    old = seed_checklist(tournament, "infrared", "Old2")
+    new = seed_checklist(tournament, "vision", "New2")
+    point = InspectionPointFactory(league=league, checklist=old)
+    url = u("inspection_checklist_delete", tournament, pk=old.pk)
+    assert host_client.post(url, {"replacement": new.pk}).status_code == 302
+    point.refresh_from_db()
+    assert point.checklist == new and point.active
+    assert (
+        LogEntry.objects.get_for_model(InspectionPoint)
+        .filter(object_pk=str(point.pk), changes__has_key="checklist")
+        .exists()
+    )
+
+
+# clause: INS-17.4
+def test_delete_without_permission_is_refused_even_for_no_inspections(
+    scorer_client, tournament, league
+):
+    old = seed_checklist(tournament, "infrared", "Guarded")
+    point = InspectionPointFactory(league=league, checklist=old)
+    url = u("inspection_checklist_delete", tournament, pk=old.pk)
+    assert scorer_client.post(url, {"replacement": "none"}).status_code in (403, 404)
+    old.refresh_from_db()
+    assert not old.archived and InspectionPoint.objects.filter(pk=point.pk).exists()
 
 
 def test_assign_popover_existing_new_and_red_box(host_client, tournament, league):
