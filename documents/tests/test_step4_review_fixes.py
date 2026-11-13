@@ -10,6 +10,7 @@ from core.tests.factories import TeamFactory, UserFactory
 from documents.models import Document, Submission
 from documents.tests.factories import (
     SITE_TYPE_NAMES,
+    SubmissionFactory,
     SubmissionFileFactory,
     item_pk,
     seed_item,
@@ -37,8 +38,9 @@ def test_review_pages_of_a_material_that_is_not_set_up_create_no_config(
     team = TeamFactory(league=league)
     form = _review_url(league, "team", 999999, team_pk=team.pk)
     assert client.get(form).status_code == 404
-    queue_url = _review_url(league, "queue", 999999)
-    assert client.get(queue_url).status_code == 404
+    save_url = _review_url(league, "save", 999999, team_pk=team.pk)
+    body = json.dumps({"kind": "score", "key": "1", "value": 1})
+    assert client.post(save_url, body, content_type="application/json").status_code == 404
     assert not Document.objects.filter(league=league).exists()
     # So the standard set-up still creates the poster with its published rubric.
     assert seed_item(league, "poster")[1]
@@ -276,12 +278,18 @@ def test_an_optional_leveled_question_can_be_cleared(client, host, league):
     question = ReviewQuestion.objects.filter(review_block__document=config).first()
     question.required = False
     question.save()
-    url = _review_url(league, "team", "tdp", team_pk=team.pk)
+    SubmissionFactory(team=team, document=config, submitted_at=timezone.now())
+    url = _review_url(league, "save", "tdp", team_pk=team.pk)
     picked = max(level["points"] for level in question.levels)
-    assert client.post(url, {str(question.pk): str(picked), "action": "draft"}).status_code == 302
+
+    def save(value):
+        body = json.dumps({"kind": "score", "key": str(question.pk), "value": value})
+        return client.post(url, body, content_type="application/json")
+
+    assert save(picked).status_code == 200
     review = Review.objects.get()
     assert review.scores[str(question.pk)] == picked
-    assert client.post(url, {str(question.pk): "", "action": "draft"}).status_code == 302
+    assert save("").status_code == 200
     review.refresh_from_db()
     assert str(question.pk) not in review.scores
 
