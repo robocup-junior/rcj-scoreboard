@@ -247,3 +247,26 @@ def test_organizer_who_does_not_review_cannot_score(client, world):
     assert client.get(_url(world, page="team")).status_code == 403
     for page in ("save", "submit", "conflict", "ask_reopen"):
         assert client.post(_url(world, page=page), {}).status_code == 403
+
+
+def test_status_points_equal_the_open_total_and_the_ranking_with_five_reviewers(client, world):
+    from documents.scoring import compute_document_scores
+    from documents.submissions import submission_rows
+
+    for name, score in zip("ABCDE", (1, 2, 3, 4, 6), strict=True):
+        _review(world, _reviewer(world, name), score)
+    client.force_login(world["host"])
+
+    opened = client.get(_url(world)).context["totals"]["average"]
+    (row,) = [
+        r
+        for r in submission_rows(world["tournament"], [world["league"]])
+        if r.team == world["team"]
+    ]
+    assert row.points == opened == 3
+    assert row.reviews_counted == 5 and row.trimmed
+    assert compute_document_scores(world["config"])[world["team"].pk]["reviewed"]
+    status = client.get(
+        reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
+    ).content.decode()
+    assert "From 5 counted reviews; highest and lowest dropped" in status

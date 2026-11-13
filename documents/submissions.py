@@ -25,14 +25,16 @@ from core.sports import STATUS_LIST, STATUS_REVIEWERS_LIST
 from documents.conflicts import conflict_reasons
 from documents.hub import DocumentsTabMixin
 from documents.models import (
+    MINIMUM_REVIEWER,
     Document,
     Review,
     ReviewAssignment,
     ReviewBlock,
+    Reviewer,
     ReviewQuestion,
     Submission,
 )
-from documents.scoring import assigned_pairs, covers, question_top
+from documents.scoring import _question_average, assigned_pairs, covers, question_top
 from documents.submit import status_of
 
 STATUSES = (
@@ -98,7 +100,8 @@ class SubmissionRow:
     deadline: object
     handed_in_at: object
     reviewers: list[ReviewerProgress] = field(default_factory=list)
-    #: The average of the submitted reviews' totals (None: no submitted review), out of
+    #: The points of the counted reviews as ``documents.scoring`` computes them (a trimmed mean
+    #: per question from ``MINIMUM_REVIEWER`` reviews, summed; None: no counted review), out of
     #: ``max_points``, the most the document's rubric can give.
     points: Decimal | None = None
     reviews_counted: int = 0
@@ -109,6 +112,12 @@ class SubmissionRow:
     unsubmitted_changes: bool = False
     #: The organizer's read-only view of the hand-in (empty until the team handed in).
     open_url: str = ""
+
+    @property
+    def trimmed(self) -> bool:
+        """The highest and lowest rating per question were dropped (``MINIMUM_REVIEWER`` or more
+        counted reviews)."""
+        return self.reviews_counted >= MINIMUM_REVIEWER
 
     @property
     def handed_in(self) -> bool:
@@ -133,10 +142,14 @@ def _is_answered(value) -> bool:
     return value is not None and value != ""
 
 
-def _review_total(scores, question_ids) -> Decimal:
-    """One review's points: the sum of its answers to the document's questions."""
+def _document_points(score_maps, question_ids) -> Decimal:
+    """A hand-in's points as ``documents.scoring`` gives them: per question the trimmed mean of
+    the counted reviews' scores (``_question_average``), summed."""
     return sum(
-        (Decimal(str(scores[q])) for q in question_ids if _is_answered(scores.get(q))),
+        (
+            _question_average([Decimal(str(s[q])) for s in score_maps if _is_answered(s.get(q))])
+            for q in question_ids
+        ),
         Decimal(0),
     )
 
@@ -278,12 +291,22 @@ def submission_rows(
             "unassigned_at",
         )
     }
+    league_of = {c.pk: c.league_id for c in configs}
+    holders = set(
+        Reviewer.objects.filter(league_id__in=set(league_of.values())).values_list(
+            "league_id", "user_id"
+        )
+    )
     pairs = assigned_pairs(configs)
     owner = {d.pk: (d.document_id, d.team_id) for d in documents.values()}
 
     def counts(key, facts) -> bool:
         document_id, team_id = owner[key[0]]
-        return facts.counts and covers(pairs[document_id], key[1], team_id)
+        return (
+            facts.counts
+            and (league_of[document_id], key[1]) in holders
+            and covers(pairs[document_id], key[1], team_id)
+        )
 
     reviewed = {key[0] for key, facts in reviews.items() if counts(key, facts)}
     # Each document's question ids and the most its rubric can give.
@@ -294,19 +317,16 @@ def submission_rows(
     ).select_related("review_block"):
         question_ids[question.review_block.document_id].append(str(question.pk))
         max_points[question.review_block.document_id] += question_top(question)
-    totals = defaultdict(list)  # submission pk -> the submitted reviews' totals
-    submission_document = {d.pk: d.document_id for d in documents.values()}
+    ratings = defaultdict(list)  # submission pk -> the counted reviews' scores
     for key, facts in reviews.items():
-        submission_id = key[0]
         if counts(key, facts):
-            ids = question_ids[submission_document[submission_id]]
-            totals[submission_id].append(_review_total(facts.scores or {}, ids))
+            ratings[key[0]].append(facts.scores or {})
     index = _ReviewerProgressIndex(configs, teams, reviews) if with_reviewers else None
     rows = []
     for config in configs:
         for team in teams[config.league_id]:
             document = documents.get((config.pk, team.pk))
-            counted = totals.get(document.pk, []) if document else []
+            counted = ratings.get(document.pk, []) if document else []
             progress, changed = None, False
             if document is not None:
                 state = status_of(document)
@@ -331,7 +351,7 @@ def submission_rows(
                     deadline=(document.deadline if document else None) or config.default_deadline,
                     handed_in_at=document.submitted_at if document else None,
                     reviewers=index.progress(config, team, document) if index else [],
-                    points=sum(counted, Decimal(0)) / len(counted) if counted else None,
+                    points=_document_points(counted, question_ids[config.pk]) if counted else None,
                     reviews_counted=len(counted),
                     max_points=max_points[config.pk],
                     draft_progress=progress,
