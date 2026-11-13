@@ -55,6 +55,20 @@ def _has_text(comments) -> bool:
     return any(str(text).strip() for text in (comments or {}).values())
 
 
+def review_state(review, newest_version_id, scored) -> str:
+    """The state of ``review`` (None: no row yet) against the team's newest version, with
+    ``scored`` questions scored: the one rule My reviews, Status and the Open view share."""
+    if review is None:
+        return NOT_STARTED
+    if review.reviewed_version_id not in (None, newest_version_id):
+        return CHANGED
+    if review.submitted_at:
+        return SUBMITTED
+    if scored or _has_text(review.comments):
+        return IN_PROGRESS
+    return NOT_STARTED
+
+
 def _cards(user, documents) -> list[ReviewCard]:
     from documents.review import review_path
 
@@ -141,16 +155,7 @@ def _cards(user, documents) -> list[ReviewCard]:
         scores = review.scores if review else {}
         scored = sum(1 for q in question_ids if scores.get(q) not in (None, ""))
         version_id, late = newest[submission.pk]
-        if review is None:
-            state = NOT_STARTED
-        elif review.reviewed_version_id not in (None, version_id):
-            state = CHANGED
-        elif review.submitted_at:
-            state = SUBMITTED
-        elif scored or _has_text(review.comments):
-            state = IN_PROGRESS
-        else:
-            state = NOT_STARTED
+        state = review_state(review, version_id, scored)
         rows_by_document[document.pk].append(
             ReviewRow(
                 team=team,

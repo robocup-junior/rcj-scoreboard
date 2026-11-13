@@ -34,6 +34,7 @@ from documents.models import (
     ReviewQuestion,
     Submission,
 )
+from documents.review_todo import review_state
 from documents.scoring import _question_average, assigned_pairs, covers, question_top
 from documents.submit import status_of
 
@@ -56,6 +57,7 @@ class ReviewFacts(NamedTuple):
     conflict_reason: str = ""
     reopen_requested_at: object = None
     unassigned_at: object = None
+    reviewed_version_id: object = None
 
     @property
     def counts(self) -> bool:
@@ -68,7 +70,7 @@ class ReviewerProgress:
     """One reviewer's part in one team's document: how far they are on this team's document, and any conflict."""
 
     reviewer: object  # the core.User
-    #: "not_started", "in_progress", "submitted", "skipped" (an unconfirmed conflict) or
+    #: "not_started", "in_progress", "submitted", "changed" (the team handed in a newer version), "skipped" (an unconfirmed conflict) or
     #: "conflict_declared" (the reviewer declared one; an organizer clears it).
     state: str
     answered: int = 0
@@ -154,6 +156,15 @@ def _document_points(score_maps, question_ids) -> Decimal:
     )
 
 
+class _FactsAsReview:
+    """``ReviewFacts`` seen as the fields ``review_todo.review_state`` reads."""
+
+    def __init__(self, facts):
+        self.reviewed_version_id = facts.reviewed_version_id
+        self.submitted_at = facts.submitted_at
+        self.comments = facts.comments
+
+
 class _ReviewerProgressIndex:
     """Everything the per-reviewer progress of the documents ``configs`` needs, read in four
     queries (assignments, rubric blocks with their questions, reviews, and the teams' conflicts
@@ -227,12 +238,15 @@ class _ReviewerProgressIndex:
                 state = "conflict_declared"
             elif reasons and not confirmed:
                 state = "skipped"
-            elif submitted_at:
-                state = "submitted"
-            elif answered:
-                state = "in_progress"
             else:
-                state = "not_started"
+                newest = submission.submitted_version() if submission else None
+                state = review_state(
+                    _FactsAsReview(facts)
+                    if submission and (submission.pk, user.pk) in self.reviews
+                    else None,
+                    newest.pk if newest else None,
+                    answered,
+                )
             out.append(
                 ReviewerProgress(
                     reviewer=user,
@@ -289,6 +303,7 @@ def submission_rows(
             "conflict_reason",
             "reopen_requested_at",
             "unassigned_at",
+            "reviewed_version_id",
         )
     }
     league_of = {c.pk: c.league_id for c in configs}
@@ -471,7 +486,12 @@ REVIEW_STATES = (
     ("in_progress", "In progress"),
     ("not_started", "Not started"),
 )
-_STATE_OF = {"submitted": "done", "in_progress": "in_progress", "not_started": "not_started"}
+_STATE_OF = {
+    "submitted": "done",
+    "in_progress": "in_progress",
+    "changed": "in_progress",
+    "not_started": "not_started",
+}
 
 
 def reviewer_table(rows, *, leagues=(), query="", item=None, state=None) -> list[dict]:

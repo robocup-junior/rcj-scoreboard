@@ -45,7 +45,13 @@ from documents.models import (
 )
 from documents.review_changes import changed_block_ids, reopen_returned
 from documents.review_mail import notify_reopen_request, send_reopened
-from documents.review_todo import neighbours, next_unfinished, review_cards, rows_for
+from documents.review_todo import (
+    neighbours,
+    next_unfinished,
+    review_cards,
+    review_state,
+    rows_for,
+)
 from documents.scoring import _question_average, allowed_scores, question_top
 from documents.submissions import ReviewerProgress
 
@@ -696,6 +702,7 @@ class ReviewOverviewView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                 "user_id", flat=True
             )
         )
+        newest = submission.submitted_version()
         questions_of = {b.pk: [str(q.pk) for q in b.questions.all()] for b in blocks}
         all_questions = [q for ids in questions_of.values() for q in ids]
         columns = []
@@ -719,12 +726,8 @@ class ReviewOverviewView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             answered = sum(1 for q in all_questions if scores.get(q) not in (None, ""))
             if review and review.conflict_declared_at:
                 state = "conflict_declared"
-            elif review and review.submitted_at:
-                state = "submitted"
-            elif answered:
-                state = "in_progress"
             else:
-                state = "not_started"
+                state = review_state(review, newest.pk if newest else None, answered)
             mine = [
                 q for block_id in assigned.get(user.pk, ()) for q in questions_of.get(block_id, ())
             ]
