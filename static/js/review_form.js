@@ -282,8 +282,17 @@
     });
 
     // A number key scores the focused question (not while typing in a comment).
-    var typed = "";
-    var typedAt = 0;
+    // The digit typed last, per question. A digit that can start a larger score (1 of 10) selects
+    // at once but is saved only after KEY_WAIT_MS, so a second digit can still make it 10.
+    var typed = { question: null, key: "", at: 0 };
+    var held = null; // {radio, timer}: a selected score whose save waits for a second digit
+    function releaseHeld() {
+      if (!held) return;
+      clearTimeout(held.timer);
+      var radio = held.radio;
+      held = null;
+      radio.dispatchEvent(new Event("change", { bubbles: true }));
+    }
     form.addEventListener("keydown", function (e) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       var t = e.target;
@@ -292,18 +301,32 @@
       if (!question || closed) return;
       var radios = [].slice.call(question.querySelectorAll("input[type=radio]"));
       var scale = radios.map(function (r) { return parseInt(r.value, 10); });
-      var recent = Date.now() - typedAt < KEY_WAIT_MS ? typed : "";
-      var points = keyToScore(e.key, scale, recent);
-      if (points === null && recent) points = keyToScore(e.key, scale, "");
+      var same = typed.question === question && Date.now() - typed.at < KEY_WAIT_MS;
+      var points = keyToScore(e.key, scale, same ? typed.key : "");
+      if (points === null && same) points = keyToScore(e.key, scale, "");
       if (points === null) return;
       e.preventDefault();
-      typed = e.key;
-      typedAt = Date.now();
+      var again = held && held.radio.closest(".review-question") === question;
+      if (held && !again) releaseHeld(); // another question: save the held score now
+      if (again) { clearTimeout(held.timer); held = null; }
+      typed = { question: question, key: e.key, at: Date.now() };
       var radio = radios[scale.indexOf(points)];
-      if (radio.checked) return;
+      if (radio.checked && !again) return;
       radio.checked = true;
       radio.focus();
-      radio.dispatchEvent(new Event("change", { bubbles: true }));
+      var more = scale.some(function (n) { return n > 9 && String(n).charAt(0) === e.key; });
+      if (more && !same) {
+        showRange(question);
+        held = { radio: radio, timer: setTimeout(releaseHeld, KEY_WAIT_MS) };
+      } else {
+        radio.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    form.addEventListener("focusin", function (e) {
+      if (typed.question && e.target.closest && questionOf(e.target) !== typed.question) {
+        typed = { question: null, key: "", at: 0 };
+        releaseHeld();
+      }
     });
 
     form.addEventListener("input", function (e) {
@@ -323,6 +346,7 @@
       }
     });
     window.addEventListener("pagehide", function () {
+      releaseHeld();
       leaving = true;
       saver.flushAll();
     });
@@ -388,6 +412,7 @@
     function submitReview(button) {
       if (busy || closed || !root.rcj || !root.rcj.dialog) return;
       busy = true;
+      releaseHeld();
       var andNext = button.hasAttribute("data-and-next");
       var buttons = document.querySelectorAll("[data-review-submit]");
       function off(disabled) { buttons.forEach(function (b) { b.disabled = disabled; }); }
