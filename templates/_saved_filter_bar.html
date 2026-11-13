@@ -5,7 +5,7 @@
     <div class="fbar-note{% if not state.restored %} plain{% endif %}">
       {% if state.restored %}
         <span class="ico" aria-hidden="true">↺</span>
-        <span><strong>Showing your saved filter</strong> <span class="when">· {{ state.saved_at|saved_when:tournament.timezone }}</span></span>
+        <span><strong>Showing your saved filter</strong> {% with tz=tournament.timezone %}<span class="when">· {{ state.saved_at|saved_when:tz }}</span>{% endwith %}</span>
       {% endif %}
       {% for chip in chips %}
         <a class="chip" data-filter-swap href="{{ chip.remove_url }}" aria-label="Remove {{ chip.label }} filter: {{ chip.text }}">{{ chip.label }} <b>{{ chip.text }}</b> <span class="x" aria-hidden="true">×</span></a>

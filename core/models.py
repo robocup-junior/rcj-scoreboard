@@ -1401,11 +1401,16 @@ class PendingToast(models.Model):
 
 
 class UserPreference(models.Model):
-    """Per-user, per-tournament UI state (e.g. a list's saved filters). Not audited: personal."""
+    """Per-user, per-tournament UI state (e.g. a list's saved filters). Not audited: personal.
+    ``tournament`` is null for a site-wide page (the template library)."""
 
     user = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="preferences")
     tournament = models.ForeignKey(
-        Tournament, on_delete=models.CASCADE, related_name="user_preferences"
+        Tournament,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="user_preferences",
     )
     key = models.CharField(max_length=64)
     value = models.JSONField(default=dict)
@@ -1415,7 +1420,12 @@ class UserPreference(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["user", "tournament", "key"], name="core_userpreference_user_tournament_key"
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["user", "key"],
+                condition=models.Q(tournament__isnull=True),
+                name="core_userpreference_user_key_site",
+            ),
         ]
 
     def __str__(self):
