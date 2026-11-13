@@ -1457,3 +1457,12 @@ def test_failed_visual_save_reseeds_the_builder_and_raw_save_reopens_the_json(cl
         {**base, "questions_editor": "json", "questions_json": json.dumps(bad_scale)},
     )
     assert "data-start-json" in raw.content.decode()
+
+
+def test_deleting_an_answer_with_a_non_numeric_team_is_a_404(client):
+    tournament, _league, _team, survey, _contact = setup_survey(INPUT_QUESTION)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(_answers_url(tournament, survey), {"delete_team_pk": "abc"})
+
+    assert resp.status_code == 404

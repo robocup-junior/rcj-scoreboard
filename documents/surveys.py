@@ -216,6 +216,8 @@ class SurveyAnswersView(SurveyStaffMixin, TemplateView):
         survey = self._survey()
         team_pk = request.POST.get("delete_team_pk")
         if team_pk:
+            if not team_pk.isdigit():
+                raise Http404
             # Only current targets: a retargeted survey keeps answers of teams no longer shown.
             SurveyAnswer.objects.filter(
                 survey=survey, team__in=survey.targeted_teams(), team_id=team_pk
