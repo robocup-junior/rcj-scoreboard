@@ -44,7 +44,7 @@ def test_the_tab_bar_has_the_tabs_that_exist(client, tournament, league, host, h
         at = html.index(f">{label}</a>")
         assert at > last
         last = at
-    assert 'class="doc-tabs' in html and "Mail texts" not in html and "Shared files" not in html
+    assert 'class="page-tabs' in html and "Mail texts" not in html and "Shared files" not in html
     assert (
         client.get(
             reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
@@ -57,8 +57,8 @@ def test_hub_league_cards_are_collapsible(client, tournament, league, host, hub_
     second = LeagueFactory(tournament=tournament, abbrev="SF", league_type="soccer")
     html = client.get(hub_url).content.decode()
     for lg in (league, second):
-        assert f'<details class="doc-card doc-league" aria-labelledby="league-{lg.pk}"' in html
-    assert html.count("<details") == 2
+        assert f'<div class="panel-title">{lg.abbrev} ' in html
+    assert html.count('<details class="panel card-block"') == 2
 
 
 def test_an_empty_league_offers_the_standard_types_to_add(
@@ -203,7 +203,7 @@ def test_a_finished_league_collapses_to_its_line_and_prompts_name_what_is_missin
     seed_standard(league)
     html = client.get(hub_url).content.decode()
     assert "No reviewers" in html and "Links not sent" not in html and "<details" in html
-    assert f'aria-labelledby="league-{league.pk}" open' in html
+    assert '<details class="panel card-block" open>' in html
     ids = [str(c.pk) for c in Document.objects.filter(league=league)]
     client.post(hub_url, _bar(tournament, ids))
     StaffGrantFactory(user=UserFactory(), tournament=tournament, role="soccer.reviewer")

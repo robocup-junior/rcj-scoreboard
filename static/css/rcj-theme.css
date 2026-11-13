@@ -2565,32 +2565,6 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .referee-import-table .ri-note-text { max-width: calc(100vw - 5.25rem); }
 }
 
-/* Saved filter bar (Referees, Teams) */
-.fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
-.fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
-.fbar-note {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px;
-  background: var(--accent-soft); border-bottom: 1px solid rgba(242, 98, 35, .25); font-size: 13px;
-}
-.fbar-note.plain { background: var(--surface); border-bottom-color: var(--line); }
-.fbar-note .ico {
-  width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff;
-  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex: none;
-}
-.fbar-note .when { color: var(--mute); }
-.fbar-note .clear {
-  margin-left: auto; border: 1px solid rgba(242, 98, 35, .5); background: #fff; color: var(--accent);
-  border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; text-decoration: none;
-}
-.fbar-note .clear:hover { background: var(--accent); color: #fff; }
-.fbar-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding: 10px 12px; margin: 0; }
-.fbar-row label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
-.fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
-.fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
-.fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
-.fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
-.fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
-.fbar-cats label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0; }
 .activity-quick { margin: 0 0 10px; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; background: #fff;
@@ -2773,25 +2747,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   a { color: inherit; }
 }
 
-/* ═══ Documents hub (a card per league, a row per document) ═══ */
-.doc-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 20px 22px;
-}
-.doc-card-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.doc-card-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--ink);
-}
+/* ═══ Documents hub (a row per document, the deadline bar) ═══ */
 .doc-stats {
   display: flex;
   flex-wrap: wrap;
@@ -2820,15 +2776,14 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .doc-inline { display: inline; margin: 0; }
 .doc-inline select { min-width: 8.5rem; }
 .doc-inline input[type=date] { min-width: 10rem; }
-.doc-league { margin-top: 1rem; }
-.doc-league > summary { cursor: pointer; list-style: none; }
-.doc-league > summary .doc-card-head { margin-bottom: 0; }
-.doc-league[open] > summary .doc-card-head { margin-bottom: 16px; }
 .doc-weight { width: 5.5rem; display: inline-block; }
 
-/* Tab bar (Documents area): a row of links on one baseline, the active one underlined. */
-.doc-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
-.doc-tab {
+/* ═══ Components (docs/DESIGN.md "Page layout components"):
+   page header -> {% page_tabs %} -> filter bar -> {% card %}s ═══ */
+
+/* {% page_tabs %}: a row of links on one baseline, the active one underlined. */
+.page-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.page-tab {
   padding: 8px 14px;
   margin-bottom: -1px;
   font-size: 13.5px;
@@ -2838,8 +2793,8 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   border: 1px solid transparent;
   border-radius: 6px 6px 0 0;
 }
-.doc-tab:hover { color: var(--ink); background: var(--surface-2); }
-.doc-tab.active {
+.page-tab:hover { color: var(--ink); background: var(--surface-2); }
+.page-tab.active {
   color: var(--ink);
   background: var(--surface);
   border-color: var(--line);
@@ -2847,10 +2802,53 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
-/* Collapsible cards: a chevron on the right, down when collapsed and up when open. */
-details.doc-card > summary, details.panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
-details.doc-card > summary::-webkit-details-marker, details.panel > summary::-webkit-details-marker { display: none; }
-details.doc-card > summary::after, details.panel > summary::after {
+/* Filter bar (templates/_saved_filter_bar.html; Documents, Cabinet, Referees, Teams) */
+.fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+.fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
+.fbar-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px;
+  background: var(--accent-soft); border-bottom: 1px solid rgba(242, 98, 35, .25); font-size: 13px;
+}
+.fbar-note.plain { background: var(--surface); border-bottom-color: var(--line); }
+.fbar-note .ico {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex: none;
+}
+.fbar-note .when { color: var(--mute); }
+.fbar-note .clear {
+  margin-left: auto; border: 1px solid rgba(242, 98, 35, .5); background: #fff; color: var(--accent);
+  border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; text-decoration: none;
+}
+.fbar-note .clear:hover { background: var(--accent); color: #fff; }
+.fbar-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding: 10px 12px; margin: 0; }
+/* A label is a <label> or, for a control that is not one (the League pick list), a .fbar-label. */
+.fbar-row label, .fbar-row .fbar-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
+.fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
+.fbar-row .pl-pop-btn { font-size: 13px; line-height: 1.5; padding: 4px 8px; }  /* the League picker is as tall as the other controls */
+.fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
+.fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
+.fbar-cats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; margin: 0; padding: 0; min-width: 0; }
+.fbar-cats legend { float: none; width: auto; margin: 0 4px 0 0; padding: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+.fbar-cats label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 0; }
+
+/* {% card %}: the .panel look with a title, a count, pills and actions in the head. */
+.card-block { padding-left: 0; padding-right: 0; }  /* the phone rule gives every .panel a gutter */
+.card-block > .panel-head { flex-wrap: wrap; }
+.card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: 1; min-width: 0; }
+.card-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.card-actions-bar { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.card-body > :last-child { margin-bottom: 0; }
+.card-intro { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--mute); font-size: 13px; }
+.card-muted { background: var(--surface-2); }
+.card-muted .panel-head { background: transparent; border-bottom: 0; }
+.card-muted .panel-title { color: var(--mute); font-weight: 500; }
+.card-muted .panel-body { padding: 4px 16px 12px; font-size: 13px; color: var(--ink-2); }
+
+/* A collapsible card is a <details>; its head is the summary, with a chevron on the right (down when collapsed, up when open). */
+details.panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after {
   content: "";
   flex: none;
   width: 8px;
@@ -2861,9 +2859,9 @@ details.doc-card > summary::after, details.panel > summary::after {
   transform: rotate(45deg);
   transition: transform .15s;
 }
-details.doc-card[open] > summary::after, details.panel[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
-@media (prefers-reduced-motion: reduce) { details.doc-card > summary::after, details.panel > summary::after { transition: none; } }
-details.doc-card > summary > .doc-card-head { flex: 1; }
+details.panel[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+details.card-block:not([open]) > summary { border-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { details.panel > summary::after { transition: none; } }
 /* Review form: the team's submission left, the rubric right, each scrolling on its own. */
 .review-split.has-doc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .review-split.has-doc > div { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto; }

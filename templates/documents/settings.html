@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -14,7 +14,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% include "documents/_tabs.html" with tabs_mode="panels" %}
+{% page_tabs tabs label=tabs_label mode="panels" %}
 {% include "_error_summary.html" with summary_errors=rubric_errors %}
 {{ builder_blocks|json_script:"blocks-data" }}
 

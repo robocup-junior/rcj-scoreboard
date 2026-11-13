@@ -22,6 +22,7 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team, tournament_tz
 from core.roles import Cap
 from core.sports import DOCUMENTS_TABS
+from core.ui import tab_items
 from documents.deadlines import (
     AOE_VALUE,
     deadline_shortcuts,
@@ -40,7 +41,7 @@ from documents.scoring import (
     effective_weights,
     weight_problems,
 )
-from documents.tabs import _tabs, settings_path
+from documents.tabs import settings_path
 from documents.types import add_document, templates_for_league, type_differences
 
 # ---------------------------------------------------------------------------
@@ -142,20 +143,6 @@ class DocumentTeamsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
         }
 
 
-def documents_tabs(tournament, active, sport=""):
-    """The tab bar of the Documents area (``core.sports.DOCUMENTS_TABS``). ``sport`` keeps the
-    sidebar on that sport's entry."""
-    slug = tournament.slug
-    query = f"?sport={sport}" if sport else ""
-    return _tabs(
-        active,
-        [
-            (key, label, reverse(name, kwargs={"slug": slug}) + query)
-            for key, label, name in DOCUMENTS_TABS
-        ],
-    )
-
-
 def hand_in_text(config) -> str:
     """``File · pdf, png · 20 MB``: how an item is handed in, in one line."""
     parts = [config.get_hand_in_display()]
@@ -211,7 +198,13 @@ class DocumentsTabMixin(CapabilityRequiredMixin):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["tabs"] = documents_tabs(self.tournament, self.active_tab, self.sport)
+        ctx["tabs"] = tab_items(
+            self.request,
+            DOCUMENTS_TABS,
+            self.active_tab,
+            keep=("sport",),
+            slug=self.tournament.slug,
+        )
         ctx["tournament"] = self.tournament
         ctx["sport"] = self.sport
         ctx["can_mail"] = self.staff.everything or any(
@@ -438,7 +431,13 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "documents/deadline_confirm.html",
                 {
                     "tournament": self.tournament,
-                    "tabs": documents_tabs(self.tournament, "items", self.sport),
+                    "tabs": tab_items(
+                        request,
+                        DOCUMENTS_TABS,
+                        "items",
+                        keep=("sport",),
+                        slug=self.tournament.slug,
+                    ),
                     "sport": self.sport,
                     "replaced": [
                         {

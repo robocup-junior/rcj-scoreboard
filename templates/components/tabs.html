@@ -1,0 +1,4 @@
+{# {% page_tabs %}: the tab bar under the page header. data-tabs / data-tab are read by tab_swap.js and editor_tabs.js. #}
+<nav class="page-tabs mb-3" aria-label="{{ label }}" data-tabs="{{ mode }}">
+  {% for tab in tabs %}<a class="page-tab{% if tab.active %} active{% endif %}" href="{{ tab.url }}"{% if mode == "panels" %} data-tab="{{ tab.key }}"{% endif %}{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}
+</nav>

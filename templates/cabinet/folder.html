@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load team_tags %}
+{% load team_tags ui %}
 
 {% block topbar_crumbs_extra %}
   {# the folder below the tool: a league's, a team's, a sport's teams, everyone's #}
@@ -9,6 +9,7 @@
   {% endif %}
 {% endblock %}
 
+{% block page_title %}Cabinet · {% endblock %}
 {% block tournament_heading %}
   Cabinet &middot; {% if league %}{{ league.abbrev }} &middot; {{ league.name }}{% elif team %}{{ team.name }}{% elif sport %}All {{ sport_label }} teams{% else %}Everyone{% endif %}
 {% endblock %}
@@ -17,8 +18,7 @@
 {% include "_error_summary.html" %}
 {% if team %}<p>{% team_portal_actions team %}</p>{% endif %}
 {% if folder_teams %}
-<div class="panel">
-  <div class="panel-head"><div class="panel-title">Teams{% if league %} in this league{% endif %} <span class="muted">&middot; {{ folder_teams|length }}</span></div></div>
+{% card title=league|yesno:"Teams in this league,Teams" count=folder_teams|length flush=True %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Teams">
       <thead><tr><th>Team</th><th style="text-align:right">Actions</th></tr></thead>
@@ -32,25 +32,19 @@
       </tbody>
     </table>
   </div>
-</div>
+{% endcard %}
 {% endif %}
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">Upload file</div>
-  </div>
-  <form method="post" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
+{% card title="Upload file" %}
+  <form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-end" novalidate>
     {% csrf_token %}
     <div class="flex-grow-1">
       {% include "tournament/_form_field.html" with field=form.file %}
     </div>
     <button type="submit" class="btn btn-primary">Upload</button>
   </form>
-</div>
+{% endcard %}
 
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">Files <span class="muted">&middot; {{ files|length }}</span></div>
-  </div>
+{% card title="Files" count=files|length flush=True %}
   {% if files %}
     <div class="table-wrap">
       <table class="table table-sm table-borderless stack" aria-label="Cabinet files">
@@ -87,7 +81,7 @@
       </table>
     </div>
   {% else %}
-    <div class="panel-empty">No files yet.</div>
+    {% card_empty "No files yet." %}
   {% endif %}
-</div>
+{% endcard %}
 {% endblock %}

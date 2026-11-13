@@ -1,10 +1,11 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz document_tags %}
+{% load static tz document_tags ui %}
 
+{% block page_title %}Documents · {% endblock %}
 {% block tournament_heading %}Documents{% endblock %}
 
 {% block tournament_content %}
-{% include "documents/_tabs.html" %}
+{% page_tabs tabs label="Documents" %}
 {% if rows and not tournament.is_archived %}
 <form method="post" id="deadline-bar" class="panel doc-bar p-3 mb-3" aria-label="Set a deadline on several documents">{% csrf_token %}
   <input type="hidden" name="action" value="bulk_deadline">
@@ -27,16 +28,15 @@
 
 {% if rows %}
   {% for row in rows %}
-  <details class="doc-card doc-league" aria-labelledby="league-{{ row.league.pk }}"{% if not row.done %} open{% endif %}>
-    <summary><div class="doc-card-head">
-      <div class="doc-card-title" id="league-{{ row.league.pk }}">{{ row.league.abbrev }} <span class="muted">{{ row.league.name }}</span></div>
+  {% card title=row.league.abbrev subtitle=row.league.name collapsible=True collapsed=row.done %}
+    {% card_pills %}
       {% if row.done %}
         <span class="pill ok">Set up</span>
         <span class="muted">{{ row.item_count }} document{{ row.item_count|pluralize }} &middot; deadlines set &middot; {{ row.reviewer_count }} reviewer{{ row.reviewer_count|pluralize }}</span>
       {% else %}
         {% for prompt in row.prompts %}<span class="pill warn">{{ prompt }}</span> {% endfor %}
       {% endif %}
-    </div></summary>
+    {% endcard_pills %}
     <div>
       <div class="doc-stats">
         <div class="doc-stat"><div class="doc-stat-value">{{ row.team_count }}</div><div class="doc-stat-label">Teams</div></div>
@@ -137,11 +137,11 @@
       </form>
       {% endif %}
     </div>
-  </details>
+  {% endcard %}
   {% endfor %}
 {% endif %}
 {% if not has_leagues %}
-  <p class="muted mt-3">There are no leagues here yet.</p>
+  {% card title="Leagues" flush=True %}{% card_empty "There are no leagues here yet." %}{% endcard %}
 {% endif %}
 
 <script src="{% static 'js/document_hub.js' %}" defer></script>

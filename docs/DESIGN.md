@@ -226,6 +226,67 @@ pages.
 
 ---
 
+## Page layout components
+
+One page shape for a section with several views: **page header, tab bar, filter bar, cards**. Documents and the Cabinet use it; **other sections should migrate to these components** instead of hand-writing `.panel` cards, tab bars or collapsibles. The tags live in `core/templatetags/ui.py` (`{% load ui %}`), the markup in `templates/components/`, the CSS in the "Components" section of `static/css/rcj-theme.css`.
+
+**Page header.** `_base_tournament.html` draws the eyebrow and the `<h1>`. A page with tabs uses the *area* as its heading (`{% block tournament_heading %}Documents{% endblock %}`) on every tab, and names the tab in the browser title (`{% block page_title %}Status · Documents · {% endblock %}`); the tab bar shows where you are. A page below a tab (an editor) uses the item's name.
+
+### `{% page_tabs %}`
+
+```django
+{% load ui %}
+{% page_tabs tabs label="Documents" %}                  {# mode="pages" (default) #}
+{% page_tabs editor_tabs label="Template editor" mode="panels" %}
+```
+
+- `mode="pages"`: every tab is a page; `tab_swap.js` swaps the page in place (the base template needs `data-swap-root`, `_base_tournament.html` has it).
+- `mode="panels"`: every tab shows one panel of the same page (`editor_tabs.js`, which reads `data-tab`).
+- `tabs` are items `{key, label, url, active}`. Build them from a `(key, label, url_name)` list with `core.ui.tab_items`:
+
+```python
+# core/sports.py: the section declares its tabs once
+DOCUMENTS_TABS = (("items", "Documents", "documents:hub"), ("submissions", "Status", "documents:submissions"))
+# the view
+ctx["tabs"] = tab_items(request, DOCUMENTS_TABS, active_key, keep=("sport",), slug=tournament.slug)
+```
+
+  `keep` names the GET parameters carried to every tab; the remaining keyword arguments are the URL kwargs. Items for URLs you build yourself: `core.ui.tab_list(active, [(key, label, url), …])`.
+
+### Filter bar
+
+`templates/_saved_filter_bar.html` is the filter bar (saved per user, applies live, chips, count). Pass `controls` (a template of `<div><label for=…>…</label><control></div>` cells) and `live=1`. A control that is not a `<label>`able input (the League pick list, `_league_filter.html`) takes `<span class="fbar-label">`, which looks the same as the labels and is as tall as the other controls.
+
+### `{% card %}`
+
+```django
+{% card title="Hand-ins" count=rows|length flush=True %}
+  {% card_actions %}<button class="btn btn-sm btn-outline-secondary">Message the selected teams</button>{% endcard_actions %}
+  <p class="card-intro">One row per team and document. Tick teams to message them.</p>
+  {% if rows %}<table class="table table-sm">…</table>{% else %}{% card_empty "No rows match these filters." %}{% endif %}
+{% endcard %}
+
+{% card title=league.abbrev subtitle=league.name collapsible=True collapsed=row.done %}
+  {% card_pills %}<span class="pill ok">Set up</span>{% endcard_pills %}
+  …the league's rows…
+{% endcard %}
+```
+
+| Argument | Meaning |
+|---|---|
+| `title`, `subtitle`, `count` | Head: title, a muted second text, `· count` |
+| `id` | `id` of the card; its title gets `{id}-title` (`aria-labelledby`) |
+| `collapsible`, `collapsed` | A `<details>` with the chevron; open unless `collapsed` |
+| `flush` | No body padding: for a table or `.card-intro` that runs edge to edge |
+| `muted` | A quiet card (a one-line summary such as the leagues without a ranking) |
+
+- `{% card_pills %}` (status pills next to the title) and `{% card_actions %}` (buttons at the right of the head) may sit anywhere in the body, also inside `{% if %}`. On a collapsible card the actions show in a bar under the head while it is open, so a button never sits in the clickable summary.
+- `{% card_empty "text" %}` is the empty state inside a card; a variable is escaped like anywhere else.
+- A form that must submit controls from inside the card header or from table cells: put an empty `<form id="x">` in the body and point the controls at it with `form="x"` (Status does this), so the cards stay direct children of `.page`.
+- Do not nest a `{% card %}` in another.
+
+---
+
 ## 4. Buttons
 
 One button primitive, multiple variants — consistent with Bootstrap

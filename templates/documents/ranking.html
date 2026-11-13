@@ -1,47 +1,51 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
+{% block page_title %}Ranking · Documents · {% endblock %}
 {% block tournament_heading %}Documents{% endblock %}
 
 {% block tournament_content %}
-{% include "documents/_tabs.html" %}
-<p class="muted">Interim document totals per league: each counting document's score in percent, and the weighted total. Teams without a submitted review count 0.</p>
+{% page_tabs tabs label="Documents" %}
 
 {% include "_saved_filter_bar.html" with controls="documents/_ranking_controls.html" live=1 %}
 
-{% for card in cards %}
-<details class="doc-card doc-league" aria-labelledby="rank-{{ card.league.pk }}" open>
-  <summary><div class="doc-card-head">
-    <div class="doc-card-title" id="rank-{{ card.league.pk }}">{{ card.league.abbrev }} <span class="muted">{{ card.league.name }}</span></div>
-    {% for problem in card.problems %}<span class="pill warn">{{ problem }}</span> {% endfor %}
-  </div></summary>
-  <div>
-    {% if not card.documents %}
-      <p class="muted p-3 mb-0">No document counts toward the ranking in this league.</p>
-    {% elif card.rows %}
-    <div class="table-responsive">
-      <table class="table table-sm" aria-label="Ranking of {{ card.league.abbrev }}">
-        <thead><tr>
-          <th scope="col">Team</th>
-          {% for document in card.documents %}<th scope="col" class="text-end">{{ document.name }}</th>{% endfor %}
-          <th scope="col" class="text-end">Total</th>
-        </tr></thead>
-        <tbody>
-        {% for row in card.rows %}
-          <tr>
-            <th scope="row">{{ row.team.name }}</th>
-            {% for percent in row.percents %}<td class="text-end">{{ percent|floatformat:2 }}%</td>{% endfor %}
-            <td class="text-end"><strong>{{ row.total|floatformat:2 }}%</strong>{% if not row.reviewed %} <span class="pill mute">not reviewed</span>{% endif %}</td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-      <p class="muted p-3 mb-0">This league has no teams.</p>
-    {% endif %}
+{% for card in ranked %}
+{% card title=card.league.abbrev subtitle=card.league.name collapsible=True flush=True %}
+  {% card_pills %}{% for problem in card.problems %}<span class="pill warn">{{ problem }}</span> {% endfor %}{% endcard_pills %}
+  {% if forloop.first %}<p class="card-intro">Interim totals per league: each counting document's score in percent, and the weighted total. Teams without a submitted review count 0.</p>{% endif %}
+  {% if card.rows %}
+  <div class="table-responsive">
+    <table class="table table-sm" aria-label="Ranking of {{ card.league.abbrev }}">
+      <thead><tr>
+        <th scope="col">Team</th>
+        {% for document in card.documents %}<th scope="col" class="text-end">{{ document.name }}</th>{% endfor %}
+        <th scope="col" class="text-end">Total</th>
+      </tr></thead>
+      <tbody>
+      {% for row in card.rows %}
+        <tr>
+          <th scope="row">{{ row.team.name }}</th>
+          {% for percent in row.percents %}<td class="text-end">{{ percent|floatformat:2 }}%</td>{% endfor %}
+          <td class="text-end"><strong>{{ row.total|floatformat:2 }}%</strong>{% if not row.reviewed %} <span class="pill mute">not reviewed</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
-</details>
-{% empty %}
-  <p class="muted">No leagues match these filters.</p>
+  {% else %}
+    {% card_empty "This league has no teams." %}
+  {% endif %}
+{% endcard %}
 {% endfor %}
+
+{# Leagues with no counting document share one compact card instead of a big empty one each. #}
+{% if unranked %}
+{% card title="No counting document" count=unranked|length muted=True %}
+  <p class="mb-0">No document counts toward the ranking in: {% for card in unranked %}<strong>{{ card.league.abbrev }}</strong> <span class="muted">{{ card.league.name }}</span>{% if not forloop.last %} &middot; {% endif %}{% endfor %}.</p>
+{% endcard %}
+{% endif %}
+
+{% if not cards %}
+  {% card title="Ranking" flush=True %}{% card_empty "No leagues match these filters." %}{% endcard %}
+{% endif %}
 {% endblock %}

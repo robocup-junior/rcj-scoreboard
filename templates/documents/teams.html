@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static team_tags %}
+{% load static team_tags ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -37,10 +37,7 @@
   </form>
 </div>
 
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">Teams <span class="muted">&middot; <span id="team-filter-count">{{ rows|length }}</span></span></div>
-  </div>
+{% card title="Teams" count=rows|length flush=True id="team-access" %}
   {% if rows %}
     <div class="table-wrap">
       <table class="table table-sm table-borderless stack" aria-label="Team access to {{ config.name }}">
@@ -84,9 +81,9 @@
       </table>
     </div>
   {% else %}
-    <div class="panel-empty">No teams in this league yet.</div>
+    {% card_empty "No teams in this league yet." %}
   {% endif %}
-</div>
+{% endcard %}
 
 <script src="{% static 'js/team_access_filter.js' %}"></script>
 {% endblock %}

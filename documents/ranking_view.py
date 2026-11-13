@@ -83,6 +83,8 @@ class DocumentRankingView(DocumentsTabMixin, TemplateView):
         ctx.update(
             {
                 "cards": cards,
+                "ranked": [c for c in cards if c["documents"]],
+                "unranked": [c for c in cards if not c["documents"]],
                 "league_groups": league_filter_groups(leagues),
                 "selected_leagues": sorted(chosen),
                 "q": query,
