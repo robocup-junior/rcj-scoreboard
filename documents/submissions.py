@@ -107,6 +107,8 @@ class SubmissionRow:
     draft_progress: tuple[int, int] | None = None
     #: Handed in, and the team's live draft has since changed (not submitted yet).
     unsubmitted_changes: bool = False
+    #: The organizer's read-only view of the hand-in (empty until the team handed in).
+    open_url: str = ""
 
     @property
     def handed_in(self) -> bool:
@@ -334,6 +336,19 @@ def submission_rows(
                     max_points=max_points[config.pk],
                     draft_progress=progress,
                     unsubmitted_changes=changed,
+                    open_url=(
+                        reverse(
+                            "documents:review_overview",
+                            kwargs={
+                                "slug": tournament.slug,
+                                "abbrev": team.league.abbrev,
+                                "pk": config.pk,
+                                "team_pk": team.pk,
+                            },
+                        )
+                        if document is not None and document.submitted_at
+                        else ""
+                    ),
                 )
             )
     if filters:

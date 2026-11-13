@@ -247,24 +247,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 # and the real gaps got a ledger row of their own, ``GAP-<url name>``
 # (2026-11-07/checks/gaps-rows.tsv). Those rows wait for the user's answer on where the link goes.
 KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
-    "documents:review_team": (
-        (
-            "host-private",
-            "host-public",
-            "region_admin-private",
-            "region_admin-public",
-            "rescue.committee-private",
-            "rescue.committee-public",
-            "soccer.committee-private",
-            "soccer.committee-public",
-            "superuser-private",
-            "superuser-public",
-        ),
-        "GAP-review-status-open",
-        "Task 9",
-        "hosts used to reach a team's review from the review queue, which My reviews replaced; "
-        "the Status row's Open link (Task 9 of the reviewing plan) brings it back",
-    ),
     "rescue:league": (
         (
             "anon-public",

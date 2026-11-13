@@ -82,6 +82,11 @@ documents_urls = [
         name="review_team",
     ),
     path(
+        "leagues/<str:abbrev>/documents/<int:pk>/team/<int:team_pk>/",
+        review.ReviewOverviewView.as_view(),
+        name="review_overview",
+    ),
+    path(
         "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/save/",
         review.ReviewSaveView.as_view(),
         name="review_save",
