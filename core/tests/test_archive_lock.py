@@ -102,6 +102,7 @@ READ_ONLY = frozenset(
         "soccer:league_next_matches",
         "soccer:league_standings",
         "soccer:award_ranking",
+        "soccer:award_landing",
         "soccer:stage_standings",
         "soccer:results_entry",
         "soccer:stage_progress",
