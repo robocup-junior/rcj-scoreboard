@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import UserPreference
 from core.tests.factories import (
     StageFactory,
     TeamFactory,
@@ -128,3 +129,36 @@ def test_view_as_team_has_the_banner_and_no_staff_sidebar(client, team):
         assert "data-view-as-banner" in html, name
         assert "side-section" not in html, name
         assert 'id="app-sidebar"' not in html, name
+
+
+def test_a_first_visit_shows_every_file_as_new(client, team):
+    CabinetFileFactory(tournament=team.league.tournament, team=team)
+    client.force_login(team_contact(team))
+    assert _html(client, team, "files").count(">New<") == 1
+
+
+def test_new_is_kept_per_team_for_a_contact_of_two_teams(client, team):
+    other = TeamFactory(league=team.league, name="Beta")
+    CabinetFileFactory(tournament=team.league.tournament, team=team)
+    CabinetFileFactory(tournament=team.league.tournament, team=other)
+    user = team_contact(team)
+    other.contacts.create(email=user.email, kind="mentor")
+    client.force_login(user)
+    _html(client, team, "files")
+    assert "new file" not in _html(client, team, "home")
+    assert "1 new file" in _html(client, other, "home")
+
+
+def test_view_as_team_and_an_archived_tournament_leave_no_mark(client, team):
+    CabinetFileFactory(tournament=team.league.tournament, team=team)
+    client.force_login(add_member(team.league.tournament, "host"))
+    _html(client, team, "files")
+    assert not UserPreference.objects.filter(key__startswith="portal_files_seen").exists()
+
+    contact = team_contact(team)
+    tournament = team.league.tournament
+    tournament.is_archived = True
+    tournament.save()
+    client.force_login(contact)
+    _html(client, team, "files")
+    assert not UserPreference.objects.filter(key__startswith="portal_files_seen").exists()
