@@ -2843,6 +2843,8 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .card-actions-bar { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .card-body > :last-child { margin-bottom: 0; }
 .card-intro { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--mute); font-size: 13px; }
+/* A vote bar (Documents -> Answers): --share is the width in percent of the top option. */
+.vote-bar { height: .6rem; width: var(--share, 0%); max-width: 8rem; min-width: 2px; border-radius: 3px; background: var(--accent); }
 .card-muted { background: var(--surface-2); }
 .card-muted .panel-head { background: transparent; border-bottom: 0; }
 .card-muted .panel-title { color: var(--mute); font-weight: 500; }
