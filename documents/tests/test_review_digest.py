@@ -134,9 +134,8 @@ def test_digest_is_in_the_tournament_zone_not_utc(world):
     assert world.digests().get().payload["lines"] == ["Alpha · TDP · 01:30"]
 
 
-def test_no_email_when_nothing_changed_today(world):
+def test_no_email_when_nothing_changed_since_the_last_digest(world):
     user = world.reviewer()
-    world.changed(user, "Alpha", "TDP", at(DAY - timedelta(days=1), 14, 5))
     ReviewFactory(
         submission=SubmissionFactory(
             team=TeamFactory(league=world.league, name="Bravo"),
@@ -145,9 +144,14 @@ def test_no_email_when_nothing_changed_today(world):
         ),
         reviewer=user,
     )  # a review the team never changed
-
     assert plan_review_digest(NOW) == 0
     assert not world.digests().exists()
+
+    world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
+    assert plan_review_digest(NOW) == 1
+
+    assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 0  # nothing new since
+    assert world.digests().count() == 1
 
 
 def test_before_2359_nothing_planned(world):
@@ -184,6 +188,56 @@ def test_next_day_changes_get_next_digest(world):
     }
     newest = world.digests().order_by("-id").first()
     assert newest.payload["lines"] == ["Bravo · Poster · 11:00"]  # not yesterday's Alpha again
+
+
+@pytest.mark.parametrize("pass_comes_first", [True, False])
+def test_a_change_just_after_2359_lands_in_the_next_digest(world, pass_comes_first):
+    user = world.reviewer()
+    world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
+    after = NOW + timedelta(seconds=30)  # 23:59:30
+    if pass_comes_first:
+        assert plan_review_digest(NOW) == 1
+        world.changed(user, "Bravo", "Poster", after)
+    else:
+        world.changed(user, "Bravo", "Poster", after)
+        assert plan_review_digest(after + timedelta(seconds=15)) == 1
+    assert world.digests().get().payload["lines"] == ["Alpha · TDP · 14:05"]
+
+    assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 1
+
+    newest = world.digests().order_by("-id").first()
+    assert newest.payload["lines"] == ["Bravo · Poster · Sat 14 Mar 23:59"]
+    assert plan_review_digest(at(DAY + timedelta(days=2), 23, 59)) == 0  # told exactly once
+
+
+def test_a_late_pass_sends_only_up_to_the_latest_2359_and_a_retry_moves_nothing(world):
+    user = world.reviewer()
+    world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
+    world.changed(user, "Bravo", "Poster", at(DAY + timedelta(days=1), 0, 30))
+
+    assert plan_review_digest(at(DAY + timedelta(days=1), 2, 0)) == 1  # the pass was down
+
+    row = world.digests().get()
+    assert row.payload["lines"] == ["Alpha · TDP · 14:05"]  # 00:30 is after the 14th's 23:59
+    # A failed send is retried later: the row's send_after moves, the window it covered does not.
+    row.send_after = at(DAY + timedelta(days=1), 6, 0)
+    row.save(update_fields=["send_after"])
+    assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 1
+    assert world.digests().order_by("-id").first().payload["lines"] == ["Bravo · Poster · 00:30"]
+
+
+def test_changes_of_days_without_a_digest_are_listed_once_with_their_date(world):
+    user = world.reviewer()
+    world.changed(user, "Alpha", "TDP", at(DAY - timedelta(days=2), 14, 5))  # Thu 12 Mar
+    world.changed(user, "Bravo", "Poster", at(DAY, 9, 30))
+
+    assert plan_review_digest(NOW) == 1
+
+    assert world.digests().get().payload["lines"] == [
+        "Alpha · TDP · Thu 12 Mar 14:05",
+        "Bravo · Poster · 09:30",
+    ]
+    assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 0
 
 
 def test_change_reverted_by_reviewer_resubmit_not_listed(world):

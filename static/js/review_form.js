@@ -35,7 +35,9 @@
     return STATUS[summary] || STATUS.saved;
   }
 
-  /** `send(key, value)` for createAutosave: POST one item as JSON, answer {status, data}. */
+  /** `send(key, value)` for createAutosave: POST one item as JSON, answer {status, data}. The
+   * newest version the page shows (`options.version()`, optional) goes along, so the server can
+   * refuse the save that would record a version the reviewer never saw. */
   function buildSend(options) {
     return function (key, value) {
       var kind = key.charAt(0) === "q" ? "score" : "comment";
@@ -49,7 +51,12 @@
             Accept: "application/json",
             "X-CSRFToken": options.csrf(),
           },
-          body: JSON.stringify({ kind: kind, key: key.slice(2), value: value }),
+          body: JSON.stringify({
+            kind: kind,
+            key: key.slice(2),
+            value: value,
+            version: options.version ? options.version() : undefined,
+          }),
         })
         .then(function (res) {
           // Not about the value, and trying again cannot help: stop saving (createAutosave
@@ -204,6 +211,7 @@
         fetch: function (url, init) { return fetch(url, init); },
         url: form.dataset.saveUrl,
         csrf: function () { return getCookie("csrftoken"); },
+        version: function () { return form.dataset.version || null; },
         keepalive: function () { return leaving; },
       }),
       getDelay: function () { return 1; },

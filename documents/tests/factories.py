@@ -5,6 +5,7 @@ A hand-in needs a version: build it with ``SubmissionFactory(submitted_at=...)``
 
 import copy
 import io
+import json
 
 import factory
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -274,6 +275,15 @@ def set_mentor(team, email):
     from core.models import TeamContact
 
     return TeamContact.objects.create(team=team, email=email, kind=TeamContact.Kind.MENTOR)
+
+
+def post_review_submit(client, url, submission):
+    """Submit a review the way the page does: saying which version it shows (the newest)."""
+    return client.post(
+        url,
+        json.dumps({"version": submission.submitted_version().pk}),
+        content_type="application/json",
+    )
 
 
 def team_contact(team, *, kind="mentor"):

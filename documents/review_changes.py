@@ -17,10 +17,21 @@ def _file_name(version, question_id):
     return kept["name"] if kept else None
 
 
+def _answer(version, question_id):
+    """The answer to a question with every empty form (missing, ``None``, ``""``, blank text,
+    ``[]``) as ``None``: a question the team cleared or never filled is not a change. A scale
+    answer of 0 is an answer."""
+    value = version.answers.get(question_id)
+    if isinstance(value, str):
+        value = value.strip()
+    return None if value in (None, "", [], {}) else value
+
+
 def changed_block_ids(config, old_version, new_version) -> set[str]:
     """The ``block_id`` of every document block of ``config`` with a question whose answer, or
-    uploaded file name, differs between the two versions. The explanation texts have no answer.
-    Without an ``old_version`` nothing is a change."""
+    uploaded file name, differs between the two versions. The explanation texts have no answer,
+    and an empty answer is the same whichever way it is stored. Without an ``old_version``
+    nothing is a change."""
     if old_version is None:
         return set()
     changed = set()
@@ -29,7 +40,7 @@ def changed_block_ids(config, old_version, new_version) -> set[str]:
             if question["type"] == "explanationOnly":
                 continue
             qid = question["question_id"]
-            if old_version.answers.get(qid) != new_version.answers.get(qid) or _file_name(
+            if _answer(old_version, qid) != _answer(new_version, qid) or _file_name(
                 old_version, qid
             ) != _file_name(new_version, qid):
                 changed.add(block["block_id"])

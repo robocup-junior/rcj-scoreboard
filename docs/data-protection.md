@@ -47,8 +47,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   provider callback; none is wired up. Open and click data of mails sent for an archived
   tournament keep being recorded, as for composed mail (see above).
 - **Review digest mail** (reviewing design, 2026-11-13). A document reviewer gets one message
-  at 23:59 tournament time on a day a team handed in a newer version of a document they
-  review, listing team, document and time. It goes to the account's address because of the
+  at 23:59 tournament time when teams handed in newer versions of documents they review since
+  their previous digest and they have not looked at them since, listing team, document and
+  time. It goes to the account's address because of the
   reviewer role, not an opt-in: it ignores the schedule notification switches and has no
   unsubscribe link (the role is the grant; organizers remove it). It is tracked and says so,
   like other notification mail, and shows in the organizer-only delivery log.

@@ -1,11 +1,18 @@
-"""The daily review digest: one message per reviewer at 23:59 tournament time, only when a team
-changed what they review that day (``Review.changed_at``) and they have not looked at it since.
+"""The daily review digest: one message per reviewer at 23:59 tournament time, listing what teams
+changed in the documents they review since their last digest, and that they have not looked at
+since (the to-do list still says Changed).
 
 Planned by the notifier pass like the schedule reminders (``core.notifications.passes``), but its
 own planner: reviewers never opted in to schedule emails, so ``NotificationSettings.enabled``
-does not apply (``OutboundEmail.Kind.REVIEW_DIGEST``). Only the most recent 23:59 counts, so a
-late pass sends that day's digest, never a pile of older ones. ``dedupe_key`` (reviewer and day)
-makes a repeated pass add nothing."""
+does not apply (``OutboundEmail.Kind.REVIEW_DIGEST``).
+
+Windows: a digest covers the changes after the previous digest's 23:59 up to its own 23:59, so
+every change lands in exactly one digest whatever the timing of the pass (a change a second after
+23:59 is in the next one, a pass hours late still sends only up to the latest 23:59, a day nobody
+changed anything sends nothing and the next window just reaches further back). The end of a
+window is read from the ``dedupe_key`` (reviewer and day) of the last digest, never from the mail's
+``send_after``, which a retry moves. Only the latest 23:59 is planned, never a pile of older ones.
+The unique ``dedupe_key`` makes a repeated pass add nothing."""
 
 import datetime
 import logging
@@ -15,12 +22,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import OutboundEmail, Tournament, User, tournament_tz
-from documents.models import Review
+from documents.models import Review, SubmissionVersion
 from documents.review_todo import CHANGED, review_cards
 
 logger = logging.getLogger(__name__)
 
 DIGEST_TIME = datetime.time(23, 59)
+KEY_PREFIX = "review-digest"
 
 
 def digest_day(now, tz) -> datetime.date:
@@ -30,50 +38,80 @@ def digest_day(now, tz) -> datetime.date:
     return day if local.time() >= DIGEST_TIME else day - datetime.timedelta(days=1)
 
 
-def _day_bounds(day, tz):
-    start = datetime.datetime.combine(day, datetime.time.min, tz)
-    return start, datetime.datetime.combine(day + datetime.timedelta(days=1), datetime.time.min, tz)
+def _window_end(day, tz) -> datetime.datetime:
+    return datetime.datetime.combine(day, DIGEST_TIME, tz)
 
 
-def _changed_that_day(user, tournament, start, end):
-    """``[(changed_at, team name, document name)]`` of ``user``'s reviews that a team changed in
-    ``[start, end)`` and that still wait for the reviewer (their to-do list says Changed), oldest
-    first."""
+def _key(tournament, user_id, day) -> str:
+    return f"{KEY_PREFIX}:{tournament.pk}:{user_id}:{day}"
+
+
+def _last_window_ends(tournament, tz) -> dict[int, datetime.datetime]:
+    """``{reviewer pk: end of the window of their latest digest in this tournament}``."""
+    last = {}
+    keys = OutboundEmail.objects.filter(
+        tournament=tournament,
+        kind=OutboundEmail.Kind.REVIEW_DIGEST,
+        dedupe_key__startswith=f"{KEY_PREFIX}:{tournament.pk}:",
+    ).values_list("dedupe_key", flat=True)
+    for key in keys:
+        *_, user_id, day = key.split(":")
+        end = _window_end(datetime.date.fromisoformat(day), tz)
+        last[int(user_id)] = max(end, last.get(int(user_id), end))
+    return last
+
+
+def _changed_in_window(user, tournament, since, until):
+    """``[(changed_at, team name, document name)]`` of ``user``'s reviews that a team changed
+    after ``since`` (``None``: ever) up to ``until`` and that still wait for the reviewer (their
+    to-do list says Changed), oldest first."""
     found = [
         (row.review.changed_at, row.team.name, card.document.name)
         for card in review_cards(user, tournament)
         for row in card.rows
-        if row.state == CHANGED and row.review.changed_at and start <= row.review.changed_at < end
+        if row.state == CHANGED
+        and row.review.changed_at
+        and (since is None or row.review.changed_at > since)
+        and row.review.changed_at <= until
     ]
     return sorted(found)
+
+
+def _line(when, team, document, day, tz) -> str:
+    """``Team · Document · 14:05``; with the date when the change was not on the digest's day."""
+    local = when.astimezone(tz)
+    shown = f"{local:%H:%M}" if local.date() == day else f"{local:%a %d %b %H:%M}"
+    return f"{team} · {document} · {shown}"
 
 
 def _plan_tournament(tournament, now) -> int:
     tz = tournament_tz(tournament)
     day = digest_day(now, tz)
-    start, end = _day_bounds(day, tz)
-    reviewers = (
+    until = _window_end(day, tz)
+    last = _last_window_ends(tournament, tz)
+    rows = list(
         Review.objects.filter(
-            submission__team__league__tournament=tournament,
-            changed_at__gte=start,
-            changed_at__lt=end,
-        )
-        .values_list("reviewer_id", flat=True)
-        .distinct()
+            submission__team__league__tournament=tournament, changed_at__lte=until
+        ).values_list("reviewer_id", "changed_at", "submission_id", "reviewed_version_id")
     )
+    newest_version = {}  # submission pk -> its newest version (Meta ordering: newest first)
+    for submission_id, version_id in SubmissionVersion.objects.filter(
+        submission_id__in={row[2] for row in rows}
+    ).values_list("submission_id", "pk"):
+        newest_version.setdefault(submission_id, version_id)
+    # Reviewers with a change after their last digest that they have not looked at since (the
+    # review is not on the newest version): only those are worked out on every pass.
+    newest = {}  # reviewer pk -> their latest such change
+    for reviewer_id, when, submission_id, reviewed in rows:
+        if reviewed is not None and reviewed != newest_version.get(submission_id):
+            newest[reviewer_id] = max(when, newest.get(reviewer_id, when))
+    due = [uid for uid, when in newest.items() if last.get(uid) is None or when > last[uid]]
     queued = 0
-    for user in (
-        User.objects.filter(pk__in=reviewers, is_active=True).exclude(email="").order_by("pk")
-    ):
-        key = f"review-digest:{tournament.pk}:{user.pk}:{day}"
-        if OutboundEmail.objects.filter(dedupe_key=key).exists():
-            continue
-        changed = _changed_that_day(user, tournament, start, end)
+    for user in User.objects.filter(pk__in=due, is_active=True).exclude(email="").order_by("pk"):
+        changed = _changed_in_window(user, tournament, last.get(user.pk), until)
         if not changed:
             continue
-        lines = [
-            f"{team} · {document} · {when.astimezone(tz):%H:%M}" for when, team, document in changed
-        ]
+        lines = [_line(when, team, document, day, tz) for when, team, document in changed]
         plural = "s" if len(lines) != 1 else ""
         try:
             with transaction.atomic():
@@ -86,7 +124,7 @@ def _plan_tournament(tournament, now) -> int:
                         :255
                     ],
                     payload={
-                        "heading": f"Newer versions handed in on {day:%a %d %b}",
+                        "heading": f"Newer versions handed in up to {day:%a %d %b} 23:59",
                         "lines": lines,
                         "link_path": reverse(
                             "documents:my_reviews", kwargs={"slug": tournament.slug}
@@ -95,7 +133,7 @@ def _plan_tournament(tournament, now) -> int:
                         "why": "you review documents in this tournament",
                     },
                     send_after=now,
-                    dedupe_key=key,
+                    dedupe_key=_key(tournament, user.pk, day),
                 )
         except IntegrityError:  # a racing pass planned it first
             continue

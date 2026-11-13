@@ -16,6 +16,7 @@ from documents.tests.factories import (
     ReviewerFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
+    post_review_submit,
 )
 
 pytestmark = pytest.mark.django_db
@@ -66,6 +67,10 @@ def _save(client, world, kind, key, value, team=None):
         json.dumps({"kind": kind, "key": str(key), "value": value}),
         content_type="application/json",
     )
+
+
+def _submit(client, world):
+    return post_review_submit(client, _url(world, "submit"), world["submission"])
 
 
 def _host(world):
@@ -145,7 +150,7 @@ def test_save_comment_stored_under_block_id_and_overall(client, world):
 def test_save_on_submitted_review_is_409_with_reopen_message(client, world):
     client.force_login(world["user"])
     _save(client, world, "score", world["required"].id, 4)
-    assert client.post(_url(world, "submit")).status_code == 200
+    assert _submit(client, world).status_code == 200
     response = _save(client, world, "score", world["required"].id, 2)
     assert response.status_code == 409
     assert response.json()["error"] == "This review was submitted. Ask an organiser to reopen it."
@@ -154,7 +159,7 @@ def test_save_on_submitted_review_is_409_with_reopen_message(client, world):
 
 def test_submit_lists_missing_required_and_sets_nothing(client, world):
     client.force_login(world["user"])
-    response = client.post(_url(world, "submit"))
+    response = _submit(client, world)
     assert response.status_code == 400
     assert response.json()["missing"] == [
         {
@@ -165,7 +170,7 @@ def test_submit_lists_missing_required_and_sets_nothing(client, world):
     ]
     assert not Review.objects.exists()
     _save(client, world, "score", world["optional"].id, 3)
-    assert client.post(_url(world, "submit")).status_code == 400
+    assert _submit(client, world).status_code == 400
     review = Review.objects.get()
     assert review.submitted_at is None
 
@@ -173,13 +178,24 @@ def test_submit_lists_missing_required_and_sets_nothing(client, world):
 def test_submit_sets_submitted_at_and_reviewed_version(client, world):
     client.force_login(world["user"])
     _save(client, world, "score", world["required"].id, 5)
-    response = client.post(_url(world, "submit"))
+    response = _submit(client, world)
     assert response.status_code == 200
     assert response.json()["next_url"].endswith("/documents/my-reviews/")
     assert response.json()["submitted_at"]
     review = Review.objects.get()
     assert review.submitted_at is not None
     assert review.reviewed_version == world["submission"].submitted_version()
+
+
+def test_submit_without_the_page_version_is_refused(client, world):
+    """An old cached script sends no version: it cannot tell the server what the reviewer saw."""
+    client.force_login(world["user"])
+    _save(client, world, "score", world["required"].id, 5)
+    for body in ("", json.dumps({}), json.dumps({"version": None}), "not json"):
+        response = client.post(_url(world, "submit"), body, content_type="application/json")
+        assert response.status_code == 409
+        assert response.json()["error"] == "This page is out of date. Reload it, then submit again."
+    assert Review.objects.get().submitted_at is None
 
 
 def test_unassigned_reviewer_cannot_save_other_block(client, world):

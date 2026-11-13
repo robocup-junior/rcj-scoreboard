@@ -49,6 +49,8 @@ def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
         {"kind": "score", "key": "1", "value": None},
         {"kind": "comment", "key": "12", "value": "note"},
     ]
+    # (f) the version the page shows goes along with a save.
+    assert state["versioned"] == {"kind": "score", "key": "5", "value": 3, "version": "12"}
 
 
 def test_scoring_aids_range_keys_dialog_and_switch_default():

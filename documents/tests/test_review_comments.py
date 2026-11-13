@@ -25,6 +25,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
     portal_home_url,
+    post_review_submit,
     team_contact,
     team_document_url,
 )
@@ -198,8 +199,8 @@ def test_comment_survives_reopen_and_resubmit(client, world):
     assert _save(client, world, world["blocks"][0].id, SECRET).status_code == 200
     assert _save(client, world, world["blocks"][1].id, "Second note").status_code == 200
     assert _save(client, world, "overall", "Overall note").status_code == 200
-    assert client.post(_url(world, "submit")).status_code == 200
     submission = Submission.objects.get()
+    assert post_review_submit(client, _url(world, "submit"), submission).status_code == 200
 
     # The team hands in a newer version: the review reopens, comments untouched.
     version = submission.record_version(at=timezone.now())
@@ -208,7 +209,7 @@ def test_comment_survives_reopen_and_resubmit(client, world):
     assert review.submitted_at is None
     assert SECRET in client.get(_url(world, "team")).content.decode()
 
-    assert client.post(_url(world, "submit")).status_code == 200
+    assert post_review_submit(client, _url(world, "submit"), submission).status_code == 200
     review.refresh_from_db()
     assert review.submitted_at is not None
     assert review.comments["overall"] == "Overall note"
