@@ -348,7 +348,10 @@
             if (share) share.checked = !!answer.ticks.share;
             busy = false;
             refresh();
-            if (button.disabled && share && !share.disabled) share.focus(); // the button just went off
+            if (button.disabled) { // the button just went off: focus moves on, never to the body
+              if (share && !share.disabled) share.focus();
+              else if (note) { note.tabIndex = -1; note.focus(); }
+            }
             return;
           }
           if (res.status === 400 && res.data.missing) continue; // an answer went missing meanwhile

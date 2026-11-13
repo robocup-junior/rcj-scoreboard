@@ -3,7 +3,8 @@
 // second click flips. Cells may carry data-sort-value (raw number) so "12.50%" and pills sort
 // right; otherwise the cell text is used. Ties keep server order. The choice is remembered in
 // localStorage like cards_remember.js (page path + ?sport= + table id) and reapplied on load and
-// after `content:swapped`.
+// after `content:swapped`. A <th data-sort="none"> or one holding a form control (a select-all
+// checkbox) gets no button.
 (function () {
   "use strict";
 
@@ -67,6 +68,10 @@
     return th.getAttribute("data-sort-type") === "text" ? "text" : "number";
   }
 
+  function sortable(th) {
+    return th.getAttribute("data-sort") !== "none" && !th.querySelector("input, select, textarea, button");
+  }
+
   function render(table, state) {
     var body = table.tBodies[0];
     var heads = table.tHead.rows[0].cells;
@@ -94,6 +99,7 @@
     if (!table.dataset.sortReady) {
       table.dataset.sortReady = "1";
       Array.prototype.forEach.call(table.tHead.rows[0].cells, function (th, col) {
+        if (!sortable(th)) return;
         var button = document.createElement("button");
         button.type = "button";
         button.className = "sort-button";
@@ -118,7 +124,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { sortRows: sortRows, nextState: nextState };
+    module.exports = { sortRows: sortRows, nextState: nextState, sortable: sortable };
     return;
   }
 

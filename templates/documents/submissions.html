@@ -17,8 +17,8 @@
   </form>
   {% if rows %}
   <div class="table-responsive">
-    <table class="table table-sm" aria-label="Hand-ins">
-      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="teams" aria-label="Select every team shown"></th><th scope="col">Team</th><th scope="col">League</th><th scope="col">Document</th><th scope="col">Status</th><th scope="col">Reviewers</th><th scope="col" class="text-end">Points</th><th scope="col">Deadline</th></tr></thead>
+    <table class="table table-sm" data-sortable id="status-hand-ins" aria-label="Hand-ins">
+      <thead><tr><th scope="col" data-sort="none"><input type="checkbox" data-select-rows="teams" aria-label="Select every team shown"></th><th scope="col" data-sort-type="text">Team</th><th scope="col" data-sort-type="text">League</th><th scope="col" data-sort-type="text">Document</th><th scope="col">Status</th><th scope="col" data-sort="none">Reviewers</th><th scope="col" class="text-end">Points</th><th scope="col">Deadline</th></tr></thead>
       <tbody>
       {% for row in rows %}
         <tr>
@@ -26,7 +26,7 @@
           <td>{{ row.team.name }}</td>
           <td>{{ row.team.league.abbrev }}</td>
           <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
-          <td>{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "draft" %}<span class="pill warn">Draft &middot; {{ row.draft_progress.0 }} of {{ row.draft_progress.1 }} answered</span>{% elif row.status == "reviewed" %}<span class="pill ok">Reviewed</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.unsubmitted_changes %} <span class="pill warn">Changes not submitted</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
+          <td data-sort-value="{% if row.status == "missing" %}0{% elif row.status == "draft" %}1{% elif row.status == "late" %}3{% elif row.status == "reviewed" %}4{% else %}2{% endif %}">{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "draft" %}<span class="pill warn">Draft &middot; {{ row.draft_progress.0 }} of {{ row.draft_progress.1 }} answered</span>{% elif row.status == "reviewed" %}<span class="pill ok">Reviewed</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.unsubmitted_changes %} <span class="pill warn">Changes not submitted</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
           <td>
             {% if not row.handed_in %}<span class="muted">&mdash;</span>
             {% elif not row.reviewers %}<span class="muted">No reviewer assigned</span>
@@ -41,8 +41,8 @@
             </ul>
             {% endif %}
           </td>
-          <td class="text-end text-nowrap">{% if not row.max_points %}<span class="muted">&mdash;</span>{% elif row.points is None %}<span class="muted">&mdash; / {{ row.max_points|floatformat:"-1" }}</span>{% else %}<span title="Average of {{ row.reviews_counted }} submitted review{{ row.reviews_counted|pluralize }}"><strong>{{ row.points|floatformat:"-1" }}</strong> / {{ row.max_points|floatformat:"-1" }}</span>{% endif %}</td>
-          <td class="muted">{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>
+          <td class="text-end text-nowrap"{% if row.points is not None %} data-sort-value="{{ row.points|floatformat:"4u" }}"{% endif %}>{% if not row.max_points %}<span class="muted">&mdash;</span>{% elif row.points is None %}<span class="muted">&mdash; / {{ row.max_points|floatformat:"-1" }}</span>{% else %}<span title="Average of {{ row.reviews_counted }} submitted review{{ row.reviews_counted|pluralize }}"><strong>{{ row.points|floatformat:"-1" }}</strong> / {{ row.max_points|floatformat:"-1" }}</span>{% endif %}</td>
+          <td class="muted"{% if row.deadline %} data-sort-value="{{ row.deadline|date:"U" }}"{% endif %}>{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
