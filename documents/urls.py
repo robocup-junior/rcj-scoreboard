@@ -8,6 +8,7 @@ from django.urls import include, path
 
 from documents import (
     answer_images,
+    answers_view,
     cabinet,
     hub,
     items,
@@ -27,6 +28,7 @@ documents_urls = [
     path("documents/status/", submissions.SubmissionsView.as_view(), name="submissions"),
     path("documents/reviewers/", reviewers.ReviewersView.as_view(), name="reviewers"),
     path("documents/ranking/", ranking_view.DocumentRankingView.as_view(), name="ranking"),
+    path("documents/answers/", answers_view.AnswersView.as_view(), name="answers"),
     path("documents/my-reviews/", review.MyReviewsView.as_view(), name="my_reviews"),
     path("documents/import-teams/", items.ImportTeamsView.as_view(), name="import_teams"),
     path(
@@ -49,7 +51,6 @@ documents_urls = [
         answer_images.AnswerImageView.as_view(),
         name="answer_image",
     ),
-    path("documents/<int:pk>/results/", items.ItemResultsView.as_view(), name="results"),
     path(
         "leagues/<str:abbrev>/documents/<int:pk>/",
         items.ItemSettingsView.as_view(),
@@ -138,6 +139,7 @@ portal_urls = [
         name="answer_file_remove",
     ),
     path(_TEAM + "documents/<int:pk>/submit/", portal_api.SubmitView.as_view(), name="submit"),
+    path(_TEAM + "documents/<int:pk>/share/", portal_api.ShareView.as_view(), name="share"),
 ]
 
 #: The site template library: no tournament in the URL, superusers only.

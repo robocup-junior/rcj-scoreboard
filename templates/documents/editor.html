@@ -1,4 +1,4 @@
-{# The one editor page: a document (is_document), a tournament's template or a site template. Needs: base_template, heading, form, form_fields, tab, editor_tabs, tabs_label, builder_blocks, raw_blocks_json, blocks_field, blocks_auto_id, the rubric context, cancel_url and next_url. A document also: tournament, league, config, teams_url, hub_url, update_parts, type_name, picker_url, import_teams_url, results_url, read_only. A template: doc_type and update_url (a copy's "Update from library"). Deleting a document lives on its hub row, not here. #}
+{# The one editor page: a document (is_document), a tournament's template or a site template. Needs: base_template, heading, form, form_fields, tab, editor_tabs, tabs_label, builder_blocks, raw_blocks_json, blocks_field, blocks_auto_id, the rubric context, cancel_url and next_url. A document also: tournament, league, config, teams_url, hub_url, update_parts, type_name, picker_url, import_teams_url, read_only. A template: doc_type and update_url (a copy's "Update from library"). Deleting a document lives on its hub row, not here. #}
 {% extends base_template %}
 {% load static ui %}
 
@@ -26,13 +26,6 @@
 
 {% if is_document %}
 {% if read_only %}<p class="muted">This tournament is archived, so the config is read-only.</p>{% endif %}
-{% if results_url %}
-<div class="panel mb-3">
-  <div class="panel-body d-flex flex-wrap gap-2 align-items-center">
-    <a class="btn btn-outline-secondary" href="{{ results_url }}">Results (hosts only)</a>
-  </div>
-</div>
-{% endif %}
 {% else %}
 <p class="muted">Editing this template never changes a document that was made from it.</p>
 {% endif %}

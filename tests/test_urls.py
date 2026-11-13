@@ -147,6 +147,7 @@ EXPECTED_GATES = {
         "documents:submissions",
         "documents:reviewers",
         "documents:ranking",
+        "documents:answers",
         "documents:import_teams",
         "documents:tournament_types",
         "documents:tournament_type_edit",
@@ -340,7 +341,6 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
-        "documents:results",
         "tournament:contact_kinds",
         "tournament:contact_kind_delete",
         "tournament:archive",
@@ -459,6 +459,7 @@ EXPECTED_GATES = {
         "portal:answer_file",
         "portal:answer_file_remove",
         "portal:submit",
+        "portal:share",
         "portal:autosave_setting",
         "portal:home",
     },

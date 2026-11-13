@@ -193,7 +193,6 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_edit",
         "tournament:stage_delete",
         "tournament:stage_create_next",
-        "documents:results",  # the soccer item is the one with a choice question
         "documents:reset",  # only a document made from a template has something to reset
     }
 )
@@ -452,11 +451,11 @@ CAPABILITIES = {
     "documents:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:ranking": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:answers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:import_teams": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_types": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_type_edit": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_type_update": CapabilityRule(Cap.DOCS_CONFIGURE, None),
-    "documents:results": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "documents:settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:files": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "documents:delete": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -607,6 +606,7 @@ PORTAL = frozenset(
         "portal:answer_file",
         "portal:answer_file_remove",
         "portal:submit",
+        "portal:share",
         "portal:autosave_setting",
     }
 )

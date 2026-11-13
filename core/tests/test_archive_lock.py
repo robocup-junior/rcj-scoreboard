@@ -139,11 +139,11 @@ READ_ONLY = frozenset(
         "rescue:volunteers",
         "documents:submissions",
         "documents:ranking",
+        "documents:answers",
         "documents:my_reviews",
         "documents:review_queue",
         "documents:review_file",
         "documents:import_teams",
-        "documents:results",
         "documents:answer_image",
         "cabinet:browse",  # a listing
         "cabinet:file",  # a download
@@ -164,6 +164,7 @@ LOCKED = frozenset(
         "portal:answer_file",
         "portal:answer_file_remove",
         "portal:submit",
+        "portal:share",
         "portal:autosave_setting",
         "cabinet:everyone",
         "cabinet:sport",
