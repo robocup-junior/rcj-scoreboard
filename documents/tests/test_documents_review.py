@@ -495,3 +495,22 @@ def test_an_archived_tournament_shows_the_form_read_only_and_creates_nothing(cli
     assert not Review.objects.exists()
     assert client.post(url, {**_scores(world, 1), "action": "submit"}).status_code == 423
     assert not Review.objects.exists()
+
+
+def test_a_confirmed_conflict_lists_the_team_in_the_queue_with_a_review_link(client, world):
+    team, reviewer = world["team"], world["reviewer"]
+    set_mentor(team, reviewer.email)
+    row = Reviewer.objects.get(user=reviewer, league=world["league"])
+    block = world["config"].review_blocks.first()
+    ReviewAssignment.objects.create(
+        review_block=block, reviewer=row, team=team, conflict_confirmed=True
+    )
+    link = _url(world, "team", team_pk=team.pk)
+    client.force_login(reviewer)
+    html = client.get(_url(world, "queue")).content.decode()
+    assert "Alpha" in html and link in html and "Conflict of interest" not in html
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
+    client.force_login(host)
+    html = client.get(_url(world, "queue")).content.decode()
+    assert "Alpha" in html and link in html
