@@ -50,7 +50,7 @@ class Cap(StrEnum):
 
     # Team documents (soccer TDP, poster, video, journal; Rescue and OnStage documents).
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
-    DOCS_REVIEW = "documents.review"  # review queue and form
+    DOCS_REVIEW = "documents.review"  # My reviews and the review form
 
     # Every sport (#402): the Cabinet is for the teams of any league.
     TEAM_RESOURCES = "teams.resources"  # cabinet files

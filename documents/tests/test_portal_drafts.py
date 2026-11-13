@@ -248,6 +248,16 @@ def _host(tournament):
     return user
 
 
+def _my_reviews_html(client, team, config):
+    """The page a reviewer of ``team``'s league sees (the document gets a one-question rubric)."""
+    block = ReviewBlockFactory(league=team.league, document=config)
+    ReviewQuestionFactory(review_block=block)
+    reviewer = ReviewerFactory(league=team.league).user
+    client.force_login(reviewer)
+    url = reverse("documents:my_reviews", kwargs={"slug": team.league.tournament.slug})
+    return client.get(url).content.decode()
+
+
 def test_review_reads_last_submitted_version(client, team, config, contact):
     _fill(client, team)
     _post(client, team, "submit", {})
@@ -271,22 +281,21 @@ def test_review_reads_last_submitted_version(client, team, config, contact):
     )
     served = client.get(file_url)
     assert served.status_code == 200 and b"".join(served.streaming_content) == PDF
-    # The queue lists the team because of its submission.
-    queue = client.get(reverse("documents:review_queue", kwargs=kwargs))
-    assert "Alpha" in queue.content.decode()
+    # My reviews lists the team because of its submission.
+    assert "Alpha" in _my_reviews_html(client, team, config)
 
 
-def test_a_draft_only_team_is_not_in_the_queue_nor_its_files_served(client, team, config, contact):
+def test_a_draft_only_team_is_not_on_my_reviews_nor_its_files_served(client, team, config, contact):
     _upload(client, team)
     _save(client, team, "q_text", "<p>DRAFT-ONLY</p>")
-    client.force_login(_host(team.league.tournament))
     kwargs = {
         "slug": team.league.tournament.slug,
         "abbrev": team.league.abbrev,
         "pk": config.pk,
     }
 
-    queue = client.get(reverse("documents:review_queue", kwargs=kwargs))
+    todo = _my_reviews_html(client, team, config)
+    client.force_login(_host(team.league.tournament))
     served = client.get(
         reverse(
             "documents:review_file",
@@ -295,7 +304,7 @@ def test_a_draft_only_team_is_not_in_the_queue_nor_its_files_served(client, team
     )
     review = client.get(reverse("documents:review_team", kwargs={**kwargs, "team_pk": team.pk}))
 
-    assert "Alpha" not in queue.content.decode()
+    assert "Alpha" not in todo
     assert served.status_code == 404
     assert "DRAFT-ONLY" not in review.content.decode()
 

@@ -2,7 +2,7 @@
 
 import copy
 import json
-from urllib.parse import urlencode
+from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -79,6 +79,11 @@ def _url(world, page, **extra):
     )
 
 
+def _mine(client, world):
+    """The My reviews page of the signed-in reviewer."""
+    return client.get(reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug}))
+
+
 def _scores(world, value=None):
     """A valid level for every question: the top level, or ``value`` where it is one."""
     scores = {}
@@ -108,7 +113,7 @@ def _submit(client, world):
 
 def test_a_soccer_reviewer_scores_with_the_level_picker(client, world):
     client.force_login(world["reviewer"])
-    assert client.get(_url(world, "queue")).status_code == 200
+    assert _mine(client, world).status_code == 200
     page = client.get(_url(world, "team", team_pk=world["team"].pk))
     assert page.status_code == 200
     html = page.content.decode()
@@ -160,8 +165,7 @@ def test_a_submitted_review_can_no_longer_be_changed(client, world):
 def test_a_contact_of_the_team_cannot_review_it(client, world):
     set_mentor(world["team"], world["reviewer"].email)
     client.force_login(world["reviewer"])
-    queue = client.get(_url(world, "queue")).content.decode()
-    assert "Alpha" not in queue
+    assert "Alpha" not in _mine(client, world).content.decode()
     assert client.get(_url(world, "team", team_pk=world["team"].pk)).status_code == 403
     assert _save(client, world, next(iter(_scores(world))), 1).status_code == 403
 
@@ -214,10 +218,13 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client,
 
 def test_an_all_teams_assignment_leaves_conflicted_teams_out(client, world):
     other = TeamFactory(league=world["league"], name="Bravo")
-    Submission.objects.create(team=other, document=world["config"], submitted_at=timezone.now())
+    submission = Submission.objects.create(
+        team=other, document=world["config"], submitted_at=timezone.now()
+    )
+    submission.record_version()
     set_mentor(world["team"], world["reviewer"].email)
     client.force_login(world["reviewer"])
-    html = client.get(_url(world, "queue")).content.decode()
+    html = _mine(client, world).content.decode()
     assert "Bravo" in html and "Alpha" not in html
 
 
@@ -279,19 +286,22 @@ def test_updating_from_the_template_restores_the_rubric(client, world):
     assert len(questions) == 6 and all(q.levels for q in questions)
 
 
-def test_the_queue_query_count_is_flat_in_the_number_of_teams(client, world):
+def test_my_reviews_query_count_is_flat_in_the_number_of_teams(client, world):
     client.force_login(world["reviewer"])
 
     def count():
         with CaptureQueriesContext(connection) as ctx:
-            assert client.get(_url(world, "queue")).status_code == 200
+            assert _mine(client, world).status_code == 200
         return len(ctx)
 
-    client.get(_url(world, "queue"))  # warm caches
+    _mine(client, world)  # warm caches
     few = count()
     for i in range(30):
         team = TeamFactory(league=world["league"], name=f"T{i}")
-        Submission.objects.create(team=team, document=world["config"])
+        submission = Submission.objects.create(
+            team=team, document=world["config"], submitted_at=timezone.now()
+        )
+        submission.record_version()
     assert count() == few
 
 
@@ -477,19 +487,14 @@ def test_review_status_route_is_gone(world):
         )
 
 
-def test_the_queue_links_a_host_to_the_rubric_and_reviewers_tabs_only(client, world):
+def test_the_hub_sends_a_host_to_the_status_page_of_the_document(client, world):
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
-    page = client.get(_url(world, "queue"))
-    html = page.content.decode()
-    queue = _url(world, "queue")
-    assert f"{_settings_url(world)}?tab=rubric&amp;{urlencode({'next': queue})}" in html
-    assert reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug}) in html
-    assert "review-status" not in html
-    client.force_login(world["reviewer"])
-    html = client.get(_url(world, "queue")).content.decode()
-    assert "?tab=rubric" not in html
+    html = client.get(reverse("documents:hub", kwargs={"slug": world["tournament"].slug})).content
+    status = reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
+    link = f"{status}?league={world['league'].pk}&amp;item={quote(world['config'].name)}"
+    assert link in html.decode()
 
 
 def test_the_sidebar_lists_my_reviews_for_a_reviewer_only(client, world):
@@ -516,7 +521,7 @@ def test_an_archived_tournament_shows_the_form_read_only_and_creates_nothing(cli
     assert not Review.objects.exists()
 
 
-def test_a_confirmed_conflict_lists_the_team_in_the_queue_with_a_review_link(client, world):
+def test_a_confirmed_conflict_lists_the_team_on_my_reviews_with_a_review_link(client, world):
     team, reviewer = world["team"], world["reviewer"]
     set_mentor(team, reviewer.email)
     row = Reviewer.objects.get(user=reviewer, league=world["league"])
@@ -526,10 +531,9 @@ def test_a_confirmed_conflict_lists_the_team_in_the_queue_with_a_review_link(cli
     )
     link = _url(world, "team", team_pk=team.pk)
     client.force_login(reviewer)
-    html = client.get(_url(world, "queue")).content.decode()
+    html = _mine(client, world).content.decode()
     assert "Alpha" in html and link in html and "Conflict of interest" not in html
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
-    html = client.get(_url(world, "queue")).content.decode()
-    assert "Alpha" in html and link in html
+    assert client.get(link).status_code == 200

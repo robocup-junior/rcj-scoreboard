@@ -3,7 +3,7 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% review_url 'queue' league %}">Review queue</a>
+  <a href="{{ back_url }}">{{ back_label }}</a>
   <span class="sep">/</span>
   <span class="cur">{{ team.name }}</span>
 {% endblock %}

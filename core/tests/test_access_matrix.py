@@ -661,7 +661,6 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
     "soccer:match_referee_pin": _REFEREE_ASSIGN,
-    "documents:review_queue": _DOCS,
     "documents:review_team": _DOCS,
     "documents:review_file": _DOCS,
     "documents:review_save": _DOCS,

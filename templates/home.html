@@ -120,6 +120,15 @@
   <p><a class="btn btn-primary" href="{% url 'core:my_teams' %}">My teams</a></p>
 {% endif %}
 
+{% for line in review_todo %}
+  <div class="panel" data-review-todo>
+    <div class="panel-body d-flex flex-wrap align-items-center gap-3">
+      <a class="btn btn-primary" href="{{ line.url }}">You have {{ line.count }} review{{ line.count|pluralize }} to do{% if line.changed %} &middot; {{ line.changed }} changed{% endif %}</a>
+      <span class="muted">{{ line.tournament.name }}</span>
+    </div>
+  </div>
+{% endfor %}
+
 {% if my_upcoming %}
   <div class="panel" id="upcoming">
     <div class="panel-head">

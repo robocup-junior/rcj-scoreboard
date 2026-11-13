@@ -1,0 +1,141 @@
+"""Where a reviewer lands after signing in, and the home page's review line."""
+
+import pytest
+from django.conf import settings
+from django.urls import reverse
+from django.utils import timezone
+
+from core.landing import post_login_url
+from core.models import TournamentMembership
+from core.tests.factories import (
+    StaffGrantFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+    add_member,
+    make_rescue_league,
+)
+from documents.tests.factories import (
+    DocumentFactory,
+    ReviewBlockFactory,
+    ReviewerFactory,
+    ReviewFactory,
+    ReviewQuestionFactory,
+    SubmissionFactory,
+)
+from soccer.tests.factories import RefereeFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def _reviewer(tournament=None):
+    tournament = tournament or TournamentFactory(is_public=False)
+    league = make_rescue_league(tournament)
+    return ReviewerFactory(league=league).user, tournament, league
+
+
+def _my_reviews(tournament):
+    return reverse("documents:my_reviews", kwargs={"slug": tournament.slug})
+
+
+def test_only_reviewer_lands_on_my_reviews():
+    user, tournament, _ = _reviewer()
+    assert post_login_url(user) == _my_reviews(tournament)
+
+
+def test_a_reviewer_staff_grant_alone_still_counts():
+    user, tournament, _ = _reviewer()
+    StaffGrantFactory(user=user, tournament=tournament, role="rescue.reviewer")
+    assert post_login_url(user) == _my_reviews(tournament)
+
+
+def test_no_reviewer_row_lands_on_the_default():
+    assert post_login_url(UserFactory()) == settings.LOGIN_REDIRECT_URL
+
+
+@pytest.mark.parametrize("extra", ["host", "grant", "contact", "referee", "two", "admin"])
+def test_any_other_role_keeps_the_default(extra):
+    user, tournament, league = _reviewer()
+    if extra == "host":
+        TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
+    elif extra == "grant":
+        StaffGrantFactory(user=user, tournament=tournament, role="rescue.judge")
+    elif extra == "contact":
+        TeamFactory(league=league).contacts.create(email=user.email, kind="mentor")
+    elif extra == "referee":
+        RefereeFactory(tournament=tournament, user=user)
+    elif extra == "two":
+        ReviewerFactory(user=user, league=make_rescue_league(TournamentFactory(), abbrev="RSC"))
+    elif extra == "admin":
+        user.is_superuser = True
+        user.save()
+    assert post_login_url(user) == settings.LOGIN_REDIRECT_URL
+
+
+def test_verify_lands_on_my_reviews_and_next_wins(client):
+    from core.tests.test_auth_views import LOGIN_URL, _challenge, _verify
+
+    user, tournament, _ = _reviewer()
+    client.post(LOGIN_URL, {"email": user.email})
+    assert _verify(client, user, _challenge(client))["Location"] == _my_reviews(tournament)
+    other, _, _ = _reviewer()
+    client.post(LOGIN_URL, {"email": other.email, "next": "/join/ABCD2345/"})
+    assert _verify(client, other, _challenge(client))["Location"] == "/join/ABCD2345/"
+
+
+def _teams_to_review(league, user, count, *, submitted=0):
+    document = DocumentFactory(league=league, name="Poster")
+    block = ReviewBlockFactory(league=league, document=document)
+    ReviewQuestionFactory(review_block=block)
+    for i in range(count):
+        submission = SubmissionFactory(
+            team=TeamFactory(league=league, name=f"T{i}"),
+            document=document,
+            submitted_at=timezone.now(),
+        )
+        if i < submitted:
+            ReviewFactory(
+                submission=submission,
+                reviewer=user,
+                submitted_at=timezone.now(),
+                reviewed_version=submission.submitted_version(),
+            )
+    return document
+
+
+def test_home_says_how_many_reviews_are_left(client):
+    user, tournament, league = _reviewer()
+    document = _teams_to_review(league, user, 4, submitted=1)
+    client.force_login(user)
+
+    html = client.get("/").content.decode()
+
+    assert "You have 3 reviews to do" in html
+    assert "changed" not in html.split("data-review-todo")[1].split("</a>")[0]
+    assert _my_reviews(tournament) in html
+
+    # One team resubmitted since the review: it is a "changed" review to do.
+    submission = document.submissions.get(team__name="T0")
+    submission.record_version(at=timezone.now())
+    html = client.get("/").content.decode()
+    assert "You have 4 reviews to do &middot; 1 changed" in html
+
+
+def test_home_uses_the_singular_and_has_no_line_at_zero(client):
+    user, _, league = _reviewer()
+    _teams_to_review(league, user, 1)
+    client.force_login(user)
+    assert "You have 1 review to do" in client.get("/").content.decode()
+
+
+def test_home_has_no_line_when_nothing_is_left(client):
+    user, _, league = _reviewer()
+    _teams_to_review(league, user, 2, submitted=2)
+    client.force_login(user)
+    assert "data-review-todo" not in client.get("/").content.decode()
+
+
+def test_home_has_no_line_for_a_host_without_reviewer_rows(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
+    assert "data-review-todo" not in client.get("/").content.decode()

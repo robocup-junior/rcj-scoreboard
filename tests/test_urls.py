@@ -372,7 +372,6 @@ EXPECTED_GATES = {
     },
     "_ReviewerOrHostRequiredMixin": {
         "documents:review_file",
-        "documents:review_queue",
         "documents:review_team",
         "documents:review_save",
         "documents:review_submit",
