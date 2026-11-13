@@ -10,6 +10,7 @@ from django.utils import timezone
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewQuestionFactory,
@@ -42,16 +43,19 @@ def world():
     tournament = TournamentFactory()
     league = make_rescue_league(tournament)
     config = DocumentFactory(league=league, name="TDP", requirement="required", blocks=BLOCKS)
-    ReviewQuestionFactory(review_block=ReviewBlockFactory(league=league, document=config))
+    block = ReviewBlockFactory(league=league, document=config)
+    ReviewQuestionFactory(review_block=block)
     team = TeamFactory(league=league, name="Alpha")
     submission = SubmissionFactory(team=team, document=config)
+    reviewer = ReviewerFactory(league=league)
+    ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     return {
         "tournament": tournament,
         "league": league,
         "config": config,
         "team": team,
         "submission": submission,
-        "reviewer": ReviewerFactory(league=league),
+        "reviewer": reviewer,
     }
 
 

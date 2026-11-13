@@ -63,7 +63,7 @@ def test_one_row_per_team_and_item_including_the_missing(world):
 def test_a_row_shows_the_average_of_the_submitted_reviews_out_of_the_maximum(world):
     from decimal import Decimal
 
-    from documents.models import Review, ReviewQuestion
+    from documents.models import Review, ReviewAssignment, ReviewBlock, Reviewer, ReviewQuestion
     from documents.scoring import document_max_points
 
     alpha = world["teams"][0]
@@ -73,15 +73,22 @@ def test_a_row_shows_the_average_of_the_submitted_reviews_out_of_the_maximum(wor
     assert len(questions) >= 2
     first, second = (str(q.pk) for q in questions[:2])
     when = datetime.datetime(2027, 3, 2, tzinfo=datetime.UTC)
+    reviewers = []
+    for _ in range(2):  # only assigned reviewers count
+        user = UserFactory()
+        row = Reviewer.objects.create(user=user, league=config.league)
+        for block in ReviewBlock.objects.filter(document=config):
+            ReviewAssignment.objects.create(review_block=block, reviewer=row)
+        reviewers.append(user)
     Review.objects.create(
         submission=submission,
-        reviewer=UserFactory(),
+        reviewer=reviewers[0],
         scores={first: 3, second: 2},
         submitted_at=when,
     )
     Review.objects.create(
         submission=submission,
-        reviewer=UserFactory(),
+        reviewer=reviewers[1],
         scores={first: 1, second: 0},
         submitted_at=when,
     )

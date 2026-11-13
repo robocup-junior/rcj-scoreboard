@@ -15,8 +15,10 @@ from core.tests.factories import (
     add_member,
     make_rescue_league,
 )
+from documents.models import Reviewer
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewFactory,
@@ -87,6 +89,9 @@ def _teams_to_review(league, user, count, *, submitted=0):
     document = DocumentFactory(league=league, name="Poster")
     block = ReviewBlockFactory(league=league, document=document)
     ReviewQuestionFactory(review_block=block)
+    ReviewAssignmentFactory(
+        review_block=block, reviewer=Reviewer.objects.get(user=user, league=league)
+    )
     for i in range(count):
         submission = SubmissionFactory(
             team=TeamFactory(league=league, name=f"T{i}"),

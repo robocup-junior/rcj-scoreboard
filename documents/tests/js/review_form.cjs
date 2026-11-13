@@ -67,7 +67,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
   out.auth401 = t.states[t.states.length - 1];
 
   // (d) 409 -> refused with the server's message, nothing more is sent.
-  t = make([{status: 409, data: {error: 'This review was submitted. Ask an organiser to reopen it.'}}, ok]);
+  t = make([{status: 409, data: {error: 'This review was submitted. Ask an organizer to reopen it.'}}, ok]);
   t.saver.init('q:1', null, '');
   await t.saver.change('q:1', 2, true);
   await t.saver.change('q:1', 3, true);

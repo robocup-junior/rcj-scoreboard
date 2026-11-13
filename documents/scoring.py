@@ -12,7 +12,7 @@ Soccer: "documents are worth N points").
 from collections import defaultdict
 from decimal import Decimal
 
-from documents.models import MINIMUM_REVIEWER, Document, Review, Reviewer
+from documents.models import MINIMUM_REVIEWER, Document, Review, ReviewAssignment, Reviewer
 
 #: How far the weights may be from 100 (they are typed with two decimals).
 TOLERANCE = Decimal("0.01")
@@ -74,20 +74,44 @@ def league_document_score(league) -> dict[int, Decimal]:
     return total
 
 
+def assigned_pairs(documents) -> dict[int, set[tuple[int, int | None]]]:
+    """``{document pk: {(reviewer user pk, team pk | None)}}`` of the documents' assignments
+    (``None``: every team). Only assigned reviewers cover a document."""
+    pairs = defaultdict(set)
+    for document_id, user_id, team_id in ReviewAssignment.objects.filter(
+        review_block__document__in=documents
+    ).values_list("review_block__document_id", "reviewer__user_id", "team_id"):
+        pairs[document_id].add((user_id, team_id))
+    return pairs
+
+
+def covers(pairs, user_id, team_id) -> bool:
+    """Whether ``user_id`` is assigned to ``team_id``'s hand-in, given a document's ``pairs``."""
+    return (user_id, None) in pairs or (user_id, team_id) in pairs
+
+
 def _submitted_reviews(document):
     """``{team_id: (submission, [review, ...])}`` of the teams that handed ``document`` in: the
-    submitted reviews by people who currently hold a reviewer row of the league (drafts and
-    revoked reviewers do not count)."""
+    submitted reviews by people who currently hold a reviewer row of the league (drafts, revoked
+    reviewers, declared conflicts and reviewers not assigned to the team do not count: only
+    assigned reviewers cover a document)."""
     authorized = set(
         Reviewer.objects.filter(league_id=document.league_id).values_list("user_id", flat=True)
     )
+    pairs = assigned_pairs([document])[document.pk]
     submissions = {s.team_id: s for s in document.submissions.filter(submitted_at__isnull=False)}
+    team_of = {s.pk: s.team_id for s in submissions.values()}
     reviews = defaultdict(list)
     if submissions:
         for review in Review.objects.filter(
-            submission_id__in=[s.pk for s in submissions.values()], submitted_at__isnull=False
+            submission_id__in=[s.pk for s in submissions.values()],
+            submitted_at__isnull=False,
+            conflict_declared_at__isnull=True,
+            unassigned_at__isnull=True,
         ):
-            if review.reviewer_id in authorized:
+            if review.reviewer_id in authorized and covers(
+                pairs, review.reviewer_id, team_of[review.submission_id]
+            ):
                 reviews[review.submission_id].append(review)
     return {
         team_id: (submission, reviews.get(submission.pk, []))

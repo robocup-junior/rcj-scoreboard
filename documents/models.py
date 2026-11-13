@@ -822,6 +822,16 @@ def sync_reviewer_rows(tournament, *, revoked=None) -> None:
             and revoked.user_id not in granted_users
         ):
             Reviewer.objects.filter(user_id=revoked.user_id, league_id__in=league_ids).delete()
+            _sync_coverage_in(league_ids)
+
+
+def _sync_coverage_in(league_ids) -> None:
+    """Re-read who covers which team in the documents of ``league_ids`` (the assignments of a
+    revoked reviewer are gone)."""
+    from documents.reviewers import sync_coverage
+
+    for config in Document.objects.filter(league_id__in=league_ids):
+        sync_coverage(config)
 
 
 class Review(models.Model):
@@ -835,14 +845,14 @@ class Review(models.Model):
     submission = models.ForeignKey(Submission, on_delete=models.CASCADE, related_name="reviews")
     reviewer = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="reviews")
     scores = models.JSONField(default=dict)
-    #: Free text for the organisers only: ``{str(review_block.id): text, "overall": text}``.
+    #: Free text for the organizers only: ``{str(review_block.id): text, "overall": text}``.
     comments = models.JSONField(default=dict, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     #: The newest version of the hand-in when the reviewer last saved or submitted.
     reviewed_version = models.ForeignKey(
         "SubmissionVersion", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
-    #: Any reopen (a team's resubmission or an organiser's reopen).
+    #: Any reopen (a team's resubmission or an organizer's reopen).
     reopened_at = models.DateTimeField(null=True, blank=True)
     #: Last time a team's resubmission touched this review (the daily digest reads it).
     changed_at = models.DateTimeField(null=True, blank=True)

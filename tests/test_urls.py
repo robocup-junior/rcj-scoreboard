@@ -157,6 +157,8 @@ EXPECTED_GATES = {
         "documents:delete",
         "documents:reset",
         "documents:teams",
+        "documents:review_reopen",
+        "documents:review_clear_conflict",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=rescue)": {},
     "CapabilityRequiredMixin(TEAM_RESOURCES)": {
@@ -375,6 +377,12 @@ EXPECTED_GATES = {
         "documents:review_team",
         "documents:review_save",
         "documents:review_submit",
+    },
+    "_ReviewerOrHostRequiredMixin(has_required_role=ReviewAskReopenView)": {
+        "documents:review_ask_reopen",
+    },
+    "_ReviewerOrHostRequiredMixin(has_required_role=ReviewConflictView)": {
+        "documents:review_conflict",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",

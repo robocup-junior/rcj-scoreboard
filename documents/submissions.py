@@ -5,6 +5,7 @@ teams" and "Remind reviewers" (the reviewers ``pending_reviewers`` lists)."""
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import NamedTuple
 
 from django.urls import reverse
 from django.utils.http import urlencode
@@ -31,7 +32,7 @@ from documents.models import (
     ReviewQuestion,
     Submission,
 )
-from documents.scoring import question_top
+from documents.scoring import assigned_pairs, covers, question_top
 from documents.submit import status_of
 
 STATUSES = (
@@ -43,27 +44,46 @@ STATUSES = (
 )
 
 
+class ReviewFacts(NamedTuple):
+    """What the Status page reads of one ``Review``."""
+
+    scores: dict
+    submitted_at: object
+    comments: dict
+    conflict_declared_at: object = None
+    conflict_reason: str = ""
+    reopen_requested_at: object = None
+    unassigned_at: object = None
+
+    @property
+    def counts(self) -> bool:
+        """Submitted, and neither a declared conflict nor an unassigned reviewer."""
+        return bool(self.submitted_at) and not self.conflict_declared_at and not self.unassigned_at
+
+
 @dataclass
 class ReviewerProgress:
-    """One reviewer's part in one team's document: the sections they are assigned (every
-    section of a team-less assignment, for this team), how far they are, and any conflict."""
+    """One reviewer's part in one team's document: how far they are on this team's document, and any conflict."""
 
     reviewer: object  # the core.User
-    sections: list[str]
-    state: str  # "not_started", "in_progress", "submitted" or "skipped" (an unconfirmed conflict)
+    #: "not_started", "in_progress", "submitted", "skipped" (an unconfirmed conflict) or
+    #: "conflict_declared" (the reviewer declared one; an organizer clears it).
+    state: str
     answered: int = 0
     total: int = 0
     submitted_at: object = None
     conflict: str = ""
     conflict_confirmed: bool = False
-    #: Organiser-only: ``[(block title or "Overall", text)]`` in rubric order, empty ones omitted.
+    conflict_reason: str = ""
+    reopen_requested: bool = False
+    #: Organizer-only: ``[(block title or "Overall", text)]`` in rubric order, empty ones omitted.
     comments: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def expected(self) -> bool:
         """Whether the reviewer is meant to review this team (a conflict that no host confirmed
-        leaves the team out of their work)."""
-        return self.state != "skipped"
+        leaves the team out of their work, and so does one they declared themselves)."""
+        return self.state not in ("skipped", "conflict_declared")
 
     @property
     def missing(self) -> bool:
@@ -126,7 +146,7 @@ class _ReviewerProgressIndex:
 
     def __init__(self, configs, teams_by_league, reviews):
         self.teams_by_league = teams_by_league
-        self.reviews = reviews  # {(submission pk, user pk): (scores, submitted_at, comments)}
+        self.reviews = reviews  # {(submission pk, user pk): ReviewFacts}
         blocks = ReviewBlock.objects.filter(document__in=configs).prefetch_related("questions")
         self.blocks = {b.pk: b for b in blocks}
         self.block_order = {b.pk: (b.order, b.pk) for b in blocks}
@@ -180,15 +200,17 @@ class _ReviewerProgressIndex:
         for reviewer, block_ids in sorted(blocks_of.items(), key=lambda kv: kv[0].user.email):
             user = reviewer.user
             ordered = sorted(block_ids, key=self.block_order.__getitem__)
-            sections = [self.blocks[b].title for b in ordered]
             question_ids = [str(q.pk) for b in ordered for q in self.blocks[b].questions.all()]
             reasons = self._conflict_of(config, user, team)
             confirmed = (config.pk, team.pk, reviewer.pk) in self.confirmed
-            scores, submitted_at, comments = self.reviews.get(
-                (submission.pk, user.pk) if submission else None, ({}, None, {})
+            facts = self.reviews.get(
+                (submission.pk, user.pk) if submission else None, ReviewFacts({}, None, {})
             )
+            scores, submitted_at, comments = facts.scores, facts.submitted_at, facts.comments
             answered = sum(1 for q in question_ids if _is_answered(scores.get(q)))
-            if reasons and not confirmed:
+            if facts.conflict_declared_at:
+                state = "conflict_declared"
+            elif reasons and not confirmed:
                 state = "skipped"
             elif submitted_at:
                 state = "submitted"
@@ -199,13 +221,14 @@ class _ReviewerProgressIndex:
             out.append(
                 ReviewerProgress(
                     reviewer=user,
-                    sections=sections,
                     state=state,
                     answered=answered,
                     total=len(question_ids),
                     submitted_at=submitted_at,
                     conflict=reasons,
                     conflict_confirmed=bool(reasons) and confirmed,
+                    conflict_reason=facts.conflict_reason,
+                    reopen_requested=bool(facts.reopen_requested_at and state == "submitted"),
                     comments=self._comments_of(config, comments),
                 )
             )
@@ -240,12 +263,27 @@ def submission_rows(
     }
     # "Reviewed": at least one reviewer has submitted their review of the hand-in.
     reviews = {
-        (submission_id, user_id): (scores, submitted_at, comments)
-        for submission_id, user_id, scores, submitted_at, comments in Review.objects.filter(
-            submission__document__in=configs
-        ).values_list("submission_id", "reviewer_id", "scores", "submitted_at", "comments")
+        (row[0], row[1]): ReviewFacts(*row[2:])
+        for row in Review.objects.filter(submission__document__in=configs).values_list(
+            "submission_id",
+            "reviewer_id",
+            "scores",
+            "submitted_at",
+            "comments",
+            "conflict_declared_at",
+            "conflict_reason",
+            "reopen_requested_at",
+            "unassigned_at",
+        )
     }
-    reviewed = {key[0] for key, (_scores, submitted_at, _c) in reviews.items() if submitted_at}
+    pairs = assigned_pairs(configs)
+    owner = {d.pk: (d.document_id, d.team_id) for d in documents.values()}
+
+    def counts(key, facts) -> bool:
+        document_id, team_id = owner[key[0]]
+        return facts.counts and covers(pairs[document_id], key[1], team_id)
+
+    reviewed = {key[0] for key, facts in reviews.items() if counts(key, facts)}
     # Each document's question ids and the most its rubric can give.
     question_ids = defaultdict(list)
     max_points = defaultdict(Decimal)
@@ -256,10 +294,11 @@ def submission_rows(
         max_points[question.review_block.document_id] += question_top(question)
     totals = defaultdict(list)  # submission pk -> the submitted reviews' totals
     submission_document = {d.pk: d.document_id for d in documents.values()}
-    for (submission_id, _user_id), (scores, submitted_at, _comments) in reviews.items():
-        if submitted_at:
+    for key, facts in reviews.items():
+        submission_id = key[0]
+        if counts(key, facts):
             ids = question_ids[submission_document[submission_id]]
-            totals[submission_id].append(_review_total(scores or {}, ids))
+            totals[submission_id].append(_review_total(facts.scores or {}, ids))
     index = _ReviewerProgressIndex(configs, teams, reviews) if with_reviewers else None
     rows = []
     for config in configs:

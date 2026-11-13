@@ -27,8 +27,7 @@ pytestmark = pytest.mark.django_db
 
 
 class Setup:
-    """A league with one document of two rubric questions and a reviewer without assignments
-    (so they cover every section until a host assigns)."""
+    """A league with one document of two rubric questions and a reviewer assigned to every team."""
 
     def __init__(self, name="Poster"):
         self.tournament = TournamentFactory(is_public=False)
@@ -38,6 +37,7 @@ class Setup:
         self.questions = [ReviewQuestionFactory(review_block=self.block) for _ in range(2)]
         self.user = UserFactory()
         self.reviewer = ReviewerFactory(user=self.user, league=self.league)
+        ReviewAssignmentFactory(review_block=self.block, reviewer=self.reviewer)
 
     def team(self, name, *, submitted=True, late=False):
         team = TeamFactory(league=self.league, name=name)
@@ -105,16 +105,17 @@ def test_draft_only_team_is_not_listed():
 def test_conflicted_team_not_listed_unless_host_confirmed():
     s = Setup()
     alpha, _ = s.team("Alpha")
-    s.team("Beta")
+    beta, _ = s.team("Beta")
     contact = team_contact(alpha)
     reviewer = ReviewerFactory(user=contact, league=s.league)
+    ReviewAssignmentFactory(review_block=s.block, reviewer=reviewer, team=beta)
     assert [r.team.name for r in rows_for(contact, s.document)] == ["Beta"]
 
     # A host confirming the reviewer for their own team lifts that conflict.
     ReviewAssignmentFactory(
         review_block=s.block, reviewer=reviewer, team=alpha, conflict_confirmed=True
     )
-    assert [r.team.name for r in rows_for(contact, s.document)] == ["Alpha"]
+    assert [r.team.name for r in rows_for(contact, s.document)] == ["Alpha", "Beta"]
 
 
 def test_declared_conflict_is_not_listed():
@@ -130,6 +131,7 @@ def test_uncovered_team_not_listed():
     alpha, _ = s.team("Alpha")
     beta, _ = s.team("Beta")
     other = ReviewerFactory(league=s.league)
+    s.reviewer.block_assignments.all().delete()
     ReviewAssignmentFactory(review_block=s.block, reviewer=s.reviewer, team=alpha)
     ReviewAssignmentFactory(review_block=s.block, reviewer=other, team=beta)
 
@@ -142,6 +144,7 @@ def test_total_counts_only_the_assigned_sections():
     s.team("Alpha")
     second = ReviewBlockFactory(league=s.league, document=s.document)
     ReviewQuestionFactory(review_block=second)
+    s.reviewer.block_assignments.all().delete()
     ReviewAssignmentFactory(review_block=second, reviewer=s.reviewer)
     assert [r.total for r in s.rows()] == [1]
 
@@ -149,17 +152,20 @@ def test_total_counts_only_the_assigned_sections():
 def test_rows_order_by_league_document_team():
     s = Setup("Poster")
     other_league = make_rescue_league(s.tournament, abbrev="RM", order=s.league.order + 10)
-    ReviewerFactory(user=s.user, league=other_league)
+    other_row = ReviewerFactory(user=s.user, league=other_league)
     s.team("Zed")
     s.team("Amy")
     zeta = DocumentFactory(league=s.league, name="Zeta", order=9)
     block = ReviewBlockFactory(league=s.league, document=zeta)
     ReviewQuestionFactory(review_block=block)
+    ReviewAssignmentFactory(review_block=block, reviewer=s.reviewer)
     SubmissionFactory(
         team=TeamFactory(league=s.league, name="Mia"), document=zeta, submitted_at=timezone.now()
     )
     maze = DocumentFactory(league=other_league, name="Maze doc")
-    ReviewQuestionFactory(review_block=ReviewBlockFactory(league=other_league, document=maze))
+    maze_block = ReviewBlockFactory(league=other_league, document=maze)
+    ReviewQuestionFactory(review_block=maze_block)
+    ReviewAssignmentFactory(review_block=maze_block, reviewer=other_row)
     SubmissionFactory(
         team=TeamFactory(league=other_league, name="Bob"),
         document=maze,
@@ -228,7 +234,6 @@ def test_fixed_query_count(django_assert_max_num_queries):
     ReviewAssignmentFactory(
         review_block=other_block, reviewer=Reviewer.objects.get(user=s.user, league=other_league)
     )
-    ReviewAssignmentFactory(review_block=s.block, reviewer=s.reviewer)
 
     def add(i):
         _, sub = s.team(f"T{i}")

@@ -27,7 +27,7 @@ def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
     # (c) an expired session says so.
     assert state["auth401"] == "Not saved: sign in again"
     # (d) a submitted review stops saving, with the server's message.
-    assert state["refused"] == ["This review was submitted. Ask an organiser to reopen it."]
+    assert state["refused"] == ["This review was submitted. Ask an organizer to reopen it."]
     assert state["sentAfterRefusal"] == 1
     assert (
         state["rejectedCalls"] == 1
@@ -83,5 +83,5 @@ def test_scoring_aids_range_keys_dialog_and_switch_default():
     assert two["action"] == "Submit" and two["cancel"] == "Keep scoring"
     none = state["dialog"]["none"]
     assert none["blocked"] is False and none["title"] == "Submit this review?"
-    assert none["body"] == ["An organiser can reopen it if you need a change."]
+    assert none["body"] == ["An organizer can reopen it if you need a change."]
     assert state["showRanges"] == [True, False, True]

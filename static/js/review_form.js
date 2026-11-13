@@ -125,7 +125,7 @@
     }
     return {
       title: "Submit this review?",
-      body: ["An organiser can reopen it if you need a change."],
+      body: ["An organizer can reopen it if you need a change."],
       lines: [],
       action: "Submit",
       cancel: "Keep scoring",

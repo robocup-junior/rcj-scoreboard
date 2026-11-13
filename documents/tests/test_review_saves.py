@@ -9,9 +9,10 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
-from documents.models import Review, ReviewAssignment, Reviewer, Submission
+from documents.models import Review, Reviewer, Submission
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewQuestionFactory,
@@ -35,6 +36,7 @@ def world():
     team = TeamFactory(league=league, name="Alpha")
     submission = SubmissionFactory(team=team, document=config, submitted_at=timezone.now())
     reviewer = ReviewerFactory(league=league)
+    ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     return {
         "tournament": tournament,
         "league": league,
@@ -153,7 +155,7 @@ def test_save_on_submitted_review_is_409_with_reopen_message(client, world):
     assert _submit(client, world).status_code == 200
     response = _save(client, world, "score", world["required"].id, 2)
     assert response.status_code == 409
-    assert response.json()["error"] == "This review was submitted. Ask an organiser to reopen it."
+    assert response.json()["error"] == "This review was submitted. Ask an organizer to reopen it."
     assert Review.objects.get().scores == {str(world["required"].id): 4}
 
 
@@ -201,7 +203,6 @@ def test_submit_without_the_page_version_is_refused(client, world):
 def test_unassigned_reviewer_cannot_save_other_block(client, world):
     other = ReviewBlockFactory(league=world["league"], document=world["config"])
     other_question = ReviewQuestionFactory(review_block=other, scale_least=1, scale_most=6)
-    ReviewAssignment.objects.create(review_block=world["block"], reviewer=world["reviewer"])
     client.force_login(world["user"])
     assert _save(client, world, "score", world["required"].id, 3).status_code == 200
     assert _save(client, world, "score", other_question.id, 3).status_code == 400

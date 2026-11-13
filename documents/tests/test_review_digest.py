@@ -13,9 +13,11 @@ from django.utils import timezone
 from core.models import NotificationSettings, OutboundEmail
 from core.notifications.passes import PLANNERS, run_pass
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
+from documents.models import ReviewBlock
 from documents.review_digest import digest_day, plan_review_digest
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewFactory,
@@ -60,6 +62,8 @@ class World:
 
     def reviewer(self):
         reviewer = ReviewerFactory(league=self.league)
+        for block in ReviewBlock.objects.filter(league=self.league):
+            ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
         self.reviewers.append(reviewer.user)
         return reviewer.user
 
@@ -278,7 +282,9 @@ def test_archived_tournament_skipped(world):
 def test_other_tournaments_do_not_leak_into_the_digest(world):
     user = world.reviewer()
     elsewhere = World()
-    ReviewerFactory(league=elsewhere.league, user=user)
+    other_row = ReviewerFactory(league=elsewhere.league, user=user)
+    for block in ReviewBlock.objects.filter(league=elsewhere.league):
+        ReviewAssignmentFactory(review_block=block, reviewer=other_row)
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
     elsewhere.changed(user, "Zulu", "TDP", at(DAY, 16, 0))
 

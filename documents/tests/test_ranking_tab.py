@@ -7,6 +7,7 @@ from django.utils import timezone
 from core.tests.factories import LeagueFactory, TeamFactory, add_staff
 from documents.tests.factories import (
     DocumentFactory,
+    ReviewAssignmentFactory,
     ReviewBlockFactory,
     ReviewerFactory,
     ReviewFactory,
@@ -35,6 +36,7 @@ def _document(league, name, weight, ratings, *, counts=True):
     block = ReviewBlockFactory(league=league, document=document, weight=1)
     question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
     reviewer = ReviewerFactory(league=league)
+    ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
     for team, rating in ratings.items():
         ReviewFactory(
             submission=SubmissionFactory(team=team, document=document, submitted_at=timezone.now()),

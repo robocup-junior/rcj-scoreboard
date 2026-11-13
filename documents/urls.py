@@ -92,6 +92,26 @@ documents_urls = [
         name="review_submit",
     ),
     path(
+        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/reopen/",
+        review.ReviewReopenView.as_view(),
+        name="review_reopen",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/ask-reopen/",
+        review.ReviewAskReopenView.as_view(),
+        name="review_ask_reopen",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/conflict/",
+        review.ReviewConflictView.as_view(),
+        name="review_conflict",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/clear-conflict/",
+        review.ReviewClearConflictView.as_view(),
+        name="review_clear_conflict",
+    ),
+    path(
         "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/files/<str:question_id>/",
         review.ReviewFileServeView.as_view(),
         name="review_file",

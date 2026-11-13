@@ -17,6 +17,7 @@ from documents.conflicts import conflict_reasons
 from documents.models import (
     Review,
     ReviewAssignment,
+    ReviewBlock,
     Reviewer,
     ReviewQuestion,
     Submission,
@@ -51,6 +52,9 @@ def world():
     reviewer = UserFactory()
     StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
     sync_reviewer_rows(tournament)
+    row = Reviewer.objects.get(user=reviewer, league=league)
+    for block in ReviewBlock.objects.filter(document=config):
+        ReviewAssignment.objects.create(review_block=block, reviewer=row)
     return {
         "tournament": tournament,
         "league": league,
@@ -196,6 +200,8 @@ def test_recorded_organization_and_region_conflicts(world):
 
 def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client, world):
     team, reviewer = world["team"], world["reviewer"]
+    ReviewAssignment.objects.all().delete()
+    LogEntry.objects.filter(content_type__model="reviewassignment").delete()
     set_mentor(team, reviewer.email)
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")

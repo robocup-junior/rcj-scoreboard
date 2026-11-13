@@ -21,6 +21,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from documents.models import sync_reviewer_rows
+from documents.reviewers import counting_reviews
 from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -755,3 +757,53 @@ def test_display_labels_name_the_sport_once():
     assert labels["onstage.reviewer"] == "OnStage: Document reviewer"
     assert labels["onstage.committee"] == "OnStage committee"
     assert all(label.startswith(("Rescue", "Soccer", "OnStage")) for label in labels.values())
+
+
+def _submitted_reviews_by(person, league, count):
+    from django.utils import timezone
+
+    from core.tests.factories import TeamFactory
+    from documents.tests.factories import DocumentFactory, ReviewFactory, SubmissionFactory
+
+    config = DocumentFactory(league=league, name="TDP")
+    for _ in range(count):
+        submission = SubmissionFactory(
+            team=TeamFactory(league=league), document=config, submitted_at=timezone.now()
+        )
+        ReviewFactory(submission=submission, reviewer=person, submitted_at=timezone.now())
+
+
+def test_revoke_reviewer_role_form_warns_with_count(client, tournament, rl):
+    person = UserFactory(email="rev@example.org")
+    grant(person, tournament, "rescue.reviewer")
+    sync_reviewer_rows(tournament)
+    _submitted_reviews_by(person, rl, 3)
+    client.force_login(UserFactory(is_superuser=True))
+
+    html = client.get(_panel(tournament)).content.decode()
+
+    assert "3 submitted reviews will no longer count" in html
+
+
+def test_revoke_reviewer_role_form_has_no_warning_at_zero(client, tournament, rl):
+    person = UserFactory(email="rev@example.org")
+    grant(person, tournament, "rescue.reviewer")
+    sync_reviewer_rows(tournament)
+    client.force_login(UserFactory(is_superuser=True))
+
+    assert "will no longer count" not in client.get(_panel(tournament)).content.decode()
+
+
+def test_unticking_reviewer_role_drops_the_scores(client, tournament, rl):
+    from documents.models import Review
+
+    person = UserFactory(email="rev@example.org")
+    grant(person, tournament, "rescue.reviewer")
+    sync_reviewer_rows(tournament)
+    _submitted_reviews_by(person, rl, 2)
+    client.force_login(UserFactory(is_superuser=True))
+
+    _set_roles(client, tournament, person, [])
+
+    assert Review.objects.filter(reviewer=person).count() == 2  # kept, no longer counted
+    assert counting_reviews(person, tournament, "rescue") == 0

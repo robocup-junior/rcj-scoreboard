@@ -324,7 +324,6 @@ def test_status_rows_count_reviewers_and_tell_each_ones_progress(client):
     assert (done.state, done.submitted_at) == ("submitted", done_at)
     assert (halfway.state, halfway.answered, halfway.total) == ("in_progress", 1, 4)
     assert (untouched.state, untouched.answered) == ("not_started", 0)
-    assert halfway.sections == [b.title for b in blocks]
     page = client.get(reverse("documents:submissions", kwargs={"slug": tournament.slug}))
     html = page.content.decode()
     assert "1 of 3 done" in html and "1 of 4 answered" in html

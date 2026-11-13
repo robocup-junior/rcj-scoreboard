@@ -100,6 +100,22 @@
   table.addEventListener("change", function (event) {
     var box = event.target;
     if (box.type !== "checkbox" || !rows.has(box.form)) return;
+    var warning = box.getAttribute("data-drop-warning");
+    if (warning && !box.checked && window.rcjConfirm) {
+      // Revoking a reviewer role drops their submitted reviews: say so before saving.
+      box.checked = true;
+      window.rcjConfirm(
+        warning + ". Remove the role anyway?",
+        function () {
+          box.checked = false;
+          box.removeAttribute("data-drop-warning");
+          save(box.form);
+        },
+        "Remove the role",
+        { danger: true, anchor: box }
+      );
+      return;
+    }
     save(box.form);
   });
 

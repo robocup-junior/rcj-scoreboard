@@ -48,13 +48,13 @@ def changed_block_ids(config, old_version, new_version) -> set[str]:
     return changed
 
 
-def reopen_reviews(submission, version, *, now=None) -> int:
+def reopen_reviews(submission, version, *, now=None, reviewer_ids=None) -> int:
     """Hand the reviews of ``submission`` back after ``version`` was recorded: every review of a
-    reviewer who still holds a ``Reviewer`` row of the league, and has not declared a conflict
-    with the team, gets ``changed_at``; a submitted one also goes back to in progress
+    reviewer who still holds a ``Reviewer`` row of the league, covers the team and has not
+    declared a conflict with it, gets ``changed_at``; a submitted one also goes back to in progress
     (``submitted_at`` empty, ``reopened_at`` set). Scores, comments and ``reviewed_version`` stay:
-    the reviewer submits again against the newest version. Returns the number of reviews
-    touched."""
+    the reviewer submits again against the newest version. ``reviewer_ids`` narrows it to those
+    reviewers. Returns the number of reviews touched."""
     now = now or timezone.now()
     holders = Reviewer.objects.filter(league_id=submission.document.league_id).values("user_id")
     touched = 0
@@ -66,9 +66,12 @@ def reopen_reviews(submission, version, *, now=None) -> int:
                 submission=submission,
                 reviewer_id__in=holders,
                 conflict_declared_at__isnull=True,
+                unassigned_at__isnull=True,
             )
             .exclude(reviewed_version=version)
         )
+        if reviewer_ids is not None:
+            reviews = reviews.filter(reviewer_id__in=reviewer_ids)
         for review in reviews:
             review.changed_at = now
             if review.submitted_at:
@@ -76,4 +79,17 @@ def reopen_reviews(submission, version, *, now=None) -> int:
                 review.reopened_at = now
             review.save(update_fields=["changed_at", "submitted_at", "reopened_at", "updated_at"])
             touched += 1
+    return touched
+
+
+def reopen_returned(reviews) -> int:
+    """Reviews that just came back to their reviewer (a conflict cleared, the reviewer assigned
+    to the team again, the reviewer role granted again): one made on an older version than the
+    team's newest is reopened as a resubmission would have, so the to-do never says Changed
+    while the form is locked. Call it after the review counts again."""
+    touched = 0
+    for review in reviews:
+        newest = review.submission.submitted_version()
+        if newest is not None and review.reviewed_version_id not in (None, newest.pk):
+            touched += reopen_reviews(review.submission, newest, reviewer_ids=[review.reviewer_id])
     return touched
