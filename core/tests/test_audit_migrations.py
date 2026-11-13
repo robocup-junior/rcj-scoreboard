@@ -37,6 +37,9 @@ PRE_STACK = frozenset(
 
 #: Stack data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "soccer/migrations/0068_delete_inspectioncustomitem.py": (
+        "only reads the table to refuse the drop; changes no data (NB-57)"
+    ),
     # Re-encodings: the same host decision, stored another way (audit B7-B10 and kin).
     "core/migrations/0031_region_slugs_in_code.py": "re-encodes each region FK as its slug",
     "core/migrations/0045_eventblock_leagues.py": "re-encodes a league FK as a many-to-many",
