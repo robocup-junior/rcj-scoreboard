@@ -19,7 +19,7 @@ def discipline_label(league_type: str) -> str:
 
 
 def discipline_role_keys(league_type: str) -> list[str]:
-    """The non-committee roles of a discipline (empty for one without roles, e.g. OnStage)."""
+    """The non-committee roles of a discipline (empty for one without roles)."""
     return [r.key for r in ROLES.values() if r.sport.value == league_type and not r.committee]
 
 

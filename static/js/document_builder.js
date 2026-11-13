@@ -571,9 +571,13 @@
     node.querySelector('[data-move-block="-1"]').addEventListener("click", () => moveItem(blocks, bi, -1));
     node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(blocks, bi, 1));
     node.querySelector("[data-remove-block]").addEventListener("click", () => {
-      if (!confirm("Remove this block and all its questions?")) return;
-      blocks.splice(bi, 1);
-      render();
+      rcj.dialog
+        .confirm({ title: "Remove this block?", body: "Remove this block and all its questions?", action: "Remove", danger: true })
+        .then((ok) => {
+          if (!ok) return;
+          blocks.splice(bi, 1);
+          render();
+        });
     });
 
     const questionsListEl = node.querySelector("[data-questions-list]");
@@ -667,11 +671,11 @@
       try {
         parsed = JSON.parse(jsonTextarea.value || "[]");
       } catch (e) {
-        alert("That JSON doesn't parse (" + e.message + "). Fix it or it will be declined on save.");
+        rcj.dialog.info({ title: "Cannot switch to the visual editor", body: "That JSON doesn't parse (" + e.message + "). Fix it or it will be declined on save." });
         return;
       }
       if (!Array.isArray(parsed)) {
-        alert(flat ? "Top level must be a JSON array of questions." : "Top level must be a JSON array of blocks.");
+        rcj.dialog.info({ title: "Cannot switch to the visual editor", body: flat ? "Top level must be a JSON array of questions." : "Top level must be a JSON array of blocks." });
         return;
       }
       // The visual editor would crash on a null block or question and drop
@@ -684,9 +688,8 @@
             (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
           );
       if (!loadable) {
-        alert(
-          "Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor."
-        );
+        rcj.dialog.info({ title: "Cannot switch to the visual editor", body:
+          "Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor." });
         return;
       }
       blocks = normalizeBlocks(parsed);

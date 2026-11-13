@@ -51,10 +51,10 @@ def test_setup_options_show_their_start_state_and_the_reset_button(host_client, 
     assert "Hide the setup checklist" not in html
 
 
-def test_the_default_roles_list_runs_rescue_then_soccer(tournament):
+def test_the_default_roles_list_runs_rescue_onstage_then_soccer(tournament):
     form = TournamentUpdateForm(instance=tournament)
     groups = [label for label, _choices in form.fields["default_roles"].choices]
-    assert groups == ["Rescue", "Soccer"]
+    assert groups == ["Rescue", "OnStage", "Soccer"]
 
 
 def test_the_create_form_shows_the_one_default_playing_time_filled_in(tournament):

@@ -17,7 +17,7 @@
     {% elif not add_form.fields.reviewer.queryset.exists %}
       <div class="alert alert-warning mb-0" id="assign-help">
         No reviewers in {{ document.league.abbrev }} yet. Give someone the Document reviewer role under
-        <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a> first.
+        <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Volunteer Accounts</a> first.
       </div>
     {% elif not tournament.is_archived %}
       <form method="post" class="row g-2 align-items-start assign-form" id="assign-form">
@@ -84,7 +84,7 @@
       </div>
     {% endif %}
     {% if not proposal.reviewers %}
-      <div class="alert alert-info">Nobody is eligible: a reviewer needs a login account with the reviewer role in this league, a review time, and (Rescue) a wish for this league or (Soccer, OnStage) a role in it.</div>
+      <div class="alert alert-info">Nobody is eligible: a reviewer needs a sign-in account with the reviewer role in this league, a review time, and (Rescue) a wish for this league or (Soccer, OnStage) a role in it.</div>
     {% endif %}
     <div class="d-flex gap-2">
       <form method="post">
