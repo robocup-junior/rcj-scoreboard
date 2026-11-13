@@ -600,6 +600,9 @@ class Submission(models.Model):
     def submitted_version(self):
         """The newest version: what the team last submitted (None = never submitted). Reviews,
         scores and Status read this, never ``answers``."""
+        prefetched = getattr(self, "_prefetched_objects_cache", {}).get("versions")
+        if prefetched is not None:
+            return prefetched[0] if prefetched else None
         return self.versions.first()
 
     def has_unsubmitted_changes(self, version=None):

@@ -118,7 +118,7 @@ def document_rows(team):
     drafts = {
         s.document_id: s
         for s in Submission.objects.filter(team=team, document__in=configs).prefetch_related(
-            "files"
+            "files", "versions"
         )
     }
     tournament = team.league.tournament
