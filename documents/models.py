@@ -998,7 +998,6 @@ for _model, _path in (
     # Team documents and their review (#402): the answers are logged in full (the old text
     # must stay available); the Activity page shows long values collapsed.
     (Document, "tournament"),
-    (Submission, "team__league__tournament"),
     (SubmissionFile, "submission__team__league__tournament"),
     (Reviewer, "league__tournament"),
     (Review, "submission__team__league__tournament"),
@@ -1011,6 +1010,10 @@ for _model, _path in (
     (DocumentSettings, "tournament"),
 ):
     audit_register(_model, tournament=_path)
+# The per-question revision stamps change on every autosave; the answers themselves are logged.
+audit_register(
+    Submission, tournament="team__league__tournament", exclude_fields=["answer_revisions"]
+)
 
 
 @receiver(post_save, sender=League)

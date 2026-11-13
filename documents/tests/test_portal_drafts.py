@@ -492,3 +492,35 @@ def test_a_contacts_save_is_not_marked_as_team(client, team, contact):
     assert not LogEntry.objects.filter(additional_data__as_team=True).exists()
     entry = LogEntry.objects.filter(additional_data__source="portal").first()
     assert entry is not None and entry.actor == contact
+
+
+def test_a_save_without_a_value_is_refused_and_keeps_the_answer(client, team, contact):
+    _save(client, team, "q_url", "https://example.org/v")
+
+    response = _post(client, team, "answer", {"question_id": "q_url"})
+
+    assert response.status_code == 400
+    assert _submission(team).answers == {"q_url": "https://example.org/v"}
+
+
+def test_resaving_an_unchanged_value_keeps_the_revision(client, team, contact):
+    first = _save(client, team, "q_url", "https://example.org/v").json()
+
+    again = _save(client, team, "q_url", "https://example.org/v", base=first["revision"]).json()
+
+    assert again["revision"] == first["revision"] and again["conflict"] is False
+    assert _submission(team).answer_revisions == {"q_url": first["revision"]}
+    # Another tab that holds the revision still saves without a conflict.
+    other = _save(client, team, "q_url", "https://example.org/w", base=first["revision"]).json()
+    assert other["conflict"] is False
+
+
+def test_autosave_audits_the_answers_but_not_the_revision_stamps(client, team, contact):
+    _save(client, team, "q_url", "https://example.org/v")
+
+    entry = LogEntry.objects.filter(
+        content_type__model="submission", action=LogEntry.Action.UPDATE
+    ).latest("pk")
+
+    assert "answers" in entry.changes_dict
+    assert "answer_revisions" not in entry.changes_dict

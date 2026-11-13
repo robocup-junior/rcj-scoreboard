@@ -139,11 +139,13 @@ def save_answer(submission, question_id, value, *, base_revision=None):
     stored = _clean_answer(config, submission.team, question, value)
 
     now = timezone.now()
-    revision = now.isoformat()
     previous = submission.answers.get(question_id)
-    conflict = (base_revision or "") != submission.answer_revisions.get(
-        question_id, ""
-    ) and previous != stored
+    stored_revision = submission.answer_revisions.get(question_id, "")
+    if previous == stored:
+        # Nothing changes: keep the revision, so another tab holding it sees no conflict.
+        return SaveResult(now, stored_revision, False)
+    revision = now.isoformat()
+    conflict = (base_revision or "") != stored_revision
     answers = dict(submission.answers)
     if stored is None:
         answers.pop(question_id, None)

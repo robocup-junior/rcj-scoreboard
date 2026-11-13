@@ -80,7 +80,7 @@ class AnswerView(_DraftEndpoint):
             return refusal
         data = self.json_body(request)
         question_id = data.get("question_id") if data else None
-        if not isinstance(question_id, str):
+        if not isinstance(question_id, str) or "value" not in data:
             return _error("Send the question_id and its value.")
         base = data.get("base_revision")
         try:

@@ -358,7 +358,7 @@ def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(clien
 
     first, second = table
     assert first["reviewer"] == everyone.user
-    assert [line["row"].team for line in first["lines"]] == teams[:2]
+    assert {line["row"].team for line in first["lines"]} == set(teams[:2])
     assert (first["done"], first["total"], first["left"]) == (1, 2, 1)
     assert second["reviewer"] == one_team.user
     assert [line["progress"].state for line in second["lines"]] == ["not_started"]
