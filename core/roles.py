@@ -98,9 +98,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.TEAM_RESOURCES: "Manage the Cabinet",
     Cap.SOCCER_INSPECT: "Inspect robots and assign them communication modules",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
-    Cap.SOCCER_INSPECTION_OVERRIDE: (
-        "Clear open conditions, correct past inspections, remove surplus robots"
-    ),
+    Cap.SOCCER_INSPECTION_OVERRIDE: "Clear open conditions, remove surplus robots",
     Cap.MAIL_SEND: "Email teams of the sport and read the outgoing messages",
     Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",

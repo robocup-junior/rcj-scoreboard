@@ -2,7 +2,11 @@
 {% load tz static %}
 
 {% block robot_actions %}
-  <a class="btn btn-sm" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">Record today</a>
+  {% if can_start_new %}
+    <a class="btn btn-sm" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}{{ new_inspection_query }}">New inspection</a>
+  {% else %}
+    <a class="btn btn-sm" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">Record today</a>
+  {% endif %}
 {% endblock %}
 
 {% block robot_body %}

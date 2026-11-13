@@ -295,8 +295,21 @@ class ModuleAdmin(admin.ModelAdmin):
     search_fields = ("mac_address", "label")
 
 
+class ViewOnlyAdmin(admin.ModelAdmin):
+    """Recorded inspections are never changed afterwards: view only, no add, change or delete."""
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Inspection)
-class InspectionAdmin(admin.ModelAdmin):
+class InspectionAdmin(ViewOnlyAdmin):
     list_display = ("robot", "inspection_date", "result", "inspected_by")
     list_filter = ("result", "robot__team__league__tournament")
     list_select_related = ("robot__team", "inspected_by")
@@ -304,7 +317,7 @@ class InspectionAdmin(admin.ModelAdmin):
 
 
 @admin.register(InspectionMeasurement)
-class InspectionMeasurementAdmin(admin.ModelAdmin):
+class InspectionMeasurementAdmin(ViewOnlyAdmin):
     list_display = (
         "inspection",
         "criterion_key",

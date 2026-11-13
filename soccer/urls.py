@@ -80,11 +80,6 @@ robot_patterns = [
     ),
     path("rename/", inspection.RobotRenameView.as_view(), name="robot_rename"),
     path(
-        "inspection/delete/",
-        inspection.RobotInspectionDeleteView.as_view(),
-        name="robot_inspection_delete",
-    ),
-    path(
         "inspection/clear/",
         inspection.RobotInspectionClearView.as_view(),
         name="robot_inspection_clear",

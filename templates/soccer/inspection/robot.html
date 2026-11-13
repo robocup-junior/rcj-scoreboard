@@ -1,7 +1,7 @@
 {% extends "soccer/inspection/_robot_base.html" %}
 {% load nav_extras static tz %}
 
-{% block robot_actions %}<span class="muted">{{ today }}{% if is_past_day %} · past day (committee edit){% endif %}</span>{% endblock %}
+{% block robot_actions %}<span class="muted">{{ today }}</span>{% endblock %}
 
 {% block robot_body %}
   {% if upcoming_matches %}
@@ -34,17 +34,7 @@
                 <td class="text-end">
                   <span class="row-actions">
                     {% if entry.inspection.checklist_version_id %}<a class="btn btn-sm btn-outline-secondary" href="?date={{ today|date:'Y-m-d' }}&amp;compare={{ entry.inspection.pk }}">Compare with today</a>{% endif %}
-                    {% if entry.match %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}?match={{ entry.match.code|urlencode }}{% if is_past_day %}&amp;date={{ today|date:'Y-m-d' }}{% endif %}#checklist">Edit</a>{% endif %}
-                    {% if can_clear_conditions %}
-                      <form method="post" action="{% url 'soccer:robot_inspection_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">
-                        <input type="hidden" name="inspection" value="{{ entry.inspection.pk }}">
-                        {% with rn=robot.number|stringformat:"s" %}{% with what=entry.label|add:" inspection of "|add:team.name|add:", robot "|add:rn|add:", result: "|add:entry.inspection.get_result_display %}
-                        {% include "_replace_confirm.html" with small=True label="Delete" replaces=what|add:". Its measurements and conditions are deleted with it; the photos stay." by="nothing: that day has no inspection of this kind any more" confirm="Yes, delete this inspection" %}
-                        {% endwith %}{% endwith %}
-                      </form>
-                    {% endif %}
+                    {% if entry.match %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}?new=1&amp;match={{ entry.match.code|urlencode }}#checklist">New inspection</a>{% endif %}
                   </span>
                 </td>
               </tr>
@@ -61,7 +51,6 @@
     <form id="checklist-form" method="post" novalidate class="panel-body">
       {% csrf_token %}
       {% if pregame_match %}<input type="hidden" name="match" value="{{ pregame_match.code }}">{% endif %}
-      {% if is_past_day %}<input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">{% endif %}
       {% include "_error_summary.html" %}
       {% if form.notices %}
         <div class="notice-list mb-3" role="note">
