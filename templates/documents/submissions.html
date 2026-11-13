@@ -26,9 +26,9 @@
           <td>{{ row.team.name }}</td>
           <td>{{ row.team.league.abbrev }}</td>
           <td>{{ row.config.name }}{% if row.config.requirement == "required" %} <span class="pill accent">Required</span>{% endif %}</td>
-          <td>{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "reviewed" %}<span class="pill ok">Reviewed</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
+          <td>{% if row.status == "missing" %}<span class="pill mute">Missing</span>{% elif row.status == "draft" %}<span class="pill warn">Draft &middot; {{ row.draft_progress.0 }} of {{ row.draft_progress.1 }} answered</span>{% elif row.status == "reviewed" %}<span class="pill ok">Reviewed</span>{% elif row.status == "late" %}<span class="pill accent">Late</span>{% else %}<span class="pill ok">Handed in</span>{% endif %}{% if row.unsubmitted_changes %} <span class="pill warn">Changes not submitted</span>{% endif %}{% if row.handed_in_at %} <span class="muted">{% timezone tournament.timezone %}{{ row.handed_in_at|date:"j M H:i" }}{% endtimezone %}</span>{% endif %}</td>
           <td>
-            {% if row.status == "missing" %}<span class="muted">&mdash;</span>
+            {% if not row.handed_in %}<span class="muted">&mdash;</span>
             {% elif not row.reviewers %}<span class="muted">No reviewer assigned</span>
             {% else %}
             <div class="small">

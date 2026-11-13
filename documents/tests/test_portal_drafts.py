@@ -326,7 +326,7 @@ def test_score_and_status_ignore_drafts(client, team, config, contact):
 
     assert scores[team.pk]["reviewed"] is True and scores[other.pk]["reviewed"] is False
     assert scores[other.pk]["score"] == 0
-    assert rows["Alpha"].status == "reviewed" and rows["Bravo"].status == "missing"
+    assert rows["Alpha"].status == "reviewed" and rows["Bravo"].status == "draft"
     assert rows["Bravo"].handed_in_at is None
     missing = missing_documents(team.league.tournament)
     assert missing[other.pk] == [config.name] and missing[team.pk] == []
@@ -615,3 +615,42 @@ def test_a_read_only_page_still_has_the_share_switch(client, team, config, conta
     assert "<textarea" not in page
     assert re.search(r"data-share(?![-\w])[^>]* checked", page)
     assert re.search(r"data-submit-button[^>]* disabled", page)
+
+
+def test_status_page_shows_drafts_and_keeps_them_out_of_hand_ins(client, team, contact):
+    other = TeamFactory(league=team.league, name="Bravo")
+    config = team.league.documents.get()
+    SubmissionFactory(team=other, document=config, answers={"q_text": "<p>x</p>"})
+    _fill(client, team)
+    _post(client, team, "submit", {})
+    tournament = team.league.tournament
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
+    client.force_login(host)
+
+    page = client.get(reverse("documents:submissions", kwargs={"slug": tournament.slug}))
+    html = page.content.decode()
+    assert "Draft &middot; 1 of 4 answered" in html or "Draft · 1 of 4 answered" in html
+
+    handed = client.get(
+        reverse("documents:submissions", kwargs={"slug": tournament.slug}) + "?status=submitted"
+    )
+    assert [r.team.name for r in handed.context["rows"]] == ["Alpha"]
+    drafts = client.get(
+        reverse("documents:submissions", kwargs={"slug": tournament.slug}) + "?status=draft"
+    )
+    assert [r.team.name for r in drafts.context["rows"]] == ["Bravo"]
+
+
+def test_hub_count_excludes_drafts(client, team):
+    other = TeamFactory(league=team.league, name="Bravo")
+    config = team.league.documents.get()
+    SubmissionFactory(team=other, document=config, answers={"q_text": "<p>x</p>"})
+    tournament = team.league.tournament
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=tournament, role="host")
+    client.force_login(host)
+
+    page = client.get(reverse("documents:hub", kwargs={"slug": tournament.slug}))
+    cells = [c for row in page.context["rows"] for c in row["cells"]]
+    assert [c["handed_in"] for c in cells] == [0]
