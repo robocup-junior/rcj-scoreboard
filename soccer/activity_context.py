@@ -45,7 +45,6 @@ _REMOVING: ContextVar[dict | None] = ContextVar("inspection_removing", default=N
 _REMOVAL_KINDS = {Team: "team", Robot: "robot", Match: "match"}
 
 
-@receiver(pre_delete, dispatch_uid="soccer_removal_begin")
 def _removal_begin(sender, instance, **kwargs):
     pending = _REMOVING.get()
     if pending is None:
@@ -58,13 +57,24 @@ def _removal_begin(sender, instance, **kwargs):
         pending.setdefault(_REMOVAL_KINDS[sender], set()).add(instance.pk)
 
 
-@receiver(post_delete, dispatch_uid="soccer_removal_end")
 def _removal_end(sender, instance, **kwargs):
     pending = _REMOVING.get()
     if pending is not None:
         pending["open"] -= 1
         if pending["open"] <= 0:
             _REMOVING.set(None)
+
+
+# Connected per sender, never for every model: a receiver without a sender makes Django load whole
+# rows of each cascaded model (no fast delete, no deferred columns), which breaks the deletes a
+# migration test makes through historical models at an older point of the schema.
+for _sender in (*_REMOVAL_KINDS, Inspection):
+    pre_delete.connect(
+        _removal_begin, sender=_sender, dispatch_uid=f"soccer_removal_begin_{_sender.__name__}"
+    )
+    post_delete.connect(
+        _removal_end, sender=_sender, dispatch_uid=f"soccer_removal_end_{_sender.__name__}"
+    )
 
 
 @receiver(request_finished, dispatch_uid="soccer_removal_reset")
