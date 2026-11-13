@@ -98,7 +98,7 @@ def test_pdf_inline_disposition_and_type(client, world):
 
     assert inline.status_code == 200 and _body(inline) == PDF
     assert inline["Content-Type"] == "application/pdf"
-    assert inline["Content-Disposition"].startswith("inline")
+    assert inline["Content-Disposition"] == 'inline; filename="poster.pdf"'
     assert inline["X-Content-Type-Options"] == "nosniff"
     assert _body(plain) == PDF
     assert inline["X-Frame-Options"] == "SAMEORIGIN"  # the page embeds it; plain stays DENY
@@ -118,6 +118,9 @@ def test_movie_inline_supports_range(client, world):
     tail = client.get(url, HTTP_RANGE="bytes=-4")
     open_ended = client.get(url, HTTP_RANGE="bytes=12-")
     beyond = client.get(url, HTTP_RANGE="bytes=99-")
+    inverted = client.get(url, HTTP_RANGE="bytes=5-2")
+    multi = client.get(url, HTTP_RANGE="bytes=0-1,4-5")
+    head = client.head(url, HTTP_RANGE="bytes=0-3")
 
     assert _body(whole) == VIDEO
     assert whole["Content-Type"] == "video/mp4" and whole["Accept-Ranges"] == "bytes"
@@ -126,6 +129,10 @@ def test_movie_inline_supports_range(client, world):
     assert part["Content-Range"] == f"bytes 0-3/{len(VIDEO)}" and part["Content-Length"] == "4"
     assert tail.status_code == 206 and _body(tail) == VIDEO[-4:]
     assert open_ended.status_code == 206 and _body(open_ended) == VIDEO[12:]
+    assert inverted.status_code == 200 and _body(inverted) == VIDEO
+    assert multi.status_code == 200 and _body(multi) == VIDEO
+    assert head.status_code == 206 and head["Content-Length"] == "4"
+    head.close()
     assert beyond.status_code == 416 and beyond["Content-Range"] == f"bytes */{len(VIDEO)}"
 
 
@@ -137,6 +144,7 @@ def test_movie_inline_supports_range(client, world):
         ("q_file", "notes.html"),
         ("q_pdf", "evil.html"),
         ("q_movie", "clip.svg"),
+        ("q_pdf", "poster.pdf.gz"),
     ],
 )
 def test_picture_zip_file_stay_attachment_even_with_inline(client, world, question_id, name):

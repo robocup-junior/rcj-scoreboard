@@ -17,6 +17,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
@@ -457,7 +458,7 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
         if request.GET.get("inline") != "1" or content_type is None:
             response = FileResponse(file, filename=kept["original_name"], as_attachment=True)
         else:
-            response = _ranged_inline(request, file, content_type)
+            response = _ranged_inline(request, file, content_type, kept["original_name"])
             response["X-Frame-Options"] = "SAMEORIGIN"  # the review page embeds it
         response["X-Content-Type-Options"] = "nosniff"
         return response
@@ -471,13 +472,14 @@ _INLINE_TYPES = frozenset({"application/pdf", "video/mp4", "video/webm", "video/
 def inline_type(stored_name):
     """The Content-Type to show the file ``stored_name`` with, guessed from its name; ``None``
     when it is not on the inline allowlist."""
-    guessed = mimetypes.guess_type(stored_name)[0]
-    return guessed if guessed in _INLINE_TYPES else None
+    guessed, encoding = mimetypes.guess_type(stored_name)
+    return guessed if guessed in _INLINE_TYPES and encoding is None else None
 
 
 def _parse_range(header, size):
     """``(first, last)`` of a single ``bytes=`` range inside ``size``; ``None`` when the header is
-    absent, malformed or multi-range (the whole file is sent); ``False`` when unsatisfiable."""
+    absent, malformed, multi-range or inverted (the whole file is sent, RFC 9110); ``False``
+    when unsatisfiable."""
     match = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
     if not match or match.groups() == ("", ""):
         return None
@@ -486,11 +488,13 @@ def _parse_range(header, size):
         length = int(end)
         return (max(size - length, 0), size - 1) if length and size else False
     first = int(start)
+    if end and int(end) < first:
+        return None
     last = min(int(end), size - 1) if end else size - 1
-    return (first, last) if first < size and first <= last else False
+    return (first, last) if first < size else False
 
 
-def _ranged_inline(request, file, content_type):
+def _ranged_inline(request, file, content_type, filename):
     """``file`` shown inline, honouring one HTTP Range (video players seek with it)."""
     size = file.size
     span = _parse_range(request.headers.get("Range"), size)
@@ -505,19 +509,26 @@ def _ranged_inline(request, file, content_type):
         first, last = span
         file.seek(first)
         response = StreamingHttpResponse(
-            _chunks(file, last - first + 1), status=206, content_type=content_type
+            _Slice(file, last - first + 1), status=206, content_type=content_type
         )
         response["Content-Length"] = last - first + 1
         response["Content-Range"] = f"bytes {first}-{last}/{size}"
-    response["Content-Disposition"] = "inline"
+    response["Content-Disposition"] = content_disposition_header(False, filename)
     response["Accept-Ranges"] = "bytes"
     return response
 
 
-def _chunks(file, remaining, chunk=64 * 1024):
-    try:
-        while remaining > 0 and (data := file.read(min(chunk, remaining))):
-            remaining -= len(data)
+class _Slice:
+    """``remaining`` bytes of ``file`` from its position, in chunks; ``close`` (called by the
+    response, also for HEAD where nothing is iterated) closes the file."""
+
+    def __init__(self, file, remaining, chunk=64 * 1024):
+        self.file, self.remaining, self.chunk = file, remaining, chunk
+
+    def __iter__(self):
+        while self.remaining > 0 and (data := self.file.read(min(self.chunk, self.remaining))):
+            self.remaining -= len(data)
             yield data
-    finally:
-        file.close()
+
+    def close(self):
+        self.file.close()
