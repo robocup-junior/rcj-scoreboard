@@ -374,6 +374,8 @@ EXPECTED_GATES = {
         "documents:review_file",
         "documents:review_queue",
         "documents:review_team",
+        "documents:review_save",
+        "documents:review_submit",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",

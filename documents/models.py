@@ -835,7 +835,22 @@ class Review(models.Model):
     submission = models.ForeignKey(Submission, on_delete=models.CASCADE, related_name="reviews")
     reviewer = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="reviews")
     scores = models.JSONField(default=dict)
+    #: Free text for the organisers only: ``{str(review_block.id): text, "overall": text}``.
+    comments = models.JSONField(default=dict, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
+    #: The newest version of the hand-in when the reviewer last saved or submitted.
+    reviewed_version = models.ForeignKey(
+        "SubmissionVersion", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    #: Any reopen (a team's resubmission or an organiser's reopen).
+    reopened_at = models.DateTimeField(null=True, blank=True)
+    #: Last time a team's resubmission touched this review (the daily digest reads it).
+    changed_at = models.DateTimeField(null=True, blank=True)
+    conflict_declared_at = models.DateTimeField(null=True, blank=True)
+    conflict_reason = models.TextField(blank=True, default="")
+    reopen_requested_at = models.DateTimeField(null=True, blank=True)
+    #: The reviewer no longer covers this team through assignments: kept, but not counted.
+    unassigned_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

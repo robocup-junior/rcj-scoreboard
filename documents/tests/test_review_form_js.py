@@ -1,0 +1,41 @@
+"""The review page's saving script (static/js/review_form.js) against fakes, run in node."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+def test_the_review_form_script_retries_keeps_values_and_reports_honestly():
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    script = Path(__file__).parent / "js" / "review_form.cjs"
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, check=True)
+    state = json.loads(result.stdout)
+    # (a) 500s are retried after the delay, doubling, until it is saved.
+    assert state["firstBody"] == {"kind": "score", "key": "7", "value": 4}
+    assert state["csrf"] == "tok"
+    assert state["afterFirst"] == "Not saved, retrying…"
+    assert state["wait1"] == 1000 and state["wait2"] == 2000 and state["calls500"] == 3
+    assert state["afterRecover"] == "Saved" and state["retriedValue"] == 4
+    # (b) a dropped connection keeps the comment and retries it.
+    assert state["networkState"] == "Not saved, retrying…"
+    assert state["networkBody"] == {"kind": "comment", "key": "overall", "value": "good work"}
+    assert state["networkRecovered"] == "Saved"
+    # (c) an expired session says so.
+    assert state["auth403"] == "Not saved: sign in again"
+    assert state["auth401"] == "Not saved: sign in again"
+    # (d) a submitted review stops saving, with the server's message.
+    assert state["refused"] == ["This review was submitted. Ask an organiser to reopen it."]
+    assert state["sentAfterRefusal"] == 1
+    assert (
+        state["rejectedCalls"] == 1
+        and state["rejectedState"] == "Not saved: check the marked scores"
+    )
+    # (e) items are independent; an emptied score is sent as null.
+    assert state["independent"] == [
+        {"kind": "score", "key": "1", "value": None},
+        {"kind": "comment", "key": "12", "value": "note"},
+    ]

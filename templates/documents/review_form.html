@@ -80,9 +80,10 @@
       <input class="form-check-input" type="checkbox" role="switch" data-hide-legend>
       <span class="form-check-label">Hide range descriptions</span>
     </label>
-    <form method="post"{% if not review.submitted_at and not tournament.is_archived %} data-review-autosave{% endif %}>
+    {% url 'documents:review_save' slug=tournament.slug abbrev=league.abbrev pk=document.pk team_pk=team.pk as save_url %}
+    {% url 'documents:review_submit' slug=tournament.slug abbrev=league.abbrev pk=document.pk team_pk=team.pk as submit_url %}
+    <form{% if not review.submitted_at and not tournament.is_archived %} data-review-form data-save-url="{{ save_url }}" data-submit-url="{{ submit_url }}"{% endif %} onsubmit="return false">
       <fieldset class="border-0 p-0 m-0"{% if review.submitted_at or tournament.is_archived %} disabled{% endif %}>
-      {% csrf_token %}
       {% if not questions %}
         <div class="panel-empty">
           {% if unassigned %}
@@ -114,7 +115,7 @@
                 <div class="score-numbers">
                   {% for group in groups %}{% for points in group.numbers %}
                     <label class="score-opt{% if forloop.first and not forloop.parentloop.first %} score-range-start{% endif %}"{% if group.description %} title="{{ group.description }}"{% endif %}>
-                      <input type="radio" name="{{ row.question.id }}" value="{{ points }}"{% if row.value|stringformat:"s" == points|stringformat:"s" %} checked{% endif %}>
+                      <input type="radio" name="{{ row.question.id }}" data-question-id="{{ row.question.id }}" value="{{ points }}"{% if row.value|stringformat:"s" == points|stringformat:"s" %} checked{% endif %}>
                       <span class="score-num">{{ points }}</span>
                     </label>
                   {% endfor %}{% endfor %}
@@ -130,9 +131,7 @@
       </fieldset>
       {% if not review.submitted_at and not tournament.is_archived %}
       <div class="d-flex gap-2 align-items-center">
-        <noscript><button type="submit" name="action" value="draft" class="btn btn-outline-secondary">Save</button></noscript>
-        <button type="submit" name="action" value="submit" class="btn btn-primary"
-                data-confirm-button="Submit this review? After submitting you can no longer change it." data-confirm-label="Submit">Submit review</button>
+        <button type="button" class="btn btn-primary" data-review-submit>Submit review</button>
         <span class="muted small" data-autosave-status aria-live="polite">Every score is saved as you click it.</span>
       </div>
       {% endif %}
@@ -141,5 +140,6 @@
 </div>
 </div>
 </div>
-<script src="{% static 'js/review_autosave.js' %}" defer></script>
+<script src="{% static 'js/portal_form.js' %}"></script>
+<script src="{% static 'js/review_form.js' %}"></script>
 {% endblock %}
