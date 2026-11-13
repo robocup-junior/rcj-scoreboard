@@ -14,6 +14,7 @@ from django.views.generic import TemplateView
 from core.archive import locks_tournament
 from core.ids import parse_pk
 from core.models import League
+from core.nav import append_next, safe_next_url
 from core.picklists import league_filter_groups
 from core.saved_filters import (
     FilterSpec,
@@ -37,11 +38,8 @@ from documents.library import (
 from documents.models import Document, DocumentType
 from documents.rubric import PostedRubric, points_line
 from documents.scoring import payload_max_points
-from documents.tabs import editor_tab, editor_tabs
+from documents.tabs import SITE_BASE, TOURNAMENT_BASE, editor_tab, editor_tabs
 from documents.types import copy_to_tournament, default_blocks, update_from_library
-
-SITE_BASE = "base.html"
-TOURNAMENT_BASE = "tournament/_base_tournament.html"
 
 
 class _TypePages:
@@ -89,6 +87,10 @@ class _TypePages:
     def edit_url(self, doc_type):
         return reverse(self.edit_name, kwargs=self.type_route_kwargs(pk=doc_type.pk))
 
+    def edit_link(self, doc_type, url=None):
+        """The editor of ``doc_type`` (``url``) opened from this page: Save returns here."""
+        return append_next(url or self.edit_url(doc_type), self.request.get_full_path())
+
 
 def _with_documents(qs):
     return qs.prefetch_related(
@@ -125,7 +127,7 @@ class _ListPage(_TypePages):
 
     def rows(self, qs):
         return [
-            {"type": t, "url": self.edit_url(t), "in_use": self.in_use(t)}
+            {"type": t, "url": self.edit_link(t), "in_use": self.in_use(t)}
             for t in _with_documents(qs)
         ]
 
@@ -184,7 +186,7 @@ class _ListPage(_TypePages):
             audience=audience,
         )
         messages.success(request, f"Created the template {created.name}.")
-        return redirect(self.edit_url(created))
+        return redirect(append_next(self.edit_url(created), self.list_url()))
 
     def list_url(self):
         return reverse(self.list_name, kwargs=self.type_route_kwargs())
@@ -221,17 +223,28 @@ class _EditPage(_TypePages):
         )
         return self.page(
             request,
-            "documents/type_form.html",
+            "documents/editor.html",
             {
+                "is_document": False,
+                "editor_name": chosen.name,
+                "heading": chosen.name,
                 "doc_type": chosen,
                 "form": form,
                 "tab": tab,
                 "editor_tabs": editor_tabs(self.edit_url(chosen), tab),
+                "tabs_label": "Template editor",
                 "form_fields": [form[name] for name in self.FIELDS],
                 "builder_blocks": blocks,
-                "update_url": reverse(
-                    "documents:tournament_type_update",
-                    kwargs=self.type_route_kwargs(pk=chosen.pk),
+                "blocks_field": "blocks",
+                "blocks_auto_id": form["blocks"].auto_id,
+                "next_url": safe_next_url(request),
+                "cancel_url": self.return_url(request),
+                "update_url": append_next(
+                    reverse(
+                        "documents:tournament_type_update",
+                        kwargs=self.type_route_kwargs(pk=chosen.pk),
+                    ),
+                    safe_next_url(request),
                 )
                 if self.scope_tournament() and chosen.source_id
                 else "",
@@ -240,6 +253,10 @@ class _EditPage(_TypePages):
             },
             status=status,
         )
+
+    def return_url(self, request):
+        """Where Save and Cancel go: the page the editor was opened from, else the list."""
+        return safe_next_url(request) or reverse(self.list_name, kwargs=self.type_route_kwargs())
 
     def get(self, request, *args, **kwargs):
         chosen = self.get_type()
@@ -259,7 +276,7 @@ class _EditPage(_TypePages):
                     saved.rubric = rubric.payload
                     saved.save(update_fields=["rubric"])
             messages.success(request, "Template saved.")
-            return redirect(reverse(self.list_name, kwargs=self.type_route_kwargs()))
+            return redirect(self.return_url(request))
         return self.edit_page(request, chosen, form, status=400, rubric=rubric)
 
 
@@ -443,8 +460,10 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
                 {
                     "type": t,
                     "copy": copies.get(t.pk),
-                    "copy_url": self.edit_url(copies[t.pk]) if t.pk in copies else "",
-                    "original_url": reverse("documents:type_edit", kwargs={"pk": t.pk}),
+                    "copy_url": self.edit_link(copies[t.pk]) if t.pk in copies else "",
+                    "original_url": self.edit_link(
+                        t, reverse("documents:type_edit", kwargs={"pk": t.pk})
+                    ),
                 }
                 for t in library
             ],
@@ -501,7 +520,11 @@ class TournamentTypeUpdateView(_TournamentPage, _TypePages, TemplateView):
         return self.page(
             request,
             "documents/type_update.html",
-            {"doc_type": copy, "source": copy.source, "cancel_url": self.edit_url(copy)},
+            {
+                "doc_type": copy,
+                "source": copy.source,
+                "cancel_url": append_next(self.edit_url(copy), safe_next_url(request)),
+            },
         )
 
     @locks_tournament
@@ -509,4 +532,4 @@ class TournamentTypeUpdateView(_TournamentPage, _TypePages, TemplateView):
         copy = self._copy()
         update_from_library(copy)
         messages.success(request, f"{copy.name} now matches the library version.")
-        return redirect(self.edit_url(copy))
+        return redirect(append_next(self.edit_url(copy), safe_next_url(request)))

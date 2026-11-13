@@ -68,7 +68,7 @@ def test_add_document_offers_the_tournament_types_not_the_site_library(tournamen
     ]
 
 
-def test_a_template_adds_again_without_a_name_and_lands_on_the_new_document(
+def test_a_template_adds_again_without_a_name_and_stays_on_the_hub(
     client, tournament, league, hub_url
 ):
     _login(client, tournament)
@@ -79,10 +79,7 @@ def test_a_template_adds_again_without_a_name_and_lands_on_the_new_document(
         Document.objects.filter(league=league).order_by("pk").values_list("name", flat=True)
     ) == ["Team description paper", "Team description paper (2)", "Team description paper (3)"]
     last = Document.objects.get(league=league, name="Team description paper (3)")
-    assert responses[-1]["Location"] == reverse(
-        "documents:settings",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": last.pk},
-    )
+    assert responses[-1]["Location"] == f"{hub_url}#league-{league.pk}"
     assert last.type_id == template.pk and last.review_blocks.exists()
     # A name the host typed that is taken is still refused.
     client.post(hub_url, {**post, "name": "team description paper"})

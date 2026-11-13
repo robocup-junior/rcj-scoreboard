@@ -1,6 +1,7 @@
 """#402 PR6: the soccer review flow, the level picker and reviewer conflicts."""
 
 import copy
+from urllib.parse import urlencode
 
 import pytest
 from auditlog.models import LogEntry
@@ -465,7 +466,8 @@ def test_the_queue_links_a_host_to_the_rubric_and_reviewers_tabs_only(client, wo
     client.force_login(host)
     page = client.get(_url(world, "queue"))
     html = page.content.decode()
-    assert _settings_url(world) + "?tab=rubric" in html
+    queue = _url(world, "queue")
+    assert f"{_settings_url(world)}?tab=rubric&amp;{urlencode({'next': queue})}" in html
     assert reverse("documents:reviewers", kwargs={"slug": world["tournament"].slug}) in html
     assert "review-status" not in html
     client.force_login(world["reviewer"])

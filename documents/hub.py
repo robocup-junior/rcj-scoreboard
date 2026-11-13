@@ -20,6 +20,7 @@ from core.archive import locks_tournament
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team, tournament_tz
+from core.nav import append_next
 from core.roles import Cap
 from core.sports import DOCUMENTS_TABS
 from core.ui import tab_items
@@ -335,9 +336,12 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
         )
         return ctx
 
-    def _back(self):
+    def _hub_url(self):
         url = reverse("documents:hub", kwargs={"slug": self.tournament.slug})
-        return redirect(f"{url}?sport={self.sport}" if self.sport else url)
+        return f"{url}?sport={self.sport}" if self.sport else url
+
+    def _back(self):
+        return redirect(self._hub_url())
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -548,6 +552,10 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
             return self._back()
         config = add_document(league, doc_type, name or None)
         messages.success(request, f"Added {config.name} to {league.abbrev}.")
+        hub = self._hub_url()
+        if doc_type is not None:
+            return redirect(f"{hub}#league-{league.pk}")
+        # An empty document opens its editor; Save returns to the hub.
         return redirect(
-            "documents:settings", slug=self.tournament.slug, abbrev=league.abbrev, pk=config.pk
+            append_next(settings_path(self.tournament, config), f"{hub}#league-{league.pk}")
         )
