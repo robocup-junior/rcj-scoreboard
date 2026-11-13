@@ -7,6 +7,9 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0068_merge_join_seed_and_labels'),
+        # rescue 0016 reads Team.portal_token both ways: it must run before this drop and be
+        # reversed after this field is back.
+        ('rescue', '0016_remove_rescueteamprofile_access_token'),
     ]
 
     operations = [

@@ -1,0 +1,63 @@
+"""Browser flow of the documents app: add a document from a template, hand it in as the team via
+View as team, then see it on the status page, the review queue and the Ranking tab."""
+
+import re
+
+from playwright.sync_api import expect
+
+from core.tests.factories import TeamFactory
+from documents.models import Document, Submission
+from documents.tests.factories import SITE_TYPE_NAMES, seed_standard, tournament_type
+from tests.browser.conftest import assert_no_console_errors
+
+
+def test_add_from_template_hand_in_as_team_review_queue_and_ranking(host_page, smoke):
+    page, slug = host_page, smoke.tournament.slug
+    team = TeamFactory(league=smoke.league, name="Wolves")
+    template = tournament_type(smoke.tournament, "video")
+
+    # 1. The host adds a document from the template on the Documents hub.
+    page.goto(f"/t/{slug}/documents/")
+    form = page.get_by_role("form", name="Add a document to SMK")
+    form.get_by_label("Add document").select_option(label=f"From template: {template.name}")
+    form.get_by_role("button", name="Add document").click()
+    document = Document.objects.get(league=smoke.league, type__name=SITE_TYPE_NAMES["video"])
+
+    # 2. The host opens the team's portal through View as team and hands the document in.
+    page.goto(f"/t/{slug}/teams/")
+    row = page.locator("tr", has_text="Wolves")
+    href = row.get_by_role("link", name=re.compile("View as team")).get_attribute("href")
+    assert href.endswith(f"/team/{team.pk}/")
+    page.goto(f"{href}documents/{document.pk}/")
+    expect(page.get_by_text("You are viewing as Wolves")).to_be_visible()
+    page.locator('input[name="link"]').fill("https://youtu.be/abc")
+    page.get_by_role("button", name="Submit").click()
+    submission = Submission.objects.get(document=document, team=team)
+    assert submission.answers == {"link": "https://youtu.be/abc"}
+
+    # 3. The status page lists the hand-in, the review queue lists the team.
+    page.goto(f"/t/{slug}/documents/status/")
+    expect(page.get_by_text("Wolves").first).to_be_visible()
+    page.goto(f"/t/{slug}/leagues/SMK/documents/{document.pk}/review/")
+    expect(page.get_by_text("Wolves").first).to_be_visible()
+
+    # 4. The Ranking tab loads for the league.
+    page.goto(f"/t/{slug}/documents/ranking/")
+    expect(page.get_by_text("Smoke League").first).to_be_visible()
+    assert_no_console_errors(page)
+
+
+def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, smoke):
+    page = host_page
+    seed_standard(smoke.league)
+    page.goto(f"/t/{smoke.tournament.slug}/documents/")
+    apply = page.get_by_role("button", name=re.compile("Set on the ticked rows"))
+    expect(apply).to_be_disabled()
+    page.get_by_label("Tick every document of SMK").check()
+    expect(apply).to_have_text("Set on the ticked rows (4)")
+    page.get_by_role("button", name="Two weeks before").click()
+    expect(page.locator("#bar-time")).to_have_value("23:59")
+    apply.click()
+    page.wait_for_url("**/documents/")
+    assert Document.objects.filter(league=smoke.league, default_deadline__isnull=False).count() == 4
+    assert_no_console_errors(page)

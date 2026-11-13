@@ -18,7 +18,7 @@ _IMAGE_KEY = "A" * 43
 
 
 def _own_image_src(slug="cup", key=_IMAGE_KEY):
-    return reverse("rescue:document_answer_image", kwargs={"slug": slug, "key": key})
+    return reverse("documents:answer_image", kwargs={"slug": slug, "key": key})
 
 
 # ---------------------------------------------------------------------------

@@ -106,12 +106,31 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:tournament:staff_roles.staff-known-accounts": f"{_D} D-8 b: invite address suggestions",
     "tpl:templates/rescue/map_editor.html:search": "map tiles, not an entity (search over the tile palette)",
     "route:rescue:stage_map_editor.Search tiles": "map tiles, not an entity",
+    "tpl:templates/cabinet/_filter_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "tpl:templates/documents/_ranking_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "tpl:templates/documents/_reviewer_status_controls.html:r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "tpl:templates/documents/_status_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "tpl:templates/documents/teams.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:cabinet:browse.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:documents:ranking.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:documents:submissions.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:documents:submissions.r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
+    "route:documents:teams.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
 }
 
 ALLOWED_ROW_TICKS: dict[str, str] = {
     f"{key}": f"{_D} D-10: ticks on the rows of a result table (mail the selected teams), not a chooser"
     for key in ("tpl:templates/mail/_compose_recipients.html:teams",)
 }
+ALLOWED_ROW_TICKS.update(
+    {
+        key: "documents port: ticks on the rows of the Status table (message the selected teams), not a chooser"
+        for key in (
+            "tpl:templates/documents/submissions.html:teams",
+            "route:documents:submissions.teams",
+        )
+    }
+)
 
 ALLOWED_JS: dict[str, str] = {
     "js:module_search.js": f"{_D} D-11: the module registry's MAC/label filter (ALLOWED_TEXT)",
@@ -170,6 +189,17 @@ NOT_ENTITY: dict[str, str] = {
             "team/import_preview.html:decision-{{ r.row_number }}-{{ forloop.counter0 }}": (
                 f"{_D} D-5: a decision about a contact's consent, not an entity"
             ),
+            "documents/_block_builder.html:select": "documents port: kind of question in the form builder",
+            "documents/_reviewer_status_controls.html:r_document": "documents port: a document of the tournament, not a team, league or other listed entity",
+            "documents/_reviewer_status_controls.html:r_status": "documents port: review status",
+            "documents/_reviewers_controls.html:document": "documents port: a document of the tournament",
+            "documents/_status_controls.html:item": "documents port: a document of the tournament",
+            "documents/_status_controls.html:status": "documents port: hand-in status",
+            "documents/hub.html:requirement": "documents port: Required / Optional / Off",
+            "documents/hub.html:type": "documents port: a template to add a document from",
+            "documents/hub.html:zone": "documents port: time zone of a deadline",
+            "portal/document.html:{{ question.question_id }}": "documents port: a choice question's own options in a team's hand-in",
+            "portal/survey.html:{{ question.question_id }}": "documents port: a choice question's own options in a survey answer",
             "volunteer/_type_select.html:row_type_{{ volunteer.pk }}": "conversion pending: volunteer.js reads select[data-row-type]; needs JS changes and single-choice pick list support",
         }.items()
     },

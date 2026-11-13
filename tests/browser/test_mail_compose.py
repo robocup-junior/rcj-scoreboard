@@ -1,12 +1,10 @@
-"""Browser checks for the two scripts a unit test cannot see: the compose tree and the deadline bar."""
+"""Browser checks for the compose tree and the template picker, which a unit test cannot see."""
 
 import os
 import re
 
 from django.core import mail
 from playwright.sync_api import expect
-from rescue.documents import DocumentConfig
-from rescue.materials import use_standard_items
 
 from core.models import TeamContact
 from core.tests.factories import TeamFactory
@@ -62,25 +60,4 @@ def test_the_template_picker_fills_the_editor_and_save_as_template_adds_an_optio
     page.locator("#template-name").fill("Mine")
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator("#template-status")).to_contain_text("Mine")
-    assert_no_console_errors(page)
-
-
-def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, smoke):
-    page = host_page
-    use_standard_items(smoke.league)
-    page.goto(f"/t/{smoke.tournament.slug}/materials/")
-    apply = page.get_by_role("button", name=re.compile("Set on the ticked rows"))
-    expect(apply).to_be_disabled()
-    page.get_by_label("Tick every item of SMK").check()
-    expect(apply).to_have_text("Set on the ticked rows (4)")
-    page.get_by_role("button", name="Two weeks before").click()
-    expect(page.locator("#bar-time")).to_have_value("23:59")
-    apply.click()
-    page.wait_for_url("**/materials/")
-    _shot(page, "materials")
-    assert (
-        DocumentConfig.objects.filter(league=smoke.league, default_deadline__isnull=False).count()
-        == 4
-    )
-    expect(page.get_by_text(re.compile("AoE")).first).to_be_visible()
     assert_no_console_errors(page)

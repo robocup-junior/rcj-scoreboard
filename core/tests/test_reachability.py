@@ -75,6 +75,34 @@ UNLINKED: dict[str, str] = {
     "rescue:stage_ranking_print": (
         "print view: a plain print layout, opened by the browser's print button"
     ),
+    "documents:answer_image": (
+        "API: serves one image of an online-form answer to the rich-text editor "
+        "(documents/urls.py), fetched by the editor script"
+    ),
+    "documents:files": (
+        "data feed: the Cabinet picker behind the description editor's 'Attach file' "
+        "(documents/items.py ItemFilesView), fetched by the editor script"
+    ),
+    "documents:import_teams": (
+        "data feed: the teams JSON behind a choice question's 'Import teams' dialog "
+        "(templates/documents/_block_builder.html data-import-teams-url)"
+    ),
+    "documents:reset": (
+        "'Update from template' link of the Documents hub, drawn only on a document that "
+        "differs from its template (templates/documents/hub.html); the world's are unchanged"
+    ),
+    "documents:review_file": (
+        "file download: linked from the review form's file questions once a submission "
+        "answers one (templates/documents/_review_submission_blocks.html:11)"
+    ),
+    "portal:cabinet_file": (
+        "file download: linked from the team's Cabinet page per file "
+        "(templates/portal/cabinet.html:36)"
+    ),
+    "cabinet:sport": (
+        "the 'All <sport> teams' card of the Cabinet, drawn on the sport-filtered Cabinet "
+        "(?sport=, the sport tool of the sidebar); the crawl follows paths, not queries"
+    ),
     "tournament:calendar_data": ("data feed: JSON for the calendar component"),
     "tournament:calendar_marks": (
         "data feed: JSON of the painted hours for the calendar component"
@@ -137,6 +165,12 @@ UNLINKED_FOR_SPORT: dict[tuple[str, str], str] = {
 
 # route name -> (the test ids it is exempt for, the decision). Unlike ``UNLINKED`` this hides the
 # route for the named callers only, so a staff gap on the same route still fails.
+STAFF_REVIEW_CALLERS = tuple(
+    f"{kind}-{visibility}"
+    for kind in ("host", "region_admin", "superuser", "rescue.committee", "soccer.committee")
+    for visibility in ("private", "public")
+)
+
 UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     "tournament:league_list": (
         (
@@ -154,6 +188,74 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
         ),
         "GAP-league_list c (user, 2026-11-07): for visitors and non-staff, the Dashboard's "
         "Leagues panel is the list; no link is added",
+    ),
+    "documents:hub": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "documents:ranking": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "documents:reviewers": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "documents:submissions": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "documents:tournament_types": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "cabinet:browse": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "surveys:list": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "soccer:inspection_checklists": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "soccer:inspection_checklist_new": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "soccer:inspection_checklist_edit": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "soccer:inspection_checklist_delete": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "tournament:setup_inspection": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "tournament:team_event_create": (
+        ("onstage.committee-private", "onstage.committee-public"),
+        "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
+    ),
+    "portal:cabinet": (
+        ("soccer.committee-private", "soccer.committee-public"),
+        "the 'Open Cabinet' card shows on a team portal that has Cabinet files; the world's one "
+        "file is a rescue team's, whose portal a soccer committee cannot open "
+        "(templates/portal/_cabinet_card.html)",
+    ),
+    "documents:review_queue": (
+        STAFF_REVIEW_CALLERS,
+        "staff open the review pages as reviewers; hosts and committees follow Submissions, and "
+        "the reviewers' own link is My reviews",
+    ),
+    "documents:review_team": (
+        STAFF_REVIEW_CALLERS,
+        "staff open the review pages as reviewers; hosts and committees follow Submissions, and "
+        "the reviewers' own link is My reviews",
     ),
 }
 
@@ -194,6 +296,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "soccer.scorekeeper-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "GAP-rescue_league",
         "",
@@ -226,6 +334,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "soccer.scorekeeper-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "GAP-award_ranking",
         "",
@@ -268,6 +382,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "NV-01 (open)",
         "",
@@ -310,6 +430,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "NV-01 (open)",
         "",
@@ -323,6 +449,8 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "scorer-public",
             "soccer.scorekeeper-private",
             "soccer.scorekeeper-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
         ),
         "GAP-calendar_referees",
         "",
@@ -395,6 +523,12 @@ KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
             "superuser-public",
             "viewer-private",
             "viewer-public",
+            "onstage.committee-private",
+            "onstage.committee-public",
+            "onstage.judge-private",
+            "onstage.judge-public",
+            "onstage.reviewer-private",
+            "onstage.reviewer-public",
         ),
         "GAP-entry_list",
         "",

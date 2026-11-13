@@ -106,7 +106,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         add(
             key=f"league:{league.pk}:no_reviewers",
             title=f"{league.abbrev} has documents to review but no reviewers",
-            hint="Give someone the Document reviewer role under Users & roles.",
+            hint="Give someone the Document reviewer role under Volunteer Accounts.",
             url=reverse("documents:reviewers", kwargs={"slug": slug}),
             required=True,
             step="item_reviewers",
