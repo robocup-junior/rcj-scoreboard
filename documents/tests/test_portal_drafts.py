@@ -266,8 +266,7 @@ def test_review_reads_last_submitted_version(client, team, config, contact):
     _post(client, team, "submit", {})
     _save(client, team, "q_text", "<p>DRAFT-ONLY</p>")
     assert _upload(client, team, name="draft.pdf", data=PDF + b"!").status_code == 200
-    host = _host(team.league.tournament)
-    client.force_login(host)
+    todo = _my_reviews_html(client, team, config)  # logs in an assigned reviewer
     kwargs = {
         "slug": team.league.tournament.slug,
         "abbrev": team.league.abbrev,
@@ -285,7 +284,7 @@ def test_review_reads_last_submitted_version(client, team, config, contact):
     served = client.get(file_url)
     assert served.status_code == 200 and b"".join(served.streaming_content) == PDF
     # My reviews lists the team because of its submission.
-    assert "Alpha" in _my_reviews_html(client, team, config)
+    assert "Alpha" in todo
 
 
 def test_a_draft_only_team_is_not_on_my_reviews_nor_its_files_served(client, team, config, contact):

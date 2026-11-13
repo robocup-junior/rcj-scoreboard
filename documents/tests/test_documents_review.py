@@ -549,4 +549,4 @@ def test_a_confirmed_conflict_lists_the_team_on_my_reviews_with_a_review_link(cl
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
-    assert client.get(link).status_code == 200
+    assert client.get(link).status_code == 403  # organizers who do not review read the Open view

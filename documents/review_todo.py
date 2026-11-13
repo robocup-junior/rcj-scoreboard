@@ -56,7 +56,7 @@ def _has_text(comments) -> bool:
 
 
 def _cards(user, documents) -> list[ReviewCard]:
-    from documents.review import _covers_team, review_path
+    from documents.review import review_path
 
     documents = list(documents)
     if not documents or not user.is_authenticated:
@@ -90,7 +90,7 @@ def _cards(user, documents) -> list[ReviewCard]:
     def assigned_anywhere(document_id):
         return {b for b, _, _ in mine[document_id]}
 
-    live = [d for d in documents if questions[d.pk] and _covers_team(assigned_anywhere(d.pk))]
+    live = [d for d in documents if questions[d.pk] and bool(assigned_anywhere(d.pk))]
     submissions = list(
         Submission.objects.filter(document__in=live).select_related("team").order_by("team__name")
     )
@@ -130,7 +130,7 @@ def _cards(user, documents) -> list[ReviewCard]:
         if review is not None and review.conflict_declared_at:
             continue
         allowed = blocks_for(document.pk, team.pk)
-        if not _covers_team(allowed):
+        if not allowed:
             continue
         question_ids = [
             q

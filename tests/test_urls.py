@@ -8,7 +8,7 @@ from core.shorturl import SiteAdminRequiredMixin
 from core.views.volunteer_peers import _PeerRolesGate
 from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from documents.portal import TeamPortalMixin
-from documents.review import _ReviewerOrHostRequiredMixin
+from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
 from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
 
@@ -36,6 +36,7 @@ GATES = (
     MatchEditAccessMixin,
     TeamPortalMixin,
     _ReviewerOrHostRequiredMixin,
+    _ReviewerRequiredMixin,
     _VolunteerRequestDeciderMixin,
     _PeerRolesGate,
     mixins.CapabilityRequiredMixin,
@@ -375,14 +376,12 @@ EXPECTED_GATES = {
     },
     "_ReviewerOrHostRequiredMixin": {
         "documents:review_file",
+    },
+    "_ReviewerRequiredMixin": {
         "documents:review_team",
         "documents:review_save",
         "documents:review_submit",
-    },
-    "_ReviewerOrHostRequiredMixin(has_required_role=ReviewAskReopenView)": {
         "documents:review_ask_reopen",
-    },
-    "_ReviewerOrHostRequiredMixin(has_required_role=ReviewConflictView)": {
         "documents:review_conflict",
     },
     "_VolunteerRequestDeciderMixin": {
