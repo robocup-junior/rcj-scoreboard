@@ -68,9 +68,9 @@ Data shape for per-question revisions and the submitted-version pointer (e.g. `S
 - **Surveys are removed in this PR** (user, 2026-11-13): a document covers everything a survey did (questions incl. team vote via the choice question, unscored/review only, deadline and late rules, per-team Enabled). Delete the `Survey`, `SurveyAnswer`, `SurveyFileAnswer` models (migration drops the tables; no production data), `documents/surveys.py`, `survey_tags`, `templates/surveys/*`, the portal survey page/rows, `surveys:*` and `portal:survey` routes, the Surveys sidebar tools, their tests and route-matrix entries, and survey wording in roles/docs. **No "Opens at" date**: organisers open a document by switching it on (requirement Off → Optional/Required on the hub, or per-team Enabled).
 - **Drafts are visible to every signed-in contact of the team** (mentor or member) and to staff via View as team.
 
-## Addendum: Results tab (2026-11-13)
+## Addendum: Answers tab (2026-11-13)
 
-- The editor's "Results (hosts only)" button goes away. Documents gets a **Results** tab: Documents · Status · Reviewers · Ranking · Results · Templates.
+- The editor's "Results (hosts only)" button goes away. Documents gets an **Answers** tab (named so it isn't confused with Ranking; user choice): Documents · Status · Reviewers · Ranking · Answers · Templates.
 - One collapsible, remembered card per document that has at least one choice question (single, multiple, team vote), created automatically; no setup. Inside: per choice question, under its block name as a small heading, the vote table (option, votes, bar) and the "Why?" list (each team's vote with its other answers). Only submitted versions count, never drafts.
 - Filter bar per docs/DESIGN.md § Filters and tables: League (pick list), Document, Block (block name), search over question text. Filtering by block hides other blocks' questions.
 - Access: anyone with the documents permission for the league (as Status and Ranking); reviewers who only review do not see it. (Recommended default (c); the user did not object.)
