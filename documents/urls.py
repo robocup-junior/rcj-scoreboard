@@ -115,6 +115,11 @@ portal_urls = [
         cabinet.TeamCabinetDownloadView.as_view(),
         name="cabinet_file",
     ),
+    path(
+        _TEAM + "autosave-setting/",
+        portal.AutosaveSettingView.as_view(),
+        name="autosave_setting",
+    ),
     path(_TEAM + "documents/<int:pk>/", submit.DocumentFormView.as_view(), name="document"),
     path(
         _TEAM + "documents/<int:pk>/upload-image/",

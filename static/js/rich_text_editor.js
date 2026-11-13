@@ -87,6 +87,13 @@
     ["link"],
   ];
 
+  // The team portal's answer fields (`data-toolbar="light"`): the few things a team needs.
+  var LIGHT_TOOLBAR = [
+    ["bold", "italic"],
+    [{ list: "ordered" }, { list: "bullet" }],
+    ["link"],
+  ];
+
   var MAX_EDGE = 1600;
   var JPEG_QUALITY = 0.8;
 
@@ -213,7 +220,7 @@
 
     var uploadUrl = textarea.dataset.imageUploadUrl;
     var questionId = textarea.dataset.questionId;
-    var toolbarOptions = TEXT_TOOLBAR.slice();
+    var toolbarOptions = (textarea.dataset.toolbar === "light" ? LIGHT_TOOLBAR : TEXT_TOOLBAR).slice();
     if (uploadUrl && questionId) {
       // Append the image button onto the same group as "link" -- matches
       // the source's `['link', 'image']` grouping exactly.

@@ -459,6 +459,7 @@ EXPECTED_GATES = {
         "portal:answer_file",
         "portal:answer_file_remove",
         "portal:submit",
+        "portal:autosave_setting",
         "portal:home",
     },
     "SiteAdminRequiredMixin": {

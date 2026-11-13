@@ -7,12 +7,13 @@ anonymous visitor is sent to the contact sign-in and back; anyone else is told t
 exist.
 """
 
+import json
 from datetime import datetime
 from urllib.parse import urlsplit
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
@@ -40,6 +41,18 @@ PORTAL_TABS = (
 #: How many upcoming events the Overview shows.
 OVERVIEW_EVENTS = 5
 _FILES_SEEN_KEY = "portal_files_seen"
+
+#: The autosave delays a person may pick (seconds); the default is 5. Stored per user, for the
+#: whole site, with the other preferences.
+AUTOSAVE_CHOICES = (1, 3, 5, 10)
+AUTOSAVE_DEFAULT = 5
+_AUTOSAVE_KEY = "portal_autosave_seconds"
+
+
+def autosave_seconds(user) -> int:
+    row = UserPreference.objects.filter(user=user, tournament=None, key=_AUTOSAVE_KEY).first()
+    seconds = row.value.get("seconds") if row else None
+    return seconds if seconds in AUTOSAVE_CHOICES else AUTOSAVE_DEFAULT
 
 
 def _seen_key(team):
@@ -331,6 +344,32 @@ class TeamPortalScheduleView(TeamPortalMixin, View):
                 calendar_is_host=is_host(request.user, self.tournament),
             ),
         )
+
+
+class AutosaveSettingView(TeamPortalMixin, View):
+    """POST JSON ``{"seconds": 1|3|5|10}``: how long the document form waits after typing before
+    it saves, for the signed-in person. 400 for any other number."""
+
+    http_method_names = ["post"]
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        seconds = None
+        if request.content_type == "application/json":
+            try:
+                seconds = json.loads(request.body or b"{}").get("seconds")
+            except ValueError, AttributeError:
+                pass
+        if isinstance(seconds, bool) or seconds not in AUTOSAVE_CHOICES:
+            choices = ", ".join(str(n) for n in AUTOSAVE_CHOICES)
+            return JsonResponse({"error": f"Choose {choices} seconds."}, status=400)
+        UserPreference.objects.update_or_create(
+            user=request.user,
+            tournament=None,
+            key=_AUTOSAVE_KEY,
+            defaults={"value": {"seconds": seconds}},
+        )
+        return JsonResponse({"seconds": seconds})
 
 
 class TeamPortalCalendarView(TeamPortalMixin, View):

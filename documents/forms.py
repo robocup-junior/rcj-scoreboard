@@ -383,6 +383,12 @@ class DocumentFileUploadForm(forms.Form):
 
     _name = ""
 
+    def limits(self):
+        """``(max_bytes, extensions)`` this question accepts: what the page shows and checks
+        before the upload starts."""
+        max_bytes, extensions, _content_type_ok = self._rules()
+        return max_bytes, sorted(extensions)
+
     def clean_file(self):
         upload = self.cleaned_data["file"]
         self._name = upload.name

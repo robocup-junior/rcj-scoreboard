@@ -10,6 +10,7 @@ Status read those, never the draft. The functions here assume the caller holds t
 the submission (``documents.portal_api`` takes it) and has checked that it may be edited.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -34,7 +35,7 @@ from documents.models import (
     SubmissionImage,
     items_for_team,
 )
-from documents.portal import TeamPortalMixin
+from documents.portal import AUTOSAVE_CHOICES, TeamPortalMixin, autosave_seconds
 
 
 class AnswerRejected(Exception):
@@ -294,6 +295,65 @@ def status_of(submission):
     }
 
 
+#: "100-200 words", "100 to 200 words" (also with an en or em dash) in a question's title.
+_WORD_RANGE_RE = re.compile(r"(\d+)\s*(?:-|\u2013|\u2014|to)\s*(\d+)\s*words?", re.IGNORECASE)
+
+
+def _is_answered(entry):
+    if entry["type"] in DOCUMENT_FILE_QUESTION_TYPES:
+        return bool(entry["file"])
+    return entry["answer"] not in ("", None, [])
+
+
+def _file_info(config, team, pk, entry, tournament):
+    """What the upload widget shows of a question: the draft file (``None`` without one) and the
+    formats and size it accepts."""
+    stored = entry["file"]
+    info = None
+    if stored is not None:
+        try:
+            size = stored.file.size
+        except OSError:
+            size = None
+        info = {
+            "name": stored.original_name,
+            "size": size,
+            "url": reverse(
+                "portal:answer_file",
+                kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": pk},
+            )
+            + f"?question_id={entry['question_id']}",
+        }
+    max_bytes, extensions = DocumentFileUploadForm(
+        question_type=entry["type"], formats=config.file_formats, max_mb=config.max_file_mb
+    ).limits()
+    return {"info": info, "max_bytes": max_bytes, "extensions": extensions}
+
+
+def prepare_form_blocks(config, team, tournament, blocks):
+    """``blocks`` (from ``render_blocks``) with what the form page needs on top: per question
+    ``answered``, ``word_range`` (from a title such as "100-200 words"), ``scale_values`` and
+    ``upload``; per block ``answered_count``, ``total`` and ``complete`` (every required
+    question answered, and something answered), the outline's tick and "2/4"."""
+    for block in blocks:
+        questions = [q for q in block["questions"] if q["type"] != "explanationOnly"]
+        for entry in block["questions"]:
+            entry["answered"] = _is_answered(entry)
+            if entry["type"] == "input":
+                found = _WORD_RANGE_RE.search(entry["title"])
+                entry["word_range"] = (int(found[1]), int(found[2])) if found else None
+            elif entry["type"] == "scale":
+                scale = entry.get("scale") or {}
+                entry["scale_values"] = list(range(scale.get("least", 1), scale.get("most", 5) + 1))
+            elif entry["type"] in DOCUMENT_FILE_QUESTION_TYPES:
+                entry["upload"] = _file_info(config, team, config.pk, entry, tournament)
+        required = [q for q in questions if q.get("required")]
+        block["answered_count"] = sum(q["answered"] for q in questions)
+        block["total"] = len(questions)
+        block["complete"] = bool(block["answered_count"]) and all(q["answered"] for q in required)
+    return blocks
+
+
 def render_item_description(config, team, tournament):
     """The document's description with every attached Cabinet file linked to the team's own
     portal download."""
@@ -359,7 +419,19 @@ class DocumentFormView(TeamPortalMixin, View):
                 editable=editable,
                 upload_image_url=self._portal_url("portal:document_upload_image"),
                 past_deadline=document.is_late(config),
-                blocks=render_blocks(config, document),
+                blocks=prepare_form_blocks(
+                    config,
+                    self.team,
+                    self.tournament,
+                    render_blocks(config, document),
+                ),
+                autosave_seconds=autosave_seconds(request.user),
+                autosave_choices=AUTOSAVE_CHOICES,
+                autosave_setting_url=reverse(
+                    "portal:autosave_setting",
+                    kwargs={"slug": self.tournament.slug, "team_pk": self.team.pk},
+                ),
+                answer_url=self._portal_url("portal:answer"),
                 status=status_of(document),
                 description_html=render_item_description(config, self.team, self.tournament),
             ),

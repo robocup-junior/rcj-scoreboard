@@ -164,6 +164,7 @@ LOCKED = frozenset(
         "portal:answer_file",
         "portal:answer_file_remove",
         "portal:submit",
+        "portal:autosave_setting",
         "cabinet:everyone",
         "cabinet:sport",
         "cabinet:league",
