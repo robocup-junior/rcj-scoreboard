@@ -5,14 +5,17 @@
 
 {% block tournament_content %}
 {% include "documents/_tabs.html" %}
-<p class="muted">One row per team and document, including the ones not handed in yet. Tick teams to message them once messages are linked here.</p>
+<p class="muted">One row per team and document, including the ones not handed in yet. Tick teams to message them.</p>
 
 {% include "_saved_filter_bar.html" with controls="documents/_status_controls.html" other_raw=other_raw live=1 %}
 
-<div data-status-selection>
+<form method="get" action="{% url 'tournament:mail_compose' slug=tournament.slug %}" data-status-selection>
+  <input type="hidden" name="purpose" value="handin_reminder">
+  {% if can_mail and not tournament.is_archived %}
   <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-    {% include "documents/_unlinked_button.html" with label="Message the selected teams" %}
+    <button type="submit" class="btn btn-sm btn-outline-secondary">Message the selected teams</button>
   </div>
+  {% endif %}
   {% if rows %}
   <div class="table-responsive">
     <table class="table table-sm" aria-label="Hand-ins">
@@ -49,11 +52,15 @@
   {% else %}
     <p class="muted">No rows match these filters.</p>
   {% endif %}
-</div>
+</form>
 
 <p class="muted mt-4">What each reviewer is to review, from the teams that have handed in. An assignment for all teams covers every team of the league that has handed in.</p>
 
 {% include "_saved_filter_bar.html" with controls="documents/_reviewer_status_controls.html" state=r_bar.state chips=r_bar.chips count_label=r_bar.count_label other_raw=r_other_raw live=1 %}
+
+{% if remind_reviewers_url and not tournament.is_archived %}
+  <p class="mb-2"><a class="btn btn-sm btn-outline-secondary" href="{{ remind_reviewers_url }}">Remind reviewers</a></p>
+{% endif %}
 
 {% if reviewer_table %}
   <div class="table-responsive">

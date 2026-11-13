@@ -213,6 +213,9 @@ class DocumentsTabMixin(CapabilityRequiredMixin):
         ctx["tabs"] = documents_tabs(self.tournament, self.active_tab, self.sport)
         ctx["tournament"] = self.tournament
         ctx["sport"] = self.sport
+        ctx["can_mail"] = self.staff.everything or any(
+            Cap.MAIL_SEND in self.staff.caps(league) for league in self.leagues()
+        )
         return ctx
 
 

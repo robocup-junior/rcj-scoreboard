@@ -31,7 +31,7 @@ def test_the_groups_are_saved_texts_own_and_system(tournament):
     system = MailTemplateFactory(tournament=None, name="Plain note", is_system=True, purpose="")
     other = MailTemplateFactory(tournament=TournamentFactory(), name="Not ours", purpose="")
     groups = {g["key"]: g["templates"] for g in template_groups(tournament)}
-    assert [t.purpose for t in groups["saved"]] == ["handin_link", "handin_reminder"]
+    assert [t.purpose for t in groups["saved"]] == ["handin_reminder"]
     assert groups["own"] == [own]
     assert system in groups["system"] and all(t.is_system for t in groups["system"])
     assert other not in [t for g in groups.values() for t in g]

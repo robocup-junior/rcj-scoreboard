@@ -122,7 +122,6 @@ class OutboundEmail(models.Model):
         REMINDER = "reminder", "Reminder"
         CHANGE = "change", "Change notice"
         FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
-        HANDIN_LINK = "handin_link", "Document link"
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
 
     #: Kinds the notifier queues and sends (everything but composed mail).
@@ -365,7 +364,6 @@ class MailTemplate(models.Model):
     is_system = models.BooleanField(default=False)
 
     class Purpose(models.TextChoices):
-        HANDIN_LINK = "handin_link", "Document link"
         HANDIN_REMINDER = "handin_reminder", "Document reminder"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of

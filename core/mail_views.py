@@ -310,7 +310,7 @@ CONFIRM_FIELD = "confirm_recipients"
 def _recipients(teams, *, mentors_only) -> tuple[dict, int]:
     """``({(team pk, lower-cased address): team}, teams without a matching contact)``.
 
-    Preserves each team's variables and private portal link. Shared contacts receive one
+    Preserves each team's variables and portal link. Shared contacts receive one
     message for each selected team, never duplicate copies for one.
     """
     recipients = {}
@@ -330,7 +330,7 @@ class MailComposeView(_MailScopeMixin, View):
     no chip markup to reuse; this is the documented fallback) + template
     picker (``?template=<pk>`` prefills subject/body) + subject/body
     fields. POST sends one email per unique selected contact address. Each
-    selected team keeps its own variables and private portal link. A send to
+    selected team keeps its own variables and portal link. A send to
     more than one team first shows a confirm page with the recipient count; the
     server re-checks that count (``CONFIRM_FIELD``) before sending. A send to
     one team's contacts needs no confirm.
@@ -411,18 +411,54 @@ class MailComposeView(_MailScopeMixin, View):
         }
 
     def _purpose_initial(self, request, purpose):
-        """``?purpose=handin_link&league=<pk>[&teams=<pk>...]``: the tournament's saved text of
-        that purpose, to the league's teams (or only the listed ones); a reminder starts on
-        "still has to hand in"."""
+        """``?purpose=handin_reminder&league=<pk>[&teams=<pk>...]``: the tournament's saved text
+        of that purpose, to the league's teams (or only the listed ones). A reminder to a whole
+        league starts on "still has to hand in"; one to listed teams reaches exactly those."""
         text = ensure_mail_texts(self.tournament)[purpose]
         league = self.tournament.leagues.filter(pk=request.GET.get("league") or 0).first()
         wanted = {int(v) for v in request.GET.getlist("teams") if v.isdigit()}
+        reminder = purpose == MailTemplate.Purpose.HANDIN_REMINDER and not wanted
         return {
             "subject": text.subject,
             "html_body": text.html_body,
             "purpose": purpose,
             "audience": self._team_audience(sorted(wanted), league),
-            "handin": "missing" if purpose == MailTemplate.Purpose.HANDIN_REMINDER else "any",
+            "handin": "missing" if reminder else "any",
+        }
+
+    def _reviewers_initial(self, request):
+        """``?reviewers=<user pk,...>[&league=<pk>...][&item=<document name>]``: the reminder to
+        reviewers with unfinished reviews. Only a listed user who still owes a review in the
+        league/document scope is addressed; the text lists each one's own open reviews."""
+        from core import audience as aud
+        from core.mail_texts import REVIEWER_REMINDER
+        from documents.submissions import pending_reviewers
+
+        listed = {
+            int(v)
+            for raw in request.GET.getlist("reviewers")
+            for v in raw.split(",")
+            if v.strip().isdigit()
+        }
+        leagues = self.mail_leagues()
+        league_ids = [int(v) for v in request.GET.getlist("league") if v.isdigit()]
+        if league_ids:
+            leagues = leagues.filter(pk__in=league_ids)
+        item = request.GET.get("item") or ""
+        owing = {
+            user.pk
+            for user in pending_reviewers(self.tournament, list(leagues), item=item or None)
+            if user.pk in listed
+        }
+        audience = aud.empty()
+        audience["people"] = sorted(owing)
+        subject, html_body = REVIEWER_REMINDER
+        return {
+            "subject": subject,
+            "html_body": html_body,
+            "audience": audience,
+            "handin": "any",
+            "reviews": {"leagues": league_ids, "item": item},
         }
 
     def _initial(self, request):
@@ -444,7 +480,10 @@ class MailComposeView(_MailScopeMixin, View):
                 "handin": rule.get("handin") or "any",
                 "items": rule.get("items") or [],
                 "excluded": rule.get("excluded") or [],
+                "reviews": rule.get("reviews"),
             }
+        if request.GET.getlist("reviewers"):
+            return self._reviewers_initial(request)
         if request.GET.get("purpose") in MailTemplate.Purpose.values:
             return self._purpose_initial(request, request.GET["purpose"])
         if request.GET.getlist("teams"):
@@ -495,6 +534,7 @@ class MailComposeView(_MailScopeMixin, View):
                 }
             ),
             "rule_json": json.dumps(rule),
+            "review_scope": initial.get("reviews"),
             "handin_items": handin_item_names(self.tournament),
             "handin": rule["handin"],
             "handin_checked": rule["items"],
@@ -631,6 +671,7 @@ class MailComposeView(_MailScopeMixin, View):
                     "audience": rule_from_post(request.POST, self.tournament)["audience"],
                     "handin": request.POST.get("handin") or "any",
                     "items": request.POST.getlist("items"),
+                    "reviews": rule_from_post(request.POST).get("reviews"),
                 },
                 draft=self._draft(request),
             ),
@@ -783,6 +824,9 @@ class MailComposeView(_MailScopeMixin, View):
                     errors += 1
                 else:
                     sent += 1
+            from core.mail_recipients import open_reviews
+
+            reviews = open_reviews(mailing.recipient_rule, self.tournament)
             for email in dict.fromkeys(found["other_emails"]):
                 if time.monotonic() >= deadline:
                     unsent += 1
@@ -795,6 +839,7 @@ class MailComposeView(_MailScopeMixin, View):
                     "league_name": "",
                     "deadline": "",
                     "portal_url": "",
+                    "open_reviews": reviews.get(email.lower(), ""),
                 }
                 outbound = self._queue_row(
                     request,
