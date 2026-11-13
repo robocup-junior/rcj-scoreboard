@@ -139,3 +139,12 @@ def test_home_has_no_line_for_a_host_without_reviewer_rows(client):
     tournament = TournamentFactory(is_public=False)
     client.force_login(add_member(tournament, TournamentMembership.Role.HOST))
     assert "data-review-todo" not in client.get("/").content.decode()
+
+
+def test_home_has_no_line_for_an_archived_tournament(client):
+    user, tournament, league = _reviewer()
+    _teams_to_review(league, user, 2)
+    tournament.is_archived = True
+    tournament.save()
+    client.force_login(user)
+    assert "data-review-todo" not in client.get("/").content.decode()

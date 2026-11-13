@@ -43,7 +43,8 @@ def review_todo_lines(user) -> list[dict]:
     if not user.is_authenticated:
         return []
     tournaments = Tournament.objects.filter(
-        pk__in=Reviewer.objects.filter(user=user).values("league__tournament_id")
+        pk__in=Reviewer.objects.filter(user=user).values("league__tournament_id"),
+        is_archived=False,
     ).order_by("-start_date")
     lines = []
     for tournament in tournaments:

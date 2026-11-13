@@ -4,6 +4,7 @@ import pytest
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
+from documents.models import Reviewer
 from documents.review_todo import (
     neighbours,
     next_unfinished,
@@ -219,13 +220,32 @@ def test_neighbours_ends_are_none():
 
 def test_fixed_query_count(django_assert_max_num_queries):
     s = Setup()
-    for i in range(3):
+    other_league = make_rescue_league(s.tournament, abbrev="RM", order=s.league.order + 10)
+    ReviewerFactory(user=s.user, league=other_league)
+    other_doc = DocumentFactory(league=other_league, name="Maze doc")
+    other_block = ReviewBlockFactory(league=other_league, document=other_doc)
+    ReviewQuestionFactory(review_block=other_block)
+    ReviewAssignmentFactory(
+        review_block=other_block, reviewer=Reviewer.objects.get(user=s.user, league=other_league)
+    )
+    ReviewAssignmentFactory(review_block=s.block, reviewer=s.reviewer)
+
+    def add(i):
         _, sub = s.team(f"T{i}")
         s.review(sub, scores={str(s.questions[0].pk): 1})
-    with django_assert_max_num_queries(40) as small:
+        SubmissionFactory(
+            team=TeamFactory(league=other_league, name=f"M{i}"),
+            document=other_doc,
+            submitted_at=timezone.now(),
+        )
+
+    add(0)
+    s.league.teams.first().contacts.create(email=s.user.email, kind="mentor")  # a conflict
+    for i in range(1, 3):
+        add(i)
+    with django_assert_max_num_queries(60) as small:
         review_cards(s.user, s.tournament)
     for i in range(3, 12):
-        _, sub = s.team(f"T{i}")
-        s.review(sub, scores={str(s.questions[0].pk): 1})
+        add(i)
     with django_assert_max_num_queries(len(small.captured_queries)):
         review_cards(s.user, s.tournament)
