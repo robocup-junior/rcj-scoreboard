@@ -71,9 +71,26 @@ def html(response):
 def test_a_recorded_inspection_is_shown_read_only_to_everyone(anyone, team, profile):
     InspectionFactory(robot=RobotFactory(team=team, number=1), notes="looks fine")
     page = html(anyone.get(robot_url(team)))
-    assert "read-only history" in page and "looks fine" in page
+    assert "· recorded" in page and "looks fine" in page
     assert 'id="checklist-form"' not in page and 'name="result"' not in page
     assert ">New inspection</a>" in page
+
+
+# clause: IN-04.ro-1
+def test_todays_record_is_labelled_recorded_and_an_earlier_day_read_only_history(
+    anyone, tournament, team, profile
+):
+    from soccer.inspection import tournament_today
+
+    today = tournament_today(tournament)
+    day = today - dt.timedelta(days=1)
+    robot = RobotFactory(team=team, number=1)
+    InspectionFactory(robot=robot, inspection_date=today)
+    InspectionFactory(robot=robot, inspection_date=day)
+    now = html(anyone.get(robot_url(team)))
+    assert "· recorded" in now and "read-only history" not in now
+    earlier = html(anyone.get(robot_url(team), {"date": day.isoformat()}))
+    assert "· read-only history" in earlier and "· recorded" not in earlier
 
 
 # clause: IN-04.ro-4
@@ -109,7 +126,7 @@ def test_a_new_inspection_for_the_same_match(inspector, team, stage):
     body = {**FULL_PASS, "match": match.code}
     assert inspector.post(robot_url(team), body).status_code == 302
     shown = html(inspector.get(robot_url(team), {"match": match.code}))
-    assert "read-only history" in shown and 'id="checklist-form"' not in shown
+    assert "· recorded" in shown and 'id="checklist-form"' not in shown
     assert f"new=1&amp;match={quote(match.code)}" in shown
     fresh = html(inspector.get(robot_url(team), {"match": match.code, "new": 1}))
     assert 'id="checklist-form"' in fresh and f'name="match" value="{match.code}"' in fresh

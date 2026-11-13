@@ -12,7 +12,9 @@
 {% block robot_body %}
   <div class="mre-toolbar">
     <span class="mre-toolbar-label">Viewing</span>
-    {% if is_past %}
+    {% if is_today %}
+      <span class="pill mute">{{ view_date }} · recorded</span>
+    {% elif is_past %}
       <span class="pill mute">{{ view_date }} · read-only history</span>
     {% else %}
       <span class="pill mute">{{ view_date }} · upcoming (not yet recorded)</span>
