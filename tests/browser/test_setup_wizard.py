@@ -124,7 +124,7 @@ def test_ck_setup3_17_the_volunteer_switches_are_not_in_the_setup_options(host_p
     for text in ("join link", "volunteer application", "accept or decline"):
         expect(section.get_by_text(text)).to_have_count(0)
     roles = section.locator("[data-opt-group] .pl-title")
-    assert roles.all_inner_texts()[:2] == ["Rescue", "Soccer"]
+    assert roles.all_inner_texts()[:3] == ["Rescue", "OnStage", "Soccer"]
 
 
 @pytest.mark.ledger("LF-03", "DW7-L36")
