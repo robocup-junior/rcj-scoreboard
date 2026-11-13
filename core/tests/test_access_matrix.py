@@ -458,6 +458,7 @@ CAPABILITIES = {
     "documents:hub": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:ranking": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:import_teams": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_types": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_type_edit": CapabilityRule(Cap.DOCS_CONFIGURE, None),

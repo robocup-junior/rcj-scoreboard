@@ -53,7 +53,7 @@ def weight_problems(league) -> list[str]:
     return problems
 
 
-def _normalized_percent(document: Document, entry: dict) -> Decimal:
+def normalized_percent(document: Document, entry: dict) -> Decimal:
     """One team's score of ``document`` on a 0-100 scale. Normalized documents score 0-1 against
     the league's best (1 is 100%); absolute ones are a share of their maximum points."""
     if document.score_mode == Document.ScoreMode.ABSOLUTE:
@@ -70,7 +70,7 @@ def league_document_score(league) -> dict[int, Decimal]:
     total = {pk: Decimal(0) for pk in league.teams.values_list("pk", flat=True)}
     for document in documents:
         for team_id, entry in compute_document_scores(document).items():
-            total[team_id] += weights[document.pk] / 100 * _normalized_percent(document, entry)
+            total[team_id] += weights[document.pk] / 100 * normalized_percent(document, entry)
     return total
 
 

@@ -12,6 +12,7 @@ from documents import (
     hub,
     items,
     portal,
+    ranking_view,
     review,
     reviewers,
     submissions,
@@ -25,6 +26,7 @@ documents_urls = [
     path("documents/", hub.DocumentsHubView.as_view(), name="hub"),
     path("documents/status/", submissions.SubmissionsView.as_view(), name="submissions"),
     path("documents/reviewers/", reviewers.ReviewersView.as_view(), name="reviewers"),
+    path("documents/ranking/", ranking_view.DocumentRankingView.as_view(), name="ranking"),
     path("documents/my-reviews/", review.MyReviewsView.as_view(), name="my_reviews"),
     path("documents/import-teams/", items.ImportTeamsView.as_view(), name="import_teams"),
     path(
