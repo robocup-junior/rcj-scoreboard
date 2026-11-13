@@ -244,6 +244,24 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
 # and the real gaps got a ledger row of their own, ``GAP-<url name>``
 # (2026-11-07/checks/gaps-rows.tsv). Those rows wait for the user's answer on where the link goes.
 KNOWN_GAPS: dict[str, tuple[tuple[str, ...], str, str, str]] = {
+    "documents:review_team": (
+        (
+            "host-private",
+            "host-public",
+            "region_admin-private",
+            "region_admin-public",
+            "rescue.committee-private",
+            "rescue.committee-public",
+            "soccer.committee-private",
+            "soccer.committee-public",
+            "superuser-private",
+            "superuser-public",
+        ),
+        "GAP-review-status-open",
+        "Task 8",
+        "hosts used to reach a team's review from the review queue, which My reviews replaced; "
+        "the Status row's Open link (Task 8 of the reviewing plan) brings it back",
+    ),
     "rescue:league": (
         (
             "anon-public",
@@ -665,7 +683,8 @@ def reach_world(public: bool):
       "Advance to ..." button (``advance_preview``);
     * an empty single-elimination stage: "Plan the bracket ahead" (``stage_plan_fixtures_confirm``);
     * a message sent today: the "View" button of the outgoing list (``mail_detail``);
-    * a soccer document edited after it was made from its template (``documents:reset``).
+    * a soccer document edited after it was made from its template (``documents:reset``);
+    * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``).
     """
     from django.utils import timezone
 
@@ -677,6 +696,15 @@ def reach_world(public: bool):
     changed = world.item[SOCCER]
     changed.late_penalty_percent = 7
     changed.save(update_fields=["late_penalty_percent"])
+    # A rubric on each handed-in document: My reviews lists a team only when it has questions
+    # to score ("Start"/"Continue" on that page is the way to ``documents:review_team``).
+    from documents.tests.factories import ReviewBlockFactory, ReviewQuestionFactory
+
+    for document in world.item.values():
+        if not document.review_blocks.exists():
+            ReviewQuestionFactory(
+                review_block=ReviewBlockFactory(league=document.league, document=document)
+            )
 
     # StageFactory's default ``order`` is a per-process sequence that grows with every test the
     # worker has run, so fixed orders (50/60/70) fell behind the world's stages and the Swiss

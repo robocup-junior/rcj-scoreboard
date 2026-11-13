@@ -24,7 +24,7 @@ def deadline_shortcuts_tag(tournament):
 
 @register.simple_tag(takes_context=True)
 def review_url(context, page, league, **extra):
-    """URL of a review page (``queue``, ``team``, ``file``) of the document the current request is
+    """URL of a review page (``team``, ``file``) of the document the current request is
     about (or ``pk=``)."""
     from documents.review import review_path
 

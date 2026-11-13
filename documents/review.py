@@ -1,5 +1,5 @@
-"""Reviewing a document: the queue of a document's hand-ins, the side-by-side scoring form of one
-team, the file download that goes with it, and the "My reviews" list.
+"""Reviewing a document: the side-by-side scoring form of one team, the file download that goes
+with it, and the "My reviews" to-do page.
 
 Who may review what is set on the Reviewers tab (``documents.reviewers``): a ``ReviewAssignment``
 gives a reviewer rubric sections, for all teams or some. A reviewer is never shown a team they
@@ -20,10 +20,9 @@ from django.views.generic import TemplateView, View
 from core.archive import locks_tournament
 from core.mixins import LeagueScopedMixin, RoleRequiredMixin, TournamentScopedMixin
 from core.models import Team
-from core.nav import append_next
 from core.roles import Cap
 from documents.blocks import render_blocks
-from documents.conflicts import conflict_reasons, is_conflicted
+from documents.conflicts import is_conflicted
 from documents.models import (
     Document,
     Review,
@@ -33,12 +32,12 @@ from documents.models import (
     Submission,
     SubmissionFile,
 )
+from documents.review_todo import review_cards
 from documents.scoring import allowed_scores
-from documents.tabs import settings_path
 
 
 def review_path(page, tournament, league, *, pk, **extra):
-    """URL of a review page (``queue``, ``team``, ``file``) of the document ``pk``."""
+    """URL of a review page (``team``, ``file``) of the document ``pk``."""
     kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": pk, **extra}
     return reverse(f"documents:review_{page}", kwargs=kwargs)
 
@@ -109,81 +108,10 @@ def _review_questions(config, allowed_block_ids=None):
     ]
 
 
-class ReviewQueueView(_ReviewerOrHostRequiredMixin, TemplateView):
-    """Every team that handed in the document, with the caller's own progress on each. A
-    reviewer sees no team they are conflicted with; a host sees it, marked. Which questions a
-    reviewer scores is set by their assignments (``ReviewFormView``)."""
-
-    template_name = "documents/review_queue.html"
-
-    def get(self, request, *args, **kwargs):
-        submissions = (
-            Submission.objects.filter(document=self.config, submitted_at__isnull=False)
-            .select_related("team")
-            .order_by("team__name")
-        )
-        mine = {
-            review.submission_id: review
-            for review in Review.objects.filter(
-                submission__document=self.config, reviewer=request.user
-            )
-        }
-        is_host = self.can_configure_docs()
-        # A host's confirmed assignment of this reviewer to a team lifts that team's conflict.
-        confirmed = set(
-            ReviewAssignment.objects.filter(
-                review_block__document=self.config,
-                reviewer__user=request.user,
-                conflict_confirmed=True,
-                team__isnull=False,
-            ).values_list("team_id", flat=True)
-        )
-        conflicts = {
-            team_id: reasons
-            for team_id, reasons in conflict_reasons(request.user, self.league, None).items()
-            if team_id not in confirmed
-        }
-        rows = [
-            {
-                "team": submission.team,
-                "submission": submission,
-                "review": mine.get(submission.pk),
-                "conflict": conflicts.get(submission.team_id),
-            }
-            for submission in submissions
-            if is_host or submission.team_id not in conflicts
-        ]
-        assigned_ids = None if is_host else _assigned_block_ids(request.user, self.config)
-        assigned_block_titles = (
-            list(
-                ReviewBlock.objects.filter(document=self.config, id__in=assigned_ids).values_list(
-                    "title", flat=True
-                )
-            )
-            if assigned_ids is not None
-            else None
-        )
-        return render(
-            request,
-            self.template_name,
-            {
-                "tournament": self.tournament,
-                "league": self.league,
-                "document": self.config,
-                "rows": rows,
-                "rubric_url": append_next(
-                    settings_path(self.tournament, self.config) + "?tab=rubric",
-                    request.get_full_path(),
-                ),
-                "is_host": is_host,
-                "assigned_block_titles": assigned_block_titles,
-            },
-        )
-
-
 class MyReviewsView(TournamentScopedMixin, TemplateView):
-    """The documents of every league the signed-in user holds a ``Reviewer`` row for, each
-    linking to its review queue.
+    """The reviewer's one to-do page: a card per document of every league the signed-in user holds
+    a ``Reviewer`` row for, one row per team to review with their own progress
+    (``documents.review_todo``).
 
     Like "My matches", a user with nothing to list gets a 404, hosts included: theirs is the
     Documents hub. A reviewer row counts as visibility on a private tournament."""
@@ -191,13 +119,13 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
     template_name = "documents/my_reviews.html"
 
     def dispatch(self, request, *args, **kwargs):
-        grants = (
-            Reviewer.objects.filter(user=request.user, league__tournament=self.tournament)
-            if request.user.is_authenticated
-            else Reviewer.objects.none()
+        has_grant = (
+            request.user.is_authenticated
+            and Reviewer.objects.filter(
+                user=request.user, league__tournament=self.tournament
+            ).exists()
         )
-        self.grants = list(grants.select_related("league"))
-        if not self.grants:
+        if not has_grant:
             self.ensure_visible(request)
             if not request.user.is_authenticated:
                 return redirect_to_login(request.get_full_path())
@@ -206,13 +134,7 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        leagues = sorted((grant.league for grant in self.grants), key=lambda x: (x.order, x.name))
-        documents = {}
-        for document in Document.objects.on().filter(league__in=leagues):
-            documents.setdefault(document.league_id, []).append(document)
-        ctx["groups"] = [
-            {"league": league, "documents": documents.get(league.pk, [])} for league in leagues
-        ]
+        ctx["cards"] = review_cards(self.request.user, self.tournament)
         return ctx
 
 
@@ -363,6 +285,12 @@ class ReviewFormView(_ReviewTeamMixin, View):
                     "blocks": render_blocks(self.config, submission, chosen["version"]),
                 }
         errors = errors or {}
+        if Reviewer.objects.filter(user=request.user, league__tournament=self.tournament).exists():
+            back_url = reverse("documents:my_reviews", kwargs={"slug": self.tournament.slug})
+            back_label = "My reviews"
+        else:
+            back_url = reverse("documents:submissions", kwargs={"slug": self.tournament.slug})
+            back_label = "Status"
         rendered = [
             {
                 "question": row["question"],
@@ -382,6 +310,8 @@ class ReviewFormView(_ReviewTeamMixin, View):
                 "team": team,
                 "submission": submission,
                 "review": review,
+                "back_url": back_url,
+                "back_label": back_label,
                 "questions": rendered,
                 "answer_blocks": answer_blocks,
                 "versions": versions,

@@ -77,11 +77,6 @@ documents_urls = [
         name="teams",
     ),
     path(
-        "leagues/<str:abbrev>/documents/<int:pk>/review/",
-        review.ReviewQueueView.as_view(),
-        name="review_queue",
-    ),
-    path(
         "leagues/<str:abbrev>/documents/<int:pk>/review/<int:team_pk>/",
         review.ReviewFormView.as_view(),
         name="review_team",

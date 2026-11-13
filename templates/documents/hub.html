@@ -99,7 +99,7 @@
               <td>
                 <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:settings' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
                 <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:teams' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Teams</a>
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:review_queue' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}">Review</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'documents:submissions' slug=tournament.slug %}?league={{ row.league.pk }}&amp;item={{ cell.config.name|urlencode }}">Review</a>
                 <form method="post" action="{% url 'documents:delete' slug=tournament.slug abbrev=row.league.abbrev pk=cell.config.pk %}" class="d-inline" data-confirm="Delete {{ cell.config.name }} from {{ row.league.abbrev }}? {% if cell.handed_in %}{{ cell.handed_in }} hand-in{{ cell.handed_in|pluralize }} with all {{ cell.handed_in|pluralize:'its,their' }} versions, {% endif %}the rubric and its reviews are deleted too. To only hide it from teams, set its requirement to Off instead." data-confirm-label="Delete the document" data-confirm-danger>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" class="btn btn-sm btn-outline-danger">Delete</button></form>
                 {% if cell.rubric_missing %}<div class="doc-hint">Not configured yet: rubric missing</div>{% endif %}
               </td>
