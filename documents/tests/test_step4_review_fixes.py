@@ -12,7 +12,6 @@ from documents.tests.factories import (
     SITE_TYPE_NAMES,
     SubmissionFileFactory,
     item_pk,
-    portal_home_url,
     seed_item,
     team_contact,
     team_document_url,
@@ -258,7 +257,9 @@ def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tou
     config.default_deadline = timezone.now() - timedelta(days=1)
     config.save()
     client.force_login(team_contact(team))
-    page = client.get(portal_home_url(tournament, team)).content.decode()
+    page = client.get(
+        reverse("portal:documents", kwargs={"slug": tournament.slug, "team_pk": team.pk})
+    ).content.decode()
     assert "Handed in" in page
     assert "late hand-ins are accepted" not in page
     assert "changes are marked late" in page

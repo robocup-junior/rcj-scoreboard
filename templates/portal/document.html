@@ -1,13 +1,10 @@
-{% extends "base.html" %}
+{% extends "portal/base.html" %}
 
-{# The team portal is the team's own page, outside the staff sidebar: no trail. #}
-{% block topbar_crumbs %}{% endblock %}
 {% load static tz document_tags %}
 
-{% block title %}{{ team.name }} · {{ config.name }}{% endblock %}
+{% block portal_title %}{{ config.name }} · {% endblock %}
 
-{% block content %}
-{% include "portal/_view_as_banner.html" %}
+{% block portal_content %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">{{ config.name }}</div>

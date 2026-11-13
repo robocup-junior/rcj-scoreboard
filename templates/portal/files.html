@@ -1,0 +1,22 @@
+{% extends "portal/base.html" %}
+{% load ui %}
+
+{% block portal_title %}Files · {% endblock %}
+{% block portal_content %}
+{% card title="Files" count=files|length flush=True %}
+  <p class="card-intro">Handouts and files from the organisers, for everyone, your sport, your league or just your team.</p>
+  {% if files %}
+    <ul class="team-file-list">
+      {% for file in files %}
+        <li>
+          <a href="{% url 'portal:cabinet_file' slug=tournament.slug team_pk=team.pk file_pk=file.pk %}">{{ file.original_name }}</a>
+          {% if file.is_new %}<span class="pill accent">New</span>{% endif %}
+          <span class="team-file-meta">{{ file.created_at|date:"j M Y" }} · {{ file.size|filesizeformat }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {% card_empty "No files yet." %}
+  {% endif %}
+{% endcard %}
+{% endblock %}

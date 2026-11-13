@@ -448,7 +448,9 @@ EXPECTED_GATES = {
     },
     # A team's own pages: a signed-in contact of the team, or staff who may view as team.
     "TeamPortalMixin": {
-        "portal:cabinet",
+        "portal:documents",
+        "portal:files",
+        "portal:schedule",
         "portal:cabinet_file",
         "portal:calendar",
         "portal:document",

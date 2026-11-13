@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load static ui %}
+
+{# The team portal is the team's own page, outside the staff sidebar and trail: the team header, then the tabs. #}
+{% block app_class %} nosidebar{% endblock %}
+{% block nav_toggle %}{% endblock %}
+{% block sidebar %}{% endblock %}
+{% block topbar_crumbs %}{% endblock %}
+{% block topbar_jump %}{% endblock %}
+{% block topbar_extra %}{% endblock %}
+
+{% block title %}{% block portal_title %}{% endblock %}{{ team.name }} · Team Portal{% endblock %}
+
+{% block content %}
+{% include "portal/_view_as_banner.html" %}
+<link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
+<div class="team-ui team-workspace team-portal">
+  <header class="team-portal-heading">
+    <div>
+      <p class="team-event-name">{{ tournament.name }}</p>
+      <h1>{{ team.name }}</h1>
+      <p>{{ team.league.name }}</p>
+    </div>
+    {% if not view_as_team %}<a class="btn btn-outline-secondary" href="{% url 'core:my_teams' %}">Switch team</a>{% endif %}
+  </header>
+  {% page_tabs tabs label="Team portal" %}
+  {% block portal_content %}{% endblock %}
+</div>
+{% endblock %}

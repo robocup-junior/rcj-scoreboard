@@ -93,11 +93,10 @@ UNLINKED: dict[str, str] = {
     ),
     "portal:answer_file": (
         "file download: linked from the team's document page per uploaded file "
-        "(templates/portal/document.html:53)"
+        "(templates/portal/document.html; user OK 2026-11-13)"
     ),
     "portal:cabinet_file": (
-        "file download: linked from the team's Cabinet page per file "
-        "(templates/portal/cabinet.html:36)"
+        "file download: linked from the team's Files page per file (templates/portal/files.html)"
     ),
     "tournament:calendar_data": ("data feed: JSON for the calendar component"),
     "tournament:calendar_marks": (
@@ -226,12 +225,6 @@ UNLINKED_FOR_CALLERS: dict[str, tuple[tuple[str, ...], str]] = {
     "tournament:team_event_create": (
         ("onstage.committee-private", "onstage.committee-public"),
         "the world has no OnStage league, and the sidebar groups (the only link) exist per sport with a league",
-    ),
-    "portal:cabinet": (
-        ("soccer.committee-private", "soccer.committee-public"),
-        "the 'Open Cabinet' card shows on a team portal that has Cabinet files; the world's one "
-        "file is a rescue team's, whose portal a soccer committee cannot open "
-        "(templates/portal/_cabinet_card.html)",
     ),
 }
 

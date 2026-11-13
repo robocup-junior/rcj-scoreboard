@@ -597,7 +597,9 @@ PORTAL = frozenset(
     {
         "portal:home",
         "portal:calendar",
-        "portal:cabinet",
+        "portal:documents",
+        "portal:files",
+        "portal:schedule",
         "portal:cabinet_file",
         "portal:document",
         "portal:document_upload_image",

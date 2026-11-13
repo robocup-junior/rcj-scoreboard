@@ -1,5 +1,5 @@
 """The team portal: where a signed-in team contact (or staff, via View as team) opens a team's
-documents, Cabinet files, schedule and calendar link.
+Overview, Documents, Files and Schedule tabs.
 
 There is no private link: ``/t/<slug>/team/<team_pk>/`` needs a visitor who is a registered
 contact of that team (``core.team_contacts.linked_teams``), or staff who may view as team. An
@@ -7,6 +7,7 @@ anonymous visitor is sent to the contact sign-in and back; anyone else is told t
 exist.
 """
 
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from django.contrib import messages
@@ -14,18 +15,124 @@ from django.contrib.auth.views import redirect_to_login
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import Resolver404, resolve, reverse
+from django.utils import timezone
 from django.views.generic import View
 
 from core.archive import locks_tournament
 from core.audit import audit_context
 from core.mixins import archive_lock, refusing_late_archive
-from core.models import Team, Tournament
+from core.models import Team, Tournament, UserPreference
 from core.nav import safe_next_url
 from core.roles import Cap
 from core.scopes import can
 from core.team_contacts import linked_teams
+from core.ui import tab_items
 
 _VIEW_AS_TEAM_CAPS = (Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
+
+#: The portal's tabs, in order: (key, label, url name).
+PORTAL_TABS = (
+    ("overview", "Overview", "portal:home"),
+    ("documents", "Documents", "portal:documents"),
+    ("files", "Files", "portal:files"),
+    ("schedule", "Schedule", "portal:schedule"),
+)
+#: How many upcoming events the Overview shows.
+OVERVIEW_EVENTS = 5
+_FILES_SEEN_KEY = "portal_files_seen"
+
+
+def files_seen_at(user, tournament):
+    """When ``user`` last opened a Files tab of ``tournament`` (None = never): per person, so a
+    second contact of the same team still sees what the first one has seen."""
+    row = UserPreference.objects.filter(
+        user=user, tournament=tournament, key=_FILES_SEEN_KEY
+    ).first()
+    return datetime.fromisoformat(row.value["seen_at"]) if row else None
+
+
+def mark_files_seen(user, tournament, at):
+    UserPreference.objects.update_or_create(
+        user=user,
+        tournament=tournament,
+        key=_FILES_SEEN_KEY,
+        defaults={"value": {"seen_at": at.isoformat()}},
+    )
+
+
+def new_files(team, user):
+    """The Cabinet files of ``team`` added since ``user`` last opened Files, newest first."""
+    from documents.cabinet import team_cabinet_files
+
+    files = team_cabinet_files(team).order_by("-created_at", "-pk")
+    seen = files_seen_at(user, team.league.tournament)
+    return files.filter(created_at__gt=seen) if seen else files
+
+
+#: Status key -> (label, pill class, action) of a Documents row. A document that can no longer
+#: be edited reads "View" instead of its action.
+_STATUS_ROWS = {
+    "missing": ("Missing", "mute", "Start"),
+    "draft": ("In progress", "accent", "Continue"),
+    "changed": ("Changes not submitted", "accent", "Continue"),
+    "submitted": ("Handed in", "ok", "Open"),
+    "late": ("Handed in late", "mute", "Open"),
+}
+
+
+#: Status keys of a document that is still to do, and of one with a hand-in on record.
+_OPEN = ("missing", "draft", "changed")
+_HANDED_IN = ("submitted", "late", "changed")
+
+
+def _schedule_url(team):
+    return reverse(
+        "portal:schedule", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
+    )
+
+
+def document_rows(team):
+    """One row per document that is on for ``team``: the config, the draft's ``status_of``, the
+    deadline and where it leads. Nothing is created: a document never opened has no Submission
+    yet, and reads as missing."""
+    from documents.models import Document, Submission, items_for_team
+    from documents.submit import status_of
+
+    configs = list(items_for_team(team, on=True))
+    drafts = {
+        s.document_id: s
+        for s in Submission.objects.filter(team=team, document__in=configs).prefetch_related(
+            "files"
+        )
+    }
+    tournament = team.league.tournament
+    now = timezone.now()
+    rows = []
+    for config in configs:
+        submission = drafts.get(config.pk) or Submission(team=team, document=config)
+        status = status_of(submission)
+        label, pill, action = _STATUS_ROWS[status["key"]]
+        deadline = submission.deadline or config.default_deadline
+        editable = not tournament.is_archived and submission.is_editable(config)
+        overdue = bool(deadline) and deadline < now
+        rows.append(
+            {
+                "config": config,
+                "status": status,
+                "label": label,
+                "pill": pill,
+                "action": action if editable else "View",
+                "required": config.requirement == Document.Requirement.REQUIRED,
+                "deadline": deadline,
+                "overdue": overdue,
+                "closed": overdue and not editable,
+                "url": reverse(
+                    "portal:document",
+                    kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": config.pk},
+                ),
+            }
+        )
+    return rows
 
 
 def portal_url(team, tournament=None) -> str:
@@ -135,26 +242,78 @@ class TeamPortalMixin:
             self.request.user, self.tournament, cap, league=self.team.league
         )
 
+    #: The key of the tab this page belongs to (``PORTAL_TABS``); "" for a page below none.
+    portal_tab = ""
+
     def portal_context(self, **extra):
-        """What every portal template shows: the tournament, the team, the banner's data."""
+        """What every portal template shows: the tournament, the team, the banner's data and the
+        tab bar."""
         return {
             "tournament": self.tournament,
             "team": self.team,
             "view_as_team": self.view_as_team,
+            "tabs": tab_items(
+                self.request,
+                PORTAL_TABS,
+                self.portal_tab,
+                slug=self.tournament.slug,
+                team_pk=self.team.pk,
+            ),
             **extra,
         }
 
 
 class TeamPortalHomeView(TeamPortalMixin, View):
-    """The team's page: its schedule and calendar link, then the documents available
-    to it ("Team tasks") and its Cabinet files."""
+    """Overview: what the team still has to do, what is coming up, and new files."""
 
-    template_name = "portal/home.html"
+    portal_tab = "overview"
+    template_name = "portal/overview.html"
+
+    def get(self, request, *args, **kwargs):
+        from core.team_schedule import team_schedule
+
+        rows = document_rows(self.team)
+        required = [r for r in rows if r["required"]]
+        handed_in = [r for r in required if r["status"]["key"] in _HANDED_IN]
+        return render(
+            request,
+            self.template_name,
+            self.portal_context(
+                # Required documents first; an optional one stays on the list until handed in.
+                todo=sorted(
+                    (r for r in rows if r["status"]["key"] in _OPEN),
+                    key=lambda r: not r["required"],
+                ),
+                handed_in=[r for r in rows if r["status"]["key"] not in _OPEN],
+                required_count=len(required),
+                handed_in_count=len(handed_in),
+                events=team_schedule(self.team, include_results=True)["upcoming"][:OVERVIEW_EVENTS],
+                new_file_count=new_files(self.team, request.user).count(),
+            ),
+        )
+
+
+class TeamPortalDocumentsView(TeamPortalMixin, View):
+    """Documents: every document that is on for the team, with its status."""
+
+    portal_tab = "documents"
+    template_name = "portal/documents.html"
+
+    def get(self, request, *args, **kwargs):
+        return render(
+            request, self.template_name, self.portal_context(rows=document_rows(self.team))
+        )
+
+
+class TeamPortalScheduleView(TeamPortalMixin, View):
+    """Schedule: the team's runs and matches, and its calendar link."""
+
+    portal_tab = "schedule"
+    template_name = "portal/schedule.html"
 
     def get(self, request, *args, **kwargs):
         from core.ical.views import is_host, team_calendar
         from core.team_schedule import team_schedule
-        from documents.cabinet import team_cabinet_files
 
         return render(
             request,
@@ -168,7 +327,6 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                     kwargs={"slug": self.tournament.slug, "team_pk": self.team.pk},
                 ),
                 calendar_is_host=is_host(request.user, self.tournament),
-                has_cabinet=team_cabinet_files(self.team).exists(),
             ),
         )
 
@@ -192,7 +350,7 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
                 "Only the organizers can replace or turn off a team's calendar link, because "
                 "other people may be subscribed to it. Ask them if it has leaked.",
             )
-            return redirect(portal_url(self.team))
+            return redirect(_schedule_url(self.team))
         message = links.apply_action(
             action, self.tournament, "team", team=self.team, actor=request.user
         )
@@ -200,4 +358,4 @@ class TeamPortalCalendarView(TeamPortalMixin, View):
             messages.error(request, "Choose what to do with the calendar link.")
         else:
             messages.success(request, message)
-        return redirect(portal_url(self.team))
+        return redirect(_schedule_url(self.team))

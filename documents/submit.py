@@ -318,6 +318,7 @@ class DocumentFormView(TeamPortalMixin, View):
     page only reads; answers are saved through ``documents.portal_api``."""
 
     http_method_names = ["get", "head", "options"]
+    portal_tab = "documents"
     template_name = "portal/document.html"
 
     def _config(self):

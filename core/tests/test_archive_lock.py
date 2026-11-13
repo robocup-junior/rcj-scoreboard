@@ -148,7 +148,9 @@ READ_ONLY = frozenset(
         "cabinet:browse",  # a listing
         "cabinet:file",  # a download
         "portal:home",
-        "portal:cabinet",
+        "portal:documents",
+        "portal:files",
+        "portal:schedule",
         "portal:cabinet_file",
         "portal:document",
     }
