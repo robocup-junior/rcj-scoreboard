@@ -56,6 +56,8 @@ class ReviewerProgress:
     submitted_at: object = None
     conflict: str = ""
     conflict_confirmed: bool = False
+    #: Organiser-only: ``[(block title or "Overall", text)]`` in rubric order, empty ones omitted.
+    comments: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def expected(self) -> bool:
@@ -124,10 +126,13 @@ class _ReviewerProgressIndex:
 
     def __init__(self, configs, teams_by_league, reviews):
         self.teams_by_league = teams_by_league
-        self.reviews = reviews  # {(submission pk, user pk): (scores, submitted_at)}
+        self.reviews = reviews  # {(submission pk, user pk): (scores, submitted_at, comments)}
         blocks = ReviewBlock.objects.filter(document__in=configs).prefetch_related("questions")
         self.blocks = {b.pk: b for b in blocks}
         self.block_order = {b.pk: (b.order, b.pk) for b in blocks}
+        self.blocks_of_document = defaultdict(list)
+        for b in blocks:
+            self.blocks_of_document[b.document_id].append(b.pk)
         #: {document pk: {None | team pk: {Reviewer: set of block ids}}}
         self.assigned = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
         #: {(document pk, team pk, Reviewer pk)} of conflicts a host confirmed
@@ -149,6 +154,20 @@ class _ReviewerProgressIndex:
             )
         return "; ".join(self._conflicts[key].get(team.pk, []))
 
+    def _comments_of(self, config, comments) -> list[tuple[str, str]]:
+        """``[(block title or "Overall", text)]`` in rubric order, empty comments left out."""
+        out = []
+        for block_id in sorted(
+            self.blocks_of_document[config.pk], key=self.block_order.__getitem__
+        ):
+            text = (comments or {}).get(str(block_id), "")
+            if text.strip():
+                out.append((self.blocks[block_id].title, text))
+        overall = (comments or {}).get("overall", "")
+        if overall.strip():
+            out.append(("Overall", overall))
+        return out
+
     def progress(self, config, team, submission) -> list[ReviewerProgress]:
         by_team = self.assigned.get(config.pk)
         if not by_team:
@@ -165,8 +184,8 @@ class _ReviewerProgressIndex:
             question_ids = [str(q.pk) for b in ordered for q in self.blocks[b].questions.all()]
             reasons = self._conflict_of(config, user, team)
             confirmed = (config.pk, team.pk, reviewer.pk) in self.confirmed
-            scores, submitted_at = self.reviews.get(
-                (submission.pk, user.pk) if submission else None, ({}, None)
+            scores, submitted_at, comments = self.reviews.get(
+                (submission.pk, user.pk) if submission else None, ({}, None, {})
             )
             answered = sum(1 for q in question_ids if _is_answered(scores.get(q)))
             if reasons and not confirmed:
@@ -187,6 +206,7 @@ class _ReviewerProgressIndex:
                     submitted_at=submitted_at,
                     conflict=reasons,
                     conflict_confirmed=bool(reasons) and confirmed,
+                    comments=self._comments_of(config, comments),
                 )
             )
         return out
@@ -220,12 +240,12 @@ def submission_rows(
     }
     # "Reviewed": at least one reviewer has submitted their review of the hand-in.
     reviews = {
-        (submission_id, user_id): (scores, submitted_at)
-        for submission_id, user_id, scores, submitted_at in Review.objects.filter(
+        (submission_id, user_id): (scores, submitted_at, comments)
+        for submission_id, user_id, scores, submitted_at, comments in Review.objects.filter(
             submission__document__in=configs
-        ).values_list("submission_id", "reviewer_id", "scores", "submitted_at")
+        ).values_list("submission_id", "reviewer_id", "scores", "submitted_at", "comments")
     }
-    reviewed = {key[0] for key, (_scores, submitted_at) in reviews.items() if submitted_at}
+    reviewed = {key[0] for key, (_scores, submitted_at, _c) in reviews.items() if submitted_at}
     # Each document's question ids and the most its rubric can give.
     question_ids = defaultdict(list)
     max_points = defaultdict(Decimal)
@@ -236,7 +256,7 @@ def submission_rows(
         max_points[question.review_block.document_id] += question_top(question)
     totals = defaultdict(list)  # submission pk -> the submitted reviews' totals
     submission_document = {d.pk: d.document_id for d in documents.values()}
-    for (submission_id, _user_id), (scores, submitted_at) in reviews.items():
+    for (submission_id, _user_id), (scores, submitted_at, _comments) in reviews.items():
         if submitted_at:
             ids = question_ids[submission_document[submission_id]]
             totals[submission_id].append(_review_total(scores or {}, ids))
