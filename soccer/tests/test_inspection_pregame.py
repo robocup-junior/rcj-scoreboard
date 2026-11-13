@@ -240,15 +240,8 @@ class TestHistoryAndCorrections:
             Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
 
     def delete_url(self, team):
-        return reverse(
-            "soccer:robot_inspection_delete",
-            kwargs={
-                "slug": team.league.tournament.slug,
-                "abbrev": team.league.abbrev,
-                "team_pk": team.pk,
-                "number": 1,
-            },
-        )
+        """The committee's delete route no longer exists."""
+        return robot_url(team).split("?")[0] + "inspection/delete/"
 
     def test_a_plain_save_is_just_saved_and_listed_as_an_extra_inspection(
         self, inspector_client, stage, team
@@ -274,50 +267,26 @@ class TestHistoryAndCorrections:
         assert f"Before match {first.code}" in page and f"Before match {second.code}" in page
         assert "Extra inspection" in page
 
-    def test_the_committee_corrects_and_deletes_a_past_pregame_inspection(
-        self, host_client, stage, team
-    ):
-        first, _ = two_matches(stage, team)
-        robot = team.robots.get()
-        inspection = InspectionFactory(robot=robot, for_match=first)
-        self.play(first)
-        page = host_client.get(robot_url(team, match=first.code)).content.decode()
-        assert f'name="match" value="{first.code}"' in page
-        resp = host_client.post(
-            robot_url(team),
-            {**FULL_PASS, "match": first.code, "result": "fail", "crit_handle": "false"},
-        )
-        assert resp.status_code == 302
-        inspection.refresh_from_db()
-        assert inspection.result == "fail"
-        host_client.post(
-            self.delete_url(team),
-            {"date": inspection.inspection_date.isoformat(), "inspection": inspection.pk},
-        )
-        assert not Inspection.objects.filter(pk=inspection.pk).exists()
-        from auditlog.models import LogEntry
-
-        assert LogEntry.objects.filter(
-            object_pk=str(inspection.pk), action=LogEntry.Action.DELETE
-        ).exists()
-
-    def test_an_inspector_cannot_correct_a_played_match_or_delete(
-        self, inspector_client, stage, team
+    # clause: IN-04.ro-2
+    # clause: IN-04.ro-3
+    def test_nobody_edits_or_deletes_a_played_pregame_inspection(
+        self, host_client, inspector_client, stage, team
     ):
         first, _ = two_matches(stage, team)
         inspection = InspectionFactory(robot=team.robots.get(), for_match=first)
         self.play(first)
-        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
-        assert resp.status_code == 400
-        resp = inspector_client.post(
-            self.delete_url(team),
-            {"date": inspection.inspection_date.isoformat(), "inspection": inspection.pk},
-        )
-        assert resp.status_code == 403 and Inspection.objects.filter(pk=inspection.pk).exists()
-
-    def test_non_ascii_inspection_id_is_not_a_500(self, host_client, stage, team):
-        resp = host_client.post(self.delete_url(team), {"inspection": "²"})
-        assert resp.status_code == 302
+        for client in (host_client, inspector_client):
+            resp = client.post(
+                robot_url(team), {**FULL_PASS, "match": first.code, "result": "fail"}
+            )
+            assert resp.status_code == 400  # a played match cannot be inspected again
+            resp = client.post(
+                self.delete_url(team),
+                {"date": inspection.inspection_date.isoformat(), "inspection": inspection.pk},
+            )
+            assert resp.status_code == 404
+        inspection.refresh_from_db()
+        assert inspection.result == "pass"
 
     def test_after_the_committee_clears_a_conditional_the_panel_offers_inspect_now(
         self, host_client, stage, team

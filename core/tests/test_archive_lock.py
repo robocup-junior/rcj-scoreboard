@@ -292,7 +292,6 @@ LOCKED = frozenset(
         "soccer:advance_generate",
         "soccer:robot_inspection",
         "soccer:robot_inspection_clear",
-        "soccer:robot_inspection_delete",
         "soccer:robot_rename",
         "soccer:inspection_surplus_robots",
         "soccer:robot_module_register",

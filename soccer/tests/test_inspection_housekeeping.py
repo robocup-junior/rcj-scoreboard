@@ -10,7 +10,7 @@ from django.urls import reverse
 from core.models import StaffGrant
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.inspection import tournament_today
-from soccer.models import Inspection, InspectionCondition, InspectionMeasurement, Robot
+from soccer.models import Inspection, InspectionMeasurement, Robot
 from soccer.tests.factories import (
     InspectionFactory,
     LeagueInspectionProfileFactory,
@@ -146,35 +146,29 @@ class TestPastDays:
         robot = RobotFactory(team=team, number=1)
         return InspectionFactory(robot=robot, inspection_date=today - dt.timedelta(days=1))
 
-    def test_inspector_sees_a_past_day_read_only_and_cannot_post_or_delete(
-        self, inspector_client, team, event_days
+    # clause: IN-04.ro-1
+    # clause: IN-04.ro-2
+    # clause: IN-04.ro-3
+    @pytest.mark.parametrize("client_name", ["inspector_client", "host_client"])
+    def test_a_past_day_is_read_only_for_everyone_and_cannot_be_posted_or_deleted(
+        self, client_name, request, team, event_days
     ):
+        client = request.getfixturevalue(client_name)
         inspection = self.make_past(team, event_days)
         day = inspection.inspection_date.isoformat()
-        page = inspector_client.get(url("soccer:robot_inspection", team) + f"?date={day}")
-        assert "read-only history" in page.content.decode()
-        post = inspector_client.post(
-            url("soccer:robot_inspection", team), {"date": day, "result": "fail"}
+        page = client.get(url("soccer:robot_inspection", team) + f"?date={day}").content.decode()
+        assert "read-only history" in page
+        assert 'name="date"' not in page and "Delete" not in page
+        post = client.post(
+            url("soccer:robot_inspection", team), {"date": day, "result": "fail", "notes": "x"}
         )
         assert post.status_code == 403
-        delete = inspector_client.post(url("soccer:robot_inspection_delete", team), {"date": day})
-        assert delete.status_code == 403
+        delete = client.post(
+            url("soccer:robot_inspection", team) + "inspection/delete/", {"date": day}
+        )
+        assert delete.status_code == 404
         inspection.refresh_from_db()
         assert inspection.result == "pass"
-
-    def test_committee_edits_a_past_day(self, host_client, team, event_days):
-        inspection = self.make_past(team, event_days)
-        day = inspection.inspection_date.isoformat()
-        page = host_client.get(url("soccer:robot_inspection", team) + f"?date={day}")
-        assert 'name="date"' in page.content.decode()
-        resp = host_client.post(
-            url("soccer:robot_inspection", team),
-            {"date": day, "result": "fail", "notes": "corrected"},
-        )
-        assert resp.status_code == 302 and f"date={day}" in resp["Location"]
-        inspection.refresh_from_db()
-        assert (inspection.result, inspection.notes) == ("fail", "corrected")
-        assert Inspection.objects.filter(robot=inspection.robot).count() == 1  # not today's
 
     def test_future_and_outside_the_event_are_refused(self, host_client, team, event_days):
         RobotFactory(team=team, number=1)
@@ -184,31 +178,3 @@ class TestPastDays:
             )
             assert resp.status_code == 403
         assert not Inspection.objects.exists()
-
-    def test_the_delete_button_names_what_it_deletes_before_it_runs(
-        self, host_client, team, event_days
-    ):
-        inspection = self.make_past(team, event_days)
-        day = inspection.inspection_date.isoformat()
-        html = host_client.get(
-            url("soccer:robot_inspection", team) + f"?date={day}"
-        ).content.decode()
-        assert "<strong>Replaces:</strong>" in html
-        assert f"inspection of {team.name}, robot 1, result: Pass" in html
-        assert "measurements and conditions are deleted with it; the photos stay" in html
-        assert Inspection.objects.filter(pk=inspection.pk).exists()
-
-    def test_delete_cascades_and_unlinks_photos_logged(self, host_client, team, event_days):
-        inspection = self.make_past(team, event_days)
-        condition = InspectionCondition.objects.create(inspection=inspection, text="x")
-        photo = RobotPhotoFactory(robot=inspection.robot, inspection=inspection)
-        day = inspection.inspection_date.isoformat()
-        resp = host_client.post(url("soccer:robot_inspection_delete", team), {"date": day})
-        assert resp.status_code == 302
-        assert not Inspection.objects.filter(pk=inspection.pk).exists()
-        assert not InspectionCondition.objects.filter(pk=condition.pk).exists()
-        photo.refresh_from_db()
-        assert photo.inspection_id is None
-        assert LogEntry.objects.filter(
-            object_pk=str(inspection.pk), action=LogEntry.Action.DELETE
-        ).exists()

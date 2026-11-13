@@ -403,7 +403,6 @@ CAPABILITIES = {
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection_clear": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
-    "soccer:robot_inspection_delete": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
     "soccer:robot_rename": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:inspection_surplus_robots": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, "league"),
