@@ -39,7 +39,10 @@
       if (!questions[qid]) {
         questions[qid] = {
           value: null, saved: null, revision: "", dirty: false, saving: false,
-          failed: false, again: false, timer: null, promise: null,
+          // failure: null, or "network" / "server" / "auth" (a retry is scheduled) or
+          // "rejected" (the server refused this answer; it has to change).
+          failure: null, rejected: null, attempts: 0,
+          again: false, timer: null, promise: null,
         };
       }
       return questions[qid];
@@ -47,7 +50,10 @@
 
     function summary() {
       const all = Object.keys(questions).map(function (qid) { return questions[qid]; });
-      if (all.some(function (q) { return q.failed; })) return "failed";
+      const retrying = all.filter(function (q) { return q.failure && q.failure !== "rejected"; });
+      if (retrying.some(function (q) { return q.failure === "auth"; })) return "auth";
+      if (retrying.length) return "failed";
+      if (all.some(function (q) { return q.failure === "rejected"; })) return "rejected";
       if (all.some(function (q) { return q.saving; })) return "saving";
       if (all.some(function (q) { return q.dirty; })) return "pending";
       return "saved";
@@ -60,6 +66,15 @@
     function clearTimer(q) {
       if (q.timer !== null) options.clearTimer(q.timer);
       q.timer = null;
+    }
+
+    // Try again after the autosave delay, doubling each time (at most 60 s).
+    function retry(q, qid, kind) {
+      q.failure = kind;
+      const wait = Math.min(options.getDelay() * 1000 * Math.pow(2, q.attempts), 60000);
+      q.attempts += 1;
+      if (on.failed) on.failed(qid, kind);
+      q.timer = options.setTimer(function () { q.timer = null; save(qid); }, wait);
     }
 
     function save(qid) {
@@ -77,7 +92,8 @@
       q.promise = options.send(qid, sent, q.revision).then(function (res) {
         q.saving = false;
         if (res.status === 200) {
-          q.failed = false;
+          q.failure = null;
+          q.attempts = 0;
           q.revision = res.data.revision;
           q.saved = sent;
           q.dirty = !sameValue(q.value, sent);
@@ -87,19 +103,21 @@
           stopped = true;
           q.dirty = false;
           if (on.refused) on.refused((res.data && res.data.error) || "This document is closed.");
-        } else {
-          // The server read the answer and said no (400): the person has to change it.
-          q.failed = true;
+        } else if (res.status === 400) {
+          // The server read the answer and said no: the person has to change it.
+          q.failure = "rejected";
+          q.rejected = sent;
           if (on.error) on.error(qid, (res.data && res.data.error) || "Could not save this answer.");
+        } else {
+          // 5xx, or 401/403 (the session or CSRF token is gone) or a proxy's page: not about
+          // the answer, so keep it and try again.
+          retry(q, qid, res.status === 401 || res.status === 403 ? "auth" : "server");
         }
       }, function () {
         q.saving = false;
-        q.failed = true;
-        if (on.failed) on.failed(qid);
-        // The network, not the answer: try again after the delay.
-        q.timer = options.setTimer(function () { q.timer = null; save(qid); }, options.getDelay() * 1000);
+        retry(q, qid, "network");
       }).then(function () {
-        if (!stopped && !q.failed && (q.again || (q.dirty && !sameValue(q.value, q.saved)))) {
+        if (!stopped && !q.failure && (q.again || (q.dirty && !sameValue(q.value, q.saved)))) {
           return save(qid);
         }
         announce();
@@ -120,7 +138,9 @@
         if (stopped) return Promise.resolve();
         const q = record(qid);
         q.value = value;
-        q.failed = false;
+        q.failure = null;
+        q.rejected = null;
+        q.attempts = 0;
         clearTimer(q);
         if (sameValue(value, q.saved)) {
           q.dirty = false;
@@ -137,6 +157,8 @@
       flush: function (qid) {
         const q = record(qid);
         if (stopped || !q.dirty) return q.promise || Promise.resolve();
+        // A refused answer is not sent again until it changes.
+        if (q.rejected !== null && sameValue(q.rejected, q.value)) return Promise.resolve();
         return save(qid);
       },
       flushAll: function () {
@@ -197,8 +219,9 @@
         if (!note) return;
         const text = doc.createElement("span");
         text.setAttribute("data-conflict-text", "");
+        const theirs = options.describe ? options.describe(qid, data.current) : preview(data.current);
         text.textContent = "Changed by someone else. Your save at " + format(data.saved_at) +
-          " replaced their answer (" + preview(data.current) + "). ";
+          " replaced their answer (" + theirs + "). ";
         note.appendChild(text);
         note.appendChild(button("Use theirs", function () {
           note.hidden = true;
@@ -324,7 +347,9 @@
     function onState(state) {
       if (state === "saving") setStatus("saving", "Saving…");
       else if (state === "pending") setStatus("pending", "Unsaved changes…");
-      else if (state === "failed") setStatus("failed", "⚠ Not saved. Check your connection; trying again.");
+      else if (state === "failed") setStatus("failed", "⚠ Not saved. Check your connection; trying again shortly.");
+      else if (state === "auth") setStatus("failed", "⚠ Not saved: reload the page or sign in again. Trying again shortly.");
+      else if (state === "rejected") setStatus("failed", "⚠ Not saved: fix the answer marked below.");
       else setStatus("saved", lastSaved ? "✓ Saved " + lastSaved : "Changes are saved as you go.");
     }
 
@@ -332,6 +357,21 @@
     const notes = createNotes({
       doc: document,
       noteFor: function (qid) { return byId[qid] && byId[qid].querySelector("[data-note]"); },
+      describe: function (qid, value) {
+        // Options are shown by their label, not their key.
+        const card = byId[qid];
+        const labelOf = function (key) {
+          const chip = card.querySelector('.portal-chip[data-value="' + key + '"]');
+          if (chip) return chip.textContent.trim();
+          const opt = card.querySelector('select[data-widget=dropdown] option[value="' + key + '"]');
+          if (opt) return opt.textContent.trim();
+          const pick = card.querySelector('[data-widget=picker] input[value="' + key + '"]');
+          return pick ? pick.parentNode.textContent.trim() : String(key);
+        };
+        if (value === null || value === undefined || value === "") return "(empty)";
+        if (card.dataset.type === "input" || card.dataset.type === "url") return preview(value);
+        return (Array.isArray(value) ? value : [value]).map(labelOf).join(", ");
+      },
       useTheirs: function (qid, value) {
         // Setting the widget fires its own change event, which saves it.
         setWidgetValue(byId[qid], value);
@@ -340,7 +380,7 @@
 
     function lock(message) {
       form.classList.add("is-closed");
-      form.querySelectorAll("button[data-value], select, input").forEach(function (el) { el.disabled = true; });
+      form.querySelectorAll("button[data-value], [data-widget=upload] button, select, input").forEach(function (el) { el.disabled = true; });
       form.querySelectorAll("textarea").forEach(function (area) { if (area._quill) area._quill.enable(false); });
       if (submitButton) submitButton.disabled = true;
       setStatus("failed", "⚠ " + message + " Your unsaved text stays on screen so you can copy it.");
@@ -524,11 +564,9 @@
       return form.querySelector("[data-uploading]") !== null;
     }
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "hidden") {
-        leaving = true;
-        saver.flushAll();
-        leaving = false;
-      }
+      // Hidden: any save from now on, also one chained after a running save, may outlive the page.
+      leaving = document.visibilityState === "hidden";
+      if (leaving) saver.flushAll();
     });
     window.addEventListener("pagehide", function () {
       leaving = true;

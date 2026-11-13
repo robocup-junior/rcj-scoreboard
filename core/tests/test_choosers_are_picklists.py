@@ -106,7 +106,7 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:tournament:staff_roles.staff-known-accounts": f"{_D} D-8 b: invite address suggestions",
     "tpl:templates/rescue/map_editor.html:search": "map tiles, not an entity (search over the tile palette)",
     "route:rescue:stage_map_editor.Search tiles": "map tiles, not an entity",
-    "tpl:templates/portal/document.html:Search {{ question.title }}": "team portal: the searchable team list of a team vote question (2026-11-13 team portal design, user OK)",
+    "tpl:templates/portal/document.html:Search {{ question.title }}": "conversion pending: PickList only supports multiple choices; a team vote is single-choice",
     "tpl:templates/cabinet/_filter_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "tpl:templates/documents/_ranking_controls.html:q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "tpl:templates/documents/_reviewer_status_controls.html:r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
@@ -139,8 +139,8 @@ ALLOWED_ROW_TICKS.update(
 ALLOWED_JS: dict[str, str] = {
     "js:module_search.js": f"{_D} D-11: the module registry's MAC/label filter (ALLOWED_TEXT)",
     "js:rescue_map_editor.js": "the map editor's tile palette search, not an entity",
-    "js:portal_form.js": "team portal form: the team vote's search box and the Sections / autosave "
-    "delay dropdowns the portal spec asks for (2026-11-13 team portal design, user OK)",
+    "js:portal_form.js": "team portal form: only the team-vote search filter (see the portal/document.html "
+    "entry); conversion pending: PickList only supports multiple choices, a team vote is single-choice",
     "js:team_access_filter.js": "a team-name search over a table of per-team forms (rows with "
     "unsaved edits); its league filter is the pick list",
 }
@@ -206,8 +206,8 @@ NOT_ENTITY: dict[str, str] = {
             "documents/hub.html:requirement": "documents port: Required / Optional / Off",
             "documents/hub.html:type": "documents port: a template to add a document from",
             "documents/hub.html:zone": "documents port: time zone of a deadline",
-            "portal/document.html:Autosave delay": "team portal: 1 / 3 / 5 / 10 seconds, beside the save status (2026-11-13 team portal design, user OK)",
-            "portal/document.html:portal-sections": "team portal: the Sections jump dropdown on phones (2026-11-13 team portal design, user OK)",
+            "portal/document.html:Autosave delay": "team portal: 1 / 3 / 5 / 10 seconds, beside the save status (2026-11-13 team portal design)",
+            "portal/document.html:portal-sections": "team portal: the Sections jump dropdown on phones (2026-11-13 team portal design)",
             "portal/document.html:{{ question.question_id }}": "documents port: a choice question's own options in a team's hand-in",
             "volunteer/_type_select.html:row_type_{{ volunteer.pk }}": "conversion pending: volunteer.js reads select[data-row-type]; needs JS changes and single-choice pick list support",
         }.items()

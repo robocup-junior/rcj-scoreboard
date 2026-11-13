@@ -75,5 +75,63 @@ const saver = createAutosave({
   saver.change('q1', '<p>later</p>', true);
   out.afterRefusal = sent.length;
 
+
+  // Failures that are not the answer's fault are retried with growing waits; a 400 is not.
+  const t2 = [];
+  const sent2 = [];
+  const states = [];
+  let next = () => ({status: 500, data: {}});
+  const s2 = createAutosave({
+    send: (qid, value, base) => { sent2.push([qid, value, base]); return Promise.resolve(next()); },
+    getDelay: () => 2,
+    setTimer: (fn, ms) => { t2.push({fn, ms}); return t2.length - 1; },
+    clearTimer: id => { if (t2[id]) t2[id].fn = null; },
+    on: {state: st => states.push(st)},
+  });
+  s2.init('a', '', 'r0');
+  await s2.change('a', 'v1', true);
+  out.retryWait1 = t2[t2.length - 1].ms; // 2 s
+  t2[t2.length - 1].fn();
+  await new Promise(r => setTimeout(r, 0));
+  out.retryWait2 = t2[t2.length - 1].ms; // 4 s
+  out.sent500 = sent2.length;
+  next = () => ({status: 403, data: {}});
+  t2[t2.length - 1].fn();
+  await new Promise(r => setTimeout(r, 0));
+  out.finalState = states[states.length - 1]; // "auth"
+  next = () => ({status: 200, data: {revision: 'r9', saved_at: 'x', conflict: false}});
+  t2[t2.length - 1].fn();
+  await new Promise(r => setTimeout(r, 0));
+  out.recovered = states[states.length - 1];
+  out.revisionAfterRetry = sent2[sent2.length - 1][2];
+
+  next = () => ({status: 400, data: {error: 'bad'}});
+  sent2.length = 0;
+  await s2.change('a', 'bad value', true);
+  await s2.flush('a');
+  out.rejectedSentOnce = sent2.length;
+  out.rejectedState = states[states.length - 1];
+
+  // Two quick edits: the second save waits for the first and carries the revision it returned.
+  let release;
+  const s3sent = [];
+  const s3 = createAutosave({
+    send: (qid, value, base) => {
+      s3sent.push([value, base]);
+      return s3sent.length === 1
+        ? new Promise(res => { release = () => res({status: 200, data: {revision: 'rev-1', saved_at: 'x', conflict: false}}); })
+        : Promise.resolve({status: 200, data: {revision: 'rev-2', saved_at: 'x', conflict: false}});
+    },
+    getDelay: () => 1, setTimer: () => 0, clearTimer() {},
+  });
+  s3.init('a', '', 'rev-0');
+  s3.change('a', 'one', true);
+  s3.change('a', 'two', true);
+  out.concurrentSends = s3sent.length;
+  release();
+  await s3.flushAll();
+  await new Promise(r => setTimeout(r, 0));
+  out.chained = s3sent;
+
   console.log(JSON.stringify(out));
 })();
