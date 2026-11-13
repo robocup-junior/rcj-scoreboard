@@ -137,8 +137,18 @@
               {% if row.errors %}<div class="text-danger small">{{ row.errors|join:", " }}</div>{% endif %}
             </div>
           {% endfor %}
+          <div class="review-question">
+            <label class="muted small" for="review-comment-{{ block.grouper.id }}">Comment (only organisers see it)</label>
+            <textarea class="form-control" id="review-comment-{{ block.grouper.id }}" rows="2" maxlength="5000" data-review-comment="{{ block.grouper.id }}">{{ review.comments|comment_of:block.grouper.id }}</textarea>
+          </div>
         </div>
       {% endfor %}
+      {% if questions %}
+      <div class="mb-3">
+        <label class="fw-bold mb-1" for="review-comment-overall">Overall comment</label>
+        <textarea class="form-control" id="review-comment-overall" rows="3" maxlength="5000" data-review-comment="overall">{{ review.comments|comment_of:"overall" }}</textarea>
+      </div>
+      {% endif %}
       </fieldset>
     </form>
   </div>

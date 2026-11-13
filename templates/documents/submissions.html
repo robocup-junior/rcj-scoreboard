@@ -36,7 +36,7 @@
             </div>
             <ul class="list-unstyled mb-0">
               {% for p in row.reviewers %}
-              <li{% if p.missing %} class="fw-semibold"{% endif %}>{{ p.reviewer.get_full_name|default:p.reviewer.email }} &middot; {% include "documents/_review_line.html" %} <span class="muted">{{ p.sections|join:", " }}</span>{% if p.conflict %} <span class="muted">&middot; conflict: {{ p.conflict }}{% if p.conflict_confirmed %} (confirmed by a host){% endif %}</span>{% endif %}</li>
+              <li{% if p.missing %} class="fw-semibold"{% endif %}>{{ p.reviewer.get_full_name|default:p.reviewer.email }} &middot; {% include "documents/_review_line.html" %} <span class="muted">{{ p.sections|join:", " }}</span>{% if p.conflict %} <span class="muted">&middot; conflict: {{ p.conflict }}{% if p.conflict_confirmed %} (confirmed by a host){% endif %}</span>{% endif %}{% include "documents/_review_comments.html" %}</li>
               {% endfor %}
             </ul>
             {% endif %}

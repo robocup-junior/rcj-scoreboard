@@ -88,3 +88,9 @@ def score_groups(question):
         }
         for first, last, level in ranges
     ]
+
+
+@register.filter(name="comment_of")
+def comment_of(comments, key):
+    """The review's comment on rubric block ``key`` (or ``"overall"``), "" if none."""
+    return (comments or {}).get(str(key), "")
