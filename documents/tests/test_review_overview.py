@@ -192,3 +192,58 @@ def test_status_row_has_open_link_and_hub_review_button_targets_status(client, w
         reverse("documents:submissions", kwargs={"slug": slug})
         + f"?league={world['league'].pk}&amp;item=TDP"
     ) in hub
+
+
+def test_average_trims_highest_and_lowest_like_scoring(client, world):
+    from decimal import Decimal
+
+    from documents.scoring import compute_document_scores
+
+    for name, score in zip("ABCDE", (1, 2, 3, 4, 6), strict=True):
+        _review(world, _reviewer(world, name), score)
+    client.force_login(world["host"])
+
+    response = client.get(_url(world))
+
+    (row,) = response.context["score_blocks"][0]["questions"]
+    assert row["average"] == Decimal(9) / 3  # 2, 3, 4 left after the trim
+    assert response.context["totals"]["average"] == row["average"]
+    scores = compute_document_scores(world["config"])
+    assert scores[world["team"].pk]["reviewed"]
+
+
+def test_review_of_a_user_who_lost_the_reviewer_role_is_not_counted(client, world):
+    ada, bob = _reviewer(world, "Ada"), _reviewer(world, "Bob")
+    _review(world, ada, 4)
+    _review(world, bob, 6)
+    bob.delete()
+    client.force_login(world["host"])
+
+    response = client.get(_url(world))
+
+    columns = {c["name"]: c for c in response.context["columns"]}
+    assert columns["Bob"]["reason"] == "No longer a reviewer"
+    (row,) = response.context["score_blocks"][0]["questions"]
+    assert row["average"] == 4
+
+
+def test_queries_do_not_grow_with_the_number_of_reviewers(client, world):
+    client.force_login(world["host"])
+    _review(world, _reviewer(world, "A"), 3)
+
+    def count():
+        with CaptureQueriesContext(connection) as queries:
+            assert client.get(_url(world)).status_code == 200
+        return len(queries)
+
+    one = count()
+    for name in "BCDE":
+        _review(world, _reviewer(world, name), 4)
+    assert count() == one
+
+
+def test_organizer_who_does_not_review_cannot_score(client, world):
+    client.force_login(world["host"])
+    assert client.get(_url(world, page="team")).status_code == 403
+    for page in ("save", "submit", "conflict", "ask_reopen"):
+        assert client.post(_url(world, page=page), {}).status_code == 403

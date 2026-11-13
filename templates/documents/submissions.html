@@ -43,7 +43,7 @@
           </td>
           <td class="text-end text-nowrap"{% if row.points is not None %} data-sort-value="{{ row.points|floatformat:"4u" }}"{% endif %}>{% if not row.max_points %}<span class="muted">&mdash;</span>{% elif row.points is None %}<span class="muted">&mdash; / {{ row.max_points|floatformat:"-1" }}</span>{% else %}<span title="Average of {{ row.reviews_counted }} submitted review{{ row.reviews_counted|pluralize }}"><strong>{{ row.points|floatformat:"-1" }}</strong> / {{ row.max_points|floatformat:"-1" }}</span>{% endif %}</td>
           <td class="muted"{% if row.deadline %} data-sort-value="{{ row.deadline|date:"U" }}"{% endif %}>{% if row.deadline %}{% deadline_label row.deadline row.config tournament %}{% else %}No deadline{% endif %}</td>
-          <td class="text-end text-nowrap">{% if row.open_url %}<a class="btn btn-sm" href="{{ row.open_url }}" aria-label="Open {{ row.team.name }}, {{ row.config.name }}">Open</a>{% review_url 'team' row.team.league pk=row.config.pk team_pk=row.team.pk as score_url %} <a class="btn btn-sm" href="{{ score_url }}" aria-label="Score {{ row.team.name }}, {{ row.config.name }} yourself">Score</a>{% endif %}</td>
+          <td class="text-end text-nowrap">{% if row.open_url %}<a class="btn btn-sm" href="{{ row.open_url }}" aria-label="Open {{ row.team.name }}, {{ row.config.name }}">Open</a>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

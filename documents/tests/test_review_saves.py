@@ -85,11 +85,19 @@ def _counts():
     return Submission.objects.count(), Review.objects.count()
 
 
-@pytest.mark.parametrize("who", ["reviewer", "host"])
-def test_get_writes_nothing(client, world, who):
-    client.force_login(world["user"] if who == "reviewer" else _host(world))
+def test_get_writes_nothing(client, world):
+    client.force_login(world["user"])
     before = _counts()
     assert client.get(_url(world, "team")).status_code == 200
+    assert _counts() == before
+
+
+def test_organizer_who_does_not_review_gets_403(client, world):
+    client.force_login(_host(world))
+    before = _counts()
+    assert client.get(_url(world, "team")).status_code == 403
+    assert _save(client, world, "score", world["required"].id, 3).status_code == 403
+    assert client.post(_url(world, "submit")).status_code == 403
     assert _counts() == before
 
 
