@@ -17,6 +17,7 @@ from documents.portal import TeamPortalMixin
 from documents.submit import (
     AnswerRejected,
     remove_answer_file,
+    required_missing,
     save_answer,
     submit,
     upload_answer_file,
@@ -33,11 +34,12 @@ class _DraftEndpoint(TeamPortalMixin, View):
 
     http_method_names = ["post"]
 
-    def load(self):
+    def load(self, *, when_closed=False):
         """The locked submission, or the JSON response that refuses the write: 404 when the
         document is not on for the team, 409 when it can no longer be edited (the deadline of a
         closed document passed, or the team is switched off; staff viewing as the team may still
-        edit)."""
+        edit). ``when_closed``: a closed deadline does not refuse (the Share switch); a team
+        switched off still does."""
         config = items_for_team(self.team, on=True).filter(pk=self.kwargs["pk"]).first()
         if config is None:
             return _error("This document is not available.", 404)
@@ -47,7 +49,8 @@ class _DraftEndpoint(TeamPortalMixin, View):
             .select_related("document", "team")
             .get(team=self.team, document=config)
         )
-        if not (self.staff_can(Cap.DOCS_CONFIGURE) or submission.is_editable(config)):
+        open_for_team = submission.enabled and (when_closed or submission.is_editable(config))
+        if not (self.staff_can(Cap.DOCS_CONFIGURE) or open_for_team):
             if submission.enabled:
                 return _error(
                     "The deadline has passed. This document can no longer be changed.", 409
@@ -183,7 +186,9 @@ class AnswerFileRemoveView(_DraftEndpoint):
 class SubmitView(_DraftEndpoint):
     """POST ``{"share": bool}``: submit the draft, which is what reviewers see from then on.
     200 ``{"submitted_at", "late", "version"}``; 400 ``{"missing": [{"question_id", "title",
-    "block_title"}]}`` while required answers are missing (nothing is submitted)."""
+    "block_title"}]}`` while required answers are missing (nothing is submitted).
+    ``{"check": true}`` submits nothing and answers 200 ``{"missing": [...]}``: what the Submit
+    pop-up lists."""
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
@@ -193,6 +198,8 @@ class SubmitView(_DraftEndpoint):
         if data is None:
             return _error("Send a JSON object.")
         share = data.get("share")
+        if data.get("check") is True:
+            return JsonResponse({"missing": required_missing(self.submission)})
         try:
             result = submit(
                 self.submission,
@@ -210,3 +217,22 @@ class SubmitView(_DraftEndpoint):
                 "version": result.version.pk,
             }
         )
+
+
+class ShareView(_DraftEndpoint):
+    """POST ``{"public": bool}``: the Share switch. Allowed at any time, also after a closed
+    deadline; it only sets ``Submission.public`` (no version, never late). 200
+    ``{"public": bool}``."""
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        if refusal := self.load(when_closed=True):
+            return refusal
+        data = self.json_body(request)
+        public = data.get("public") if data is not None else None
+        if not isinstance(public, bool):
+            return _error('Send {"public": true or false}.')
+        if self.submission.public != public:
+            self.submission.public = public
+            self.submission.save(update_fields=["public"])
+        return JsonResponse({"public": public})

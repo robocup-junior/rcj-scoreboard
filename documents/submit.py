@@ -30,6 +30,7 @@ from documents.blocks import CABINET_LINK_RE, choice_options, render_blocks
 from documents.forms import DocumentFileUploadForm
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
+    Document,
     Submission,
     SubmissionFile,
     SubmissionImage,
@@ -410,6 +411,7 @@ class DocumentFormView(TeamPortalMixin, View):
         if not document.is_editable(config) and document.is_late(config):
             # Shut for teams since the deadline passed; staff still edit (View as team banner).
             self.note_closed_for_teams(document.deadline or config.default_deadline)
+        deadline = document.deadline or config.default_deadline
         return render(
             request,
             self.template_name,
@@ -432,7 +434,20 @@ class DocumentFormView(TeamPortalMixin, View):
                     kwargs={"slug": self.tournament.slug, "team_pk": self.team.pk},
                 ),
                 answer_url=self._portal_url("portal:answer"),
+                submit_url=self._portal_url("portal:submit"),
+                share_url=self._portal_url("portal:share"),
                 status=status_of(document),
+                # What the deadline watch needs: the instant, the server's clock (the page
+                # counts from it, not from the visitor's), and whether the page closes itself
+                # at the deadline (only for someone who is refused after it).
+                deadline_iso=deadline.isoformat() if deadline else "",
+                server_now_iso=timezone.now().isoformat(),
+                closes_at_deadline=bool(
+                    editable
+                    and deadline
+                    and config.late_policy == Document.LatePolicy.CLOSED
+                    and not self.staff_can(Cap.DOCS_CONFIGURE)
+                ),
                 description_html=render_item_description(config, self.team, self.tournament),
             ),
         )

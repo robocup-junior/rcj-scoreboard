@@ -2,6 +2,7 @@
 read, and the endpoints' gates."""
 
 import json
+import re
 from datetime import timedelta
 
 import pytest
@@ -524,3 +525,93 @@ def test_autosave_audits_the_answers_but_not_the_revision_stamps(client, team, c
 
     assert "answers" in entry.changes_dict
     assert "answer_revisions" not in entry.changes_dict
+
+
+def test_share_toggle_after_deadline(client, team, config, contact):
+    _fill(client, team)
+    assert _post(client, team, "submit", {}).status_code == 200
+    config.default_deadline = timezone.now() - timedelta(hours=1)
+    config.late_policy = Document.LatePolicy.CLOSED
+    config.save()
+    before = _submission(team)
+    versions, submitted_at = before.versions.count(), before.submitted_at
+
+    on = _post(client, team, "share", {"public": True})
+    off = _post(client, team, "share", {"public": False})
+    on_again = _post(client, team, "share", {"public": True})
+
+    assert (on.status_code, off.status_code, on_again.status_code) == (200, 200, 200)
+    assert on_again.json() == {"public": True}
+    after = _submission(team)
+    assert after.public is True and after.late is False
+    assert after.versions.count() == versions and after.submitted_at == submitted_at
+    assert _save(client, team, "q_text", "<p>x</p>").status_code == 409  # still read-only
+
+
+def test_share_refuses_a_bad_body_and_a_team_switched_off(client, team, config, contact):
+    assert _post(client, team, "share", {"public": "yes"}).status_code == 400
+    assert _post(client, team, "share", {}).status_code == 400
+    row = Submission.objects.get(team=team, document=config)
+    row.enabled = False
+    row.save()
+    assert _post(client, team, "share", {"public": True}).status_code == 409
+
+
+def test_share_by_staff_is_audited_as_the_team(client, team):
+    client.force_login(_host(team.league.tournament))
+    assert _post(client, team, "share", {"public": True}).status_code == 200
+    entry = LogEntry.objects.filter(object_pk=str(_submission(team).pk)).latest("timestamp")
+    assert entry.additional_data["as_team"] is True
+
+
+def test_submit_check_lists_missing_without_submitting(client, team, contact):
+    _save(client, team, "q_url", "https://example.org")
+
+    check = _post(client, team, "submit", {"check": True})
+
+    assert check.status_code == 200
+    assert [m["question_id"] for m in check.json()["missing"]] == ["q_text", "q_scale", "q_pdf"]
+    assert check.json()["missing"][0] == {
+        "question_id": "q_text",
+        "title": "Describe your robot",
+        "block_title": "Robot",
+    }
+    submission = _submission(team)
+    assert submission.submitted_at is None and submission.versions.count() == 0
+    _fill(client, team)
+    assert _post(client, team, "submit", {"check": True}).json() == {"missing": []}
+    assert _submission(team).versions.count() == 0
+
+
+def test_the_page_carries_what_the_submit_script_needs(client, team, config, contact):
+    deadline = timezone.now() + timedelta(minutes=30)
+    config.default_deadline = deadline
+    config.late_policy = Document.LatePolicy.ACCEPT_LATE
+    config.late_penalty_percent = 15
+    config.save()
+
+    page = client.get(_url(team, "document")).content.decode()
+
+    assert f'data-deadline="{deadline.isoformat()}"' in page
+    assert 'data-late-policy="accept_late"' in page and 'data-penalty="15"' in page
+    assert 'data-closes-at-deadline="0"' in page and "data-server-now=" in page
+    assert _url(team, "submit") in page and _url(team, "share") in page
+    assert "data-share" in page and "portal_submit.js" in page
+
+    config.late_policy = Document.LatePolicy.CLOSED
+    config.save()
+    page = client.get(_url(team, "document")).content.decode()
+    assert 'data-closes-at-deadline="1"' in page
+
+
+def test_a_read_only_page_still_has_the_share_switch(client, team, config, contact):
+    config.default_deadline = timezone.now() - timedelta(minutes=1)
+    config.late_policy = Document.LatePolicy.CLOSED
+    config.save()
+    Submission.objects.update_or_create(team=team, document=config, defaults={"public": True})
+
+    page = client.get(_url(team, "document")).content.decode()
+
+    assert "<textarea" not in page
+    assert re.search(r"data-share(?![-\w])[^>]* checked", page)
+    assert re.search(r"data-submit-button[^>]* disabled", page)

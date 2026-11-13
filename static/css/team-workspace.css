@@ -264,6 +264,16 @@
 .portal-delay { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
 .portal-delay .form-select { width: auto; min-height: 36px; }
 .portal-submit { min-height: 44px; padding-left: 22px; padding-right: 22px; }
+.portal-submitted { font-size: 12.5px; white-space: nowrap; }
+.portal-share { display: flex; align-items: center; gap: 8px; margin: 0; padding-left: 0; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.portal-share .form-check-input { float: none; margin: 0; width: 2.4em; height: 1.3em; flex: none; }
+.portal-share .form-check-label { cursor: pointer; }
+.portal-share-note { flex-basis: 100%; font-size: 12.5px; }
+.portal-deadline-banner { position: sticky; top: 56px; z-index: 15; margin: 0 0 12px; padding: 10px 14px; border: 1px solid #e0b24d; border-radius: 10px; background: #fff4d6; color: #5b4300; font-weight: 600; font-size: 14px; }
+.portal-deadline-banner.is-red { border-color: #c0392b; background: #fdeaea; color: #8a1c14; }
+.portal-deadline-banner[hidden], .portal-copybox[hidden] { display: none; }
+.portal-copybox { margin: 12px 0; border-color: #c0392b; }
+.portal-copybox textarea { font-family: inherit; }
 @media (max-width: 1000px) { .portal-form-grid { grid-template-columns: 200px minmax(0,1fr); } }
 @media (max-width: 800px) {
   .portal-form-grid { grid-template-columns: minmax(0,1fr); gap: 12px; }
@@ -273,6 +283,8 @@
   .portal-block { scroll-margin-top: 64px; }
   .portal-bar { position: sticky; bottom: 0; flex-wrap: wrap; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 8px; border-radius: 10px 10px 0 0; }
   .portal-save { flex: 1 1 100%; }
+  .portal-submitted { flex: 1 1 100%; white-space: normal; }
+  .portal-share { flex: 1 1 100%; }
   .portal-delay { flex: 1; }
   .portal-submit { flex: 1; }
   .portal-picker, .portal-upload { max-width: none; }
