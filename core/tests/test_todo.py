@@ -4,6 +4,7 @@ import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.urls import reverse
 
 from core.models import TodoDismissal
 from core.scopes import StaffSnapshot
@@ -801,3 +802,77 @@ def test_a_single_round_stage_with_distinct_places_asks_for_nothing(soccer):
     _setup_done(soccer)
     _semis(soccer, seeded=True)
     assert not [i for i in _items(soccer) if i.step.startswith("shared_place_")]
+
+
+# --- documents ----------------------------------------------------------------------------
+
+
+def _doc_items(league, step):
+    return [i for i in _items(league) if i.step == step]
+
+
+@pytest.mark.parametrize("league_type", ["soccer", "rescue"])
+def test_a_document_without_a_deadline_is_one_todo_per_league(tournament, league_type):
+    from documents.tests.factories import DocumentFactory
+
+    league = LeagueFactory(tournament=tournament, abbrev="XL", league_type=league_type)
+    assert _doc_items(league, "item_deadline") == []
+    DocumentFactory(league=league, name="Poster", requirement="required")
+    late = DocumentFactory(league=league, name="Safety", requirement="optional")
+    DocumentFactory(league=league, name="Hidden", requirement="off")  # off: not counted
+    [item] = _doc_items(league, "item_deadline")
+    assert item.title == "2 documents in XL have no deadline"
+    assert item.url == reverse("documents:hub", kwargs={"slug": tournament.slug})
+    assert not item.required and not item.done
+    late.default_deadline = datetime.datetime(2099, 3, 1, tzinfo=UTC)
+    late.save()
+    assert _doc_items(league, "item_deadline")[0].title == "1 document in XL has no deadline"
+
+
+def test_a_scored_document_without_a_rubric_is_a_todo_until_one_is_set(soccer):
+    from documents.tests.factories import DocumentFactory, ReviewBlockFactory
+
+    DocumentFactory(league=soccer, name="Journal", requirement="required")  # not counted
+    DocumentFactory(
+        league=soccer,
+        name="Vote",
+        requirement="required",
+        counts_toward_ranking=True,
+        scoring={"unscored": True},
+    )
+    poster = DocumentFactory(
+        league=soccer, name="Poster", requirement="required", counts_toward_ranking=True
+    )
+    [item] = _doc_items(soccer, "item_rubric")
+    assert item.title == "Poster (SO) has no rubric yet"
+    assert item.required and not item.done
+    assert item.url == reverse(
+        "documents:settings",
+        kwargs={"slug": soccer.tournament.slug, "abbrev": "SO", "pk": poster.pk},
+    )
+    ReviewBlockFactory(league=soccer, document=poster)
+    assert _doc_items(soccer, "item_rubric") == []
+
+
+def test_reviewable_documents_without_reviewers_are_a_todo(rescue):
+    from documents.tests.factories import DocumentFactory, ReviewBlockFactory, ReviewerFactory
+
+    document = DocumentFactory(league=rescue, name="Poster", requirement="required")
+    assert _doc_items(rescue, "item_reviewers") == []  # no rubric: nothing to review yet
+    ReviewBlockFactory(league=rescue, document=document)
+    [item] = _doc_items(rescue, "item_reviewers")
+    assert item.required and item.url == reverse(
+        "documents:reviewers", kwargs={"slug": rescue.tournament.slug}
+    )
+    ReviewerFactory(league=rescue)
+    assert _doc_items(rescue, "item_reviewers") == []
+
+
+def test_there_is_no_hand_in_link_to_do(soccer):
+    from documents.tests.factories import DocumentFactory
+
+    DocumentFactory(league=soccer, name="Poster", requirement="required")
+    TeamFactory(league=soccer)
+    steps = {i.step for i in _items(soccer)}
+    assert "handin_links" not in steps
+    assert not any("link" in i.title.lower() for i in _items(soccer))

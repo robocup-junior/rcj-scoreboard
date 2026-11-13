@@ -734,6 +734,27 @@ def test_route_on_an_archived_tournament(route, sport, method, settings, tmp_pat
     assert crash_note(writer, response) is None, crash_note(writer, response)
 
 
+DOCUMENT_NAMESPACES = ("documents:", "cabinet:", "portal:", "surveys:")
+
+
+def test_archived_tournament_refuses_document_writes():
+    """Every write route of the documents app (documents, Cabinet, portal, surveys) is in the
+    sweep above, which answers 423 for each one on an archived tournament and proves the lock
+    guards its write on a live one. Here: none of them is left out or opted out."""
+    swept = {(p.values[0].name, p.values[2]) for p in _cases()}
+    missing, opted_out = [], []
+    for route in TOURNAMENT_ROUTES:
+        if not route.name.startswith(DOCUMENT_NAMESPACES) or route.view is None:
+            continue
+        for method in unsafe_methods(route.view):
+            if (route.name, method) not in swept:
+                missing.append(f"{method.upper()} {route.name}")
+            if route.name in ALLOWED:
+                opted_out.append(route.name)
+    assert not missing and not opted_out, f"unswept: {missing}, opted out: {opted_out}"
+    assert any(name.startswith("documents:") for name, _ in swept)
+
+
 # ---------------------------------------------------------------------------
 # Real writes: an empty POST proves the lock answers, a valid one that it guards
 # ---------------------------------------------------------------------------

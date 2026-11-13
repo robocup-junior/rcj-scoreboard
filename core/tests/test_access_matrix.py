@@ -1575,7 +1575,15 @@ def test_an_unknown_tournament_is_a_404_everywhere(kind, settings, tmp_path):
             kwargs = {**route_kwargs(route, world, sport), "slug": "no-such-tournament"}
             for method in ("get", "post"):
                 response = send(client, method, url_for(route, kwargs))
-                if response.status_code not in _NOTHING_THERE:
+                if kind == "anon" and route.name.startswith("portal:"):
+                    # The team portal sends a stranger to sign in before any lookup, so a
+                    # missing tournament is not told apart from an existing one.
+                    if response.status_code != 302 or "/accounts/" not in response["Location"]:
+                        wrong.append(
+                            f"{method.upper()} {route.label}: {response.status_code} "
+                            f"{response.get('Location', '')}"
+                        )
+                elif response.status_code not in _NOTHING_THERE:
                     wrong.append(f"{method.upper()} {route.label}: {response.status_code}")
     assert not wrong, "\n".join(wrong)
 
