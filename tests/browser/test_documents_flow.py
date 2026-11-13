@@ -62,11 +62,11 @@ def test_the_deadline_bar_counts_the_ticks_and_the_shortcut_fills_it(host_page, 
     apply = page.get_by_role("button", name=re.compile("Set on the ticked rows"))
     expect(apply).to_be_disabled()
     page.get_by_label("Tick every document of SMK").check()
-    expect(apply).to_have_text("Set on the ticked rows (4)")
+    expect(apply).to_have_text("Set on the ticked rows (3)")
     page.get_by_role("button", name="Two weeks before").click()
     expect(page.locator("#bar-time")).to_have_value("23:59")
     apply.click()
     page.wait_for_url("**/documents/")
-    assert Document.objects.filter(league=smoke.league, default_deadline__isnull=False).count() == 4
+    assert Document.objects.filter(league=smoke.league, default_deadline__isnull=False).count() == 3
     expect(page.get_by_text(re.compile("AoE")).first).to_be_visible()
     assert_no_console_errors(page)

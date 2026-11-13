@@ -60,7 +60,7 @@ def test_the_import_dialog_filters_and_fills_the_list(host_page, smoke):
     expect(page.get_by_text("10 teams imported from SMK, SL on")).to_be_visible()
     _shot(page, "award-imported")
     page.get_by_role("button", name="Save").click()
-    page.wait_for_url(re.compile(rf"/documents/{config.pk}/(\?tab=blocks)?$"))
+    page.wait_for_url(re.compile(rf"/t/{smoke.tournament.slug}/documents/$"))
     config = Document.objects.get(pk=config.pk)
     question = config.blocks[0]["questions"][0]
     labels = {o["label"] for o in question["options"]}
@@ -78,9 +78,9 @@ def test_remove_all_asks_first_and_the_hint_says_when_teams_came_since(host_page
     page.locator("dialog[open]").get_by_role("button", name="Import teams", exact=True).click()
     expect(page.get_by_text("11 teams imported from SMK, SL on")).to_be_visible()
     page.get_by_role("button", name="Save").click()
-    page.wait_for_url(re.compile(rf"/documents/{config.pk}/(\?tab=blocks)?$"))
+    page.wait_for_url(re.compile(rf"/t/{smoke.tournament.slug}/documents/$"))
     TeamFactory(league=smoke.league, name="Team New", regions=["New"])
-    page.reload()
+    page.goto(_settings(smoke, config))
     expect(page.get_by_text("1 team was added to the tournament since:")).to_be_visible()
     expect(page.get_by_role("button", name="Re-import")).to_be_visible()
     page.get_by_role("button", name="Remove all options").click()
@@ -106,8 +106,8 @@ def test_the_team_page_leaves_out_the_voters_own_team(host_page, smoke):
     config.blocks = blocks
     config.save()
     page.goto(f"/t/{smoke.tournament.slug}/team/{voter.pk}/documents/{config.pk}/")
-    options = page.locator("select[name=team] option")
+    options = page.locator(".portal-picker-row span")
     others = sorted(t.name for t in smoke.league.teams.exclude(pk=voter.pk))
-    expect(options).to_have_text(["Choose…", *others])
+    expect(options).to_have_text(others)
     _shot(page, "award-team-view")
     assert_no_console_errors(page)
