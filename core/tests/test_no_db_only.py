@@ -112,7 +112,6 @@ WRITERS: dict[str, str] = {
 #: DBONLY.md (a), "Intended or bookkeeping (listed, not a problem)": no screen is wanted.
 #: ``core.ShortLink`` (also listed there) has a ``ModelForm``, so it needs no entry here.
 ADMIN_ONLY: dict[str, str] = {
-    "soccer.InspectionCustomItem": "legacy rows retained for recorded custom criterion keys; migrated into editable checklist items by soccer.0063",
     "core.NotifierStatus": "single-row heartbeat of the notification sender; read on the notifications page",
     "soccer.MatchCapabilityToken": "minted by the match page for the referee app; revoked from there",
     "core.JoinLink": "minted by JoinLink.create_for when a tournament is made; shown and rotated on the join settings page",

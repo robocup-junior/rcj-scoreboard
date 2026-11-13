@@ -294,7 +294,6 @@ TAGS: dict[str, Tags] = {
             "robot": ("soccer.Robot", {"team_ids": "team_id", "league_ids": "team__league_id"})
         },
     ),
-    "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
     "soccer.InspectionCondition": Tags(
         GAMEPLAY,
         leagues=("inspection__robot__team__league_id",),
