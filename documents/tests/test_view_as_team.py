@@ -12,13 +12,10 @@ from core.roles import REVIEWER_ROLES, Sport
 from core.tests.factories import add_member, add_staff
 from documents.models import Submission
 from documents.tests.factories import (
-    INPUT_QUESTION,
     REQUIRED_TEXT_QUESTION,
     portal_home_url,
     setup_document,
-    setup_survey,
     team_document_url,
-    team_survey_url,
 )
 
 pytestmark = pytest.mark.django_db
@@ -183,17 +180,3 @@ def test_soccer_committee_cannot_view_rescue_team(client):
     client.force_login(add_staff(tournament, "soccer.committee"))
 
     assert client.get(url).status_code == 404
-
-
-def test_survey_closed_banner_line_after_deadline(client):
-    deadline = timezone.now() - timedelta(days=1)
-    tournament, _league, team, survey, _contact = setup_survey(
-        INPUT_QUESTION,
-        survey_kwargs={"opens_at": deadline - timedelta(days=1), "deadline": deadline},
-    )
-    client.force_login(_host(tournament))
-
-    resp = client.get(team_survey_url(tournament, team, survey))
-
-    assert resp.context["view_as_team"]["closed_since"] == deadline
-    assert _BANNER.format(team=team.name) in resp.content.decode()

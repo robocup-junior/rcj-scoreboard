@@ -52,8 +52,8 @@ class Cap(StrEnum):
     DOCS_CONFIGURE = "documents.configure"  # material + review setup
     DOCS_REVIEW = "documents.review"  # review queue and form
 
-    # Every sport (#402): the Cabinet and surveys are for the teams of any league.
-    TEAM_RESOURCES = "teams.resources"  # cabinet files and surveys
+    # Every sport (#402): the Cabinet is for the teams of any league.
+    TEAM_RESOURCES = "teams.resources"  # cabinet files
 
     # Soccer only.
     SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk: checks, photos, module assignment
@@ -96,7 +96,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
     Cap.DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.DOCS_REVIEW: "Review assigned team documents",
-    Cap.TEAM_RESOURCES: "Manage the Cabinet and surveys",
+    Cap.TEAM_RESOURCES: "Manage the Cabinet",
     Cap.SOCCER_INSPECT: "Inspect robots and assign them communication modules",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete communication modules",
     Cap.SOCCER_INSPECTION_OVERRIDE: (
@@ -155,7 +155,7 @@ ROLES: dict[str, Role] = {
             "rescue.committee",
             Sport.RESCUE,
             "Rescue committee",
-            "Runs rescue: leagues, schedules, maps, documents, cabinet, surveys, "
+            "Runs rescue: leagues, schedules, maps, documents, cabinet, "
             "results; grants rescue roles.",
             _RESCUE_ALL,
             committee=True,
@@ -179,8 +179,7 @@ ROLES: dict[str, Role] = {
             "onstage.committee",
             Sport.ONSTAGE,
             "OnStage committee",
-            "Runs OnStage: leagues, documents, cabinet, surveys, volunteers, results; "
-            "grants OnStage roles.",
+            "Runs OnStage: leagues, documents, cabinet, volunteers, results; grants OnStage roles.",
             _ONSTAGE_ALL,
             committee=True,
         ),

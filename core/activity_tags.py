@@ -326,8 +326,6 @@ TAGS: dict[str, Tags] = {
         ACCESS, leagues=("review_block__league_id",), teams=("team_id",)
     ),
     "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
-    "documents.Survey": Tags(SETUP, leagues=("leagues__id",), teams=("teams__id",)),
-    "documents.SurveyAnswer": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
     "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),
 }
 

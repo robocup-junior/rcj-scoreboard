@@ -1,6 +1,6 @@
-"""Tournament-scoped Documents, Cabinet, team portal and Surveys URLs.
+"""Tournament-scoped Documents, Cabinet and team portal URLs.
 
-Mounted under ``/t/<slug:slug>/``: one set of pages for every sport, in four namespaces. The site
+Mounted under ``/t/<slug:slug>/``: one set of pages for every sport, in three namespaces. The site
 template library sits beside them, without a tournament.
 """
 
@@ -17,7 +17,6 @@ from documents import (
     reviewers,
     submissions,
     submit,
-    surveys,
     type_views,
 )
 
@@ -119,18 +118,6 @@ portal_urls = [
         submit.AnswerImageUploadView.as_view(),
         name="document_upload_image",
     ),
-    path(_TEAM + "survey/<int:survey_pk>/", surveys.SurveyFormView.as_view(), name="survey"),
-]
-
-surveys_urls = [
-    path("surveys/", surveys.SurveyListView.as_view(), name="list"),
-    path("surveys/<int:pk>/edit/", surveys.SurveyBuilderView.as_view(), name="edit"),
-    path("surveys/<int:pk>/answers/", surveys.SurveyAnswersView.as_view(), name="answers"),
-    path(
-        "surveys/<int:pk>/answers/files/<int:file_pk>/",
-        surveys.SurveyFileServeView.as_view(),
-        name="answer_file",
-    ),
 ]
 
 #: The site template library: no tournament in the URL, superusers only.
@@ -146,5 +133,4 @@ NAMESPACES = {
     "documents": [path("t/<slug:slug>/", include(documents_urls)), *site_urls],
     "cabinet": [path("t/<slug:slug>/", include(cabinet_urls))],
     "portal": [path("t/<slug:slug>/", include(portal_urls))],
-    "surveys": [path("t/<slug:slug>/", include(surveys_urls))],
 }

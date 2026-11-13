@@ -28,12 +28,10 @@ from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
     CabinetFileFactory,
     DocumentFactory,
-    SurveyFactory,
     png_upload,
     portal_home_url,
     team_contact,
     team_document_url,
-    team_survey_url,
 )
 
 pytestmark = pytest.mark.django_db
@@ -54,7 +52,6 @@ def _pages(team):
     """Every portal page of ``team``, by name."""
     tournament = team.league.tournament
     document = Document.objects.get(league=team.league)
-    survey = SurveyFactory(tournament=tournament)
     file = CabinetFileFactory(tournament=tournament, team=team)
     base = {"slug": tournament.slug, "team_pk": team.pk}
     return {
@@ -64,7 +61,6 @@ def _pages(team):
         "upload_image": team_document_url(tournament, team, document, "document_upload_image"),
         "cabinet": reverse("portal:cabinet", kwargs=base),
         "cabinet_file": reverse("portal:cabinet_file", kwargs={**base, "file_pk": file.pk}),
-        "survey": team_survey_url(tournament, team, survey),
     }
 
 
@@ -171,7 +167,6 @@ def test_a_contact_has_no_staff_rights_or_deadline_bypass(client, team):
     assert not StaffGrant.objects.filter(user=user).exists()
     slug = team.league.tournament.slug
     assert client.get(reverse("cabinet:browse", kwargs={"slug": slug})).status_code == 403
-    assert client.get(reverse("surveys:list", kwargs={"slug": slug})).status_code == 403
 
 
 def test_portal_home_keeps_schedule(client, team):
@@ -185,16 +180,14 @@ def test_portal_home_keeps_schedule(client, team):
     assert "Switch team" in html and reverse("core:my_teams") in html
 
 
-def test_the_portal_home_lists_documents_surveys_and_the_cabinet(client, team):
+def test_the_portal_home_lists_documents_and_the_cabinet(client, team):
     tournament = team.league.tournament
-    SurveyFactory(tournament=tournament, name="Pizza survey")
     CabinetFileFactory(tournament=tournament, team=team)
     client.force_login(team_contact(team))
 
     html = client.get(portal_url(team)).content.decode()
 
     assert Document.objects.get(league=team.league).name in html
-    assert "Pizza survey" in html
     assert "Shared files" in html and "Open Cabinet" in html
 
 
@@ -270,9 +263,7 @@ def test_an_archived_tournament_opens_read_only_and_writes_nothing(client, team)
 
     assert client.get(pages["home"]).status_code == 200
     assert client.get(pages["document"]).status_code == 200
-    assert client.get(pages["survey"]).status_code == 200
     assert client.post(pages["document"], {"q_text": "late"}).status_code == 423
-    assert client.post(pages["survey"], {}).status_code == 423
     assert client.post(pages["calendar"], {"action": "create"}).status_code == 423
     assert not Submission.objects.exists()
 

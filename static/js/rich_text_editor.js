@@ -2,7 +2,7 @@
  * Rich-text editor for `textarea[data-rich-text]`, built on vendored Quill
  * (`static/js/quill.min.js` + `static/css/quill.snow.min.css`) -- not a
  * hand-rolled `contenteditable` widget. The source CMS's Document/Mail/
- * Survey/Reservation answer fields all used Quill (via `ngQuill`, see
+ * Reservation answer fields all used Quill (via `ngQuill`, see
  * `rcj-rescue-cms-1/public/javascripts/document/form.js`'s `NG_QUILL_CONFIG`
  * for the canonical toolbar this mirrors 1:1: bold/italic/underline/strike,
  * blockquote/code-block, headers 1-6, ordered/bullet lists, sub/
@@ -15,7 +15,7 @@
  * `data-question-id` -- only Document Submission's "input" answers set
  * these (mirrors the source's own actual scope: `document/form.js` /
  * `document/review.js` are the only two source Quill instances with a
- * real `imageUpload` handler posting to a server endpoint; Mail/Survey/
+ * real `imageUpload` handler posting to a server endpoint; Mail/
  * Reservation's Quill instances share the same toolbar constant with an
  * "image" button present but no upload handler wired, so clicking it
  * fell through to Quill's stock behaviour of inlining a base64 data URI.

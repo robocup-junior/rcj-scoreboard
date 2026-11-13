@@ -147,7 +147,6 @@ READ_ONLY = frozenset(
         "documents:answer_image",
         "cabinet:browse",  # a listing
         "cabinet:file",  # a download
-        "surveys:answer_file",  # a download
         "portal:home",
         "portal:cabinet",
         "portal:cabinet_file",
@@ -156,13 +155,9 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
-        "surveys:list",
-        "surveys:edit",
-        "surveys:answers",
         "portal:calendar",
         "portal:document",
         "portal:document_upload_image",
-        "portal:survey",
         "cabinet:everyone",
         "cabinet:sport",
         "cabinet:league",
@@ -520,7 +515,6 @@ def test_inventory_sees_the_whole_resolver():
         "documents",
         "cabinet",
         "portal",
-        "surveys",
     }
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
@@ -735,11 +729,11 @@ def test_route_on_an_archived_tournament(route, sport, method, settings, tmp_pat
     assert crash_note(writer, response) is None, crash_note(writer, response)
 
 
-DOCUMENT_NAMESPACES = ("documents:", "cabinet:", "portal:", "surveys:")
+DOCUMENT_NAMESPACES = ("documents:", "cabinet:", "portal:")
 
 
 def test_archived_tournament_refuses_document_writes():
-    """Every write route of the documents app (documents, Cabinet, portal, surveys) is in the
+    """Every write route of the documents app (documents, Cabinet, portal) is in the
     sweep above, which answers 423 for each one on an archived tournament and proves the lock
     guards its write on a live one. Here: none of them is left out or opted out."""
     swept = {(p.values[0].name, p.values[2]) for p in _cases()}

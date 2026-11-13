@@ -1,11 +1,7 @@
 /**
- * Block/question builder for documents and surveys. The root is [data-block-builder]; it edits
+ * Block/question builder for documents. The root is [data-block-builder]; it edits
  * a list of blocks of questions and posts it as one JSON string in `name="blocks_json"`, which
  * the server validates (documents.models.validate_blocks_shape).
- *
- * With `data-flat` on the root (the survey editor, templates/surveys/builder.html) the page
- * edits one flat list of questions as a single implicit block, with no block cards, weights or
- * "required" flag, and the posted JSON is that flat list.
  *
  * State (`blocks`) is the single source of truth, seeded from the current JSON and mutated in
  * place by input listeners (no re-render per keystroke, so focus stays); structural changes
@@ -27,19 +23,6 @@
   const questionTemplate = document.querySelector("template[data-question-template]");
   const optionTemplate = document.querySelector("template[data-option-template]");
 
-  const flat = root.hasAttribute("data-flat");
-  const noRequired = root.hasAttribute("data-no-required");
-  const showDescriptions = root.hasAttribute("data-descriptions");
-  let leagueOptions = [];
-  const leagueEl = document.getElementById("league-options");
-  if (leagueEl) {
-    try {
-      leagueOptions = JSON.parse(leagueEl.textContent);
-    } catch (e) {
-      leagueOptions = [];
-    }
-  }
-
   const FILE_TYPES = new Set(["picture", "movie", "pdf", "zip", "file"]);
   const importUrl = root.getAttribute("data-import-teams-url");
 
@@ -49,7 +32,7 @@
   }
 
   function newQuestion() {
-    return { question_id: uid(), type: "input", title: "", description: "", required: false, teamvote_leagues: [] };
+    return { question_id: uid(), type: "input", title: "", description: "", required: false };
   }
 
   function newBlock() {
@@ -69,15 +52,10 @@
       max_choices: Number.isInteger(q.max_choices) && q.max_choices >= 1 ? q.max_choices : 1,
       exclude_own_team: q.exclude_own_team === undefined ? true : !!q.exclude_own_team,
       import: q.import && typeof q.import === "object" ? { ...q.import } : null,
-      teamvote_leagues: Array.isArray(q.teamvote_leagues) ? q.teamvote_leagues.slice() : [],
     };
   }
 
   function normalizeBlocks(raw) {
-    if (flat) {
-      // The survey's flat question list is one implicit block.
-      return [{ block_id: "main", title: "", weight: 1, questions: raw.map(normalizeQuestion) }];
-    }
     return raw.map((b) => ({
       block_id: b.block_id || uid(),
       title: b.title || "",
@@ -95,8 +73,6 @@
   } catch (e) {
     /* malformed existing JSON -- start from an empty builder rather than crash */
   }
-  // Flat mode always has its one implicit block, also when the seed could not be read (V4-23).
-  if (flat && !blocks.length) blocks = normalizeBlocks([]);
 
   // Tie each cloned label to the control next to it: the templates cannot carry a static
   // `for`, the ids must be unique per clone (V4-25).
@@ -468,17 +444,7 @@
     requiredInput.addEventListener("change", () => {
       question.required = requiredInput.checked;
     });
-    if (question.type === "explanationOnly" || noRequired) requiredWrap.style.display = "none";
-
-    if (showDescriptions) {
-      const descWrap = node.querySelector("[data-description-wrap]");
-      descWrap.style.display = "";
-      const descInput = node.querySelector("[data-question-description]");
-      descInput.value = question.description || "";
-      descInput.addEventListener("input", () => {
-        question.description = descInput.value;
-      });
-    }
+    if (question.type === "explanationOnly") requiredWrap.style.display = "none";
 
     node.querySelector('[data-move-question="-1"]').addEventListener("click", () => moveItem(block.questions, qi, -1));
     node.querySelector('[data-move-question="1"]').addEventListener("click", () => moveItem(block.questions, qi, 1));
@@ -487,7 +453,7 @@
       render();
     });
 
-    if (question.type === "input" && !flat) {
+    if (question.type === "input") {
       const wrap = node.querySelector("[data-type-fields-input]");
       wrap.style.display = "";
       const maxLenInput = node.querySelector("[data-question-max-length]");
@@ -509,28 +475,6 @@
       });
       mostInput.addEventListener("input", () => {
         question.scale.most = parseInt(mostInput.value, 10);
-      });
-    } else if (question.type === "teamVote") {
-      node.querySelector("[data-type-fields-teamvote]").style.display = "";
-      const listEl = node.querySelector("[data-teamvote-leagues]");
-      leagueOptions.forEach((league) => {
-        const label = document.createElement("label");
-        label.className = "form-check form-check-inline";
-        const box = document.createElement("input");
-        box.type = "checkbox";
-        box.className = "form-check-input";
-        box.checked = question.teamvote_leagues.includes(league.id);
-        box.addEventListener("change", () => {
-          const ids = new Set(question.teamvote_leagues);
-          if (box.checked) ids.add(league.id);
-          else ids.delete(league.id);
-          question.teamvote_leagues = Array.from(ids);
-        });
-        const text = document.createElement("span");
-        text.className = "form-check-label";
-        text.textContent = league.label;
-        label.append(box, text);
-        listEl.appendChild(label);
       });
     } else if (question.type === "choice") {
       renderChoice(node, question);
@@ -593,18 +537,6 @@
 
   function render() {
     blocksListEl.innerHTML = "";
-    if (flat) {
-      if (!blocks[0].questions.length) {
-        const empty = document.createElement("div");
-        empty.className = "panel-empty";
-        empty.textContent = 'No questions yet -- click "+ Add question" to start.';
-        blocksListEl.appendChild(empty);
-      }
-      blocks[0].questions.forEach((question, qi) =>
-        renderQuestion(blocks[0], question, qi, blocksListEl)
-      );
-      return;
-    }
     if (!blocks.length) {
       const empty = document.createElement("div");
       empty.className = "panel-empty";
@@ -615,8 +547,7 @@
   }
 
   addBlockBtn.addEventListener("click", () => {
-    if (flat) blocks[0].questions.push(newQuestion());
-    else blocks.push(newBlock());
+    blocks.push(newBlock());
     render();
   });
 
@@ -625,7 +556,7 @@
       block.questions.map((q) => {
         const qOut = { question_id: q.question_id, type: q.type, title: q.title };
         if (q.description) qOut.description = q.description;
-        if (q.type !== "explanationOnly" && !noRequired) qOut.required = !!q.required;
+        if (q.type !== "explanationOnly") qOut.required = !!q.required;
         if (q.type === "input" && q.max_length) qOut.max_length = q.max_length;
         if (q.type === "scale") qOut.scale = { least: q.scale.least, most: q.scale.most };
         if (q.type === "select") qOut.options = (q.options || []).map((o) => ({ key: o.key, label: o.label }));
@@ -640,10 +571,8 @@
           qOut.exclude_own_team = !!q.exclude_own_team;
           if (q.import) qOut.import = q.import;
         }
-        if (q.type === "teamVote" && q.teamvote_leagues.length) qOut.teamvote_leagues = q.teamvote_leagues;
         return qOut;
       });
-    if (flat) return questionsOut(blocks[0]);
     return blocks.map((block) => ({
       block_id: block.block_id,
       title: block.title,
@@ -675,18 +604,16 @@
         return;
       }
       if (!Array.isArray(parsed)) {
-        rcj.dialog.info({ title: "Cannot switch to the visual editor", body: flat ? "Top level must be a JSON array of questions." : "Top level must be a JSON array of blocks." });
+        rcj.dialog.info({ title: "Cannot switch to the visual editor", body: "Top level must be a JSON array of blocks." });
         return;
       }
       // The visual editor would crash on a null block or question and drop
       // a missing or non-list `questions`; keep such JSON in the raw editor
       // instead. Same rule as `_builder_can_load` in documents/submit.py.
       const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-      const loadable = flat
-        ? parsed.every(isObject)
-        : parsed.every(
-            (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
-          );
+      const loadable = parsed.every(
+        (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
+      );
       if (!loadable) {
         rcj.dialog.info({ title: "Cannot switch to the visual editor", body:
           "Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor." });
