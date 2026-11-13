@@ -1,0 +1,250 @@
+"""#402 PR4: soccer materials hub, per-material config, link and file hand-ins."""
+
+import datetime
+import json
+import zoneinfo
+from decimal import Decimal
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+
+from core.models import StaffGrant
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from documents.forms import DocumentFileUploadForm
+from documents.models import Document, DocumentType, validate_blocks_shape
+from documents.rubric import validate_review_blocks_payload
+from documents.tests.factories import (
+    SITE_TYPE_NAMES,
+    ensure_site_library,
+    item_pk,
+    seed_item,
+    seed_standard,
+)
+from documents.types import default_blocks
+
+pytestmark = pytest.mark.django_db
+
+
+def _key(document):
+    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
+
+
+def _config_url(league, kind):
+    return reverse(
+        "documents:settings",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": kind if isinstance(kind, int) else item_pk(league, kind),
+        },
+    )
+
+
+def _site_types():
+    ensure_site_library()
+    return {t.name: t for t in DocumentType.objects.filter(tournament__isnull=True, year=2026)}
+
+
+def test_site_types_are_valid():
+    types = _site_types()
+    assert len(types) == 5
+    for site in types.values():
+        assert validate_review_blocks_payload(site.rubric) == []
+        assert validate_blocks_shape(site.blocks) == []
+        for hand_in in ("file", "link", "form"):
+            assert validate_blocks_shape(default_blocks(hand_in, site.name)) == []
+
+
+def test_site_types_carry_the_published_2026_rubric_items():
+    types = _site_types()
+
+    def titles(name):
+        return [q["title"] for b in types[name].rubric for q in b["questions"]]
+
+    assert titles("Team description paper")[:4] == [
+        "Electrical",
+        "Mechanical",
+        "Software",
+        "Presentation",
+    ]
+    assert titles("Poster") == [
+        "Abstract",
+        "Method, Production & Design",
+        "Data, Results & Discussion",
+        "Photos & Graphics",
+        "Layout & Design",
+        "Presentation",
+    ]
+    assert titles("Short-form video") == ["Short Form Video TDP"]
+    for name in ("Team description paper", "Poster", "Short-form video"):
+        questions = [
+            q
+            for b in types[name].rubric
+            for q in b["questions"]
+            if q["client_key"] not in ("bonus-hardware", "bonus-software")
+        ]
+        assert all(level["description"] for q in questions for level in q["levels"])
+
+
+def test_defaults_follow_the_decisions(league):
+    assert seed_standard(league) == 4
+    assert seed_standard(league) == 0  # idempotent
+    configs = {_key(c): c for c in Document.objects.filter(league=league)}
+    assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
+    assert configs["poster"].requirement == "required" and configs["poster"].hand_in == "file"
+    assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
+    assert configs["journal"].requirement == "optional"
+    assert not configs["journal"].counts_toward_ranking  # review-only
+    # The weights are the old points' share (7, 5 and 1 of 13), the last taking the rounding.
+    assert [configs[k].ranking_weight for k in ("tdp", "poster", "video")] == [
+        Decimal("53.85"),
+        Decimal("38.46"),
+        Decimal("7.69"),
+    ]
+    for config in configs.values():
+        assert config.late_policy == "accept_late" and config.score_mode == "absolute"
+    tdp = configs["tdp"]
+    questions = [q for b in tdp.review_blocks.all() for q in b.questions.all()]
+    assert len(questions) == 6
+    assert all(q.levels for q in questions)
+    assert tdp.scoring == {"levels": [0, 1, 3, 5]}
+
+
+def test_the_hub_lists_a_leagues_documents(client, host, tournament, league, hub_url):
+    assert client.get(hub_url).status_code == 200
+    assert not Document.objects.filter(league=league).exists()
+    seed_standard(league)
+    page = client.get(hub_url)
+    assert Document.objects.filter(league=league).count() == 4
+    html = page.content.decode()
+    assert "Required" in html and "Unscored (reviewed only)" in html
+
+
+def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league, hub_url):
+    """U009: an 18:00 Berlin deadline shows 18:00 on the hub, not the UTC 17:00."""
+    tournament.timezone = "Europe/Berlin"
+    tournament.save(update_fields=["timezone"])
+    seed_standard(league)
+    deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
+    config = Document.objects.get(league=league, type__name=SITE_TYPE_NAMES["tdp"])
+    config.default_deadline = deadline
+    config.save()
+    TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
+    html = client.get(hub_url).content.decode()
+    assert "Sat 20 Nov 18:00 Europe/Berlin" in html
+    assert "Sat 20 Nov 18:00 Europe/Berlin" in html
+
+
+def test_hub_needs_the_documents_capability(client, tournament, league, hub_url):
+    outsider = UserFactory()
+    client.force_login(outsider)
+    assert client.get(hub_url).status_code in (403, 404)
+    StaffGrant.objects.create(user=outsider, tournament=tournament, role="soccer.committee")
+    assert client.get(hub_url).status_code == 200
+    reviewer = UserFactory()
+    StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
+    client.force_login(reviewer)
+    assert client.get(hub_url).status_code == 403
+
+
+def test_any_material_can_be_switched_off_including_video(client, host, league):
+    config, _ = seed_item(league, "video")
+    url = _config_url(league, "video")
+    assert client.get(url).status_code == 200
+    data = {
+        "name": config.name,
+        "requirement": "off",
+        "hand_in": "link",
+        "formats": "",
+        "late_policy": "closed",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(config.blocks),
+        "blocks_editor": "json",
+        "ranking_points": "1",
+        "scoring_max_points": "1",
+        "scoring_bonus_points": "0",
+    }
+    response = client.post(url, data)
+    assert response.status_code == 302, response.content.decode()[:2000]
+    config.refresh_from_db()
+    assert config.requirement == "off"
+    assert config.late_policy == "closed"
+
+
+def test_changing_the_hand_in_swaps_the_questions(client, host, league):
+    config, _ = seed_item(league, "poster")
+    data = {
+        "name": config.name,
+        "requirement": "required",
+        "hand_in": "link",
+        "formats": "",
+        "late_policy": "accept_late",
+        "late_penalty_percent": "10",
+        "blocks_json": json.dumps(config.blocks),
+        "blocks_editor": "json",
+        "counts_toward_ranking": "on",
+        "ranking_points": "5",
+        "scoring_max_points": "5",
+        "scoring_bonus_points": "0",
+    }
+    assert client.post(_config_url(league, "poster"), data).status_code == 302
+    config.refresh_from_db()
+    assert config.hand_in == "link" and config.late_penalty_percent == 10
+    assert config.blocks[0]["questions"][0]["type"] == "url"
+
+
+def test_config_page_rejects_unknown_kind_and_rescue_leagues(client, host, tournament, league):
+    seed_item(league, "tdp")
+    assert client.get(_config_url(league, 999999)).status_code == 404
+    rescue = LeagueFactory(tournament=tournament, abbrev="RES", league_type="rescue")
+    url = reverse(
+        "documents:settings",
+        kwargs={"slug": tournament.slug, "abbrev": rescue.abbrev, "pk": item_pk(league, "tdp")},
+    )
+    assert client.get(url).status_code == 404
+
+
+def test_file_hand_in_follows_the_configured_formats_and_size(league):
+    config, _ = seed_item(league, "poster")
+
+    def check(name, content_type, size=10, **kwargs):
+        upload = SimpleUploadedFile(name, b"x" * size, content_type=content_type)
+        form = DocumentFileUploadForm(files={"file": upload}, question_type="file", **kwargs)
+        return form.is_valid()
+
+    kwargs = {"formats": config.file_formats, "max_mb": config.max_file_mb}
+    assert check("poster.pdf", "application/pdf", **kwargs)
+    assert check("poster.png", "image/png", **kwargs)
+    assert check("poster.jpeg", "image/jpeg", **kwargs)
+    assert not check("poster.gif", "image/gif", **kwargs)
+    assert not check("poster.pdf", "image/png", **kwargs)  # extension and type must agree
+    assert not check(
+        "poster.pdf", "application/pdf", size=2 * 1024 * 1024, formats=["pdf"], max_mb=1
+    )
+    assert not check("poster.png", "image/png", formats=["pdf"], max_mb=None)
+
+
+def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, league):
+    """P-M1: the settings page edits the existing row; a new name must be unique."""
+    config, _ = seed_item(league, "tdp")
+    seed_item(league, "poster")
+    url = _config_url(league, "tdp")
+    data = {
+        "name": "Paper",
+        "requirement": "required",
+        "hand_in": "form",
+        "formats": "",
+        "late_policy": "accept_late",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(config.blocks),
+        "blocks_editor": "json",
+        "counts_toward_ranking": "on",
+        "ranking_points": "7",
+        "scoring_max_points": "7",
+        "scoring_bonus_points": "2",
+    }
+    assert client.post(url, data).status_code == 302
+    config.refresh_from_db()
+    assert config.name == "Paper" and Document.objects.filter(league=league).count() == 2
+    assert client.post(url, {**data, "name": "poster"}).status_code == 400

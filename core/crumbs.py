@@ -6,11 +6,16 @@ below that (``{% block topbar_crumbs_extra %}``), so no page repeats a crumb.
 """
 
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from django.urls import reverse
 
 from core.models import League
-from core.sports import SPORTS_BY_KEY, page_sport, stage_url
+from core.sports import DOCUMENTS_TAB_VIEWS, SPORTS_BY_KEY, page_sport, stage_url
+
+# Views that are the page of the sidebar item the trail ends at, though the item links elsewhere:
+# a Documents tab is the Documents page.
+_ITEM_PAGES = DOCUMENTS_TAB_VIEWS
 
 
 @dataclass(frozen=True)
@@ -50,21 +55,24 @@ def trail(match, section, path, league) -> list[Crumb]:
     view_name = getattr(match, "view_name", None) or ""
     sport = SPORTS_BY_KEY.get(page_sport(league, section.key if section else None))
     crumbs = []
+    tool = None
     if sport is not None and sport.landing:
         crumbs.append(Crumb(sport.label, sport.url(slug)))
-        tool = next((t for t in sport.tools if t.owns(view_name)), None)
+        tool = next((t for t in sport.tools if t.owns(view_name, sport.key, sport.key)), None)
         if tool is not None:
             crumbs.append(Crumb(tool.label, tool.url(slug)))
     elif section is not None:
         url = reverse(section.landing, kwargs={"slug": slug}) if section.landing else None
         crumbs.append(Crumb(section.label, url))
-    if league is not None:
+    # A shared tool's pages (Documents) are not in a league: the tool is the sidebar item,
+    # whatever league they open.
+    if league is not None and not (tool and tool.query):
         kwargs = {"slug": slug, "abbrev": league.abbrev}
         crumbs.append(Crumb(league.abbrev, reverse("tournament:league_detail", kwargs=kwargs)))
         in_stage = "stages/<int:pk>" in (getattr(match, "route", None) or "")
         if in_stage and (stage := _stage_crumb(slug, league, match.kwargs.get("pk"))):
             crumbs.append(stage)
     # The page itself is the last crumb: shown, not linked.
-    if crumbs and crumbs[-1].url == path:
+    if crumbs and (view_name in _ITEM_PAGES or urlsplit(crumbs[-1].url or "").path == path):
         crumbs[-1] = Crumb(crumbs[-1].label, None)
     return crumbs

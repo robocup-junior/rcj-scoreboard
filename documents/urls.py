@@ -1,0 +1,74 @@
+"""Tournament-scoped Documents URLs.
+
+Mounted under ``/t/<slug:slug>/``: one set of pages for every sport. The site template library sits
+beside them, without a tournament.
+"""
+
+from django.urls import include, path
+
+from documents import answer_images, hub, items, type_views
+
+# A league's documents are addressed by pk under the league (``leagues/<abbrev>/documents/<pk>/``).
+documents_urls = [
+    path("documents/", hub.DocumentsHubView.as_view(), name="hub"),
+    path("documents/import-teams/", items.ImportTeamsView.as_view(), name="import_teams"),
+    path(
+        "documents/types/",
+        type_views.TournamentTypesView.as_view(),
+        name="tournament_types",
+    ),
+    path(
+        "documents/types/<int:pk>/",
+        type_views.TournamentTypeEditView.as_view(),
+        name="tournament_type_edit",
+    ),
+    path(
+        "documents/types/<int:pk>/update/",
+        type_views.TournamentTypeUpdateView.as_view(),
+        name="tournament_type_update",
+    ),
+    path(
+        "documents/images/<str:key>/",
+        answer_images.AnswerImageView.as_view(),
+        name="answer_image",
+    ),
+    path("documents/<int:pk>/results/", items.ItemResultsView.as_view(), name="results"),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/",
+        items.ItemSettingsView.as_view(),
+        name="settings",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/files/",
+        items.ItemFilesView.as_view(),
+        name="files",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/delete/",
+        items.ItemDeleteView.as_view(),
+        name="delete",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/reset/",
+        items.ItemResetView.as_view(),
+        name="reset",
+    ),
+    path(
+        "leagues/<str:abbrev>/documents/<int:pk>/teams/",
+        hub.DocumentTeamsView.as_view(),
+        name="teams",
+    ),
+]
+
+#: The site template library: no tournament in the URL, superusers only.
+site_urls = [
+    path("document-types/", type_views.SiteTypesView.as_view(), name="types"),
+    path("document-types/export/", type_views.SiteTypesExportView.as_view(), name="types_export"),
+    path("document-types/<int:pk>/", type_views.SiteTypeEditView.as_view(), name="type_edit"),
+]
+
+#: Namespace -> patterns, mounted at the site root (``rcj_scoreboard.urls``): the tournament
+#: pages under ``/t/<slug>/``, the site library beside them.
+NAMESPACES = {
+    "documents": [path("t/<slug:slug>/", include(documents_urls)), *site_urls],
+}

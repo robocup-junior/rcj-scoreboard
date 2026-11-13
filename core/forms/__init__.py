@@ -8,6 +8,9 @@ from core.concurrency import TokenFormMixin as TokenFormMixin
 from core.regions import canonical_timezone, region_choices, timezone_regions
 from core.scopes import can_create_tournament_in_region
 
+#: The image file types a picture upload accepts.
+PICTURE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
+
 TIMEZONE_CHOICES = sorted((tz, tz) for tz in zoneinfo.available_timezones())
 
 

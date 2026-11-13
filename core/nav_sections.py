@@ -24,6 +24,7 @@ _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _VOLUNTEER_REQUEST = Section("volunteer_request", "Volunteer", None)
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
+_DOCUMENTS = Section("documents", "Documents", "documents:hub")
 _STAFF = Section("staff", "Volunteer Accounts", "tournament:staff_roles")
 _MAIL = Section("mail", "Messages", "tournament:mail_outgoing")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
@@ -79,10 +80,19 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
 )
 
 
-def resolve_section(view_name: str | None) -> Section | None:
+# Pages every sport shares: they follow the sport (``?sport=`` or the page's league); without one
+# they belong to the tournament-level entry.
+_SHARED: tuple[tuple[str, Section], ...] = (("documents:", _DOCUMENTS),)
+_BY_SPORT = {"rescue": _RESCUE, "soccer": _SOCCER}
+
+
+def resolve_section(view_name: str | None, sport: str | None = None) -> Section | None:
     if not view_name:
         return None
     if view_name in _EXACT:
         return _EXACT[view_name]
+    for prefix, section in _SHARED:
+        if view_name.startswith(prefix):
+            return _BY_SPORT.get(sport, section)
     matching = [(p, s) for p, s in _PREFIXES if view_name.startswith(p)]
     return max(matching, key=lambda pair: len(pair[0]))[1] if matching else None

@@ -13,6 +13,14 @@ from django.urls import reverse
 from core.models import League, Stage
 from core.roles import Cap
 
+# The tab bar of the Documents area: (key, label, view name), in tab order. A tab is one view of
+# the Documents page, not a page below it, so the topbar trail ends at Documents on every one.
+DOCUMENTS_TABS = (
+    ("items", "Documents", "documents:hub"),
+    ("types", "Templates", "documents:tournament_types"),
+)
+DOCUMENTS_TAB_VIEWS = frozenset(name for _, _, name in DOCUMENTS_TABS)
+
 
 @dataclass(frozen=True)
 class Tool:
@@ -23,12 +31,15 @@ class Tool:
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
     cap: Cap | None = None  # None: everyone who can see the tournament
     filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
+    query: str = ""  # appended to the link, for a page several sports share ("?sport=soccer")
 
     def url(self, slug: str) -> str:
-        return reverse(self.url_name, kwargs={"slug": slug})
+        return reverse(self.url_name, kwargs={"slug": slug}) + self.query
 
-    def owns(self, view_name: str) -> bool:
-        return view_name.startswith(self.prefixes)
+    def owns(self, view_name: str, page_sport: str | None = None, sport: str | None = None) -> bool:
+        """Whether the page is under the tool. A tool with a ``query`` is a page several sports
+        share, so it also needs the page to be about ``sport`` (its league or ``?sport=``)."""
+        return view_name.startswith(self.prefixes) and (not self.query or page_sport == sport)
 
 
 @dataclass(frozen=True)
@@ -45,6 +56,21 @@ class Sport:
 
     def url(self, slug: str) -> str | None:
         return reverse(self.landing, kwargs={"slug": slug}) if self.landing else None
+
+
+def _document_tools(sport: str) -> tuple[Tool, ...]:
+    """Documents: one page for every sport, opened for this sport."""
+    return (
+        Tool(
+            "Documents",
+            "📄",
+            "Documents, templates and their settings per league.",
+            "documents:hub",
+            ("documents:",),
+            Cap.DOCS_CONFIGURE,
+            query=f"?sport={sport}",
+        ),
+    )
 
 
 def _inspection() -> Tool:
@@ -95,10 +121,11 @@ SPORTS: tuple[Sport, ...] = (
                 Cap.LEAGUE_CONFIGURE,
             ),
             _inspection(),
+            *_document_tools(League.Type.RESCUE),
             _volunteers(League.Type.RESCUE),
         ),
     ),
-    Sport(League.Type.ONSTAGE, "◇", None, frozenset()),
+    Sport(League.Type.ONSTAGE, "◇", None, frozenset(), _document_tools(League.Type.ONSTAGE)),
     Sport(
         League.Type.SOCCER,
         "○",
@@ -137,6 +164,7 @@ SPORTS: tuple[Sport, ...] = (
                 ("soccer:inspection_module",),
                 Cap.SOCCER_INSPECT,
             ),
+            *_document_tools(League.Type.SOCCER),
             _volunteers(League.Type.SOCCER),
         ),
     ),
@@ -172,7 +200,9 @@ class ToolLink:
     filter_key: str | None = None
 
 
-def tool_links(sport: Sport, caps, *, slug: str, view_name: str = "") -> list[ToolLink]:
+def tool_links(
+    sport: Sport, caps, *, slug: str, view_name: str = "", page_sport: str | None = None
+) -> list[ToolLink]:
     """The sport's tools the caller may open, linked for this tournament."""
     return [
         ToolLink(
@@ -180,7 +210,7 @@ def tool_links(sport: Sport, caps, *, slug: str, view_name: str = "") -> list[To
             tool.icon,
             tool.description,
             tool.url(slug),
-            tool.owns(view_name),
+            tool.owns(view_name, page_sport, sport.key),
             tool.filter_key,
         )
         for tool in sport.tools
@@ -216,8 +246,9 @@ def link_stages(slug: str, league, league_caps) -> None:
         stage.nav_url = stage_url(slug, league, stage, league_caps)
 
 
-# A stage's own pages: either one marks the stage's sidebar link, whichever it points to.
-_STAGE_PAGES = frozenset({"rescue:stage", "soccer:stage_progress", "soccer:stage_standings"})
+# A stage's own pages: either one marks the stage's sidebar link (and ends its topbar crumb),
+# whichever it points to.
+STAGE_PAGES = frozenset({"rescue:stage", "soccer:stage_progress", "soccer:stage_standings"})
 
 
 @dataclass(frozen=True)
@@ -231,15 +262,25 @@ class NavSport:
 
 
 def sport_tree(
-    leagues, *, slug, view_name, section_key, current_league, stage_pk, caps_for, order=()
+    leagues,
+    *,
+    slug,
+    view_name,
+    section_key,
+    current_league,
+    stage_pk,
+    caps_for,
+    order=(),
+    sport_filter=None,
 ) -> list[NavSport]:
     """The sidebar groups for ``leagues`` (ordered, with ``nav_stages`` and ``nav_caps``).
 
     Only sports with a league get a group, in the user's ``order``. ``current_league`` is
-    the page's league (one of ``leagues``, or None). Sets ``league.nav_current`` and each
+    the page's league (one of ``leagues``, or None); ``sport_filter`` is the page's ``?sport=``. Sets ``league.nav_current`` and each
     stage's ``nav_url`` and ``nav_active``; runs no queries.
     """
     view_name = view_name or ""
+    page_sport = current_league.league_type if current_league is not None else sport_filter
     groups = []
     for sport in ordered_sports(order):
         members = [league for league in leagues if league.league_type == sport.key]
@@ -248,10 +289,18 @@ def sport_tree(
         for league in members:
             league.nav_current = league is current_league
             link_stages(slug, league, league.nav_caps)
-            on_stage_page = league.nav_current and view_name in _STAGE_PAGES
+            on_stage_page = league.nav_current and view_name in STAGE_PAGES
             for stage in league.nav_stages:
                 stage.nav_active = on_stage_page and stage.pk == stage_pk
-        tools = tool_links(sport, caps_for(sport.key), slug=slug, view_name=view_name)
+        # A page of a shared app (documents) marks only its own league's sport.
+        own_page = current_league is None or current_league.league_type == sport.key
+        tools = tool_links(
+            sport,
+            caps_for(sport.key),
+            slug=slug,
+            view_name=view_name if own_page else "",
+            page_sport=page_sport,
+        )
         active = view_name == sport.landing
         groups.append(
             NavSport(

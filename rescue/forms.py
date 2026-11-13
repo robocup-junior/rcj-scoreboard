@@ -4,10 +4,10 @@ import json
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.utils import timezone
 
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
-from core.models import Stage, Team, tournament_tz
+from core.forms.datetime import localize_datetime_fields
+from core.models import Stage, Team
 from core.widgets import PickList
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
@@ -32,49 +32,6 @@ from rescue.models import (
     RescueRun,
 )
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
-
-PICTURE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
-
-#: ``datetime-local`` widgets post ``2026-07-01T23:59``; the other two are
-#: accepted for hand-written/CSV-style input.
-DATETIME_LOCAL_INPUT_FORMATS = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"]
-
-
-class TournamentDateTimeField(forms.DateTimeField):
-    """A ``datetime-local`` field read and shown in ``self.tz`` instead of
-    the process-wide ``TIME_ZONE`` (UTC). Scoped to this field so no global
-    timezone activation is needed (that would also shift soccer pages)."""
-
-    def __init__(self, *, tz, **kwargs):
-        self.tz = tz
-        super().__init__(**kwargs)
-
-    def to_python(self, value):
-        with timezone.override(self.tz):
-            return super().to_python(value)
-
-    def prepare_value(self, value):
-        with timezone.override(self.tz):
-            return super().prepare_value(value)
-
-
-def localize_datetime_fields(form, tournament, *names):
-    """Swap each named ``DateTimeField`` of ``form`` for a
-    ``TournamentDateTimeField`` in the tournament's timezone (parsing posted
-    values and showing initial values there), rendered as a
-    ``datetime-local`` input, and label it with the zone."""
-    tz = tournament_tz(tournament)
-    for name in names:
-        old = form.fields[name]
-        form.fields[name] = TournamentDateTimeField(
-            tz=tz,
-            required=old.required,
-            label=old.label,
-            initial=old.initial,
-            widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-            input_formats=DATETIME_LOCAL_INPUT_FORMATS,
-            help_text=f"Time zone: {tz.key}.",
-        )
 
 
 class RescueStageForm(forms.ModelForm):

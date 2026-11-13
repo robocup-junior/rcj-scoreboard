@@ -1,0 +1,98 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">{{ config.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}{{ config.name }} &middot; {{ league.abbrev }}{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{{ teams_url }}">Team access</a>
+  <a class="btn btn-outline-secondary" href="{{ hub_url }}">Documents hub</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% include "documents/_tabs.html" with tabs_mode="panels" %}
+{% include "_error_summary.html" with summary_errors=rubric_errors %}
+{{ builder_blocks|json_script:"blocks-data" }}
+
+{% if read_only %}<p class="muted">This tournament is archived, so the config is read-only.</p>{% endif %}
+{% if results_url %}
+<div class="panel mb-3">
+  <div class="panel-body d-flex flex-wrap gap-2 align-items-center">
+    <a class="btn btn-outline-secondary" href="{{ results_url }}">Results (hosts only)</a>
+  </div>
+</div>
+{% endif %}
+<div class="panel mb-3">
+  <div class="panel-head">
+    <div class="panel-title">Settings</div>
+  </div>
+  <div class="panel-body">
+    <form method="post" id="document-config-form"{% if picker_url %} data-cabinet-picker-url="{{ picker_url }}"{% endif %} novalidate>
+      {% csrf_token %}
+        <div data-tab-general{% if tab != "general" %} hidden{% endif %}>
+        {% for field in form_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "documents/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
+        </div>
+
+      {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
+      {# Set on submit by document_builder.js: "json" when saved from the raw editor. #}
+      <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
+      <div data-tab-blocks{% if tab != "blocks" %} hidden{% endif %}>
+      {% include "documents/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" import_teams_url=import_teams_url %}
+      </div>
+
+      <div data-tab-rubric{% if tab != "rubric" %} hidden{% endif %}>
+      {% include "documents/_review_builder.html" %}
+      </div>
+
+      {% if not read_only %}
+      <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+        <button type="submit" class="btn btn-primary">Save</button>
+        {% if type_name %}
+        <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-general" data-update-tab="general"{% if tab != "general" %} hidden{% endif %}>Update general from template</button>
+        <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-blocks" data-update-tab="blocks"{% if tab != "blocks" %} hidden{% endif %}>Update blocks from template</button>
+        <button type="button" class="btn btn-outline-secondary" data-open-dialog="update-rubric" data-update-tab="rubric"{% if tab != "rubric" %} hidden{% endif %}>Update rubric from template</button>
+        {% endif %}
+        <a class="btn btn-outline-danger" href="{{ delete_url }}">Delete this document</a>
+      </div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+{% if not read_only and type_name %}
+  {% for part, title in update_parts %}
+  <dialog id="update-{{ part }}" aria-labelledby="update-{{ part }}-title">
+    <form method="post" class="p-3">{% csrf_token %}
+      <input type="hidden" name="action" value="update_from_template">
+      <input type="hidden" name="part" value="{{ part }}">
+      <h2 class="h5" id="update-{{ part }}-title">Update the {{ title }} of {{ config.name }} from {{ type_name }}?</h2>
+      <div class="alert alert-danger">
+        {% include "documents/_update_replaces.html" with in_editor=True %}
+      </div>
+      <button type="submit" class="btn btn-danger">Update {{ part }} from template</button>
+      <button type="button" class="btn btn-outline-secondary" data-close-dialog>Cancel</button>
+    </form>
+  </dialog>
+  {% endfor %}
+  <script>
+    document.querySelectorAll("[data-open-dialog]").forEach(function (b) {
+      b.addEventListener("click", function () { document.getElementById(b.dataset.openDialog).showModal(); });
+    });
+    document.querySelectorAll("[data-close-dialog]").forEach(function (b) {
+      b.addEventListener("click", function () { b.closest("dialog").close(); });
+    });
+  </script>
+{% endif %}
+
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/quill.min.js' %}"></script>
+<script src="{% static 'js/cabinet_picker.js' %}"></script>
+<script src="{% static 'js/rich_text_editor.js' %}"></script>
+<script src="{% static 'js/team_import.js' %}"></script>
+<script src="{% static 'js/document_builder.js' %}"></script>
+<script src="{% static 'js/review_builder.js' %}"></script>
+<script src="{% static 'js/editor_tabs.js' %}"></script>
+{% endblock %}

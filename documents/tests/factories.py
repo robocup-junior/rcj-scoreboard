@@ -152,6 +152,97 @@ class SurveyFileAnswerFactory(factory.django.DjangoModelFactory):
     file = factory.django.FileField(filename="upload.pdf", data=b"%PDF-1.4 fake")
 
 
+SITE_TYPE_NAMES = {
+    "tdp": "Team description paper",
+    "poster": "Poster",
+    "video": "Short-form video",
+    "journal": "Engineering journal",
+    "community_award": "Community award vote",
+}
+#: What a standard document used to be worth in points; seed_standard turns them into weights.
+STANDARD_POINTS = {"tdp": 7, "poster": 5, "video": 1}
+
+
+def ensure_site_library():
+    """The site library, loaded from the bundled file when it is empty (the migrations seed
+    nothing, and a transactional test flushes every table)."""
+    from documents.library import import_bundled
+    from documents.models import DocumentType
+
+    if not DocumentType.objects.filter(tournament__isnull=True).exists():
+        import_bundled()
+
+
+def tournament_type(tournament, key):
+    """The tournament's copy of the site type ``key`` (made on first use)."""
+    from documents.models import DocumentType
+    from documents.types import copy_to_tournament
+
+    name = SITE_TYPE_NAMES[key]
+    existing = DocumentType.objects.filter(tournament=tournament, name=name).first()
+    if existing:
+        return existing
+    ensure_site_library()
+    site = DocumentType.objects.get(tournament__isnull=True, name=name)
+    return copy_to_tournament([site], tournament)[0]
+
+
+def item_pk(league, key):
+    """The pk of the league's document made from the site type ``key`` (the URLs are by pk)."""
+    from documents.models import Document
+
+    return Document.objects.get(league=league, type__name=SITE_TYPE_NAMES[key]).pk
+
+
+def seed_item(league, key, tournament=None, deadline=None):
+    """``(document, created)``: the league's document of the type ``key``, added when it has
+    none."""
+    from documents.models import Document
+    from documents.types import add_document
+
+    tournament = tournament or league.tournament
+    existing = Document.objects.filter(league=league, type__name=SITE_TYPE_NAMES[key]).first()
+    if existing is not None:
+        return existing, False
+    return add_document(league, tournament_type(tournament, key), deadline=deadline), True
+
+
+def seed_standard(league):
+    """The standard soccer documents (TDP, poster, video, journal) in ``league``, with the
+    weights of their points share. Returns how many were created."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    from documents.models import Document
+
+    created = sum(seed_item(league, key)[1] for key in ("tdp", "poster", "video", "journal"))
+    counting = [
+        d
+        for d in Document.objects.filter(league=league, counts_toward_ranking=True).order_by(
+            "order", "id"
+        )
+        if not d.is_unscored
+    ]
+    points = {d.pk: STANDARD_POINTS[_key_of(d)] for d in counting}
+    total = sum(points.values())
+    given = Decimal(0)
+    for index, d in enumerate(counting):
+        last = index == len(counting) - 1
+        d.ranking_weight = (
+            Decimal(100) - given
+            if last
+            else (Decimal(points[d.pk]) / total * 100).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        )
+        given += d.ranking_weight
+        d.save(update_fields=["ranking_weight"])
+    return created
+
+
+def _key_of(document):
+    return next(k for k, name in SITE_TYPE_NAMES.items() if name == document.type.name)
+
+
 def first_document(league):
     """The league's (first) document, for tests that talk about "the document"."""
     from documents.models import Document

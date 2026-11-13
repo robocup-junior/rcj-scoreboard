@@ -1,0 +1,467 @@
+"""Forms for documents: the editor, a team's access row, the Cabinet picker upload and templates."""
+
+import json
+
+from django import forms
+
+from core.forms import PICTURE_EXTENSIONS
+from core.forms.datetime import localize_datetime_fields
+from core.models import League, tournament_tz
+from core.richtext import sanitize_host_html
+from documents.deadlines import AOE_VALUE, zone_groups, zone_regions, zone_tz
+from documents.models import (
+    DOCUMENT_FILE_QUESTION_TYPES,
+    Document,
+    DocumentType,
+    Submission,
+    validate_blocks_shape,
+)
+from documents.types import default_blocks
+
+
+class CabinetFileUploadForm(forms.Form):
+    """Upload one file into a Cabinet folder (league- or team-scoped).
+
+    A plain Form, not a ModelForm: the target folder (league vs team) is
+    resolved by the view from the URL, not from form data -- there is
+    nothing here to bind directly to a ``CabinetFile`` instance. See
+    ``documents/cabinet.py``.
+    """
+
+    #: Cabinet is a general file drop (contracts, forms, media handouts), so
+    #: it has no per-type limits. 100MB is a deliberate cap: generous enough
+    #: for PDFs/zips/photos while still bounding a single upload's
+    #: storage/memory footprint on shared hosting.
+    MAX_FILE_BYTES = 100 * 1024 * 1024
+
+    file = forms.FileField()
+
+    def clean_file(self):
+        upload = self.cleaned_data["file"]
+        if upload.size > self.MAX_FILE_BYTES:
+            raise forms.ValidationError(
+                f"File is too large (max {self.MAX_FILE_BYTES // (1024 * 1024)} MB)."
+            )
+        return upload
+
+
+def _question_shape(blocks):
+    """What the host can have changed in the team-facing questions: titles, ids, types and
+    the required flag. The visual builder adds keys the catalogue questions lack (block
+    weight, description, max length), so a plain ``==`` never matched after a visual save
+    and a hand-in mode change kept the old mode's questions (V4-2)."""
+    return [
+        (
+            block.get("block_id"),
+            block.get("title") or "",
+            [
+                (q.get("question_id"), q.get("type"), q.get("title") or "", bool(q.get("required")))
+                for q in block.get("questions") or []
+            ],
+        )
+        for block in blocks or []
+    ]
+
+
+#: Pre-filled in the file-formats box when a material has none, so a file hand-in saves
+#: without the host having to know the names.
+DEFAULT_FILE_FORMATS = ("pdf", "png", "jpg", "webp", "mp4", "zip")
+
+
+def name_taken(league, name, *, exclude_pk=None):
+    """Whether ``league`` already has a document called ``name`` (any case)."""
+    qs = Document.objects.filter(league=league, name__iexact=name)
+    return qs.exclude(pk=exclude_pk).exists() if exclude_pk else qs.exists()
+
+
+class DocumentForm(forms.ModelForm):
+    """Host-facing settings of one document: what teams see, how it is handed in, its deadline,
+    scoring and question tree. ``blocks_json`` is the question tree: the visual builder
+    (``static/js/document_builder.js``) fills it, or the host edits the raw JSON; either path is
+    checked by ``validate_blocks_shape``."""
+
+    blocks_json = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 20, "class": "font-monospace", "spellcheck": "false"}),
+        label="Blocks (JSON)",
+        help_text=(
+            'A JSON array of blocks: [{"block_id": "...", "title": "...", '
+            '"questions": [{"question_id": "...", "type": "input|select|scale|'
+            'picture|movie|pdf|zip|explanationOnly", "title": "...", "required": true, '
+            "...}]}]. Mint a unique string id for every block_id/question_id yourself "
+            "(e.g. a UUID) -- these ids are how team answers and uploaded files are addressed. "
+            "Only used directly when editing via the raw-JSON fallback; the visual builder "
+            "mints ids automatically."
+        ),
+    )
+
+    deadline_zone = forms.ChoiceField(
+        label="Deadline zone",
+        required=False,
+        choices=[(AOE_VALUE, "Anywhere on Earth (UTC-12)")],
+        initial="aoe",
+        help_text=(
+            "The deadline is read in this zone. Anywhere on Earth is the last place where the "
+            "day ends: 23:59 there is met by every team while it is still that day somewhere."
+        ),
+    )
+    description = forms.CharField(
+        required=False,
+        label="Description",
+        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1", "data-cabinet-picker": "1"}),
+        help_text="What teams read above the upload box. Attach a file from the Cabinet.",
+    )
+    name = forms.CharField(
+        max_length=120,
+        label="Name",
+        help_text="What teams and organizers see for this document. Unique within the league.",
+    )
+    formats = forms.CharField(
+        required=False,
+        label="File formats",
+        help_text="Comma-separated, for file hand-in. Pre-filled with the usual ones; remove any you do not want.",
+    )
+    unscored = forms.BooleanField(
+        required=False,
+        label="Unscored submission",
+        help_text=(
+            "Collected and reviewed, but gives no number and is left out of the ranking and "
+            "its total. The page only shows whether it was reviewed."
+        ),
+    )
+
+    class Meta:
+        model = Document
+        fields = [
+            "requirement",
+            "hand_in",
+            "max_file_mb",
+            "default_deadline",
+            "late_policy",
+            "late_penalty_percent",
+            "counts_toward_ranking",
+            "max_length",
+        ]
+
+    ORDER = (
+        "name",
+        "description",
+        "requirement",
+        "hand_in",
+        "formats",
+        "max_file_mb",
+        "deadline_zone",
+        "default_deadline",
+        "late_policy",
+        "late_penalty_percent",
+        "unscored",
+        "counts_toward_ranking",
+        "max_length",
+    )
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._tournament = tournament
+        self.fields["default_deadline"].required = False
+        localize_datetime_fields(self, tournament, "default_deadline")
+        if self.instance.pk and not self.is_bound:
+            self.fields["blocks_json"].initial = json.dumps(self.instance.blocks, indent=2)
+        instance = self.instance
+        self.fields["name"].initial = instance.name
+        self.fields["deadline_zone"].choices = zone_groups(tournament)
+        # A document with no deadline yet starts on AoE; one saved in the tournament zone (blank)
+        # keeps it; any other keeps the zone it was set in.
+        stored = instance.deadline_zone or tournament_tz(tournament).key
+        zone = (self.data.get("deadline_zone") if self.is_bound else None) or (
+            stored if instance.default_deadline else AOE_VALUE
+        )
+        self.fields["deadline_zone"].initial = zone
+        if zone != tournament_tz(tournament).key:
+            # Read and show the deadline field in the chosen zone instead of the tournament's.
+            tz = zone_tz(zone, tournament)
+            self.fields["default_deadline"].tournament_timezone = tz
+            label = "Anywhere on Earth (UTC-12)" if zone == AOE_VALUE else zone
+            self.fields["default_deadline"].help_text = f"Time zone: {label}."
+        self.fields["description"].initial = instance.description
+        self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
+        self.fields["unscored"].initial = instance.is_unscored
+        self.fields["counts_toward_ranking"].help_text = "Ignored while the submission is unscored."
+
+    def clean_name(self):
+        name = " ".join(self.cleaned_data["name"].split())
+        if not name:
+            raise forms.ValidationError("Give the document a name.")
+        if name_taken(self.instance.league, name, exclude_pk=self.instance.pk):
+            raise forms.ValidationError(f"This league already has a document called {name}.")
+        return name
+
+    def clean_description(self):
+        return sanitize_host_html(self.cleaned_data.get("description") or "")
+
+    def clean_formats(self):
+        formats = [f.strip().lower().lstrip(".") for f in self.cleaned_data["formats"].split(",")]
+        formats = [f for f in formats if f]
+        known = set(DocumentFileUploadForm._FORMAT_RULES)
+        unknown = [f for f in formats if f not in known]
+        if unknown:
+            raise forms.ValidationError(f"Unknown format(s): {', '.join(unknown)}.")
+        return formats
+
+    def clean(self):
+        cleaned = super().clean()
+        # An empty list used to fall back to pdf-only at upload time without saying so (V4-24).
+        if (
+            cleaned.get("hand_in") == Document.HandIn.FILE
+            and "formats" in cleaned
+            and not cleaned["formats"]
+        ):
+            self.add_error("formats", "Name at least one file format for a file hand-in.")
+        return cleaned
+
+    def clean_blocks_json(self):
+        raw = (self.cleaned_data.get("blocks_json") or "").strip() or "[]"
+        try:
+            blocks = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise forms.ValidationError(f"Invalid JSON: {exc}") from exc
+        errors = validate_blocks_shape(blocks)
+        if errors:
+            raise forms.ValidationError(errors)
+        return blocks
+
+    def clean_late_penalty_percent(self):
+        return self.cleaned_data["late_penalty_percent"] or 0
+
+    def save(self, commit=True):
+        instance = self.instance
+        previous_hand_in = (
+            Document.objects.filter(pk=instance.pk).values_list("hand_in", flat=True).first()
+        )
+        unchanged_blocks = _question_shape(self.cleaned_data["blocks_json"]) == _question_shape(
+            instance.blocks
+        )
+        instance.blocks = self.cleaned_data["blocks_json"]
+        instance.name = self.cleaned_data["name"]
+        instance.description = self.cleaned_data["description"]
+        zone = self.cleaned_data.get("deadline_zone")
+        if zone:
+            instance.deadline_zone = "" if zone == tournament_tz(self._tournament).key else zone
+        instance.file_formats = self.cleaned_data["formats"]
+        scoring = dict(instance.scoring or {})
+        scoring["unscored"] = bool(self.cleaned_data.get("unscored"))
+        instance.scoring = scoring
+        saved = super().save(commit=False)
+        if scoring["unscored"]:
+            saved.counts_toward_ranking = False
+        # A changed hand-in mode with the questions left alone swaps in that mode's questions.
+        if previous_hand_in and previous_hand_in != instance.hand_in and unchanged_blocks:
+            instance.blocks = default_blocks(instance.hand_in, instance.name)
+        if commit:
+            saved.save()
+        return saved
+
+
+class TeamDocumentForm(forms.ModelForm):
+    """Single-row host edit of one team's document-submission access
+    (the Teams tab of ``documents.hub``)."""
+
+    class Meta:
+        model = Submission
+        fields = ["enabled", "public", "deadline", "penalty_percent"]
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["deadline"].required = False
+        localize_datetime_fields(self, tournament, "deadline")
+
+
+class DocumentFileUploadForm(forms.Form):
+    """Validates one file-type document question's upload against the
+    per-type extension+size allowlist: picture <=5MB image/*, movie <=500MB video/mp4,
+    pdf <=20MB application/pdf, zip <=50MB application/zip.
+
+    Byte caps are class attributes, not a nested dict, so a test can shrink
+    one type's cap via monkeypatch without fabricating an oversized upload
+    -- mirrors ``soccer.inspection_forms.RobotPhotoForm.MAX_IMAGE_BYTES``.
+    """
+
+    MAX_PICTURE_BYTES = 5 * 1024 * 1024
+    MAX_MOVIE_BYTES = 500 * 1024 * 1024
+    MAX_PDF_BYTES = 20 * 1024 * 1024
+    MAX_ZIP_BYTES = 50 * 1024 * 1024
+
+    #: (max_bytes attr name, allowed extensions, content-type predicate).
+    _RULES = {
+        "picture": (
+            "MAX_PICTURE_BYTES",
+            PICTURE_EXTENSIONS,
+            lambda ct: ct.startswith("image/"),
+        ),
+        "movie": ("MAX_MOVIE_BYTES", {".mp4"}, lambda ct: ct == "video/mp4"),
+        "pdf": ("MAX_PDF_BYTES", {".pdf"}, lambda ct: ct == "application/pdf"),
+        "zip": (
+            "MAX_ZIP_BYTES",
+            {".zip"},
+            lambda ct: ct in ("application/zip", "application/x-zip-compressed"),
+        ),
+    }
+
+    #: ``file`` questions: extension -> content-type predicate. The config's formats pick the
+    #: extensions; each keeps its content-type check.
+    _FORMAT_RULES = {
+        "pdf": (".pdf", lambda ct: ct == "application/pdf"),
+        "png": (".png", lambda ct: ct == "image/png"),
+        "jpg": (".jpg", lambda ct: ct == "image/jpeg"),
+        "jpeg": (".jpeg", lambda ct: ct == "image/jpeg"),
+        "webp": (".webp", lambda ct: ct == "image/webp"),
+        "mp4": (".mp4", lambda ct: ct == "video/mp4"),
+        "zip": (
+            ".zip",
+            lambda ct: ct in ("application/zip", "application/x-zip-compressed"),
+        ),
+    }
+    MAX_FILE_BYTES = 20 * 1024 * 1024  # a ``file`` question without a configured size
+
+    file = forms.FileField()
+
+    def __init__(self, *args, question_type, formats=None, max_mb=None, **kwargs):
+        if question_type not in DOCUMENT_FILE_QUESTION_TYPES:
+            raise ValueError(f"Not a file question type: {question_type!r}")
+        super().__init__(*args, **kwargs)
+        self.question_type = question_type
+        self.formats = [f.lower().lstrip(".") for f in (formats or [])] or ["pdf"]
+        self.max_mb = max_mb
+
+    def _rules(self):
+        if self.question_type != "file":
+            attr, extensions, content_type_ok = self._RULES[self.question_type]
+            return getattr(self, attr), extensions, content_type_ok
+        known = [self._FORMAT_RULES[f] for f in self.formats if f in self._FORMAT_RULES]
+        # jpg and jpeg are one format to a team.
+        if any(ext in (".jpg", ".jpeg") for ext, _ in known):
+            known += [self._FORMAT_RULES["jpg"], self._FORMAT_RULES["jpeg"]]
+        extensions = {ext for ext, _ in known}
+        max_bytes = (self.max_mb * 1024 * 1024) if self.max_mb else self.MAX_FILE_BYTES
+
+        def content_type_ok(ct):
+            # The type must fit the extension the name carries, not just any allowed format.
+            name = (self._name or "").lower()
+            return any(ok(ct) for ext, ok in known if name.endswith(ext))
+
+        return max_bytes, extensions, content_type_ok
+
+    _name = ""
+
+    def clean_file(self):
+        upload = self.cleaned_data["file"]
+        self._name = upload.name
+        max_bytes, extensions, content_type_ok = self._rules()
+        if upload.size > max_bytes:
+            raise forms.ValidationError(f"File is too large (max {max_bytes // (1024 * 1024)} MB).")
+        name = (upload.name or "").lower()
+        if not any(name.endswith(ext) for ext in extensions):
+            raise forms.ValidationError(
+                f"Invalid file extension for this question (expected one of {sorted(extensions)})."
+            )
+        content_type = getattr(upload, "content_type", "") or ""
+        if not content_type_ok(content_type):
+            raise forms.ValidationError(
+                f"Invalid file type for this question (got {content_type or 'unknown'})."
+            )
+        return upload
+
+
+class _JSONField(forms.CharField):
+    """A JSON value typed into a textarea; the model's JSONField would show it as one line."""
+
+    widget = forms.Textarea(attrs={"rows": 8, "class": "form-control font-monospace"})
+
+    def __init__(self, *, empty, **kwargs):
+        self.empty = empty
+        super().__init__(required=False, **kwargs)
+
+    def prepare_value(self, value):
+        return value if isinstance(value, str) else json.dumps(value, indent=2)
+
+    def clean(self, value):
+        text = super().clean(value)
+        try:
+            return json.loads(text) if text.strip() else self.empty
+        except json.JSONDecodeError as exc:
+            raise forms.ValidationError(f"Not valid JSON: {exc}") from exc
+
+
+class DocumentTypeForm(forms.ModelForm):
+    """Edit a template of the library (site or tournament copy): the document settings page's
+    fields and block builder. The rubric is saved with it, from the editor's Rubric tab."""
+
+    formats = forms.CharField(
+        required=False,
+        label="File formats",
+        help_text="Comma separated, e.g. pdf, png. Only for file hand-ins.",
+    )
+    description = forms.CharField(
+        required=False,
+        label="Description",
+        widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1"}),
+        help_text="What teams read above the upload box.",
+    )
+    deadline_zone = forms.ChoiceField(
+        required=False,
+        label="Deadline zone",
+        choices=[
+            ("", "Not set (the tournament's zone)"),
+            (AOE_VALUE, "Anywhere on Earth (UTC-12)"),
+            *zone_regions(),
+        ],
+        help_text="The zone a document made from this template reads its deadline in.",
+    )
+    blocks = _JSONField(empty=[], label="Hand-in form (JSON)")
+
+    class Meta:
+        model = DocumentType
+        fields = [
+            "name",
+            "description",
+            "hand_in",
+            "formats",
+            "max_file_mb",
+            "requirement",
+            "counts_toward_ranking",
+            "unscored",
+            "score_mode",
+            "late_policy",
+            "late_penalty_percent",
+            "deadline_zone",
+            "audience",
+            "year",
+            "blocks",
+        ]
+
+    def __init__(self, *args, sports=None, **kwargs):
+        """``sports``: the league types the caller may file a template under (None = every one,
+        and Everyone). The list is Everyone first, then the sports in the sidebar's order."""
+        super().__init__(*args, **kwargs)
+        choices = [("", "Everyone"), *League.Type.ordered_choices()]
+        if sports is not None:
+            choices = [(value, label) for value, label in choices if value in sports]
+        self.fields["audience"].choices = choices
+        self.fields["audience"].required = False
+        if self.instance.pk and not self.is_bound:
+            self.initial["formats"] = ", ".join(self.instance.formats)
+
+    def clean_formats(self):
+        return [
+            f.strip().lower().lstrip(".")
+            for f in self.cleaned_data["formats"].split(",")
+            if f.strip()
+        ]
+
+    def clean_blocks(self):
+        errors = validate_blocks_shape(self.cleaned_data["blocks"])
+        if errors:
+            raise forms.ValidationError(errors)
+        return self.cleaned_data["blocks"]
+
+    def clean_description(self):
+        return sanitize_host_html(self.cleaned_data.get("description") or "")
