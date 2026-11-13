@@ -132,7 +132,20 @@ class ReviewQueueView(_ReviewerOrHostRequiredMixin, TemplateView):
             )
         }
         is_host = self.can_configure_docs()
-        conflicts = conflict_reasons(request.user, self.league, None)
+        # A host's confirmed assignment of this reviewer to a team lifts that team's conflict.
+        confirmed = set(
+            ReviewAssignment.objects.filter(
+                review_block__document=self.config,
+                reviewer__user=request.user,
+                conflict_confirmed=True,
+                team__isnull=False,
+            ).values_list("team_id", flat=True)
+        )
+        conflicts = {
+            team_id: reasons
+            for team_id, reasons in conflict_reasons(request.user, self.league, None).items()
+            if team_id not in confirmed
+        }
         rows = [
             {
                 "team": submission.team,
