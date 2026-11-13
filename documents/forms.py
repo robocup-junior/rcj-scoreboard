@@ -6,17 +6,48 @@ from django import forms
 
 from core.forms import PICTURE_EXTENSIONS
 from core.forms.datetime import localize_datetime_fields
-from core.models import League, tournament_tz
+from core.models import League, Team, tournament_tz
 from core.richtext import sanitize_host_html
+from core.widgets import PickList
 from documents.deadlines import AOE_VALUE, zone_groups, zone_regions, zone_tz
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
     Document,
     DocumentType,
+    Reviewer,
     Submission,
     validate_blocks_shape,
 )
 from documents.types import default_blocks
+
+
+class ReviewAssignmentForm(forms.Form):
+    """Assign reviewers to a whole document on the Reviewers tab
+    (``documents.reviewers.AssignmentActions``): every ticked reviewer for every ticked team.
+    ``team`` with none ticked means "every team in the league" (``ReviewAssignment.team``
+    nullable). Saving writes one grant per rubric section."""
+
+    reviewer = forms.ModelMultipleChoiceField(
+        queryset=Reviewer.objects.none(),
+        widget=PickList(rows=6, noun="reviewers selected"),
+        label="Reviewers",
+    )
+    team = forms.ModelMultipleChoiceField(
+        queryset=Team.objects.none(),
+        required=False,
+        widget=PickList(rows=6, noun="teams selected"),
+        label="Teams",
+        help_text="None ticked: every team.",
+    )
+
+    def __init__(self, *args, config, **kwargs):
+        super().__init__(*args, **kwargs)
+        league = config.league
+        self.fields["reviewer"].queryset = Reviewer.objects.filter(league=league).select_related(
+            "user"
+        )
+        self.fields["team"].queryset = league.teams.order_by("name")
+        self.fields["reviewer"].label_from_instance = lambda reviewer: reviewer.user.email
 
 
 class CabinetFileUploadForm(forms.Form):

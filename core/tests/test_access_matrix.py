@@ -435,6 +435,8 @@ CAPABILITIES = {
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "documents:hub": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:submissions": CapabilityRule(Cap.DOCS_CONFIGURE, None),
+    "documents:reviewers": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:import_teams": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_types": CapabilityRule(Cap.DOCS_CONFIGURE, None),
     "documents:tournament_type_edit": CapabilityRule(Cap.DOCS_CONFIGURE, None),

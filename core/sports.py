@@ -13,10 +13,17 @@ from django.urls import reverse
 from core.models import League, Stage
 from core.roles import Cap
 
+# core.saved_filters list keys of the Documents tabs (one filter per sport each).
+STATUS_LIST = "documents_status"
+STATUS_REVIEWERS_LIST = "documents_status_reviewers"
+REVIEWERS_LIST = "documents_reviewers"
+
 # The tab bar of the Documents area: (key, label, view name), in tab order. A tab is one view of
 # the Documents page, not a page below it, so the topbar trail ends at Documents on every one.
 DOCUMENTS_TABS = (
     ("items", "Documents", "documents:hub"),
+    ("submissions", "Status", "documents:submissions"),
+    ("reviewers", "Reviewers", "documents:reviewers"),
     ("types", "Templates", "documents:tournament_types"),
 )
 DOCUMENTS_TAB_VIEWS = frozenset(name for _, _, name in DOCUMENTS_TABS)
