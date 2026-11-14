@@ -9,21 +9,12 @@
   var SELECTOR = "details[data-remember-key]";
 
   function key(card) {
-    var sport = new URLSearchParams(location.search).get("sport") || "";
-    return "card:" + location.pathname + "?sport=" + sport + ":" + card.dataset.rememberKey;
-  }
-
-  function read(card) {
-    try {
-      return localStorage.getItem(key(card));
-    } catch (e) {
-      return null;
-    }
+    return window.rcj.local.key("card", card.dataset.rememberKey);
   }
 
   function apply(root) {
     (root || document).querySelectorAll(SELECTOR).forEach(function (card) {
-      var saved = read(card);
+      var saved = window.rcj.local.get(key(card));
       if (saved === "open") card.open = true;
       else if (saved === "closed") card.open = false;
     });
@@ -37,11 +28,7 @@
     if (!card || !card.matches(SELECTOR)) return;
     // The browser flips `open` after this handler.
     setTimeout(function () {
-      try {
-        localStorage.setItem(key(card), card.open ? "open" : "closed");
-      } catch (e) {
-        /* storage unavailable: the card just is not remembered */
-      }
+      window.rcj.local.set(key(card), card.open ? "open" : "closed");
     }, 0);
   });
 

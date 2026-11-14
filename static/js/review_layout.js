@@ -46,25 +46,9 @@
     return Math.max(min, Math.min(max, px));
   }
 
-  function remember(key, value) {
-    try {
-      localStorage.setItem(key, String(value));
-    } catch (e) {
-      /* storage blocked: the choice lasts for this page only */
-    }
-  }
-
-  function recall(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch (e) {
-      return null;
-    }
-  }
-
   function wireDivider(panes, divider) {
     var desktop = root.matchMedia(DESKTOP);
-    var width = parseInt(recall("review:divider"), 10);
+    var width = parseInt(root.rcj.local.get("review:divider"), 10);
     if (isNaN(width)) width = null;
 
     function bounds() {
@@ -86,7 +70,7 @@
     function set(px, save) {
       width = clampDivider(px, bounds().total);
       apply();
-      if (save) remember("review:divider", Math.round(width));
+      if (save) root.rcj.local.set("review:divider", Math.round(width));
     }
 
     function current() {
@@ -107,7 +91,7 @@
       if (!divider.hasPointerCapture(e.pointerId)) return;
       divider.releasePointerCapture(e.pointerId);
       panes.classList.remove("is-dragging");
-      if (width !== null) remember("review:divider", Math.round(width));
+      if (width !== null) root.rcj.local.set("review:divider", Math.round(width));
     }
     divider.addEventListener("pointerup", stop);
     divider.addEventListener("pointercancel", stop);
@@ -150,7 +134,7 @@
       // `instant`: the page's CSS may set scroll-behavior: smooth, which would animate the restore.
       pane(name).scrollTo({ top: saved.pane, behavior: "instant" });
       root.scrollTo({ top: saved.page, behavior: "instant" });
-      if (save) remember("review:tab", name);
+      if (save) root.rcj.local.set("review:tab", name);
     }
 
     tabs.forEach(function (tab, i) {
@@ -163,7 +147,7 @@
         show(tabs[to].dataset.tab, true);
       });
     });
-    var last = recall("review:tab");
+    var last = root.rcj.local.get("review:tab");
     show(last === "scores" ? "scores" : "document", false);
   }
 
