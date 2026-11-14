@@ -414,8 +414,16 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
     def get(self, request, *args, **kwargs):
         today = tournament_today(self.tournament)
         view_date = _requested_date(request, today)
-        if request.GET.get("compare") or view_date != today:
-            return self._render_readonly(view_date, today)
+        compare = request.GET.get("compare") or ""
+        if compare or view_date != today:
+            # A match record compared: "New inspection" stays on that match.
+            compared = (
+                self.robot.inspections.filter(pk=int(compare)).first()
+                if re.fullmatch("[0-9]{1,18}", compare)
+                else None
+            )
+            match = compared.for_match if compared is not None else None
+            return self._render_readonly(view_date, today, match=match)
         match, error = self.requested_match(request.GET.get("match"))
         if not error and not request.GET.get("new") and self.day_inspection(view_date, match):
             # A recorded inspection is shown, never re-opened as a form; "New inspection"
