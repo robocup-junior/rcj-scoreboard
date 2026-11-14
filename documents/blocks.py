@@ -1,6 +1,7 @@
 """Helpers for a document's question tree (``Document.blocks``) that the editors, the team form
 and the results page share."""
 
+import json
 import re
 
 #: How the description editor writes an attached Cabinet file: a relative placeholder path that
@@ -21,6 +22,14 @@ def choice_labels(question, answer):
     return [labels.get(k, k) for k in choice_keys(answer)]
 
 
+def is_empty_answer(value) -> bool:
+    """Whether a stored answer says nothing: missing, ``None``, blank or whitespace-only text,
+    ``[]`` or ``{}``. A scale answer of 0 is an answer."""
+    if isinstance(value, str):
+        value = value.strip()
+    return value in (None, "", [], {})
+
+
 def builder_can_load(blocks):
     """Whether ``document_builder.js`` can seed from ``blocks``.
 
@@ -38,6 +47,38 @@ def builder_can_load(blocks):
         and all(isinstance(question, dict) for question in block["questions"])
         for block in blocks
     )
+
+
+def builder_seed(saved, form):
+    """``(builder_blocks, raw_blocks_json)`` for the block builder of a settings page.
+
+    Seed the builder from the submitted blocks on an invalid POST so a failed save does not
+    discard the host's unsaved edits. JSON the builder cannot load falls back to the saved
+    blocks: the builder would start empty, and saving that empty builder writes `[]`. The
+    submitted text then reopens in the raw JSON editor so the host can fix it instead of
+    retyping it. A save made from the raw editor (``blocks_editor=json``, set by the builder's
+    submit handler) also reopens there even when the builder could load it: the builder keeps
+    only the keys it models, so loading would silently drop any extra keys the host typed on
+    the next save."""
+    builder_blocks = saved
+    raw_blocks_json = None
+    if not form.is_bound and not builder_can_load(saved):
+        # Saved blocks the builder cannot read open in the raw editor, not as a blank builder
+        # whose next save would write ``[]`` (V4-23).
+        raw_blocks_json = json.dumps(saved, indent=2)
+    if form.is_bound:
+        raw = form.data.get("blocks_json") or ""
+        try:
+            # Parse like ``clean_blocks_json``: blank means no blocks.
+            submitted = json.loads(raw.strip() or "[]")
+        except json.JSONDecodeError:
+            submitted = None
+        from_raw_editor = form.data.get("blocks_editor") == "json"
+        if not from_raw_editor and builder_can_load(submitted):
+            builder_blocks = submitted
+        else:
+            raw_blocks_json = raw
+    return builder_blocks, raw_blocks_json
 
 
 def choice_options(question, team=None):

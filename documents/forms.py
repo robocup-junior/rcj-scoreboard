@@ -9,7 +9,14 @@ from core.forms.datetime import localize_datetime_fields
 from core.models import League, Team, tournament_tz
 from core.richtext import sanitize_host_html
 from core.widgets import PickList
-from documents.deadlines import AOE_VALUE, zone_groups, zone_regions, zone_tz
+from documents.deadlines import (
+    AOE_CHOICE,
+    AOE_VALUE,
+    stored_zone,
+    zone_groups,
+    zone_regions,
+    zone_tz,
+)
 from documents.models import (
     DOCUMENT_FILE_QUESTION_TYPES,
     Document,
@@ -98,8 +105,6 @@ def _question_shape(blocks):
 #: without the host having to know the names.
 DEFAULT_FILE_FORMATS = ("pdf", "png", "jpg", "webp", "mp4", "zip")
 
-AOE_CHOICE = (AOE_VALUE, "Anywhere on Earth (UTC-12)")
-
 #: The editor's fields in order up to the deadline zone and after the deadline: the same on a
 #: document and a template; a document puts its deadline between them, a template adds ``For``
 #: and ``Year`` at the end.
@@ -120,6 +125,16 @@ _ORDER_AFTER_DEADLINE = (
     "score_mode",
     "max_length",
 )
+
+
+def audience_choices(sports=None) -> list[tuple[str, str]]:
+    """The "For" choices of a template: Everyone first, then the sports in the sidebar's order,
+    limited to ``sports`` (None: all)."""
+    return [
+        (value, label)
+        for value, label in [("", "Everyone"), *League.Type.ordered_choices()]
+        if sports is None or value in sports
+    ]
 
 
 def name_taken(league, name, *, exclude_pk=None):
@@ -191,8 +206,8 @@ class _SettingsForm(forms.ModelForm):
         label="Blocks (JSON)",
         help_text=(
             'A JSON array of blocks: [{"block_id": "...", "title": "...", '
-            '"questions": [{"question_id": "...", "type": "input|select|scale|'
-            'picture|movie|pdf|zip|explanationOnly", "title": "...", "required": true, '
+            '"questions": [{"question_id": "...", "type": "input|select|choice|'
+            'scale|picture|movie|pdf|zip|file|url|explanationOnly", "title": "...", "required": true, '
             "...}]}]. Mint a unique string id for every block_id/question_id yourself "
             "(e.g. a UUID) -- these ids are how team answers and uploaded files are addressed. "
             "Only used directly when editing via the raw-JSON fallback; the visual builder "
@@ -340,7 +355,7 @@ class DocumentForm(_SettingsForm):
         )
         zone = self.cleaned_data.get("deadline_zone")
         if zone:
-            instance.deadline_zone = "" if zone == tournament_tz(self._tournament).key else zone
+            instance.deadline_zone = stored_zone(zone, self._tournament)
         saved = super().save(commit=False)
         # A changed hand-in mode with the questions left alone swaps in that mode's questions.
         if previous_hand_in and previous_hand_in != saved.hand_in and unchanged_blocks:
@@ -474,7 +489,7 @@ class AnswerImageUploadForm(forms.Form):
     just embedded inline in an answer rather than answering a dedicated
     ``picture``-type question."""
 
-    MAX_IMAGE_BYTES = 5 * 1024 * 1024
+    MAX_IMAGE_BYTES = DocumentFileUploadForm.MAX_PICTURE_BYTES
 
     file = forms.ImageField()
 
@@ -509,10 +524,7 @@ class DocumentTypeForm(_SettingsForm):
         """``sports``: the league types the caller may file a template under (None = every one,
         and Everyone). The list is Everyone first, then the sports in the sidebar's order."""
         super().__init__(*args, **kwargs)
-        choices = [("", "Everyone"), *League.Type.ordered_choices()]
-        if sports is not None:
-            choices = [(value, label) for value, label in choices if value in sports]
-        self.fields["audience"].choices = choices
+        self.fields["audience"].choices = audience_choices(sports)
         self.fields["audience"].required = False
         self.fields["deadline_zone"].choices = [
             ("", "Not set (the tournament's zone)"),

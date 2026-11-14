@@ -14,11 +14,11 @@ from documents import (
     items,
     portal,
     portal_api,
+    portal_views,
     ranking_view,
     review,
     reviewers,
     submissions,
-    submit,
     type_views,
 )
 
@@ -73,7 +73,7 @@ documents_urls = [
     ),
     path(
         "leagues/<str:abbrev>/documents/<int:pk>/teams/",
-        hub.DocumentTeamsView.as_view(),
+        items.DocumentTeamsView.as_view(),
         name="teams",
     ),
     path(
@@ -151,10 +151,10 @@ portal_urls = [
         portal.AutosaveSettingView.as_view(),
         name="autosave_setting",
     ),
-    path(_TEAM + "documents/<int:pk>/", submit.DocumentFormView.as_view(), name="document"),
+    path(_TEAM + "documents/<int:pk>/", portal_views.DocumentFormView.as_view(), name="document"),
     path(
         _TEAM + "documents/<int:pk>/upload-image/",
-        submit.AnswerImageUploadView.as_view(),
+        portal_api.AnswerImageUploadView.as_view(),
         name="document_upload_image",
     ),
     path(_TEAM + "documents/<int:pk>/answer/", portal_api.AnswerView.as_view(), name="answer"),

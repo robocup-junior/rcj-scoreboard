@@ -29,6 +29,8 @@ from core.roles import Cap
 from core.scopes import can
 from core.team_contacts import linked_teams
 from core.ui import tab_items
+from documents.models import Document, Submission, items_for_team
+from documents.submit import status_of
 
 _VIEW_AS_TEAM_CAPS = (Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
 
@@ -101,6 +103,15 @@ _OPEN = ("missing", "draft", "changed")
 _HANDED_IN = ("submitted", "late", "changed")
 
 
+def answer_file_url(tournament, team, config, question_id) -> str:
+    """The download of the draft file a team gave as the answer to ``question_id``."""
+    base = reverse(
+        "portal:answer_file",
+        kwargs={"slug": tournament.slug, "team_pk": team.pk, "pk": config.pk},
+    )
+    return f"{base}?question_id={question_id}"
+
+
 def _schedule_url(team):
     return reverse(
         "portal:schedule", kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk}
@@ -111,9 +122,6 @@ def document_rows(team):
     """One row per document that is on for ``team``: the config, the draft's ``status_of``, the
     deadline and where it leads. Nothing is created: a document never opened has no Submission
     yet, and reads as missing."""
-    from documents.models import Document, Submission, items_for_team
-    from documents.submit import status_of
-
     configs = list(items_for_team(team, on=True))
     drafts = {
         s.document_id: s
@@ -128,7 +136,7 @@ def document_rows(team):
         submission = drafts.get(config.pk) or Submission(team=team, document=config)
         status = status_of(submission)
         label, pill, action = _STATUS_ROWS[status["key"]]
-        deadline = submission.deadline or config.default_deadline
+        deadline = submission.effective_deadline(config)
         editable = not tournament.is_archived and submission.is_editable(config)
         overdue = bool(deadline) and deadline < now
         rows.append(

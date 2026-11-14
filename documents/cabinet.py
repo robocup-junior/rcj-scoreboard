@@ -37,7 +37,24 @@ from documents.portal import TeamPortalMixin, files_for_visitor, mark_files_seen
 from documents.scope import leagues_for
 
 
-class CabinetCapabilityMixin(CapabilityRequiredMixin):
+class FolderRules:
+    """Who may use which Cabinet folder, for any view with ``self.staff``: the one place the
+    rule lives (the Cabinet pages and the document editor's file picker both ask it)."""
+
+    def can_use_league(self, league):
+        """A league's folder (and its teams'): who holds the team-resources capability there."""
+        return Cap.TEAM_RESOURCES in self.staff.caps(league)
+
+    def can_use_everyone(self):
+        """The Everyone folder is for hosts only (MAT-12 c)."""
+        return self.staff.everything
+
+    def can_use_sport(self, sport):
+        """A sport folder: hosts and that sport's committee (MAT-13 a)."""
+        return sport in League.Type.values and Cap.TEAM_RESOURCES in self.staff.caps(sport=sport)
+
+
+class CabinetCapabilityMixin(FolderRules, CapabilityRequiredMixin):
     """Staff guard for every Cabinet view.
 
     The class-level check passes for anyone holding ``Cap.TEAM_RESOURCES`` in some
@@ -48,22 +65,11 @@ class CabinetCapabilityMixin(CapabilityRequiredMixin):
     required_caps = Cap.TEAM_RESOURCES
     capability_sport = None
 
-    def can_use_league(self, league):
-        return Cap.TEAM_RESOURCES in self.staff.caps(league)
-
     def require_folder_access(self, league):
         if not self.can_use_league(league):
             raise PermissionDenied(
                 f"You do not manage cabinet folders for {league.name} in {self.tournament.name}."
             )
-
-    def can_use_everyone(self):
-        """The Everyone folder is for hosts only (MAT-12 c)."""
-        return self.staff.everything
-
-    def can_use_sport(self, sport):
-        """A sport folder: hosts and that sport's committee (MAT-13 a)."""
-        return sport in League.Type.values and Cap.TEAM_RESOURCES in self.staff.caps(sport=sport)
 
     def require_sport_access(self, sport):
         if sport not in League.Type.values:
@@ -248,17 +254,13 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
     def _upload(self, request):
         form = CabinetFileUploadForm(request.POST, request.FILES)
         if form.is_valid():
-            upload = form.cleaned_data["file"]
-            CabinetFile.objects.create(
+            CabinetFile.from_upload(
+                form.cleaned_data["file"],
+                request.user,
                 tournament=self.tournament,
                 league=self.league,
                 team=self.team,
                 sport=self.sport,
-                file=upload,
-                original_name=upload.name,
-                content_type=upload.content_type or "",
-                size=upload.size,
-                uploaded_by=request.user,
             )
             messages.success(request, "File uploaded.")
             return self._redirect_to_folder()
@@ -317,19 +319,20 @@ class CabinetServeView(CabinetCapabilityMixin, View):
 # ---------------------------------------------------------------------------
 
 
-def _wide_folders(team):
-    """The Everyone folder and the team's sport folder of the team's tournament."""
-    return Q(tournament_id=team.league.tournament_id, league=None, team=None, sport="") | Q(
-        tournament_id=team.league.tournament_id,
-        league=None,
-        team=None,
-        sport=team.league.league_type,
+def league_scope(tournament_id, league_id, sport):
+    """The Cabinet files a league's scope can see: its league's folder, the Everyone folder and
+    ``sport``'s folder (of the tournament). A rule change (a new kind of folder) lands here."""
+    return Q(league_id=league_id) | Q(
+        tournament_id=tournament_id, league=None, team=None, sport__in=("", sport)
     )
 
 
 def team_cabinet_files(team):
     """The Cabinet files ``team`` can see: its own folder, its league's, its sport's and Everyone."""
-    return CabinetFile.objects.filter(Q(league=team.league) | Q(team=team) | _wide_folders(team))
+    league = team.league
+    return CabinetFile.objects.filter(
+        league_scope(league.tournament_id, league.pk, league.league_type) | Q(team=team)
+    )
 
 
 class TeamFilesView(TeamPortalMixin, View):

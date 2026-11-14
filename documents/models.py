@@ -39,7 +39,7 @@ DOCUMENT_QUESTION_TYPES = frozenset(
     }
 )
 #: ``file`` takes the formats and size the document allows (soccer documents);
-#: the others keep their fixed per-type rules (Rescue).
+#: the others keep their fixed per-type rules.
 DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip", "file"})
 
 #: Below this many reviewers who scored a given question, compute_document_scores
@@ -297,6 +297,19 @@ class CabinetFile(models.Model):
         ):
             raise ValidationError({"team": "Team must belong to the same tournament as the file."})
 
+    @classmethod
+    def from_upload(cls, upload, user, **folder):
+        """Store ``upload`` (an uploaded file) as ``user``'s, in the ``folder`` given as
+        ``tournament`` and one of ``league``, ``team`` or ``sport``."""
+        return cls.objects.create(
+            file=upload,
+            original_name=upload.name,
+            content_type=upload.content_type or "",
+            size=upload.size,
+            uploaded_by=user,
+            **folder,
+        )
+
 
 @receiver(post_delete, sender=CabinetFile)
 def _delete_cabinet_file(sender, instance, **kwargs):
@@ -324,7 +337,7 @@ class DocumentQuerySet(models.QuerySet):
 
 
 class Document(models.Model):
-    """One document a league's teams hand in (a poster, a safety form, Rescue's document
+    """One document a league's teams hand in (a poster, a safety form, a document
     submission): its own requirement, deadline, hand-in mode, rubric and ranking weight. A
     league has as many as its host sets up, none by default. ``blocks`` is the question tree;
     see ``validate_blocks_shape`` for its required shape.
@@ -446,7 +459,7 @@ class Document(models.Model):
     @property
     def is_unscored(self) -> bool:
         """An unscored submission (V4-16): collected and reviewed, but it gives no number and
-        does not feed the ranking. Stored in ``scoring`` so Rescue's rows are untouched."""
+        does not feed the ranking. Stored in ``scoring`` next to the other scoring settings."""
         return bool((self.scoring or {}).get("unscored"))
 
 
@@ -561,22 +574,21 @@ class Submission(models.Model):
     def __str__(self):
         return f"{self.team} document"
 
-    def is_editable(self, config, *, at=None):
-        if not self.enabled:
-            return False
-        deadline = self.deadline or config.default_deadline
-        if not deadline:
-            return True
-        if deadline >= (at or timezone.now()):
-            return True
-        # Past the deadline: soccer documents accept the hand-in and mark it late; Rescue
-        # (and a host's hard close) refuses.
-        return config.late_policy == Document.LatePolicy.ACCEPT_LATE
+    def effective_deadline(self, config):
+        """This team's deadline: its own extension, else the document's (None for none)."""
+        return self.deadline or config.default_deadline
 
     def is_late(self, config, *, at=None):
         """Whether a save at ``at`` (default now) is past this team's deadline."""
-        deadline = self.deadline or config.default_deadline
+        deadline = self.effective_deadline(config)
         return bool(deadline) and deadline < (at or timezone.now())
+
+    def is_editable(self, config, *, at=None):
+        """Whether the team may save: access is on and the deadline has not passed, or the
+        document accepts late hand-ins (marked late); a host's hard close refuses."""
+        return self.enabled and (
+            not self.is_late(config, at=at) or config.late_policy == Document.LatePolicy.ACCEPT_LATE
+        )
 
     def record_version(self, *, saved_by=None, late=False, at=None):
         """Keep the current answers and file list as a new ``SubmissionVersion`` (C-MAT-1).
@@ -886,7 +898,7 @@ class ReviewBlock(models.Model):
     league = models.ForeignKey(
         "core.League", on_delete=models.CASCADE, related_name="review_blocks"
     )
-    #: The material this rubric section belongs to (Rescue: the league's ``document`` config).
+    #: The document this rubric section belongs to.
     #: ``league`` stays for the existing lookups; ``clean()`` keeps the two in step.
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="review_blocks")
     client_key = models.CharField(max_length=64)
@@ -935,7 +947,7 @@ class ReviewQuestion(models.Model):
     required = models.BooleanField(default=True)
     #: Rubric levels, ranges of points: ``[{"points": ..., "to": ..., "description": ...}]``
     #: (``to`` is optional).
-    #: ``None`` keeps the integer scale (Rescue).
+    #: ``None`` keeps the integer scale.
     levels = models.JSONField(null=True, blank=True)
     order = models.PositiveIntegerField(default=0)
 

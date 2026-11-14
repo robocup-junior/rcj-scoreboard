@@ -18,19 +18,19 @@ from documents.models import MINIMUM_REVIEWER, Document, Review, ReviewAssignmen
 TOLERANCE = Decimal("0.01")
 
 
-def counting_documents(league) -> list[Document]:
-    """The documents of ``league`` that feed its ranking: on, scored and counting."""
+def counting_documents(league, documents=None) -> list[Document]:
+    """The documents of ``league`` that feed its ranking: on, scored and counting. ``documents``:
+    the league's documents when the caller already has them (saves the query)."""
+    if documents is None:
+        documents = Document.objects.on().filter(league=league)
     return [
         d
-        for d in Document.objects.on().filter(league=league).order_by("order", "id")
-        if d.counts_toward_ranking and not d.is_unscored
+        for d in sorted(documents, key=lambda d: (d.order, d.pk))
+        if d.is_on and d.counts_toward_ranking and not d.is_unscored
     ]
 
 
-def effective_weights(league) -> dict[int, Decimal]:
-    """``{document pk: weight in percent}`` of the league's counting documents: a lone one is
-    100, a missing weight counts 0."""
-    counting = counting_documents(league)
+def _weights_of(counting) -> dict[int, Decimal]:
     if len(counting) == 1:
         return {counting[0].pk: Decimal(100)}
     return {
@@ -38,18 +38,37 @@ def effective_weights(league) -> dict[int, Decimal]:
     }
 
 
-def weight_problems(league) -> list[str]:
+def effective_weights(league, counting=None) -> dict[int, Decimal]:
+    """``{document pk: weight in percent}`` of the league's counting documents: a lone one is
+    100, a missing weight counts 0. ``counting``: ``counting_documents(league)`` when the caller
+    already has it."""
+    return _weights_of(counting_documents(league) if counting is None else counting)
+
+
+def weights_text(total) -> str:
+    """The confirmation of weights that add up: ``Weights: 100% ✓``."""
+    return f"Weights: {total.normalize():f}% \u2713"
+
+
+def check_weights(total) -> str:
+    """The problem with weights adding up to ``total`` ("" when they add up to 100)."""
+    if abs(total - 100) > TOLERANCE:
+        return f"Weights add up to {total.normalize():f}%, must be 100%."
+    return ""
+
+
+def weight_problems(league, counting=None) -> list[str]:
     """What is wrong with the weights of ``league`` (empty: nothing). Several counting documents
-    each need a weight and the weights add up to 100."""
-    counting = counting_documents(league)
+    each need a weight and the weights add up to 100. ``counting``: as for ``effective_weights``."""
+    if counting is None:
+        counting = counting_documents(league)
     if not counting:
         return []
     problems = []
     if len(counting) > 1:
         problems += [f"{d.name} has no weight." for d in counting if d.ranking_weight is None]
-    total = sum(effective_weights(league).values(), Decimal(0))
-    if abs(total - 100) > TOLERANCE:
-        problems.append(f"Weights add up to {total.normalize():f}%, must be 100%.")
+    if message := check_weights(sum(_weights_of(counting).values(), Decimal(0))):
+        problems.append(message)
     return problems
 
 

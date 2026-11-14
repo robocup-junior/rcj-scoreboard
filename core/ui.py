@@ -6,11 +6,10 @@ from django.urls import reverse
 
 
 def tab_list(active, entries):
-    """Tab items from ``(key, label, url)`` entries; an entry without a url is left out."""
+    """Tab items from ``(key, label, url)`` entries."""
     return [
         {"key": key, "label": label, "url": url, "active": key == active}
         for key, label, url in entries
-        if url
     ]
 
 

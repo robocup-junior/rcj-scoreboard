@@ -1,29 +1,28 @@
 """The pages of one document: settings, files, delete, reset and the team import."""
 
-import json
 from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.db import transaction
-from django.db.models import Q
 from django.http import Http404, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, Team
 from core.nav import safe_next_url
 from core.roles import Cap
-from documents.blocks import CABINET_LINK_RE, builder_can_load
-from documents.forms import CabinetFileUploadForm, DocumentForm
-from documents.models import CabinetFile, Document, ReviewBlock
+from documents.blocks import CABINET_LINK_RE
+from documents.cabinet import FolderRules, league_scope
+from documents.forms import CabinetFileUploadForm, DocumentForm, TeamDocumentForm
+from documents.models import CabinetFile, Document, ReviewBlock, Submission
 from documents.rubric import PostedRubric, points_line, rubric_seed, sync_review_blocks
 from documents.scope import leagues_for
 from documents.scoring import document_max_points
-from documents.tabs import TOURNAMENT_BASE, document_tabs, editor_tab, settings_path
+from documents.tabs import TOURNAMENT_BASE, editor_context, editor_tab, save_editor, settings_path
 from documents.types import PARTS, update_from_template
 
 PART_NAMES = {"general": "general settings", "blocks": "blocks", "rubric": "rubric"}
@@ -52,10 +51,8 @@ def updated_from_template(request, config, parts=PARTS):
 def scope_files(config):
     """The Cabinet files an item can attach: its league's folder, the Everyone folder and its
     sport's folder."""
-    return CabinetFile.objects.filter(tournament_id=config.tournament_id).filter(
-        Q(league=None, team=None, sport="")
-        | Q(league_id=config.league_id)
-        | Q(league=None, team=None, sport=config.league.league_type)
+    return CabinetFile.objects.filter(
+        league_scope(config.tournament_id, config.league_id, config.league.league_type)
     )
 
 
@@ -64,38 +61,6 @@ def sync_linked_files(config):
     the item's scope count; anything else in the text stays a dead link."""
     wanted = {int(pk) for pk in CABINET_LINK_RE.findall(config.description or "")}
     config.linked_files.set(scope_files(config).filter(pk__in=wanted))
-
-
-def builder_seed(saved, form):
-    """``(builder_blocks, raw_blocks_json)`` for the block builder of a settings page.
-
-    Seed the builder from the submitted blocks on an invalid POST so a failed save does not
-    discard the host's unsaved edits. JSON the builder cannot load falls back to the saved
-    blocks: the builder would start empty, and saving that empty builder writes `[]`. The
-    submitted text then reopens in the raw JSON editor so the host can fix it instead of
-    retyping it. A save made from the raw editor (``blocks_editor=json``, set by the builder's
-    submit handler) also reopens there even when the builder could load it: the builder keeps
-    only the keys it models, so loading would silently drop any extra keys the host typed on
-    the next save."""
-    builder_blocks = saved
-    raw_blocks_json = None
-    if not form.is_bound and not builder_can_load(saved):
-        # Saved blocks the builder cannot read open in the raw editor, not as a blank builder
-        # whose next save would write ``[]`` (V4-23).
-        raw_blocks_json = json.dumps(saved, indent=2)
-    if form.is_bound:
-        raw = form.data.get("blocks_json") or ""
-        try:
-            # Parse like ``clean_blocks_json``: blank means no blocks.
-            submitted = json.loads(raw.strip() or "[]")
-        except json.JSONDecodeError:
-            submitted = None
-        from_raw_editor = form.data.get("blocks_editor") == "json"
-        if not from_raw_editor and builder_can_load(submitted):
-            builder_blocks = submitted
-        else:
-            raw_blocks_json = raw
-    return builder_blocks, raw_blocks_json
 
 
 class DocumentScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
@@ -141,12 +106,7 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
         """One save for the whole editor: settings, blocks and rubric together, or nothing."""
         form = DocumentForm(request.POST, instance=self.config, tournament=self.tournament)
         rubric = PostedRubric(request.POST)
-        if form.is_valid() and not rubric.errors:
-            with transaction.atomic():
-                saved = form.save()
-                sync_linked_files(saved)
-                if rubric.present:
-                    sync_review_blocks(saved, rubric.payload)
+        if save_editor(form, rubric, sync_review_blocks, after_form=sync_linked_files):
             messages.success(request, "Document saved.")
             return redirect(self.return_url())
         return render(request, self.template_name, self._context(form, rubric), status=400)
@@ -178,49 +138,115 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
 
     def _context(self, form, rubric=None):
         config = self.config
-        builder_blocks, raw_blocks_json = builder_seed(config.blocks, form)
-        tab = editor_tab(
-            self.request.GET.get("tab"),
+        slug = self.tournament.slug
+        return editor_context(
+            self.request,
             form=form,
-            rubric_errors=rubric.errors if rubric else (),
+            rubric=rubric,
+            saved_blocks=config.blocks,
+            rubric_seed=rubric_seed(ReviewBlock.objects.filter(document=config)),
+            points=points_line(document_max_points(config)),
+            name=config.name,
+            heading=f"{config.name} \u00b7 {self.league.abbrev}",
+            tabs_url=settings_path(self.tournament, config),
+            tabs_label="Document editor",
+            cancel_url=self.return_url(),
+            is_document=True,
+            base_template=TOURNAMENT_BASE,
+            tournament=self.tournament,
+            league=self.league,
+            config=config,
+            read_only=self.tournament.is_archived,
+            type_name=config.type.name if config.type_id else "",
+            update_parts=[(part, PART_NAMES[part]) for part in PARTS],
+            picker_url=self.item_url("files"),
+            hub_url=reverse("documents:hub", kwargs={"slug": slug})
+            + f"?sport={self.league.league_type}",
+            teams_url=self.item_url("teams"),
+            import_teams_url=reverse("documents:import_teams", kwargs={"slug": slug}),
         )
-        ctx = {
-            "is_document": True,
-            "base_template": TOURNAMENT_BASE,
-            "editor_name": config.name,
-            "heading": f"{config.name} \u00b7 {self.league.abbrev}",
-            "next_url": safe_next_url(self.request),
-            "cancel_url": self.return_url(),
-            "tab": tab,
-            "editor_tabs": document_tabs(config, self.tournament, tab),
-            "tabs_label": "Document editor",
+
+
+class DocumentTeamsView(DocumentScopedMixin, TemplateView):
+    """Every team of a league with its hand-in state for one document (enabled, public,
+    deadline, penalty), each row a single-row-edit form: the row to update is the ``team_pk``
+    POST field on this same URL (mirrors ``CabinetFolderView``'s delete-vs-upload
+    discrimination).
+
+    Searchable by team name entirely client-side (``static/js/team_access_filter.js``,
+    live on every keystroke, no server round-trip): the view always renders every team, and
+    ``?q=...`` only seeds the search box (a deep link, and the no-JS fallback)."""
+
+    template_name = "documents/teams.html"
+
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name, self._context())
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        team_pk = parse_pk(request.POST.get("team_pk"))
+        if team_pk is None:
+            raise Http404
+        team = get_object_or_404(Team, pk=team_pk, league=self.league)
+        # An unsaved stand-in until the form is valid: a rejected post creates no row.
+        document = Submission.objects.filter(team=team, document=self.config).first() or Submission(
+            team=team, document=self.config
+        )
+        form = self._row_form(team, document, data=request.POST)
+        if form.is_valid():
+            form.save()
+            messages.success(request, f"Updated document access for {team.name}.")
+            return redirect(self._list_url())
+        # Every row has the same fields, so name the team in the summary
+        # links. Relabel the cached bound fields: is_valid() already built them.
+        for bound_field in form:
+            bound_field.label = f"{team.name} \u00b7 {bound_field.label}"
+        return render(
+            request,
+            self.template_name,
+            self._context(error_team_pk=team.pk, error_form=form),
+            status=400,
+        )
+
+    def _list_url(self):
+        url = self.item_url("teams")
+        query = self.request.GET.urlencode()
+        return f"{url}?{query}" if query else url
+
+    def _row_form(self, team, document, data=None):
+        # One form per row on a single page: per-row ids keep them unique
+        # and let the "Not saved" summary link to the failing row's input.
+        form = TeamDocumentForm(
+            data, instance=document, tournament=self.tournament, auto_id=f"id_team{team.pk}_%s"
+        )
+        # HTML5 form="..." attribute lets each row's inputs live inside the
+        # <table> while submitting to a same-named empty <form> placed
+        # outside it -- valid markup for "one form per table row" without
+        # nesting <form> inside <tr>. See teams.html.
+        form_id = f"doc-row-{team.pk}"
+        for field in form.fields.values():
+            field.widget.attrs["form"] = form_id
+        return form
+
+    def _context(self, error_team_pk=None, error_form=None):
+        documents_by_team = {d.team_id: d for d in Submission.objects.filter(document=self.config)}
+        rows = []
+        for team in self.league.teams.order_by("name"):
+            document = documents_by_team.get(team.pk)
+            if error_team_pk == team.pk:
+                form = error_form
+            else:
+                form = self._row_form(team, document or Submission())
+            rows.append({"team": team, "document": document, "form": form})
+        return {
             "tournament": self.tournament,
             "league": self.league,
-            "config": config,
-            "form": form,
-            "builder_blocks": builder_blocks,
-            "read_only": self.tournament.is_archived,
-            "raw_blocks_json": raw_blocks_json,
+            "config": self.config,
+            "error_form": error_form,
+            "q": (self.request.GET.get("q") or "").strip(),
+            "rows": rows,
+            "settings_url": settings_path(self.tournament, self.config),
         }
-        ctx.update(
-            (rubric or PostedRubric({})).context(
-                rubric_seed(ReviewBlock.objects.filter(document=config)),
-                points_line(document_max_points(config)),
-            )
-        )
-        slug = self.tournament.slug
-        ctx.update(
-            {
-                "type_name": config.type.name if config.type_id else "",
-                "update_parts": [(part, PART_NAMES[part]) for part in PARTS],
-                "picker_url": self.item_url("files"),
-                "hub_url": reverse("documents:hub", kwargs={"slug": slug})
-                + f"?sport={self.league.league_type}",
-                "teams_url": self.item_url("teams"),
-                "import_teams_url": reverse("documents:import_teams", kwargs={"slug": slug}),
-            }
-        )
-        return ctx
 
 
 class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
@@ -260,18 +286,21 @@ class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
         )
 
 
-class ItemFilesView(DocumentScopedMixin, View):
+class ItemFilesView(FolderRules, DocumentScopedMixin, View):
     """The Cabinet picker behind the description editor's "Attach file": GET lists the item's
     scope (this league's folder, Everyone, the sport's folder) as JSON; POST uploads a file into
     one of those folders and returns it, so a host never has to leave the item page."""
 
     def _folders(self):
         league = self.league
-        can = Cap.TEAM_RESOURCES in self.staff.caps(league)
         return [
-            ("league", f"{league.abbrev} folder", can),
-            ("sport", f"All {League.Type(league.league_type).label} teams", can),
-            ("everyone", "Everyone", self.staff.everything),
+            ("league", f"{league.abbrev} folder", self.can_use_league(league)),
+            (
+                "sport",
+                f"All {League.Type(league.league_type).label} teams",
+                self.can_use_sport(league.league_type),
+            ),
+            ("everyone", "Everyone", self.can_use_everyone()),
         ]
 
     @staticmethod
@@ -313,15 +342,12 @@ class ItemFilesView(DocumentScopedMixin, View):
         if not form.is_valid():
             return JsonResponse({"error": " ".join(form.errors["file"])}, status=400)
         upload = form.cleaned_data["file"]
-        row = CabinetFile.objects.create(
+        row = CabinetFile.from_upload(
+            upload,
+            request.user,
             tournament=self.tournament,
             league=config.league if folder == "league" else None,
             sport=config.league.league_type if folder == "sport" else "",
-            file=upload,
-            original_name=upload.name,
-            content_type=upload.content_type or "",
-            size=upload.size,
-            uploaded_by=request.user,
         )
         return JsonResponse({"id": row.pk, "name": row.original_name, "size": row.size})
 

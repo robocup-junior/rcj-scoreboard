@@ -23,7 +23,7 @@ from core.tests.factories import (
     add_staff,
     make_rescue_league,
 )
-from documents.models import Document, Submission
+from documents.models import Document, Submission, SubmissionImage
 from documents.portal import back_label, can_view_as_team, portal_url
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
@@ -267,6 +267,24 @@ def test_an_answer_image_is_uploaded_from_the_portal_and_served_by_its_key(
     served = Client().get(image_url)  # the key is the capability: no sign-in
     assert served.status_code == 200
     b"".join(served.streaming_content)
+
+
+def test_an_answer_image_after_a_closed_deadline_is_refused_like_every_draft_write(
+    client, team, tmp_path, settings
+):
+    settings.MEDIA_ROOT = tmp_path
+    client.force_login(team_contact(team))
+    document = Document.objects.get(league=team.league)
+    document.default_deadline = timezone.now() - datetime.timedelta(days=1)
+    document.late_policy = "closed"
+    document.save()
+
+    resp = client.post(
+        _pages(team)["upload_image"], {"question_id": "q_text", "file": png_upload()}
+    )
+
+    assert resp.status_code == 409
+    assert not SubmissionImage.objects.exists()
 
 
 def test_an_archived_tournament_opens_read_only_and_writes_nothing(client, team):
