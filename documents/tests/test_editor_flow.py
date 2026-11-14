@@ -27,7 +27,7 @@ def _doc_url(tournament, league, config):
 
 
 def _data(form, **over):
-    data = {n: form.initial.get(n, "") for n in form.fields}
+    data = {n: form[n].value() for n in form.fields}
     data.update(blocks_editor="json", **over)
     return {k: ("" if v is None else v) for k, v in data.items()}
 
@@ -36,7 +36,7 @@ def _doc_post(client, url, **over):
     form = client.get(url).context["form"]
     data = _data(
         form,
-        requirement="optional", hand_in="form", formats="", late_policy="closed",
+        requirement="optional", hand_in="form", formats="", late_policy="accept_late",
         late_penalty_percent="0", blocks_json="[]",
     )  # fmt: skip
     return client.post(url, {**data, "name": "Doc", **over})
@@ -85,7 +85,7 @@ def test_tournament_template_save_goes_to_next_or_the_templates_tab(client, tour
 
     def save(url):
         form = client.get(url).context["form"]
-        return client.post(url, _data(form, blocks="[]"))
+        return client.post(url, _data(form, blocks_json="[]"))
 
     assert save(edit)["Location"] == tab
     other = reverse("documents:hub", kwargs={"slug": tournament.slug})
@@ -99,10 +99,12 @@ def test_site_template_save_goes_to_next_or_the_library(client, tournament):
     edit = reverse("documents:type_edit", kwargs={"pk": site.pk})
     library = reverse("documents:types")
     form = client.get(edit).context["form"]
-    assert client.post(edit, _data(form, blocks="[]"))["Location"] == library
+    assert client.post(edit, _data(form, blocks_json="[]"))["Location"] == library
     back = f"{library}?q=x"
     assert (
-        client.post(f"{edit}?{urlencode({'next': back})}", _data(form, blocks="[]"))["Location"]
+        client.post(f"{edit}?{urlencode({'next': back})}", _data(form, blocks_json="[]"))[
+            "Location"
+        ]
         == back
     )
 

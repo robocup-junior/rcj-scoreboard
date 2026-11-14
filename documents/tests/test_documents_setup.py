@@ -157,6 +157,7 @@ def test_any_material_can_be_switched_off_including_video(client, host, league):
         "formats": "",
         "late_policy": "closed",
         "late_penalty_percent": "0",
+        "score_mode": config.score_mode,
         "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "ranking_points": "1",
@@ -179,6 +180,7 @@ def test_changing_the_hand_in_swaps_the_questions(client, host, league):
         "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "10",
+        "score_mode": config.score_mode,
         "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "counts_toward_ranking": "on",
@@ -235,6 +237,7 @@ def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, l
         "formats": "",
         "late_policy": "accept_late",
         "late_penalty_percent": "0",
+        "score_mode": config.score_mode,
         "blocks_json": json.dumps(config.blocks),
         "blocks_editor": "json",
         "counts_toward_ranking": "on",
@@ -246,3 +249,25 @@ def test_saving_an_item_keeps_one_row_and_renames_it(client, host, tournament, l
     config.refresh_from_db()
     assert config.name == "Paper" and Document.objects.filter(league=league).count() == 2
     assert client.post(url, {**data, "name": "poster (pdf upload)"}).status_code == 400
+
+
+def test_the_score_mode_and_max_length_are_edited_on_a_document(client, host, league):
+    config, _ = seed_item(league, "poster")
+    url = _config_url(league, "poster")
+    form = client.get(url).context["form"]
+    data = {name: form[name].value() for name in form.fields}
+    data = {k: ("" if v is None else v) for k, v in data.items()}
+    data.update(score_mode="normalized", max_length="300", blocks_editor="json")
+    assert client.post(url, data).status_code == 302
+    config.refresh_from_db()
+    assert config.score_mode == "normalized" and config.max_length == 300
+
+
+def test_an_unknown_file_format_is_refused_on_a_document(client, host, league):
+    seed_item(league, "poster")
+    url = _config_url(league, "poster")
+    form = client.get(url).context["form"]
+    data = {name: form[name].value() for name in form.fields}
+    data = {k: ("" if v is None else v) for k, v in data.items()}
+    response = client.post(url, {**data, "formats": "pdf, exe", "blocks_editor": "json"})
+    assert response.status_code == 400 and "formats" in response.context["form"].errors

@@ -66,7 +66,7 @@ def sync_linked_files(config):
     config.linked_files.set(scope_files(config).filter(pk__in=wanted))
 
 
-def builder_seed(saved, form, field):
+def builder_seed(saved, form):
     """``(builder_blocks, raw_blocks_json)`` for the block builder of a settings page.
 
     Seed the builder from the submitted blocks on an invalid POST so a failed save does not
@@ -76,7 +76,7 @@ def builder_seed(saved, form, field):
     retyping it. A save made from the raw editor (``blocks_editor=json``, set by the builder's
     submit handler) also reopens there even when the builder could load it: the builder keeps
     only the keys it models, so loading would silently drop any extra keys the host typed on
-    the next save. ``field`` is the name of the posted JSON field."""
+    the next save."""
     builder_blocks = saved
     raw_blocks_json = None
     if not form.is_bound and not builder_can_load(saved):
@@ -84,7 +84,7 @@ def builder_seed(saved, form, field):
         # whose next save would write ``[]`` (V4-23).
         raw_blocks_json = json.dumps(saved, indent=2)
     if form.is_bound:
-        raw = form.data.get(field) or ""
+        raw = form.data.get("blocks_json") or ""
         try:
             # Parse like ``clean_blocks_json``: blank means no blocks.
             submitted = json.loads(raw.strip() or "[]")
@@ -178,11 +178,10 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
 
     def _context(self, form, rubric=None):
         config = self.config
-        builder_blocks, raw_blocks_json = builder_seed(config.blocks, form, "blocks_json")
+        builder_blocks, raw_blocks_json = builder_seed(config.blocks, form)
         tab = editor_tab(
             self.request.GET.get("tab"),
             form=form,
-            blocks_field="blocks_json",
             rubric_errors=rubric.errors if rubric else (),
         )
         ctx = {
@@ -190,8 +189,6 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
             "base_template": TOURNAMENT_BASE,
             "editor_name": config.name,
             "heading": f"{config.name} \u00b7 {self.league.abbrev}",
-            "blocks_field": "blocks_json",
-            "blocks_auto_id": form["blocks_json"].auto_id,
             "next_url": safe_next_url(self.request),
             "cancel_url": self.return_url(),
             "tab": tab,
@@ -221,7 +218,6 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
                 + f"?sport={self.league.league_type}",
                 "teams_url": self.item_url("teams"),
                 "import_teams_url": reverse("documents:import_teams", kwargs={"slug": slug}),
-                "form_fields": [form[name] for name in DocumentForm.ORDER],
             }
         )
         return ctx

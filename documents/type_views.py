@@ -39,7 +39,7 @@ from documents.models import Document, DocumentType
 from documents.rubric import PostedRubric, points_line
 from documents.scoring import payload_max_points
 from documents.tabs import SITE_BASE, TOURNAMENT_BASE, editor_tab, editor_tabs
-from documents.types import copy_to_tournament, default_blocks, update_from_library
+from documents.types import blank_type_fields, copy_to_tournament, update_from_library
 
 
 class _TypePages:
@@ -180,10 +180,8 @@ class _ListPage(_TypePages):
         audience = posted if posted in offered else (offered[0] if offered else "")
         created = DocumentType.objects.create(
             tournament=self.scope_tournament(),
-            name=name,
-            hand_in=Document.HandIn.FORM,
-            blocks=default_blocks(Document.HandIn.FORM, name),
             audience=audience,
+            **blank_type_fields(name),
         )
         messages.success(request, f"Created the template {created.name}.")
         return redirect(append_next(self.edit_url(created), self.list_url()))
@@ -193,32 +191,12 @@ class _ListPage(_TypePages):
 
 
 class _EditPage(_TypePages):
-    #: The settings page's fields, in its order; the deadline date and the league scope make no
-    #: sense for a template and are left out. The block builder follows them.
-    FIELDS = (
-        "name",
-        "description",
-        "hand_in",
-        "formats",
-        "max_file_mb",
-        "requirement",
-        "deadline_zone",
-        "late_policy",
-        "late_penalty_percent",
-        "unscored",
-        "counts_toward_ranking",
-        "score_mode",
-        "audience",
-        "year",
-    )
-
     def edit_page(self, request, chosen, form, status=200, rubric=None):
-        blocks, raw = builder_seed(chosen.blocks, form, "blocks")
+        blocks, raw = builder_seed(chosen.blocks, form)
         rubric = rubric or PostedRubric({})
         tab = editor_tab(
             request.GET.get("tab"),
             form=form,
-            blocks_field="blocks",
             rubric_errors=rubric.errors,
         )
         return self.page(
@@ -233,10 +211,7 @@ class _EditPage(_TypePages):
                 "tab": tab,
                 "editor_tabs": editor_tabs(self.edit_url(chosen), tab),
                 "tabs_label": "Template editor",
-                "form_fields": [form[name] for name in self.FIELDS],
                 "builder_blocks": blocks,
-                "blocks_field": "blocks",
-                "blocks_auto_id": form["blocks"].auto_id,
                 "next_url": safe_next_url(request),
                 "cancel_url": self.return_url(request),
                 "update_url": append_next(

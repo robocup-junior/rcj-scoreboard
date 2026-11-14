@@ -329,8 +329,8 @@ class Document(models.Model):
     league has as many as its host sets up, none by default. ``blocks`` is the question tree;
     see ``validate_blocks_shape`` for its required shape.
 
-    Every field defaults to what Rescue's document did (``late_policy=closed``,
-    ``score_mode=normalized``, not counted toward a ranking)."""
+    A new document starts like a new template: it accepts late hand-ins (marked late), scores in
+    absolute points and does not count toward a ranking."""
 
     class Requirement(models.TextChoices):
         REQUIRED = "required", "Required"
@@ -388,14 +388,14 @@ class Document(models.Model):
     #: Only changes how the deadline is shown and typed (P-M13').
     deadline_zone = models.CharField(max_length=64, blank=True, default="")
     late_policy = models.CharField(
-        max_length=12, choices=LatePolicy.choices, default=LatePolicy.CLOSED
+        max_length=12, choices=LatePolicy.choices, default=LatePolicy.ACCEPT_LATE
     )
     late_penalty_percent = models.PositiveSmallIntegerField(
         default=0, validators=[MaxValueValidator(100)]
     )
     counts_toward_ranking = models.BooleanField(default=False)
     score_mode = models.CharField(
-        max_length=10, choices=ScoreMode.choices, default=ScoreMode.NORMALIZED
+        max_length=10, choices=ScoreMode.choices, default=ScoreMode.ABSOLUTE
     )
     #: Per-tournament scoring settings (the unscored flag, rubric level values). The maximum
     #: points are the rubric's sum, never stored.
@@ -473,6 +473,8 @@ class DocumentType(models.Model):
     )
     formats = models.JSONField(default=list, blank=True)
     max_file_mb = models.PositiveIntegerField(null=True, blank=True)
+    #: The longest text answer a team may give, in characters; blank for no limit.
+    max_length = models.PositiveIntegerField(null=True, blank=True)
     blocks = models.JSONField(default=list)
     requirement = models.CharField(
         max_length=10, choices=Document.Requirement.choices, default=Document.Requirement.OPTIONAL

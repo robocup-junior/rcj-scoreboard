@@ -7,6 +7,7 @@ from core.models import League, StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import SITE_TYPE_NAMES, seed_item, seed_standard, tournament_type
+from documents.types import add_document
 
 pytestmark = pytest.mark.django_db
 
@@ -158,7 +159,7 @@ def test_a_document_must_have_a_name_in_the_editor(client, tournament, league):
         if v is not None
     }
     data.update(
-        requirement="optional", hand_in="form", formats="", late_policy="closed",
+        requirement="optional", hand_in="form", formats="", late_policy="accept_late",
         late_penalty_percent="0", blocks_json="[]", blocks_editor="json", name="  ",
     )  # fmt: skip
     response = client.post(url, data)
@@ -207,3 +208,55 @@ def test_rescue_committee_adds_a_document_from_an_everyone_template(client, tour
     )
     assert response.status_code == 302
     assert Document.objects.get(name="Common").league_id == rescue.pk
+
+
+def test_a_blank_document_and_a_blank_template_start_the_same(tournament, league):
+    from documents.types import blank_type_fields
+
+    document = add_document(league, name="Safety form")
+    template = DocumentType.objects.create(
+        tournament=tournament, **blank_type_fields("Safety form")
+    )
+    shared = (
+        "requirement",
+        "hand_in",
+        "max_file_mb",
+        "max_length",
+        "late_policy",
+        "late_penalty_percent",
+        "score_mode",
+        "counts_toward_ranking",
+        "deadline_zone",
+        "blocks",
+        "description",
+    )
+    assert {f: getattr(document, f) for f in shared} == {f: getattr(template, f) for f in shared}
+    assert document.file_formats == template.formats == []
+    assert document.is_unscored and template.unscored
+    assert (document.late_policy, document.score_mode) == ("accept_late", "absolute")
+
+
+def test_the_document_and_template_editors_share_their_fields(client, tournament, league):
+    _login(client, tournament)
+    config, _ = seed_item(league, "poster")
+    copy = tournament_type(tournament, "poster")
+    doc = client.get(
+        reverse(
+            "documents:settings",
+            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": config.pk},
+        )
+    ).context["form"]
+    tmpl = client.get(
+        reverse("documents:tournament_type_edit", kwargs={"slug": tournament.slug, "pk": copy.pk})
+    ).context["form"]
+    shared = [f for f in doc.ORDER if f != "default_deadline"]
+    assert [f for f in tmpl.ORDER if f not in ("audience", "year")] == shared
+    for name in shared:
+        assert (doc[name].label, doc[name].field.__class__) == (
+            tmpl[name].label,
+            tmpl[name].field.__class__,
+        )
+    assert "score_mode" in shared and "max_length" in shared
+    # The deadline is the document's, For and Year the template's.
+    assert "default_deadline" in doc.fields and "default_deadline" not in tmpl.fields
+    assert "audience" in tmpl.fields and "audience" not in doc.fields
