@@ -288,6 +288,27 @@ class TestHistoryAndCorrections:
         inspection.refresh_from_db()
         assert inspection.result == "pass"
 
+    def test_new_inspection_for_a_played_match_opens_no_form_without_the_match(
+        self, inspector_client, stage, team
+    ):
+        # "New inspection" on a match record whose match was played since: the page must not
+        # open the form without the match, where saving would replace the extra inspection.
+        first, _ = two_matches(stage, team)
+        robot = team.robots.get()
+        today = tournament_today(stage.league.tournament)
+        record = InspectionFactory(robot=robot, for_match=first, inspection_date=today)
+        extra = InspectionFactory(robot=robot, inspection_date=today, notes="the extra one")
+        self.play(first)
+        for query in ({"match": first.code}, {"new": 1, "match": first.code}):
+            resp = inspector_client.get(robot_url(team, **query))
+            page = resp.content.decode()
+            assert resp.status_code == 200
+            assert 'id="checklist-form"' not in page and 'name="result"' not in page
+            assert record in [e["inspection"] for e in resp.context["entries"]]
+        assert f"Match {first.code} is not an upcoming match." in page  # only for ?new=1
+        extra.refresh_from_db()
+        assert extra.notes == "the extra one"
+
     def test_after_the_committee_clears_a_conditional_the_panel_offers_inspect_now(
         self, host_client, stage, team
     ):
