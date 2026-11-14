@@ -166,6 +166,21 @@ def test_a_match_record_of_an_earlier_day_is_shown_on_the_matchs_read_only_page(
     assert f"new=1&amp;match={quote(match.code)}" in shown
 
 
+# clause: IN-04.ro-7
+def test_compare_on_a_match_record_keeps_new_inspection_on_that_match(
+    inspector, tournament, team, stage
+):
+    from soccer.inspection import tournament_today
+
+    match = _every_game_match(team, stage)
+    assert inspector.post(robot_url(team), {**FULL_PASS, "match": match.code}).status_code == 302
+    record = Inspection.objects.get(for_match=match)
+    today = tournament_today(tournament).isoformat()
+    page = html(inspector.get(robot_url(team), {"date": today, "compare": record.pk}))
+    assert f"new=1&amp;match={quote(match.code)}" in page
+    assert 'href="' + robot_url(team) + '?new=1"' not in page
+
+
 def test_an_identical_new_inspection_is_still_in_the_audit_log(inspector, team, league):
     # A checklist with no items: the same inspector records the same result twice. Nothing
     # but the time differs, and the second inspection must still leave an entry.
