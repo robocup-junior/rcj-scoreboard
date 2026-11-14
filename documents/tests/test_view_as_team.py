@@ -9,14 +9,22 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.roles import REVIEWER_ROLES, Sport
-from core.tests.factories import add_member, add_staff
+from core.tests.factories import (
+    TeamFactory,
+    TournamentFactory,
+    add_member,
+    add_staff,
+    make_rescue_league,
+)
 from documents.models import Submission
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
+    DocumentFactory,
+    SubmissionFactory,
     portal_answer,
     portal_home_url,
     portal_submit,
-    setup_document,
+    team_contact,
     team_document_url,
 )
 
@@ -30,10 +38,14 @@ def _host(tournament):
 
 
 def _setup(**submission_kwargs):
-    tournament, team, contact = setup_document(
-        REQUIRED_TEXT_QUESTION, document_kwargs=submission_kwargs
-    )
-    return tournament, team, contact, team_document_url(tournament, team)
+    """A rescue team with a contact and a one-question document it has a draft of."""
+    tournament = TournamentFactory(is_public=False)
+    league = make_rescue_league(tournament)
+    blocks = [{"block_id": "b1", "title": "Block", "questions": [dict(REQUIRED_TEXT_QUESTION)]}]
+    document = DocumentFactory(league=league, blocks=blocks)
+    team = TeamFactory(league=league)
+    SubmissionFactory(team=team, document=document, **submission_kwargs)
+    return tournament, team, team_contact(team), team_document_url(tournament, team)
 
 
 def test_host_sees_banner_with_exact_copy(client):
